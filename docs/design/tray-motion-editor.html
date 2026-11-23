@@ -91,8 +91,6 @@
         if (saved && ['auto','light','dark'].includes(saved.theme)) state.theme = saved.theme;
       } catch {}
       const originalTail = get('tail-original').getAttribute('d');
-      // The original SVG's corresponding outer and inner cubic boundaries.
-      // Their midpoint describes the line; each cross-section keeps its width.
       const outer = [
         [[205,190],[194,196],[181,199],[170,195]],
         [[170,195],[159,191],[154,182],[155,172]],

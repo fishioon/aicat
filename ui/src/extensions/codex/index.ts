@@ -9,7 +9,6 @@ import iconImageDark from "./assets/codex-dark.png";
 const enabled = () =>
   !!state.value?.extensions.find((x) => x.id === "codex")?.enabled;
 
-// The providers' models Codex is offered, as the gateway lists them.
 const models = computed(
   () => state.value?.providers.reduce((n, p) => n + p.enabled.length, 0) ?? 0,
 );

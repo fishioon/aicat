@@ -18,7 +18,6 @@ type clientState struct {
 	pair socketPair
 	done chan struct{}
 
-	// Protected by clientAppLookup.mu.
 	queued, resolved bool
 	app              store.ClientApp
 }

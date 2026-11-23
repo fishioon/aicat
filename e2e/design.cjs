@@ -1,7 +1,3 @@
-// Compare production layout metrics and color tokens with the checked-in
-// redesign HTML. Failure modes: shell sizes drifting from the design (title
-// bar, rail, sidebar, rows, inspector), and palette tokens diverging in either
-// theme. Expects the page on traffic with a request selected.
 const fs = require("node:fs"),
   path = require("node:path"),
   crypto = require("node:crypto");
@@ -29,8 +25,6 @@ const TOKENS = [
 ];
 module.exports = async function verifyDesign(page, browser, output) {
   const source = fs.readFileSync(SOURCE, "utf8");
-  // The design frames the window with 16px padding, a 1px border and caps it
-  // at 1240px; this viewport gives the same 1178px content width as the app.
   const reference = await browser.newPage({
     viewport: { width: 1212, height: 900 },
   });
@@ -73,7 +67,6 @@ module.exports = async function verifyDesign(page, browser, output) {
         name + " mismatch " + JSON.stringify(report.metrics[name]),
       );
     }
-    // Resolve each token through a probe so #fff and #ffffff compare equal.
     const tokens = (target) =>
       target.evaluate((names) => {
         const probe = document.createElement("i");

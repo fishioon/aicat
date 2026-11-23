@@ -55,10 +55,8 @@ func NewHandler(store *Store, recorder *traffic.Recorder, recording func() bool,
 // Path is where the model endpoint is served on aicat's listener.
 const Path = "/v1/"
 
-// maxBody bounds a request's body: it is read whole to find the model.
 const maxBody = 64 << 20
 
-// apiOf names the API a path belongs to, "" when it is none aicat routes.
 func apiOf(path string) string {
 	switch {
 	case path == "/v1/messages" || strings.HasPrefix(path, "/v1/messages/"):
@@ -105,8 +103,6 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, err.Error())
 		return
 	}
-	// The provider knows the model without its prefix; a request that named
-	// it bare, and needs nothing added, goes on byte for byte.
 	counted := api == "chat" && askUsage(q)
 	if name != model || counted {
 		q["model"], _ = json.Marshal(name)
@@ -122,7 +118,6 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	r.Body = io.NopCloser(bytes.NewReader(body))
 	r.ContentLength = int64(len(body))
 	r.Header.Del("Content-Length")
-	// All providers store the API base; the incoming endpoint selects the path.
 	rest := strings.TrimPrefix(r.URL.Path, "/v1")
 	meter := h.usage.Begin(usage.Record{Agent: agent, Provider: e.ID, Model: name, API: api}, start)
 	h.forward(w, r, e, rest, meter)
@@ -190,7 +185,6 @@ func writeError(w http.ResponseWriter, status int, message string) {
 	_, _ = w.Write(b)
 }
 
-// forward sends r to the provider's endpoint at rest, with the saved key.
 func (h *Handler) forward(w http.ResponseWriter, r *http.Request, e entry, rest string, meter *usage.Meter) {
 	target, err := url.Parse(e.BaseURL + rest)
 	if err != nil {
@@ -213,9 +207,11 @@ func (h *Handler) forward(w http.ResponseWriter, r *http.Request, e entry, rest 
 			// Let the transport negotiate and undo compression, so captured
 			// bodies stay readable.
 			pr.Out.Header.Del("Accept-Encoding")
-			if apiOf(r.URL.Path) == "anthropic" {
+			switch {
+			case e.Key == "":
+			case apiOf(r.URL.Path) == "anthropic":
 				pr.Out.Header.Set("X-Api-Key", e.Key)
-			} else {
+			default:
 				pr.Out.Header.Set("Authorization", "Bearer "+e.Key)
 			}
 		},

@@ -1,4 +1,3 @@
-// Registration-only compatibility probe. Does not start an account or an Agent.
 import fs from 'node:fs';
 import path from 'node:path';
 import {pathToFileURL} from 'node:url';

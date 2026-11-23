@@ -1,8 +1,4 @@
-// Failure modes: CONNECT replaces both panes; headers/Raw disappear; encrypted
-// response exposes misleading tabs; domain enable/cancel loses historical state;
-// switching back to HTTP breaks the response inspector.
 // Usage: node e2e/tunnel.cjs bin/aicat-e2e build/tunnel-<run>
-// Headless preview + real services; no native window interaction or authorization.
 const assert = require("node:assert/strict");
 const net = require("node:net");
 const fs = require("node:fs");
@@ -145,7 +141,6 @@ async function main() {
   const root = path.resolve(
     process.argv[3] || `build/tunnel-headless-${Date.now()}`,
   );
-  // Never remove prior proof artifacts when a directory is reused.
   fs.mkdirSync(root, { mode: 0o700 });
   const home = path.join(root, "home");
   fs.mkdirSync(home, { mode: 0o700 });
@@ -199,7 +194,6 @@ async function main() {
       AICAT_E2E_OS_STATE: stateFile,
       AICAT_E2E_PREVIEW: previewFile,
     };
-    // This scenario never connects the native automation socket.
     delete env.MYGO_AUTOMATION;
     proc = spawn(binary, ["--home", home], {
       env,

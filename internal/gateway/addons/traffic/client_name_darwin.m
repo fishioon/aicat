@@ -18,7 +18,6 @@ char *aicat_client_app(int pid, char **bundleID) {
         if (app.location == NSNotFound) {
             return strdup(path.lastPathComponent.UTF8String);
         }
-        // A bundled network helper belongs with its enclosing application.
         NSString *appPath = [path substringToIndex:NSMaxRange(app) - 1];
         NSBundle *bundle = [NSBundle bundleWithPath:appPath];
         NSString *identifier = bundle.bundleIdentifier;

@@ -35,7 +35,6 @@ const columns = computed(() =>
     };
   }),
 );
-// A round top for the axis: 1, 2 or 5 times a power of ten.
 const top = computed(() => {
   const max = Math.max(0, ...columns.value.map((c) => c.total));
   if (!max) return 1;

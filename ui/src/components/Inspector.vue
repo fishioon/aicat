@@ -1,7 +1,6 @@
 <script lang="ts">
 import { ref } from "vue";
 export type View = "headers" | "query" | "body" | "events" | "raw";
-// Each side remembers its view for this run; switching requests keeps it.
 const remembered = {
   request: ref<View>("headers"),
   response: ref<View>("headers"),

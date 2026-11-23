@@ -8,6 +8,7 @@
 - `extensions-traffic`：启用或停用流量并保存，停用后隐藏入口、停止新采集。
 - `extensions-codex`：启用或停用 Codex 扩展，见 [Codex 扩展](codex.md)。
 - `extensions-wecom-local`：安装、配置与启停NPM企业微信客户端，增量消息保存到 Room，见[企业微信客户端](wecom-local.md)。
+- `extensions-wechat-linux`：安装、配置与启停 NPM Linux 微信渠道，启用时从 Webox 读取当前微信账号，见[Linux 微信](wechat-linux.md)。
 - `extensions-wecom`：配置、启停企业微信 BOT 并收发私聊文本，见[企业微信 BOT](wecom.md)。
 - `extensions-custom-install`：扩展侧边栏底部整行「自定义安装」；统一输入框自动识别公开 NPM 包、公开 GitHub 仓库和 HTTP/HTTPS 安装包地址。「更多选项」只提供版本，安装包隐藏独立版本字段。支持真实阶段、取消和失败重试，完成后选择已安装扩展并保持停用；不提供安装凭据，401/403 明确提示暂不支持。来源与真实包身份经校验后登记，重启恢复，详情不显示下载 URL 的查询参数。
 - `extensions-packages`：可安装渠道按推荐版本安装，显示真实阶段、不定进度、已用时间及取消入口，失败可查看详情并重试，安装期间仍可浏览其他页面；停用后手动更新；更多菜单卸载并保留配置、凭据和业务数据。
@@ -15,7 +16,7 @@
 - `extensions-open`：从详情打开流量或代理设置。
 - `extensions-navigation`：流量作为默认导航入口，仅随扩展启停显示或隐藏；当前不显示“更多”。
 - `extensions-placeholder`：社区扩展和已安装社区扩展显示真实占位状态。
-- `extensions-icons`：Codex 与企业微信 BOT 使用随前端打包的官方应用图标，列表与详情一致；Codex 按应用主题切换浅深色资源，流量保留功能图标。
+- `extensions-icons`：Codex、企业微信 BOT 与企业微信客户端使用随前端打包的官方应用图标，列表与详情一致；Codex 按应用主题切换浅深色资源，流量保留功能图标。
 
 ## How to get to it (user POV)
 

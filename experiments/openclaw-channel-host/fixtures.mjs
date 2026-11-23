@@ -29,7 +29,6 @@ export async function createPlatform(kind) {
     }
     if (req.url.endsWith('/getupdates')) {
       acknowledged = true;
-      // Simulate a bounded platform long poll, preserving events after platform cursor.
       const position = Number(body.get_updates_buf || 0);
       setTimeout(() => reply({ret: 0, msgs: inbox.slice(position), get_updates_buf: String(inbox.length), longpolling_timeout_ms: 1000}), 80);
     } else if (req.url.endsWith('/sendmessage')) {

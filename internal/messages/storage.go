@@ -77,7 +77,7 @@ func writeJSON(file string, value any) error {
 	return syncDir(dir)
 }
 
-func appendJSONL(file string, value func(int64) any) error {
+func appendJSONL(file string, records []*Record) error {
 	dir := filepath.Dir(file)
 	if err := prepareDir(dir); err != nil {
 		return err
@@ -113,8 +113,17 @@ func appendJSONL(file string, value func(int64) any) error {
 	if _, err = f.Seek(end, io.SeekStart); err != nil {
 		return err
 	}
-	if err = json.NewEncoder(f).Encode(value(end)); err != nil {
-		return err
+	for _, record := range records {
+		line, err := json.Marshal(record.Event.Data)
+		if err != nil {
+			return err
+		}
+		record.Offset = end
+		n, err := f.Write(append(line, '\n'))
+		if err != nil {
+			return err
+		}
+		end += int64(n)
 	}
 	if err = f.Sync(); err != nil {
 		return err

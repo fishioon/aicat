@@ -1,6 +1,3 @@
-// Failure modes: selection navigations resetting a scrolled virtual list,
-// first clicks targeting the wrong request, right-clicks jumping away, and
-// fixing selection scroll at the cost of filter/search reset or history.
 const assert = require("node:assert/strict");
 const fs = require("node:fs");
 const path = require("node:path");
@@ -76,7 +73,6 @@ module.exports = async function verifyListSelection({
   await page.waitForFunction(
     () => window.trafficView.state().scrollTop >= 1200,
   );
-  // Wait for wheel scrolling to finish before comparing positions.
   await page.evaluate(
     () =>
       new Promise((resolve) => {

@@ -7,7 +7,7 @@ type Subscription struct {
 	ch      chan Change
 	done    chan struct{}
 	s       *Service
-	err     error // protected by service mutex
+	err     error
 	closed  bool
 }
 

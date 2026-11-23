@@ -10,15 +10,11 @@ import (
 	"github.com/fishioon/aicat/internal/config"
 )
 
-// Writes are serialized independently of the lookup lock. Saving config must
-// not hold up the proxy's CONNECT decisions while waiting for filesystem I/O.
 type interception struct {
-	mu    sync.RWMutex
-	save  sync.Mutex
-	home  string
-	hosts map[string]bool
-	// suffixes holds wildcard entries keyed by their dotted suffix:
-	// *.example.com is stored as ".example.com".
+	mu       sync.RWMutex
+	save     sync.Mutex
+	home     string
+	hosts    map[string]bool
 	suffixes map[string]bool
 }
 
@@ -30,7 +26,6 @@ func newInterception(home string, hosts []string) *interception {
 	return p
 }
 
-// put requires the write lock, or exclusive ownership during construction.
 func (p *interception) put(entry string, enabled bool) {
 	entries, key := p.hosts, entry
 	if strings.HasPrefix(entry, "*.") {
@@ -43,8 +38,6 @@ func (p *interception) put(entry string, enabled bool) {
 	}
 }
 
-// enabled reports whether a CONNECT authority is covered by an exact entry or
-// by a wildcard. A wildcard covers subdomains at any depth, never its own base.
 func (p *interception) enabled(host string) bool {
 	host = config.Host(host)
 	p.mu.RLock()
@@ -89,8 +82,6 @@ func (p *interception) list() []string {
 	return result
 }
 
-// listed reports whether the entry itself is in the list, regardless of
-// whether another entry already covers it.
 func (p *interception) listed(entry string) bool {
 	p.mu.RLock()
 	defer p.mu.RUnlock()

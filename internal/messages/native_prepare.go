@@ -24,24 +24,15 @@ func (c *Channel) PrepareNative(ctx context.Context) error {
 		_, err := c.nativeConfiguration()
 		return err
 	}
-	locks := []*os.File{}
-	defer func() {
-		for _, lock := range locks {
-			_ = syscall.Flock(int(lock.Fd()), syscall.LOCK_UN)
-			_ = lock.Close()
-		}
-	}()
-	for _, capability := range m.Capabilities.Native {
-		file := filepath.Join(os.TempDir(), "aicat-native-"+capability+"-"+strconv.Itoa(os.Getuid())+".lock")
-		lock, err := os.OpenFile(file, os.O_CREATE|os.O_RDWR|syscall.O_NOFOLLOW, 0600)
-		if err != nil {
-			return err
-		}
-		locks = append(locks, lock)
-		if syscall.Flock(int(lock.Fd()), syscall.LOCK_EX|syscall.LOCK_NB) != nil {
-			return errors.New("渠道正在准备启用，请稍后重试")
-		}
+	lock, err := os.OpenFile(filepath.Join(os.TempDir(), "aicat-prepare-"+c.id+"-"+strconv.Itoa(os.Getuid())+".lock"), os.O_CREATE|os.O_RDWR|syscall.O_NOFOLLOW, 0600)
+	if err != nil {
+		return err
 	}
+	defer lock.Close()
+	if syscall.Flock(int(lock.Fd()), syscall.LOCK_EX|syscall.LOCK_NB) != nil {
+		return errors.New("渠道正在准备启用，请稍后重试")
+	}
+	defer func() { _ = syscall.Flock(int(lock.Fd()), syscall.LOCK_UN) }()
 	runtime, err := channelplugin.RuntimeDir()
 	if err != nil {
 		return err
@@ -73,14 +64,19 @@ func (c *Channel) PrepareNative(ctx context.Context) error {
 	cmd.Cancel = func() error { return syscall.Kill(-cmd.Process.Pid, syscall.SIGKILL) }
 	cmd.WaitDelay = 3 * time.Second
 	cmd.Stdin = bytes.NewReader(raw)
-	cmd.Env = append([]string{"HOME=" + userHome, "PATH=" + runtime, "TMPDIR=" + os.TempDir(), "AICAT_SQLITE3MC_LIBRARY=" + filepath.Join(runtime, "sqlite3mc", "libsqlite3mc.dylib")}, nativePreparationEnvironment()...)
+	cmd.Env = append([]string{
+		"HOME=" + userHome,
+		"PATH=" + runtime,
+		"TMPDIR=" + os.TempDir(),
+		"AICAT_SQLITE3MC_LIBRARY=" + filepath.Join(runtime, "sqlite3mc", "libsqlite3mc.dylib"),
+	}, nativePreparationEnvironment()...)
 	output, runErr := cmd.Output()
 	var result struct {
 		Values map[string]any `json:"values"`
 		Error  string         `json:"error"`
 	}
 	if json.Unmarshal(output, &result) != nil {
-		return errors.New("渠道准备失败，请检查平台登录状态和系统权限")
+		return errors.New("渠道准备入口没有返回有效结果")
 	}
 	if runErr != nil || result.Error != "" || result.Values == nil {
 		if result.Error != "" && len(result.Error) <= 512 {
@@ -88,14 +84,11 @@ func (c *Channel) PrepareNative(ctx context.Context) error {
 		}
 		return errors.New("渠道准备未完成")
 	}
-	return c.configureNative(result.Values)
+	return c.configureNative(result.Values, true)
 }
 
 func (c *Channel) nativeContext() (map[string]string, error) {
-	c.mu.Lock()
-	m := c.manifest
-	c.mu.Unlock()
-	if m == nil || len(m.Capabilities.Native) == 0 {
+	if !c.nativePackage() {
 		return nil, nil
 	}
 	runtime, err := channelplugin.RuntimeDir()
@@ -106,7 +99,10 @@ func (c *Channel) nativeContext() (map[string]string, error) {
 	if err != nil {
 		return nil, err
 	}
-	result := map[string]string{"sqliteLibrary": filepath.Join(runtime, "sqlite3mc", "libsqlite3mc.dylib"), "userHome": userHome}
+	result := map[string]string{
+		"sqliteLibrary": filepath.Join(runtime, "sqlite3mc", "libsqlite3mc.dylib"),
+		"userHome":      userHome,
+	}
 	addNativeTestContext(result)
 	return result, nil
 }

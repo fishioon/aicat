@@ -29,7 +29,6 @@ import (
 // URL is where the catalog is downloaded from.
 const URL = "https://models.dev/api.json"
 
-// staleAfter is how old the local copy may be before it is downloaded again.
 const staleAfter = 24 * time.Hour
 
 // Info is what the catalog says about one model; zero values are unknown.
@@ -114,7 +113,7 @@ func (c *Catalog) KeepFresh(ctx context.Context) {
 // not a catalog leaves the copy as it was.
 func (c *Catalog) Sync(ctx context.Context) error {
 	if !c.syncMu.TryLock() {
-		return nil // one is under way
+		return nil
 	}
 	defer c.syncMu.Unlock()
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, c.url, nil)
@@ -205,8 +204,6 @@ type mdModel struct {
 	} `json:"limit"`
 }
 
-// parse reduces the catalog to one answer per bare model id: for each field,
-// the value most providers listing the model give.
 func parse(b []byte) (map[string]Info, error) {
 	var all map[string]mdProvider
 	if err := json.Unmarshal(b, &all); err != nil || len(all) == 0 {
@@ -230,8 +227,6 @@ func parse(b []byte) (map[string]Info, error) {
 		}
 		m[id][v]++
 	}
-	// one vote a provider: a gateway listing a model under each host it
-	// routes to votes once
 	once := map[string]bool{}
 	for pid, p := range all {
 		for key, m := range p.Models {
@@ -277,8 +272,6 @@ func parse(b []byte) (map[string]Info, error) {
 	return byID, nil
 }
 
-// mostListed is the value most providers give; a tie goes to the shorter
-// list, then the first in order, so the answer doesn't change run to run.
 func mostListed(by map[string]int) string {
 	best, n := "", 0
 	for v, c := range by {
@@ -289,8 +282,6 @@ func mostListed(by map[string]int) string {
 	return best
 }
 
-// mostGiven is the size most providers give; a tie goes to the smaller,
-// which a prompt fits either way.
 func mostGiven(by map[int]int) int {
 	best, n := 0, 0
 	for v, c := range by {
@@ -301,7 +292,6 @@ func mostGiven(by map[int]int) int {
 	return best
 }
 
-// bareID is a model id without a vendor's prefix, in lower case.
 func bareID(id string) string {
 	id = strings.ToLower(strings.TrimSpace(id))
 	if i := strings.LastIndexByte(id, '/'); i >= 0 {
@@ -310,7 +300,6 @@ func bareID(id string) string {
 	return id
 }
 
-// cutAt is s before sep: "gpt-5(high)" is gpt-5, "glm-5:free" is glm-5.
 func cutAt(s string, sep byte) string {
 	if i := strings.IndexByte(s, sep); i > 0 {
 		return s[:i]

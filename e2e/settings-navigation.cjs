@@ -61,7 +61,7 @@ async function main() {
     registry = await createRegistry(root, {
       name: "@fixture/navigation", version: "1.0.0", type: "module",
       aicat: {
-        api: 1, id: "fixture-navigation", entry: "index.mjs",
+        api: 3, id: "fixture-navigation", entry: "index.mjs",
         fields: [
           { key: "accountId", label: "账号", type: "string", required: true },
           { key: "dataDir", label: "目录", type: "directory", required: true },
@@ -112,9 +112,7 @@ async function main() {
     page.setDefaultTimeout(15000);
     let expectedDataDir = "/tmp/aicat-navigation-fixture";
     async function openNative() {
-      const details = page.locator("#native-channel-settings details");
-      await details.waitFor({ state: "attached" });
-      if (await details.getAttribute("open") === null) await details.locator("summary").click();
+      await page.locator("#native-channel-settings #channel-dataDir").waitFor();
       await page.waitForFunction((directory) => document.getElementById("channel-dataDir")?.value === directory, expectedDataDir);
     }
     page.on("pageerror", (error) => report.errors.push(error.message));
@@ -135,6 +133,7 @@ async function main() {
       .waitFor();
     await page.locator("#native-channel-settings").waitFor();
     await openNative();
+    assert.equal(await page.locator("#native-channel-settings details").count(), 0);
     assert.equal(
       await page.locator("#nav-extensions").getAttribute("aria-current"),
       "page",
@@ -265,7 +264,7 @@ async function main() {
           "false",
         );
         const after = await page.locator("#traffic-page").boundingBox();
-        assert.equal(after.x, 44);
+        assert.equal(after.x, 52);
         assert.equal(after.width - before.width, 224);
         await page.screenshot({
           path: path.join(root, `traffic-collapsed-${theme}-${width}.png`),

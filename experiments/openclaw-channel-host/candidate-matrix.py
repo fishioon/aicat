@@ -36,7 +36,6 @@ def run_case(case,out):
  for name in ['loader.mjs','feishu-frame.mjs','host.mjs','runtime.mjs','store.mjs','network.mjs','profiles.mjs','fixtures.mjs','e2e.mjs','registration-probe.mjs','package.json','package-lock.json']:
   shutil.copyfile(original/name,directory/name)
  shutil.copytree(original/'shim',directory/'shim',dirs_exist_ok=True)
- # Copy the exact installed dependency graph and byte-identical official packages; local SDK is linked anew.
  shutil.copytree(original/'node_modules',directory/'node_modules',dirs_exist_ok=True,symlinks=True)
  result={'kind':kind,'version':version,'mode':mode,'directory':str(directory),'officialPluginFilesModified':False}
  if kind=='weixin':
@@ -62,7 +61,6 @@ def run_case(case,out):
    report=sorted((directory/'artifacts').glob('*/report.json'))[-1];result['report']=str(report);result['outcome']=json.loads(report.read_text())
   else:result['outcome']=json.loads(completed.stdout.strip().splitlines()[-1])
  except Exception as error:result['error']=str(error)
- # Check the entire official package against the frozen original, not just a before/after hash.
  name='@tencent-weixin/openclaw-weixin' if kind=='weixin' else '@larksuite/openclaw-lark'
  before=original/'node_modules'/name;after=directory/'node_modules'/name
  result['officialPackageByteIdentical']=all((after/f.relative_to(before)).read_bytes()==f.read_bytes() for f in before.rglob('*') if f.is_file() and 'node_modules' not in f.relative_to(before).parts)

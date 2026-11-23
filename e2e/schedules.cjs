@@ -60,8 +60,8 @@ async function agentActions(conversation,id,actions){await emit(conversation,id,
  fs.writeFileSync(path.join(home,'aicat.yaml'),JSON.stringify({ui:{language:'zh-Hans',theme:'light'},gateway:{addr:'127.0.0.1:'+p},systemProxy:{enabled:false},extensions:{traffic:{enabled:false}},messageExecution:{codexBinary:codex}}));
  fs.writeFileSync(path.join(root,'os-state.json'),JSON.stringify({services:[],trusted:true,recordProxyWrites:true}));
  const dir=path.join(root,'package');fs.mkdirSync(dir);
- fs.writeFileSync(path.join(dir,'package.json'),JSON.stringify({name:'@fixture/room-channel',version:'1.0.0',type:'module',aicat:{api:1,id:channel,entry:'index.mjs',identityFields:['account'],fields:[{key:'account',type:'string',required:true,label:'账号'}],capabilities:{send:true},room:{trigger:{chat:{enabled:true},regex:{enabled:true,pattern:'.*'}}}}}));
- fs.writeFileSync(path.join(dir,'index.mjs'),`import fs from 'node:fs';import path from 'node:path';export function createChannel(api){return {open(){return {opened:true}},close(){},async observe(event){if(event.query?.message)await api.publish(event.query.message);return {}},send(event){fs.appendFileSync(path.join(api.stateDirectory,'sent.jsonl'),JSON.stringify(event)+'\\n');return {confirmation:'fixture_platform',chatId:event.data.roomid}}}}`);
+ fs.writeFileSync(path.join(dir,'package.json'),JSON.stringify({name:'@fixture/room-channel',version:'1.0.0',type:'module',aicat:{api:3,id:channel,entry:'index.mjs',identityFields:['account'],fields:[{key:'account',type:'string',required:true,label:'账号'}],capabilities:{send:true},room:{trigger:{chat:{enabled:true},regex:{enabled:true,pattern:'.*'}}}}}));
+ fs.writeFileSync(path.join(dir,'index.mjs'),`import fs from 'node:fs';import path from 'node:path';export function createChannel(api){return {open(){return {opened:true}},close(){},async observe(event){if(event.query?.message)await api.publish([event.query.message]);return {}},send(event){fs.appendFileSync(path.join(api.stateDirectory,'sent.jsonl'),JSON.stringify(event)+'\\n');return {confirmation:'fixture_platform',chatId:event.data.roomid}}}}`);
  const archive=path.join(root,'fixture.tgz');execFileSync('tar',['-czf',archive,'-C',root,'package']);const tgz=fs.readFileSync(archive);
  server=http.createServer((req,res)=>{if(req.url.endsWith('.tgz'))return res.end(tgz);res.setHeader('Content-Type','application/json');res.end(JSON.stringify({name:'@fixture/room-channel','dist-tags':{latest:'1.0.0'},versions:{'1.0.0':{name:'@fixture/room-channel',version:'1.0.0',dist:{tarball:registry+'/fixture.tgz',shasum:crypto.createHash('sha1').update(tgz).digest('hex')}}}}));});
  await new Promise(r=>server.listen(0,'127.0.0.1',r));registry='http://127.0.0.1:'+server.address().port;
@@ -70,9 +70,9 @@ async function agentActions(conversation,id,actions){await emit(conversation,id,
  await rpc('ConfigureMessageChannel',channel,{accountId:'',secret:'',values:{account:'account-a'}});await rpc('SetExtensionEnabled',channel,true);await wait(async()=> (await rpc('State')).messageChannels[channel].phase==='connected');
  await emit('chat-a','seed-a');await emit('chat-b','seed-b');const a=await room('chat-a'),b=await room('chat-b');
  if(realAgent){
-  await configure('chat-a',{automatic:true,prompt:'这是隔离的定时工具验收。只使用 aicat MCP 的 schedules_set、schedules_list、schedules_delete 和 messages_send，不调用 shell 或其他工具，不访问外部消息渠道。发送时使用 source_room.id 作为 target_room_id。按用户要求实际操作，不能只描述步骤。',model:''});
+  await configure('chat-a',{automatic:true,prompt:'这是隔离的定时工具验收。只使用 aicat MCP 的 schedules_set、schedules_list、schedules_delete 和 messages_send，不调用 shell 或其他工具，不访问外部消息渠道。发送时使用当前 thread 的 roomid 作为 target_room_id。按用户要求实际操作，不能只描述步骤。',model:''});
   const realCompleted=id=>wait(async()=>{const task=(await tasks('chat-a')).find(t=>t.trigger.msgid===id);if(task&&['failed','unknown'].includes(task.status))throw Error(JSON.stringify(task));return task?.status==='completed';},180000);
-  await emit('chat-a','real-create','请为当前 Room 创建一条每日总结规则，id 固定为 real-daily，name 为每日总结，prompt 为总结本 Room 当天的讨论并通过 messages_send 发到 source_room.id，cron 为 0 18 * * *，timezone 为 Asia/Taipei，enabled 为 true。创建后调用 schedules_list 核对，保留规则，然后通过 messages_send 正式回复 REAL_SCHEDULE_CREATED。');
+  await emit('chat-a','real-create','请为当前 Room 创建一条每日总结规则，id 固定为 real-daily，name 为每日总结，prompt 为总结本 Room 当天的讨论并通过 messages_send 发到当前 thread 的 roomid 指定的 Room，cron 为 0 18 * * *，timezone 为 Asia/Taipei，enabled 为 true。创建后调用 schedules_list 核对，保留规则，然后通过 messages_send 正式回复 REAL_SCHEDULE_CREATED。');
   await realCompleted('real-create');const created=(await schedules(a.id)).find(x=>x.id==='real-daily');assert(created&&created.schedule.enabled&&created.schedule.cron==='0 18 * * *'&&created.schedule.timezone==='Asia/Taipei');assert(sent().some(x=>x.data.text.content.includes('REAL_SCHEDULE_CREATED')));
   check('real Codex model chooses schedules_set and schedules_list from a natural-language Room request and publishes its confirmation through HTTP MCP');
   await emit('chat-a','real-remove','请先用 schedules_set 将 real-daily 这条规则停用（保留它的名称、prompt、cron 和 timezone），再用 schedules_list 核对 enabled 为 false，然后用 schedules_delete 删除它，再调用 schedules_list 确认列表为空。最后通过 messages_send 正式回复 REAL_SCHEDULE_DELETED。');
@@ -94,7 +94,12 @@ async function agentActions(conversation,id,actions){await emit(conversation,id,
  await agentActions('chat-a','forged-room',[{name:'schedules_set',arguments:{room_id:b.id,id:'forged',schedule:spec('forged')}}]);assert.equal((await schedules(b.id)).length,0);
  await configure('chat-a',{trigger:{chat:{enabled:true},regex:{enabled:false,pattern:''}}});
  await wait(()=>delivered('chat-a','once'));const onceMessage=(await occurrences('chat-a','once'))[0];
- const onceTask=await trigger('chat-a',onceMessage.msgid);assert.equal(onceTask.trigger.sender_kind,'system');assert.equal(onceTask.trigger.from,'aicat://scheduler');assert.equal(new Date(onceTask.trigger.schedule.scheduled_for).getTime(),new Date(once.at).getTime());assert.equal(new Date(onceMessage.scheduled_for).getTime(),new Date(once.at).getTime());assert.equal(onceTask.triggerReason,'schedule');
+ const onceTask=await trigger('chat-a',onceMessage.msgid);assert.equal(onceTask.trigger.sender_kind,'system');assert.equal(onceTask.trigger.from,'aicat://scheduler');assert.equal(new Date(onceTask.trigger.schedule.scheduled_for).getTime(),new Date(once.at).getTime());assert.equal(new Date(onceMessage.scheduled_for).getTime(),new Date(once.at).getTime());assert(!Object.hasOwn(onceTask,'triggerReason'));
+ const onceInput=trace().filter(x=>x.method==='turn/start'||x.method==='turn/steer').flatMap(x=>JSON.parse(x.params.input[0].text).trigger_messages).find(message=>message.msgid===onceMessage.msgid);
+ assert(!Object.hasOwn(onceInput,'trigger_reason'));
+ assert.equal(onceInput.text.content,'定时任务：'+once.name+'\n'+once.prompt);
+ assert.deepEqual(onceInput.schedule,{schedule_id:'once',name:once.name,scheduled_for:onceTask.trigger.schedule.scheduled_for});
+ check('the Agent receives the schedule instruction once, alongside the occurrence metadata');
  assert(!rows(path.join(home,'rooms',a.id,'context/messages.log')).some(m=>m.schedule||m.from==='aicat://scheduler'||m.self));
  const consumed=(await schedules(a.id)).find(x=>x.id==='once');assert.equal(consumed.schedule.enabled,false);assert.equal((await occurrences('chat-b','once')).length,0);
  assert(!('status' in consumed)&&!('version' in consumed)&&!('last_run' in consumed)&&!('next_run' in consumed));
@@ -119,9 +124,9 @@ async function agentActions(conversation,id,actions){await emit(conversation,id,
  assert(!(await schedules(a.id)).some(x=>x.id==='agent-managed'));
  check('MCP and Room Agent replace, pause and delete rules, cancel stale timers and preserve idempotent registration');
  const sentBeforeSchedule= sent().length;await set(a.id,'send', {...spec('报告外发',1500),prompt:'send:总结本群并发送报告'});await wait(()=>delivered('chat-a','send'));
- const sendMessage=(await occurrences('chat-a','send'))[0];assert.equal(sent().length,sentBeforeSchedule+1);assert(!sent().at(-1).data.reply_to);
- const scheduledTask=await trigger('chat-a',sendMessage.msgid);assert.equal(scheduledTask.triggerReason,'schedule');
- check('scheduled work uses messages_send once and drops a reply_to that points at the system trigger');
+ const sendMessage=(await occurrences('chat-a','send'))[0];assert.equal(sent().length,sentBeforeSchedule+1);
+ const scheduledTask=await trigger('chat-a',sendMessage.msgid);assert.equal(scheduledTask.trigger.schedule.schedule_id,'send');
+ check('scheduled work uses messages_send once');
  await set(a.id,'automatic-off',spec('关闭自动处理',1500));await configure('chat-a',{automatic:false});await pause(1800);
  assert.equal((await schedules(a.id)).find(x=>x.id==='automatic-off').schedule.enabled,false);await configure('chat-a',{automatic:true});await pause(1100);assert.equal((await occurrences('chat-a','automatic-off')).length,0);
  check('automatic processing off skips the one-shot permanently; restoring it does not retry');

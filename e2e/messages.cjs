@@ -197,7 +197,7 @@ async function screenshot(name) {
         version: "1.0.0",
         type: "module",
         aicat: {
-          api: 1,
+          api: 3,
           id: channel,
           entry: "index.mjs",
           identityFields: ["account"],
@@ -216,7 +216,7 @@ async function screenshot(name) {
     );
     fs.writeFileSync(
       path.join(pkg, "index.mjs"),
-      `import fs from 'node:fs';import path from 'node:path';export function createChannel(api){return {open(){return {}},close(){},async observe(event){if(event.query.presentation)await api.updateRoom(event.query.presentation);for(const message of event.query.messages || (event.query.message?[event.query.message]:[]))await api.publish(message);return {}},send(event){fs.appendFileSync(path.join(api.stateDirectory,'sent.jsonl'),JSON.stringify(event)+'\\n');if(event.data.text.content.includes('uncertain'))throw Error('PLATFORM_UNCERTAIN');return {confirmation:'fixture_platform',chatId:event.data.roomid}}}}`,
+      `import fs from 'node:fs';import path from 'node:path';export function createChannel(api){return {open(){return {}},close(){},async observe(event){if(event.query.presentation)await api.updateRoom(event.query.presentation);const messages=event.query.messages || (event.query.message?[event.query.message]:[]);if(messages.length)await api.publish(messages);return {}},send(event){fs.appendFileSync(path.join(api.stateDirectory,'sent.jsonl'),JSON.stringify(event)+'\\n');if(event.data.text.content.includes('uncertain'))throw Error('PLATFORM_UNCERTAIN');return {confirmation:'fixture_platform',chatId:event.data.roomid}}}}`,
     );
     const tgz = path.join(root, "channel.tgz");
     execFileSync("tar", ["-czf", tgz, "-C", root, "package"]);

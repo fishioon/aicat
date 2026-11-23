@@ -42,8 +42,6 @@ type Record struct {
 // Failed reports whether the call got no usable answer.
 func (r Record) Failed() bool { return r.Error != "" || r.Status >= 400 || r.Status == 0 }
 
-// keep is how far back the store holds records in memory; the longest
-// period a summary covers is 30 days.
 const keep = 31 * 24 * time.Hour
 
 type Store struct {
@@ -110,7 +108,6 @@ func (s *Store) Append(r Record) {
 	}
 }
 
-// since copies the records at or after t.
 func (s *Store) since(t time.Time) []Record {
 	s.mu.Lock()
 	defer s.mu.Unlock()

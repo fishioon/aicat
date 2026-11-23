@@ -158,7 +158,6 @@ async function scenario(kind) {
     platform.publish();
     await sleep(500);
     check('same platform message ID is not archived twice', (await host.call('read')).events.length === 2);
-    // Kill after the platform receives a send, before the host can persist a final receipt.
     platform.hold(true);
     const unresolved = host.call('send', {...send, requestId: 'crash-pending', text: 'synthetic unacknowledged'}).catch(() => undefined);
     await eventually(() => explicitDeliveries().length === 3, 'unacknowledged send reaches platform');

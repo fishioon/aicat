@@ -21,8 +21,6 @@ type tailSection struct {
 	middle, half point
 }
 
-// tailSections reads the actual SVG boundaries, rather than drawing a new cat.
-// The logo has three outer cubics, two tip cubics, and three inner cubics.
 func tailSections(d string) ([]tailSection, []curve, error) {
 	fields := strings.Fields(strings.NewReplacer("M", " M ", "C", " C ", "Z", " Z ").Replace(d))
 	var at point
@@ -88,9 +86,6 @@ func rotate(p point, angle float64) point {
 	return point{p[0]*math.Cos(angle) - p[1]*math.Sin(angle), p[0]*math.Sin(angle) + p[1]*math.Cos(angle)}
 }
 
-// uncurl keeps the root and each segment's length/cross-section fixed. Only
-// the final two cubics lose curvature; the original rounded tip rotates intact.
-// This is the same construction accepted in the manual SVG design preview.
 func uncurl(sections []tailSection, cap []curve, percent float64) []point {
 	count := len(sections)
 	angles, lengths := make([]float64, count-1), make([]float64, count-1)
@@ -195,8 +190,6 @@ func trayMotion(svgPath, output, svgFrames string) error {
 		return err
 	}
 	k, ox, oy := fit(box(marks), 44, 36)
-	// All frames share this single canonical viewport/crop, so the cat body
-	// stays pixel-for-pixel fixed instead of being refitted on every frame.
 	first := []mark{marks[0], {rings: [][]point{uncurl(sections, cap, 100)}}}
 	glyph := templateGlyph(first, 44, k, ox, oy)
 	ink := image.Rectangle{}

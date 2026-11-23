@@ -54,9 +54,6 @@ type RoomPatternTrigger struct {
 }
 
 func (d RoomDefaults) Validate() error {
-	if d.Automatic {
-		return errors.New("Room 默认配置不能自动开启处理")
-	}
 	return d.Settings().Validate()
 }
 

@@ -25,9 +25,6 @@ func automationMenus(a *application) []*mygo.MenuItem {
 	}}}
 }
 
-// Scenarios driven only through the loopback preview never look at the native
-// window. They set AICAT_E2E_BACKGROUND so a run neither shows a window, takes
-// focus nor adds a Dock icon while the developer works in other apps.
 func backgroundRun() bool { return os.Getenv("AICAT_E2E_BACKGROUND") != "" }
 
 type trayFrameEvent struct {
@@ -56,7 +53,6 @@ func trayMotionObserver(a *application) func(int, uint64) {
 	}
 }
 
-// Inspect the actual menu model without opening a native menu or window.
 func (a *application) previewTray(w http.ResponseWriter, r *http.Request) {
 	a.mu.Lock()
 	defer a.mu.Unlock()
@@ -82,8 +78,6 @@ func (a *application) previewTray(w http.ResponseWriter, r *http.Request) {
 			}
 			a.trayToggle.Click(a.trayToggle, nil)
 		case "click":
-			// The native tray callback uses this same handler with openMenu=true.
-			// Headless verification exercises the animation without a popup.
 			go a.clickTray(false)
 		default:
 			http.Error(w, "invalid action", 400)

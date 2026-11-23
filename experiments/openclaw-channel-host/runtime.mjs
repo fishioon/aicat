@@ -1,6 +1,5 @@
 import path from 'node:path';
 
-// All channel plugins use this same runtime. No platform-specific dispatch or send implementation.
 export function createRuntime(store, config, stateDir, status) {
   const calls = {};
   const track = (name, fn) => (...args) => { calls[name] = (calls[name] ?? 0) + 1; return fn(...args); };

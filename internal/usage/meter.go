@@ -26,8 +26,6 @@ type Meter struct {
 	whole  bool
 }
 
-// maxEvent bounds one SSE line and maxJSON a whole non-streamed reply; a
-// longer one is passed on but not read for usage.
 const (
 	maxEvent = 1 << 20
 	maxJSON  = 8 << 20
@@ -153,8 +151,6 @@ func (m *Meter) finish() {
 	})
 }
 
-// event holds the fields of a reply or a streamed event that name the model
-// and the usage, in any of the three APIs.
 type event struct {
 	Type     string     `json:"type"`
 	Model    string     `json:"model"`
@@ -191,8 +187,6 @@ type usageJSON struct {
 	PromptCacheHit int64 `json:"prompt_cache_hit_tokens"`
 }
 
-// content reports whether the event carries the first piece of the answer:
-// text, reasoning or a tool call.
 func (e event) content(api string) bool {
 	switch api {
 	case "anthropic":

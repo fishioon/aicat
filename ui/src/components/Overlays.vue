@@ -96,16 +96,18 @@ onUnmounted(() => document.removeEventListener("pointerdown", outside, true));
         v-model="input"
         class="field"
         style="width: 100%; margin-top: 12px"
-        :placeholder="t(modal.placeholder ?? 'example.com')"
+        :placeholder="
+          modal.placeholder == null ? 'example.com' : t(modal.placeholder)
+        "
         @input="modal.input = input"
       />
       <footer>
         <button
-          v-for="(action, index) in modal.actions"
+          v-for="action in modal.actions"
           :key="action.label"
           :disabled="busy && action.run !== closeDialog"
           class="btn"
-          :class="{ primary: index === modal.actions.length - 1 }"
+          :class="action.tone"
           @click="invoke(action.run)"
         >
           {{ t(action.label) }}

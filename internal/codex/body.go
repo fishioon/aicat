@@ -13,8 +13,6 @@ import (
 	"github.com/klauspost/compress/zstd"
 )
 
-// maxBody bounds a turn's body as Codex sent it and once decompressed. It is
-// read whole to find the model, so a turn with screenshots still fits.
 const maxBody = 64 << 20
 
 var errTooLarge = errors.New("Codex 请求或解压后的请求超过 64 MiB 上限")
@@ -67,7 +65,6 @@ func readBody(r *http.Request) (raw, decoded []byte, err error) {
 	return raw, decoded, nil
 }
 
-// modelOf is the model a Responses request asks for.
 func modelOf(body []byte) string {
 	var q struct {
 		Model string `json:"model"`
@@ -76,8 +73,6 @@ func modelOf(body []byte) string {
 	return q.Model
 }
 
-// withModel is the request asking for another model, its other fields as
-// they were.
 func withModel(body []byte, model string) ([]byte, error) {
 	var q map[string]json.RawMessage
 	if err := json.Unmarshal(body, &q); err != nil {
@@ -173,8 +168,6 @@ func forVendor(body []byte) []byte {
 	return b
 }
 
-// marshal is json.Marshal without HTML escaping, so text the model reads
-// back keeps its < > &.
 func marshal(v any) ([]byte, error) {
 	var b bytes.Buffer
 	e := json.NewEncoder(&b)

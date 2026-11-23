@@ -33,6 +33,7 @@ const alive = (pid) => {
   }
 };
 const agentScenario = process.argv[4] === "agent";
+const gifScenario = process.argv[4] === "gif";
 const sourceBinary = path.resolve(process.argv[2] || "bin/aicat-e2e");
 const root = path.resolve(
   process.argv[3] ||
@@ -119,7 +120,20 @@ let hold = false,
   preview,
   token;
 const check = (name) => report.checks.push(name);
+const gifBytes = Buffer.from("R0lGODlhBAADAAAAACH/C05FVFNDQVBFMi4wAwEAAAAh+QQACAAAACwAAAAABAADAID/AAAAAP8CA4SPVgAh+QQADAAAACwAAAAABAADAID/AAAAAP8CA4yPVgA7", "base64");
+const gifKey = Buffer.alloc(32, 7);
+let gifDownloads = 0;
 const server = http.createServer((req, res) => {
+  if (req.url === "/two-frames.gif") {
+    gifDownloads++;
+    const padding = 32 - (gifBytes.length % 32);
+    const cipher = crypto.createCipheriv("aes-256-cbc", gifKey, gifKey.subarray(0, 16));
+    cipher.setAutoPadding(false);
+    const data = Buffer.concat([cipher.update(Buffer.concat([gifBytes, Buffer.alloc(padding, padding)])), cipher.final()]);
+    res.writeHead(200, {"Content-Disposition": "attachment; filename=two-frames.gif", "Content-Type": "application/octet-stream"});
+    res.end(data);
+    return;
+  }
   res.writeHead(404);
   res.end();
 });
@@ -240,7 +254,7 @@ async function stop() {
     throw Error("Application did not stop within 15 seconds");
   }
 }
-function publish(id, user = "alice", type = "text", timestamp, group = "") {
+function publish(id, user = "alice", type = "text", timestamp, group = "", image = { url: "https://must-not-fetch.invalid/image" }) {
   const body = {
     msgid: id,
     create_time:
@@ -250,7 +264,7 @@ function publish(id, user = "alice", type = "text", timestamp, group = "") {
     from: { userid: user },
     msgtype: type,
     text: { content: "hello " + id },
-    image: { url: "https://must-not-fetch.invalid/image" },
+    image,
   };
   for (const socket of sockets)
     socket.send(
@@ -277,12 +291,15 @@ function event(id, text = "MCP outgoing") {
   };
 }
 async function mcp(outgoing, auth = true) {
-  const address = JSON.parse(JSON.stringify(await rpc("State"))).gateway.addr;
-  const bearer = fs.readFileSync(path.join(home, "mcp-token"), "utf8").trim();
   const room = (await rpc("ListRooms")).find(
     (value) => value.conversation === outgoing.data.roomid,
   );
   assert(room, "missing MCP target Room");
+  return callMCP("messages_send", {target_room_id: room.id, text: outgoing.data.text.content}, auth);
+}
+async function callMCP(name, args, auth = true) {
+  const address = (await rpc("State")).gateway.addr;
+  const bearer = fs.readFileSync(path.join(home, "mcp-token"), "utf8").trim();
   const response = await fetch("http://" + address + "/mcp", {
     method: "POST",
     headers: {
@@ -296,11 +313,8 @@ async function mcp(outgoing, auth = true) {
       id: crypto.randomUUID(),
       method: "tools/call",
       params: {
-        name: "messages_send",
-        arguments: {
-          target_room_id: room.id,
-          text: outgoing.data.text.content,
-        },
+        name,
+        arguments: args,
       },
     }),
   });
@@ -326,7 +340,28 @@ const logs = () =>
           .map(JSON.parse),
       }))
     : [];
-async function runAgent() {
+async function checkGIF(agent = false) {
+  publish("incoming-gif", "alice", "image", Date.now(), "", {
+    url: "http://127.0.0.1:" + server.address().port + "/two-frames.gif",
+    aeskey: gifKey.toString("base64"),
+  });
+  const gifRoom = await wait(() => logs().find((log) => log.records.some((r) => r.msgid === "incoming-gif")));
+  const gifMessage = gifRoom.records.find((r) => r.msgid === "incoming-gif");
+  assert.equal(gifMessage.msgtype, "image");
+  assert.equal(gifMessage.media_status, "available");
+  assert.equal(gifDownloads, 1);
+  const original = path.join(home, "rooms", gifRoom.dir, "attachments", gifMessage.image.attachment_id);
+  assert.deepEqual(fs.readFileSync(original), gifBytes);
+  if (agent) {
+    await wait(() => deliveries.length === 1);
+    assert.equal(deliveries[0].body.markdown.content, "已收到 GIF 原件");
+  } else {
+    assert.equal(deliveries.length, 0);
+  }
+  check("official WeCom SDK decrypts a GIF and Room preserves the original bytes");
+  if (agent) check("Agent reads the original file from the trigger message and explicitly replies through the official SDK");
+}
+function installAgentFixture() {
   const fixture = path.join(root, "codex-fixture");
   fs.writeFileSync(
     fixture,
@@ -336,6 +371,9 @@ async function runAgent() {
       fs.readFileSync("e2e/fixtures/codex-agent.cjs", "utf8"),
     { mode: 0o700 },
   );
+}
+async function runAgent() {
+  installAgentFixture();
   const trace = () =>
     fs.existsSync(path.join(root, "codex-trace.jsonl"))
       ? fs
@@ -492,7 +530,6 @@ async function runRecovery() {
   const before = deliveries.length;
   const longReceipt = receipt(await mcp(longEvent));
   assert.equal(longReceipt.status, "sent");
-  assert.equal(longReceipt.parts.length, 4);
   assert.equal(
     deliveries
       .slice(before)
@@ -500,9 +537,8 @@ async function runRecovery() {
       .join(""),
     longText,
   );
-  assert(longReceipt.parts.every((part) => part.status === "sent"));
   assert.equal(deliveries.length, before + 4);
-  check("long explicit send returns segment results in UTF-8-safe parts");
+  check("the channel adapter splits a long explicit send into UTF-8-safe platform segments and returns one result");
   const partialEvent = event("partial-mcp", "乙🙂".repeat(2200));
   const partialBefore = deliveries.length;
   holdAt = partialBefore + 2;
@@ -513,10 +549,6 @@ async function runRecovery() {
   process.kill(failedPID, "SIGKILL");
   const partialReceipt = receipt(await partial);
   assert.equal(partialReceipt.status, "unknown");
-  assert.deepEqual(
-    partialReceipt.parts.map((part) => part.status),
-    ["sent", "unknown"],
-  );
   holdAt = Infinity;
   await wait(async () => (await state()).phase === "connected");
   report.pids.push((await state()).pid);
@@ -740,6 +772,16 @@ async function runRecovery() {
     check("BOT extension page contains connection configuration and no Codex form");
     if (agentScenario) {
       await runAgent();
+    } else if (gifScenario) {
+      installAgentFixture();
+      await toggle();
+      await wait(async () => (await state()).phase === "connected");
+      report.pids.push((await state()).pid);
+      publish("gif-room-seed");
+      const room = await wait(async () => (await rpc("ListRooms")).find((item) => item.conversation === "alice"));
+      await rpc("UpdateRoomSettings", [room.id, {...room.settings, automatic:true}]);
+      await checkGIF(true);
+      await page.screenshot({ path: path.join(root, "wecom-gif.png") });
     } else {
       await toggle();
       await wait(async () => (await state()).phase === "connected");
@@ -868,6 +910,7 @@ async function runRecovery() {
       check(
         "unsupported media archived without downloading or implicit replies",
       );
+      await checkGIF();
       await diagnostics();
       assert.equal(await page.locator("#wecom-config").count(), 0);
       await page.locator("#wecom-open-logs").click();

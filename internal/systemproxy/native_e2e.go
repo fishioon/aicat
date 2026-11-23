@@ -21,7 +21,6 @@ func readServices() ([]service, error) {
 	return services, err
 }
 
-// Replace only the OS command, not the planner, WAL or recovery controller.
 func runNetworksetup(args []string) error {
 	var commandErr error
 	crash := false

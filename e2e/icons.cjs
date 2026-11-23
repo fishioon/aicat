@@ -1,5 +1,3 @@
-// Geometry regression: SVG baseline shifts, inherited text line-height,
-// unequal icon containers, and menu/copy alignment changing across scenes.
 const fs = require("node:fs");
 const path = require("node:path");
 const assert = require("node:assert/strict");
@@ -13,8 +11,6 @@ function measureIcons() {
         "#titlebar svg, #navigation svg, #domains svg, [data-side-copy] svg, .xicon svg, #extension-menu svg",
       ),
     ]
-      // Only icon-only containers must center the glyph; icons next to a label
-      // (address, breadcrumb, group titles) sit in the text flow.
       .map((svg) => ({ svg, container: svg.closest(".xicon, button") }))
       .filter(
         ({ svg, container }) =>
@@ -104,7 +100,6 @@ module.exports = async function verifyIcons({
     await page.waitForFunction(
       () => window.trafficView.state().detailRevision > 0,
     );
-    // Earlier scenarios may leave the Domain group folded.
     const domains = page.locator('[data-group="domains"] .group-title');
     if ((await domains.getAttribute("aria-expanded")) === "false")
       await domains.click();

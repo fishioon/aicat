@@ -12,7 +12,6 @@ import (
 	"github.com/fishioon/aicat/internal/systemproxy"
 )
 
-// Serializes startup, settings writes and quit recovery; filesystem/OS work stays off the UI thread.
 type connection struct {
 	mu               sync.Mutex
 	proxy            *systemproxy.Manager

@@ -1,7 +1,6 @@
 import { Channel } from "mygo-runtime";
 import { Desktop, events, type TrafficBatch } from "./generated/mygo";
 
-// This adapter and the generated client are the only MyGo dependencies.
 export const host = {
   ...Desktop,
   onStateChanged: events.desktopChanged.on,

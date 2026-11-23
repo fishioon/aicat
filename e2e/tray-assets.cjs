@@ -1,6 +1,3 @@
-// Failure modes: the generated asset differs from the accepted 30% SVG;
-// frames resize/shift the body, alter tail width/length, or depend on stale
-// generated files. This exercises the real generator and manual SVG page.
 const assert = require("node:assert/strict");
 const fs = require("node:fs");
 const path = require("node:path");

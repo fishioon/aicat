@@ -32,7 +32,7 @@ import Splitter from "./components/Splitter.vue";
 
 const viewportWidth = ref(window.innerWidth);
 const sidebarMax = computed(() =>
-  Math.max(224, Math.min(480, viewportWidth.value - 44 - 320)),
+  Math.max(224, Math.min(480, viewportWidth.value - 52 - 320)),
 );
 const sidebarWidth = computed(() =>
   Math.min(shell.sidebarWidth, sidebarMax.value),

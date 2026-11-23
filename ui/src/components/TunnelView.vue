@@ -60,6 +60,7 @@ function decrypt() {
         : []),
       {
         label: "安装证书",
+        tone: "primary",
         run: async () => {
           closeDialog();
           if (await run(() => host.installCertificate())) await enable(target);
@@ -105,7 +106,7 @@ function decrypt() {
           v-else
           id="enable-decryption"
           :disabled="busy"
-          class="btn primary"
+          class="btn"
           @click="decrypt"
         >
           {{ t("仅启用此域名") }}

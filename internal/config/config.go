@@ -8,11 +8,13 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"time"
 )
 
 type Config struct {
 	MessageExecution struct {
-		CodexBinary string `yaml:"codexBinary,omitempty"`
+		CodexBinary   string `yaml:"codexBinary,omitempty"`
+		TriggerMaxAge string `yaml:"triggerMaxAge,omitempty"`
 	} `yaml:"messageExecution,omitempty"`
 	RoomDefaults RoomDefaults        `yaml:"roomDefaults"`
 	Schedules    map[string]Schedule `yaml:"schedules,omitempty"`
@@ -23,13 +25,12 @@ type Config struct {
 	SystemProxy struct {
 		Enabled bool `yaml:"enabled"`
 	} `yaml:"systemProxy"`
-	// Extensions holds each extension's section by its ID: its switch now,
-	// its own settings later.
 	Extensions map[string]Extension `yaml:"extensions"`
 	Gateway    struct {
-		Addr              string   `yaml:"addr"`
-		InterceptHosts    []string `yaml:"interceptHosts"`
-		BufferedBodyLimit int64    `yaml:"bufferedBodyLimit"`
+		Addr              string       `yaml:"addr"`
+		InterceptHosts    []string     `yaml:"interceptHosts"`
+		BufferedBodyLimit int64        `yaml:"bufferedBodyLimit"`
+		PublicFiles       *PublicFiles `yaml:"publicFiles,omitempty"`
 	} `yaml:"gateway"`
 	Traffic struct {
 		// Recording sets the initial capture state; UI toggles are session-only.
@@ -41,6 +42,10 @@ type Config struct {
 	} `yaml:"traffic"`
 }
 
+type PublicFiles struct {
+	Directory string `yaml:"directory"`
+}
+
 // Extension is an extension's section in aicat.yaml.
 type Extension struct {
 	// Enabled is off by default except for the traffic extension.
@@ -48,7 +53,6 @@ type Extension struct {
 	Values  map[string]any `yaml:",inline"`
 }
 
-// ExtensionEnabled reports whether the extension of this ID is turned on.
 func (c Config) ExtensionEnabled(id string) bool { return c.Extensions[id].Enabled }
 
 func Load(home string) (Config, error) {
@@ -78,7 +82,6 @@ func Load(home string) (Config, error) {
 	if err != nil {
 		return c, fmt.Errorf("read %s: %w", path, err)
 	}
-	// Do not silently ignore configured script rules after removing their executor.
 	var legacy struct {
 		Rewrite struct {
 			Enabled bool        `yaml:"enabled"`
@@ -103,7 +106,21 @@ func Load(home string) (Config, error) {
 	if err := c.RoomDefaults.Validate(); err != nil {
 		return c, err
 	}
+	if _, err := c.TriggerMaxAge(); err != nil {
+		return c, err
+	}
 	return c, nil
+}
+
+func (c Config) TriggerMaxAge() (time.Duration, error) {
+	if c.MessageExecution.TriggerMaxAge == "" {
+		return 10 * time.Minute, nil
+	}
+	age, err := time.ParseDuration(c.MessageExecution.TriggerMaxAge)
+	if err != nil || age <= 0 {
+		return 0, fmt.Errorf("messageExecution.triggerMaxAge 需要是正的时长，例如 10m 或 1h")
+	}
+	return age, nil
 }
 func (c Config) TrafficOptions() traffic.Options {
 	return traffic.Options{MaxRecords: c.Traffic.MaxRecords, MaxBodyBytes: c.Traffic.MaxBodyBytes, MaxTotalBodyBytes: c.Traffic.MaxTotalBodyBytes}

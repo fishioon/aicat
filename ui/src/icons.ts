@@ -1,4 +1,3 @@
-// 16px outline geometry from docs/design/aicat-redesign.html.
 const paths: Record<string, string> = {
   person:
     '<circle cx="8" cy="5" r="2.5"/><path d="M3.5 14v-2a4.5 4.5 0 0 1 9 0v2"/>',

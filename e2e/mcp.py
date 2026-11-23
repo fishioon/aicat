@@ -140,7 +140,10 @@ def main():
         check('MCP initializes with the supported protocol', code == 200 and initialized['result']['protocolVersion'] == '2025-06-18')
         code, tools = rpc('tools/list')
         names = {value['name'] for value in tools['result']['tools']}
-        check('traffic, Room messaging and schedule MCP tools are advertised', names == {'traffic_list', 'traffic_get', 'traffic_body', 'rooms_list', 'messages_send', 'schedules_set', 'schedules_list', 'schedules_delete'})
+        check('traffic, Room messaging, image retrieval and schedule MCP tools are advertised', names == {
+            'traffic_list', 'traffic_get', 'traffic_body', 'rooms_list', 'messages_send', 'messages_get_image',
+            'schedules_set', 'schedules_list', 'schedules_delete',
+        })
         check('rooms_list starts empty without configured message channels', tool('rooms_list', {}) == [])
         check('MCP without token is rejected', rpc('tools/list', authorized=False)[0] == 401)
         check('MCP with browser Origin is rejected', rpc('tools/list', extra={'Origin': 'http://localhost'})[0] == 403)

@@ -5,7 +5,7 @@ import {
   shell,
   navigate,
   run,
-  ask,
+  confirmDestructive,
   busy,
   say,
   problem,
@@ -99,7 +99,7 @@ async function install(replace = false) {
   }
 }
 function replaceCertificate() {
-  ask(
+  confirmDestructive(
     "更换过期证书",
     "删除过期的本机根证书并安装新证书。使用旧证书的连接将断开。",
     () => install(true),
@@ -280,9 +280,9 @@ async function removeDomain(domain: string) {
                 ><button
                   id="certificate-delete"
                   :disabled="busy"
-                  class="btn"
+                  class="btn danger"
                   @click="
-                    ask(
+                    confirmDestructive(
                       '删除本机根证书',
                       '撤销当前用户信任，并删除本机根证书与私钥。HTTPS 恢复直通。',
                       () => run(() => host.deleteCertificate()),
@@ -303,7 +303,7 @@ async function removeDomain(domain: string) {
                 ><button
                   v-if="certState === 'expired'"
                   id="certificate-replace"
-                  class="btn primary"
+                  class="btn"
                   :disabled="busy || !cert.supported"
                   @click="replaceCertificate"
                 >
@@ -311,7 +311,7 @@ async function removeDomain(domain: string) {
                 ><button
                   v-else
                   id="certificate-install"
-                  class="btn primary"
+                  class="btn"
                   :disabled="busy || !cert.supported"
                   @click="install()"
                 >
@@ -377,7 +377,7 @@ async function removeDomain(domain: string) {
                     :disabled="busy"
                     class="btn danger"
                     @click="
-                      ask(
+                      confirmDestructive(
                         '删除本机根证书',
                         '撤销当前用户信任，并删除本机根证书与私钥。HTTPS 恢复直通。',
                         () => run(() => host.deleteCertificate()),

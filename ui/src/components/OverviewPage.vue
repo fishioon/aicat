@@ -23,8 +23,6 @@ const usage = computed(() =>
 );
 const gateway = computed(() => state.value!.gateway);
 
-// Only node-level problems the user has to act on; request failures of
-// individual apps stay on their app rows.
 interface Todo {
   id: string;
   title: string;
@@ -67,7 +65,6 @@ const todos = computed<Todo[]>(() => {
       kind: "bad",
       action: { label: "代理设置", run: () => navigate("proxy") },
     });
-  // what the last model list sync said about a provider's endpoint and key
   for (const p of s.providers) {
     if (!p.models.error || p.syncing) continue;
     list.push({
@@ -103,8 +100,6 @@ const periods = [
   ["30d", "30 天"],
 ] as const;
 const total = computed(() => usage.value?.total);
-// The four largest models get a color slot each, in fixed order; the rest
-// share "other". A model keeps its slot while the period stays the same.
 const series = computed(() =>
   (usage.value?.models ?? [])
     .slice(0, 4)
@@ -116,7 +111,6 @@ const modelTop = computed(() =>
   Math.max(1, ...(usage.value?.models ?? []).map(tokens)),
 );
 const empty = computed(() => !total.value?.requests);
-// Calls keep arriving while the page is open; it rereads every 5 seconds.
 let timer: ReturnType<typeof setInterval> | undefined;
 onMounted(() => {
   void loadUsage();

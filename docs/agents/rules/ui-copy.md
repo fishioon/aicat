@@ -8,7 +8,7 @@
 
 - 中文原文就是 key；`zh-Hans` 无需条目，`en` 必须补齐，漏配会让英文界面回退显示中文。
 - 带 context 的调用要写 `context.原文` 形式的键。
-- 提交前自查本次改动的中文字符串在 `ui/src/translations.json` 中都有对应 en 值；删除文案时同步清掉不再引用的条目。
+- `make frontend-check` 会检查静态 `t()` 参数对应的英文映射、context 键和占位符；可用 `npm --prefix ui run lint:translations` 单跑。动态文案仍需核对英文界面；删除文案时同步清掉不再引用的条目。
 - UI 前端只使用 `ui/src/translations.json`。`ui/src/generated/locales.ts` 是 mygo 从 Go catalog 生成的另一套后端 i18n，不要改它，也不要混用。
 - 清理条目时以实际调用为准：Go catalog 里的符号（如 `Changes`）可能仍被业务代码使用，静态「零引用」检测有大量假阳性，不可据此批量删。
 

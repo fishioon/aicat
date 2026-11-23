@@ -1,5 +1,3 @@
-// Minimal protobuf wire encoder for the synthetic Feishu server's pbbp2.Frame.
-// The client still uses the official SDK's decoder and event dispatcher.
 function uint(value) {
   const result = [];
   do {const byte = value & 127; value = Math.floor(value / 128); result.push(byte | (value ? 128 : 0));} while (value);

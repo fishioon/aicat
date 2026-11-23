@@ -9,7 +9,6 @@ import (
 )
 
 type scheduledReceiver interface {
-	CheckScheduledRoom(context.Context, messages.RoomIdentity) error
 	ReceiveScheduled(context.Context, messages.RoomIdentity, scheduler.Occurrence) error
 }
 
@@ -29,12 +28,9 @@ func (h *Host) scheduledRoom(ctx context.Context, id string) (messages.RoomIdent
 	return room, receiver, nil
 }
 
-func (h *Host) CheckScheduledRoom(ctx context.Context, id string) error {
-	room, receiver, err := h.scheduledRoom(ctx, id)
-	if err != nil {
-		return err
-	}
-	return receiver.CheckScheduledRoom(ctx, room)
+func (h *Host) ScheduledRoomExists(_ context.Context, id string) error {
+	_, err := messages.RoomIdentityByID(h.home, id)
+	return err
 }
 
 func (h *Host) DeliverScheduled(ctx context.Context, id string, occurrence scheduler.Occurrence) error {

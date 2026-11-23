@@ -5,7 +5,7 @@ import {
   shell,
   navigate,
   run,
-  ask,
+  confirmDestructive,
   say,
   problem,
   refresh,
@@ -22,7 +22,6 @@ const saved = computed(() =>
 const name = ref("");
 const baseUrl = ref("");
 const key = ref("");
-// Watch only persisted fields; unrelated state notifications must not wipe drafts.
 watch(
   [() => shell.provider, () => saved.value?.baseUrl, () => saved.value?.name],
   () => {
@@ -32,14 +31,14 @@ watch(
   },
   { immediate: true },
 );
-const incomplete = computed(
+const highlightSave = computed(
   () =>
-    !name.value.trim() ||
-    !baseUrl.value.trim() ||
-    (!key.value.trim() && !saved.value),
+    !saved.value ||
+    name.value !== saved.value.name ||
+    baseUrl.value !== saved.value.baseUrl ||
+    key.value !== "",
 );
-// Saving a new endpoint or key first asks the vendor for its model list; a
-// provider that gives none is not saved, and why is shown under the form.
+const incomplete = computed(() => !name.value.trim() || !baseUrl.value.trim());
 let active = true;
 onBeforeUnmount(() => {
   active = false;
@@ -78,7 +77,7 @@ async function save() {
 function remove() {
   const id = shell.provider;
   const label = saved.value?.name ?? "";
-  ask(
+  confirmDestructive(
     "移除供应商",
     "删除保存的接口地址和 API Key。指向 aicat 的 Agent 将无法再调用这个供应商。",
     async () => {
@@ -90,8 +89,6 @@ function remove() {
     },
   );
 }
-// The model list is asked for when a provider is saved with a new endpoint or
-// key; a sync can also be asked for again here.
 const syncing = ref(false);
 async function sync() {
   if (modelBusy.value) return;
@@ -121,8 +118,6 @@ const modelStatus = computed(() => {
     time: new Date(p.models.syncedAt).toLocaleString(locale.value),
   });
 });
-// Whether the saved endpoint and key work, as far as asking the vendor for
-// its model list can tell.
 const status = computed(() => {
   if (saving.value)
     return { kind: "plain", text: t("正在验证接口地址和密钥…") };
@@ -152,7 +147,6 @@ const status = computed(() => {
   if (!p.models.syncedAt) return undefined;
   return { kind: "ok", text: t("模型列表可用") };
 });
-// Ticked models are the ones agents are offered; a filter narrows a long list.
 const modelQuery = ref("");
 watch(
   () => shell.provider,
@@ -176,7 +170,6 @@ const shownEnabled = computed(
 async function setModels(next: string[]) {
   if (modelBusy.value) return false;
   const id = shell.provider;
-  // the vendor's order, whatever order they were ticked in
   const order = saved.value?.models.models.map((m) => m.id) ?? [];
   return run(() =>
     host.setProviderModels(
@@ -198,7 +191,6 @@ async function toggleModel(model: string, event: Event) {
       input.focus({ preventScroll: true });
   }
 }
-// All and None act on the models the filter shows.
 function tickShown(on: boolean) {
   const shown = shownModels.value.map((m) => m.id);
   const enabled = saved.value?.enabled ?? [];
@@ -259,7 +251,6 @@ function tickShown(on: boolean) {
                   : 'API Key'
               "
               autocomplete="off"
-              :required="!saved"
             />
           </div>
           <p class="provider-key-note">{{ t("密钥仅保存在本机。") }}</p>
@@ -268,7 +259,7 @@ function tickShown(on: boolean) {
               id="provider-save"
               type="submit"
               class="btn"
-              :class="{ primary: !saved }"
+              :class="{ primary: highlightSave }"
               :disabled="incomplete || modelBusy"
             >
               {{ t(saving ? "正在保存…" : saved ? "保存" : "添加") }}

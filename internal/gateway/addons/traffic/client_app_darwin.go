@@ -88,7 +88,7 @@ func matchSocketOwners(output string, wanted map[socketPair]bool) map[socketPair
 				continue
 			}
 			if previous, found := owners[pair]; found && previous.pid != owner.pid {
-				owners[pair] = socketOwner{} // Ambiguous even if the same owner appears again.
+				owners[pair] = socketOwner{}
 			} else {
 				owners[pair] = owner
 			}

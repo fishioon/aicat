@@ -1,8 +1,3 @@
-// Command gen draws aicat's tray icons from the private cloud's logo. The
-// application icon is maintained as an Icon Composer source in build/darwin
-// and compiled by actool.
-//
-//	go run ./build/icon/*.go tray-motion assets/logo.svg assets
 package main
 
 import (
@@ -18,8 +13,6 @@ import (
 	"strings"
 )
 
-// mark is one <path> of the logo: its subpaths as closed rings of points, the
-// curves cut into short segments, and the colour it is filled with.
 type mark struct {
 	rings [][][2]float64
 	fill  color.NRGBA
@@ -87,7 +80,6 @@ func tray(svgPath string) (image.Image, error) {
 	return glyph.SubImage(ink.Inset(-2).Intersect(glyph.Bounds())), nil
 }
 
-// read is the logo's marks, in the order the SVG draws them.
 func read(svgPath string) ([]mark, error) {
 	svg, err := os.ReadFile(svgPath)
 	if err != nil {
@@ -122,8 +114,6 @@ func read(svgPath string) ([]mark, error) {
 	return marks, nil
 }
 
-// attribute is one name="value" of a <path> element, or "" when it has none,
-// which the callers read as the SVG's own default.
 func attribute(element, name string) string {
 	at := strings.Index(element, name+`="`)
 	if at < 0 {
@@ -137,10 +127,6 @@ func attribute(element, name string) string {
 	return value[:end]
 }
 
-// rings reads one path's d into rings of points: absolute M, L, H, V, C and Z
-// only, with every curve cut into short segments. Anything else is an error,
-// so a logo using a command this doesn't know fails the build rather than
-// quietly drawing part of itself.
 func rings(d string) ([][][2]float64, error) {
 	if strings.TrimSpace(d) == "" {
 		return nil, errors.New("a <path> has no d")
@@ -230,8 +216,6 @@ func rings(d string) ([][][2]float64, error) {
 	return rings, nil
 }
 
-// cubic is the point at t of a cubic from p0 through the two control points
-// and the end, which is what c holds.
 func cubic(p0 [2]float64, c [6]float64, t float64) [2]float64 {
 	m := 1 - t
 	return [2]float64{
@@ -262,7 +246,6 @@ func fill(value string) (color.NRGBA, error) {
 	}, nil
 }
 
-// box is the marks' own box: what the shapes draw in, in their coordinates.
 func box(marks []mark) [4]float64 {
 	b := [4]float64{math.Inf(1), math.Inf(1), math.Inf(-1), math.Inf(-1)}
 	for _, m := range marks {
@@ -276,9 +259,6 @@ func box(marks []mark) [4]float64 {
 	return b
 }
 
-// fit is where the marks' box lands on an icon: k, the icon's pixels per logo
-// unit, and (ox, oy), the box's own corner as the box is drawn extent long —
-// its longer side — and centred in a square of side size.
 func fit(b [4]float64, size, extent float64) (k, ox, oy float64) {
 	k = extent / math.Max(b[2]-b[0], b[3]-b[1])
 	ox = (size-(b[2]-b[0])*k)/2 - b[0]*k
@@ -286,17 +266,12 @@ func fit(b [4]float64, size, extent float64) (k, ox, oy float64) {
 	return k, ox, oy
 }
 
-// coverage is how much of each pixel of a size×size square is inside the
-// marks: each mark's subpaths filled even-odd, the marks together filling
-// their union, every pixel sampled samples×samples times. k and (ox, oy) are
-// the fit the shapes are drawn with.
 func coverage(marks []mark, size, samples int, k, ox, oy float64) []float64 {
 	cover := make([]float64, size*size)
 	union, one := make([]float64, size), make([]float64, size)
 	per := 1 / float64(samples*samples)
 	var crossings []float64
 	for y := range size * samples {
-		// The shapes' own line this sample row reads them along.
 		v := (float64(y)/float64(samples) + 0.5 - oy) / k
 		icon := (y / samples) * size
 		for i := range union {
@@ -318,8 +293,6 @@ func coverage(marks []mark, size, samples int, k, ox, oy float64) []float64 {
 			}
 			sort.Float64s(crossings)
 			for i := 0; i+1 < len(crossings); i += 2 {
-				// The supersampled samples whose centre falls between the
-				// two crossings, x+0.5 of the grid.
 				lo := int(math.Max(0, math.Ceil(crossings[i]*float64(samples)-0.5)))
 				hi := int(math.Min(float64(size*samples),
 					math.Ceil(crossings[i+1]*float64(samples)-0.5)))

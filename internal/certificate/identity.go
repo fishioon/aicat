@@ -86,7 +86,6 @@ func LoadOrCreate(directory string) (cert.CA, error) {
 	if !root.IsCA || root.CheckSignatureFrom(root) != nil {
 		return nil, fmt.Errorf("CA 身份无效")
 	}
-	// Restore/export only the public certificate of the root actually loaded.
 	tmp, err := os.CreateTemp(directory, ".public-ca-*")
 	if err != nil {
 		return nil, err

@@ -1,9 +1,3 @@
-// Failure modes: capture labels change instead of checkbox state; proxy and
-// capture states are coupled; icons do not follow explicit refresh; inspecting
-// externally changed settings overwrites them. No native menu is opened.
-// Tail motion must preserve the chosen 30% endpoint, fixed body/canvas and
-// length/width; clicks must return to the current proxy state, handle repeated
-// clicks, and stop stale frames if proxy state changes or the app exits.
 const assert = require("node:assert/strict");
 const fs = require("node:fs");
 const path = require("node:path");
@@ -190,8 +184,6 @@ async function verify({
     true,
     "no continuous refresh before user action",
   );
-  // The same click path refreshes actual proxy state. Start the animation
-  // before changing the fixture so explicit refresh interrupts a live trip.
   fixture({ services: owned.services });
   await menu("click");
   if (!(await menu()).reduceMotion)
@@ -219,7 +211,6 @@ async function verify({
   checks.push(
     "manual settings changes are read only on explicit refresh; inactive icon and no attribution or automatic takeover",
   );
-  // Put the fixture back in the owned state so normal shutdown can restore it.
   fixture({ services: owned.services });
   await menu("refresh");
   await page.locator("#system-proxy-toggle").click();

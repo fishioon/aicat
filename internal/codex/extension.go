@@ -31,7 +31,6 @@ func build(env extension.Env) (extension.Parts, error) {
 	}
 	door := newDoor(h)
 	return extension.Parts{
-		// it answers the requests it serves before capture sees them
 		Addon:      door,
 		Intercepts: door.intercepts,
 		Routes:     map[string]http.Handler{Path + "/": h},

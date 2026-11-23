@@ -47,8 +47,6 @@ type Report struct {
 // included, by day.
 var Periods = []string{"today", "7d", "30d"}
 
-// minDecodeMs leaves out replies that arrived nearly at once: their speed
-// says nothing about the model.
 const minDecodeMs = 100
 
 func (g *Group) add(r Record) {

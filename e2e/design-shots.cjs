@@ -1,5 +1,3 @@
-// Render docs/design/aicat-redesign.html scenes in light and dark for review.
-// Scenes use the design's hash entry (page, sel, set, connect, ...).
 // Usage: node e2e/design-shots.cjs [output-dir] [scene...]
 const fs = require("node:fs"),
   path = require("node:path");

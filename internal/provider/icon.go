@@ -12,8 +12,6 @@ import (
 	"golang.org/x/net/html"
 )
 
-// fetchIcon reads a public site icon during model synchronization only.
-// It sends no provider key and returns a self-contained image for persistence.
 func fetchIcon(ctx context.Context, base string) string {
 	base = strings.TrimSpace(base)
 	if base != "" && !strings.Contains(base, "://") {
@@ -36,7 +34,6 @@ func fetchIcon(ctx context.Context, base string) string {
 	}}
 	data := siteIcon(ctx, client, u)
 	if data == "" && strings.HasPrefix(u.Hostname(), "api.") && ctx.Err() == nil {
-		// API hosts often have no website; try the same domain without api.
 		website := *u
 		website.Host = strings.TrimPrefix(website.Host, "api.")
 		data = siteIcon(ctx, client, &website)

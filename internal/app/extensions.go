@@ -5,16 +5,11 @@ import (
 	"github.com/fishioon/aicat/internal/extension"
 )
 
-// builtins are the built-in extensions, one line each. aicat knows nothing
-// else about them.
 var builtins = []extension.Extension{
 	trafficExtension,
 	codex.Extension,
 }
 
-// traffic is the oldest built-in and not yet built as the others are: its
-// capture lives in the gateway's traffic addon; turning it off only stops
-// capture, while the gateway and existing observations stay available (see setTraffic).
 var trafficExtension = extension.Extension{
 	ID:         "traffic",
 	Name:       "流量",

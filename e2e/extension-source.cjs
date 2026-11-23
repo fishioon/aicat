@@ -30,7 +30,7 @@ function archive(
     id = "fixture.source",
     name = "@fixture/source-channel",
     version = "1.0.0",
-    api = 1,
+    api = 3,
     prefix = "package",
     entry = "index.mjs",
     marker = key,

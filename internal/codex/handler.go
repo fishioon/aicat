@@ -99,7 +99,6 @@ func (h *Handler) Takes(r *http.Request) bool {
 		return true
 	case r.Method == http.MethodPost && (rest == "/responses" || rest == "/responses/compact"):
 		_, body, err := readBody(r)
-		// an unreadable body goes on to ChatGPT, which answers as it did
 		return err == nil && strings.Contains(modelOf(body), "/")
 	}
 	return false
@@ -135,9 +134,6 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	h.passthrough(w, r)
 }
 
-// vendor serves a turn for a provider's model. The provider/model namespace
-// owns the route: a model that isn't offered fails here and never falls
-// through to ChatGPT.
 func (h *Handler) vendor(w http.ResponseWriter, r *http.Request, rest string, body []byte, model string) {
 	id, name, _ := strings.Cut(model, "/")
 	if rest == "/responses/compact" || compacting(body) {
@@ -162,9 +158,6 @@ func (h *Handler) vendor(w http.ResponseWriter, r *http.Request, rest string, bo
 	if !chosen.OpenAI {
 		body = forVendor(body)
 	}
-	// Fresh headers: never ChatGPT's bearer, cookies, account, attestation
-	// or backend-only metadata. The model endpoint finds the provider by the
-	// model's prefix, as it does for any agent, and adds the provider's key.
 	out, err := http.NewRequestWithContext(r.Context(), http.MethodPost, "http://aicat/v1/responses", bytes.NewReader(body))
 	if err != nil {
 		writeError(w, http.StatusBadGateway, "无法构造供应商请求")
@@ -179,8 +172,6 @@ func (h *Handler) vendor(w http.ResponseWriter, r *http.Request, rest string, bo
 	h.forward.ServeHTTP(w, out)
 }
 
-// models is the backend's model list for Codex's sign-in, with the providers'
-// models after it.
 func (h *Handler) models(w http.ResponseWriter, r *http.Request) {
 	target := *h.backend
 	target.Path, target.RawQuery = r.URL.Path, r.URL.RawQuery
@@ -203,7 +194,6 @@ func (h *Handler) models(w http.ResponseWriter, r *http.Request) {
 	}
 	defer res.Body.Close()
 	if res.StatusCode != http.StatusOK {
-		// a sign-in to renew, and the like, is Codex's to see
 		h.relay(w, res, rec)
 		return
 	}
@@ -252,9 +242,6 @@ func (h *Handler) models(w http.ResponseWriter, r *http.Request) {
 	h.relay(w, &http.Response{StatusCode: res.StatusCode, Proto: res.Proto, Header: header, Body: io.NopCloser(bytes.NewReader(merged))}, rec)
 }
 
-// passthrough sends a request on to Codex's backend as it came, its sign-in
-// included. Only the local entry needs it: through the gateway, ChatGPT's own
-// turns never reach this handler.
 func (h *Handler) passthrough(w http.ResponseWriter, r *http.Request) {
 	target := *h.backend
 	target.Path, target.RawPath, target.RawQuery = r.URL.Path, r.URL.RawPath, r.URL.RawQuery
@@ -293,7 +280,6 @@ func (h *Handler) retag(header http.Header) {
 	}
 }
 
-// relay writes a response and records it as it is written.
 func (h *Handler) relay(w http.ResponseWriter, res *http.Response, rec *traffic.Mirror) {
 	body := rec.Response(res)
 	defer body.Close()
@@ -306,7 +292,6 @@ func (h *Handler) relay(w http.ResponseWriter, res *http.Response, rec *traffic.
 	_, _ = io.Copy(w, body)
 }
 
-// mirror records an exchange with Codex's backend, its credentials masked.
 func (h *Handler) mirror(r *http.Request) *traffic.Mirror {
 	if h.recorder == nil || h.recording != nil && !h.recording() {
 		return nil

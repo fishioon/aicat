@@ -18,7 +18,6 @@ import (
 	"github.com/fishioon/aicat/ui"
 )
 
-// application is only the desktop adapter. Business services never import MyGo.
 type application struct {
 	service            *Desktop
 	ready              atomic.Bool
@@ -123,7 +122,6 @@ func Run(o Options) error {
 			a.enabled = r.initialTrafficEnabled
 			a.recording = r.initialRecording
 			a.captureStarted = a.enabled && a.recording
-			// model list syncs end on their own time
 			r.providers.OnChange(a.notifyState)
 			r.extensions.OnChange(a.notifyState)
 			stop, err := desktopPreview(a.service)

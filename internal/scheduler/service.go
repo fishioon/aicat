@@ -67,10 +67,8 @@ func Open(home string, check func(context.Context, string) error, deliver func(c
 	}
 	for k, definition := range cfg.Schedules {
 		if !config.ValidRoomID(definition.RoomID) || !strings.HasPrefix(k, definition.RoomID+"/") || !config.ValidScheduleID(strings.TrimPrefix(k, definition.RoomID+"/")) {
-			return nil, errors.New("无效定时任务绑定")
-		}
-		if _, err := definition.Spec.Next(time.Now()); err != nil {
-			return nil, err
+			slog.Error("invalid schedule binding skipped", "schedule", k)
+			delete(cfg.Schedules, k)
 		}
 	}
 	return &Service{home: home, check: check, deliver: deliver, engine: cron.New(), jobs: map[string]*registration{}, definitions: cfg.Schedules}, nil
@@ -191,6 +189,9 @@ func (s *Service) install(k string) error {
 	definition := s.definitions[k]
 	if s.ctx == nil || !definition.Spec.Enabled {
 		return nil
+	}
+	if _, err := definition.Spec.Next(time.Now()); err != nil {
+		return err
 	}
 	job := &registration{}
 	if definition.Spec.At != "" {

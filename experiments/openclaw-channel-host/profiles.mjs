@@ -7,7 +7,6 @@ export const profiles = {
   feishu: {package: '@larksuite/openclaw-lark', version: '2026.7.16', channel: 'feishu'},
   wecom: {package: '@wecom/wecom-openclaw-plugin', version: '2026.10.30', channel: 'wecom'},
 };
-// Only fixture configuration/credential layout differs. Platform protocol handling stays upstream.
 export function configure(kind, stateDir, endpoint) {
   const accountId = 'synthetic-bot';
   if (kind === 'weixin') {

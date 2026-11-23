@@ -1,19 +1,3 @@
-/* Focused scenario for the built-in Codex extension: provider models join
- * Codex's model list, and a turn for one goes to the provider with the key
- * aicat holds, through both entries (the decrypted chatgpt.com and
- * openai_base_url pointing at aicat).
- * Failure modes: the extension serving while off, or turning on before the
- * certificate is trusted; model lists not synced on save, or keeping
- * embedding/image models; models.dev not filling in what the
- * provider leaves out, or passing a reasoning level Codex rejects; a provider
- * turn carrying ChatGPT's credentials or OpenAI-only fields, buffered, or
- * falling through to ChatGPT; ChatGPT's own turns altered or not passed on;
- * WebSocket not turned down; the key leaking into traffic records; chatgpt.com
- * still decrypted after the extension is turned off.
- * Remote origins (ChatGPT's backend, the provider, models.dev) are local
- * fixtures; the window, services, certificate flow and gateway are real.
- * Usage: node e2e/codex.cjs bin/aicat-e2e build/codex-e2e
- */
 const fs = require("node:fs"),
   path = require("node:path"),
   http = require("node:http"),
@@ -50,7 +34,6 @@ const home = path.join(root, "home"),
 const KEY = "sk-compat-HELD-BY-AICAT-7c21";
 const CHATGPT = "Bearer chatgpt-session-token-must-not-reach-vendor";
 
-// A local root and a leaf for "localhost" stand in for chatgpt.com's chain.
 const openssl = (...a) => execFileSync("openssl", a, { stdio: "ignore" });
 fs.writeFileSync(
   path.join(root, "root.cnf"),
@@ -166,7 +149,6 @@ function collect(resolve) {
     vendorSeen = [];
   let extraModel = false;
 
-  // ChatGPT's backend: its own model list and turns, for Codex's sign-in only.
   const backend = https.createServer(
     {
       key: fs.readFileSync(path.join(root, "leaf.key")),
@@ -198,6 +180,7 @@ function collect(resolve) {
               {
                 slug: "gpt-native",
                 display_name: "Native",
+                base_instructions: "Native model instructions.",
                 priority: 1,
                 default_reasoning_level: "medium",
                 supported_reasoning_levels: [
@@ -236,10 +219,8 @@ function collect(resolve) {
       res.end();
     },
   );
-  // An OpenAI-compatible provider: its list, and Responses for its key only.
   const vendor = http.createServer(async (req, res) => {
     const text = await body(req);
-    // Public icon discovery is separate from the model request ledger.
     if (req.method === "GET" && ["/favicon.ico", "/"].includes(req.url)) {
       assert.equal(req.headers.authorization, undefined);
       assert.equal(req.headers["x-api-key"], undefined);
@@ -290,7 +271,6 @@ function collect(resolve) {
     res.writeHead(404);
     res.end();
   });
-  // models.dev: what the provider's list leaves out.
   const catalogHits = [];
   const modelsDev = http.createServer((req, res) => {
     catalogHits.push(req.url);
@@ -342,7 +322,6 @@ function collect(resolve) {
       ...process.env,
       AICAT_E2E_OS_STATE: stateFile,
       AICAT_E2E_PREVIEW: previewFile,
-      // Preview-only scenario: keep the native window out of the way.
       AICAT_E2E_BACKGROUND: "1",
       AICAT_E2E_ROOT: path.join(root, "root.pem"),
       GODEBUG: "x509usefallbackroots=1",
@@ -359,8 +338,6 @@ function collect(resolve) {
   });
   const errors = [];
   const config = () => fs.readFileSync(path.join(home, "aicat.yaml"), "utf8");
-  // A request Codex sends through the gateway to its backend: CONNECT, then
-  // TLS trusting only `ca`.
   function viaGateway(
     ca,
     url,
@@ -433,7 +410,6 @@ function collect(resolve) {
     const codexOn = (st) =>
       !!st.extensions.find((x) => x.id === "codex")?.enabled;
 
-    // Off by default: the local entry refuses and chatgpt.com is not decrypted.
     assert.equal(codexOn(await state()), false);
     assert.equal(
       (
@@ -459,7 +435,6 @@ function collect(resolve) {
       "off by default: local entry refused, chatgpt.com tunnelled, nothing downloaded",
     );
 
-    // Turning it on asks for the certificate first, then turns it on.
     await page.locator("#nav-extensions").click();
     await page.locator("#extension-codex").click();
     await page.locator('.extension-detail[data-extension="codex"]').waitFor();
@@ -479,7 +454,6 @@ function collect(resolve) {
     await page.locator("#codex-status").waitFor();
     check("enabling prompts for the certificate, then enables and persists");
 
-    // Saving a provider syncs its list; non-chat models are left out.
     await page.locator("#nav-overview").click();
     await page.locator("#connect-provider").click();
     await page.locator("#provider-name").fill("Compat");
@@ -507,14 +481,12 @@ function collect(resolve) {
     await shot("codex-provider-models-light");
     check("provider list synced on save, non-chat models left out");
 
-    // models.dev was fetched when the extension turned on.
     await wait(() =>
       fs.existsSync(path.join(home, "cache", "models-dev.json")),
     );
     assert.deepEqual(catalogHits, ["/api.json"]);
     check("models.dev catalog downloaded");
 
-    // Local entry: the backend's list plus the providers' Responses models.
     const models = await call(
       port,
       "/backend-api/codex/models?client_version=0.150.0",
@@ -547,7 +519,17 @@ function collect(resolve) {
     );
     assert.equal(good.default_reasoning_level, "medium");
     assert.deepEqual(good.input_modalities, ["text", "image"]);
-    assert(good.base_instructions.startsWith("You are Codex"));
+    const providerPrompt = fs.readFileSync(
+      path.join(__dirname, "../internal/codex/prompt.md"),
+      "utf8",
+    );
+    assert.equal(listed[0].base_instructions, "Native model instructions.");
+    for (const model of listed.slice(1)) {
+      assert.equal(model.base_instructions, providerPrompt);
+    }
+    check(
+      "native model keeps backend instructions and each provider model gets the embedded prompt",
+    );
     assert.equal(listed[2].display_name, "chat-only · Compat");
     assert.equal(vision.display_name, "Vision X · Compat");
     assert.equal(vision.context_window, 64000);
@@ -560,7 +542,6 @@ function collect(resolve) {
     assert.equal(asked.headers["if-none-match"], undefined);
     check("model list merged with provider models filled in from models.dev");
 
-    // An unticked model is not offered to Codex.
     const slugs = async () =>
       JSON.parse(
         (
@@ -584,8 +565,6 @@ function collect(resolve) {
     await wait(async () => (await slugs()).includes("compat/vision-x"));
     check("an unticked provider model is left out of Codex's list and refused");
 
-    // A provider turn: the provider's key, none of ChatGPT's credentials,
-    // OpenAI-only fields gone, streamed as it arrives.
     const before = backendSeen.length;
     const vendorTurn = await call(port, "/backend-api/codex/responses", {
       method: "POST",
@@ -626,8 +605,6 @@ function collect(resolve) {
       "provider turn: provider key only, OpenAI-only fields dropped, streamed",
     );
 
-    // ChatGPT's own turn goes on as it came, and its X-Models-Etag carries
-    // aicat's tag like the list does.
     const nativeBody = turn("gpt-native", { reasoning: { effort: "medium" } });
     const native = await call(port, "/backend-api/codex/responses", {
       method: "POST",
@@ -664,7 +641,6 @@ function collect(resolve) {
       "native catalog does not add none; direct entry preserves explicit none and relays the upstream rejection without selecting another effort",
     );
 
-    // The provider namespace never falls through to ChatGPT.
     const vendorBefore = vendorSeen.length;
     const backendBeforeRefusals = backendSeen.length;
     for (const model of ["compat/nope", "foo/bar"]) {
@@ -723,7 +699,6 @@ function collect(resolve) {
     assert.equal(ws.status, 426);
     check("local entry: WebSocket answered 426");
 
-    // Through the gateway: chatgpt.com is decrypted with aicat's CA.
     const aicatCA = fs.readFileSync(
       path.join(home, "ca", "mitmproxy-ca-cert.pem"),
     );
@@ -809,8 +784,6 @@ function collect(resolve) {
       "decrypted proxy also preserves native none and relays the rejection unchanged",
     );
 
-    // Traffic: provider turns by the provider's URL, the key masked; the
-    // decrypted ChatGPT turn captured by the ordinary pipeline.
     const items = JSON.parse(
       (await call(port, "/api/traffic?limit=200")).text,
     ).items;
@@ -839,7 +812,6 @@ function collect(resolve) {
     assert(!JSON.stringify(modelsRecord).includes(CHATGPT.slice(7)));
     check("traffic records without the provider key");
 
-    // A manual sync picks up the provider's new model.
     extraModel = true;
     await page.locator("#provider-sync").click();
     await wait(
@@ -849,7 +821,6 @@ function collect(resolve) {
       .locator("#provider-models li", { hasText: "late-model" })
       .waitFor();
     check("manual sync updates the list");
-    // The extension reports what Codex is offered.
     await page.locator("#nav-extensions").click();
     await page.locator("#extension-codex").click();
     await page.locator("#codex-status").waitFor();
@@ -859,7 +830,6 @@ function collect(resolve) {
     );
     await shot("codex-on-light");
 
-    // Off again: local entry refused, new tunnels to the backend not decrypted.
     await page.locator("#feature-codex").click();
     await wait(async () => !codexOn(await state()));
     assert.match(config(), /codex:\n\s+enabled: false/);

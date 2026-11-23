@@ -78,7 +78,6 @@ func userTrustEntry(ctx context.Context, der []byte) (trustValue, bool, error) {
 	if !list.dictionary() {
 		return trustValue{}, false, errors.New("无效的当前用户证书信任列表")
 	}
-	// Exact DER identity; no common-name matching.
 	fingerprint := sha1.Sum(der)
 	entry, ok := list.lookup(strings.ToUpper(hex.EncodeToString(fingerprint[:])))
 	if ok && !entry.dictionary() {

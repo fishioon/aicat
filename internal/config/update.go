@@ -10,7 +10,6 @@ import (
 	"gopkg.in/yaml.v3"
 )
 
-// 配置的读、改、原子替换共享同一把锁，避免不同设置的异步保存互相覆盖。
 var updateMu sync.Mutex
 
 func update(home string, edit func(*yaml.Node) error) error {
@@ -69,8 +68,6 @@ func SetExtensionEnabled(home, id string, enabled bool) error {
 	})
 }
 
-// mapping is a node as a mapping, an empty value turned into one; nil if it
-// holds something else.
 func mapping(n *yaml.Node) *yaml.Node {
 	if n.Kind == yaml.ScalarNode && (n.Tag == "!!null" || n.Value == "") {
 		*n = yaml.Node{Kind: yaml.MappingNode}

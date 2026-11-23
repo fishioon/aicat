@@ -22,7 +22,7 @@ type RoomIdentity struct {
 	CreatedAt    string `json:"createdAt"`
 }
 
-const roomRecordVersion = 1
+const roomRecordVersion = 2
 
 type RoomRecord struct {
 	Version      int               `json:"version"`
@@ -38,6 +38,7 @@ type RoomRecord struct {
 type roomRuntimeState struct {
 	ThreadID         string `json:"threadId,omitempty"`
 	InstructionsHash string `json:"instructionsHash,omitempty"`
+	ContextHash      string `json:"contextHash,omitempty"`
 	Model            string `json:"model,omitempty"`
 }
 
@@ -80,13 +81,8 @@ func readRoomRecord(home, id string) (RoomRecord, error) {
 		return RoomRecord{}, err
 	}
 	var record RoomRecord
-	if json.Unmarshal(raw, &record) != nil || record.ID != id || record.Channel == "" || record.Source == "" || record.Conversation == "" || roomID(record.Channel, record.Source, record.Conversation) != id || record.Version < 0 || record.Version > roomRecordVersion {
+	if json.Unmarshal(raw, &record) != nil || record.Version != roomRecordVersion || record.ID != id || record.Channel == "" || record.Source == "" || record.Conversation == "" || roomID(record.Channel, record.Source, record.Conversation) != id {
 		return RoomRecord{}, errors.New("Room 记录无效")
-	}
-	if record.Version == 0 {
-		if err = readLegacyRoomParts(home, id, &record); err != nil {
-			return RoomRecord{}, err
-		}
 	}
 	return record, nil
 }

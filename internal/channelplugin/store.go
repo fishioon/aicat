@@ -31,7 +31,8 @@ type Descriptor struct {
 
 var Catalog = []Descriptor{
 	{ID: "wecom", Name: "企业微信 BOT", Summary: "官方 OpenClaw 企业微信长连接机器人插件", Package: "@wecom/wecom-openclaw-plugin", Version: catalogVersion("2026.10.30"), Publisher: "WecomTeam", Registry: registry()},
-	{ID: "wecom-local", Name: "企业微信客户端", Summary: "读取客户端会话消息到 Room，经授权可通过客户端发送文本", Format: "aicat", Package: "@aicat/wecom-local", Version: "0.1.0", Publisher: "aicat", Registry: registry()},
+	{ID: "wecom-local", Name: "企业微信客户端", Summary: "读取客户端会话消息到 Room，经授权可通过客户端发送文本", Format: "aicat", Package: "@aicat/wecom-local", Version: "0.1.2", Publisher: "aicat", Registry: registry()},
+	{ID: "wechat-linux", Name: "Linux 微信", Summary: "经 Webox 读取备注以 webox. 开头的微信会话到 Room，经授权回复文本", Format: "aicat", Package: "@aicat/wechat-linux", Version: "0.1.1", Publisher: "aicat", Registry: registry()},
 }
 
 type Installation struct {

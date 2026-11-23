@@ -173,8 +173,6 @@ func (a *Authority) Create() error {
 	if err != nil {
 		return err
 	}
-	// Publish only after persistence succeeds. A crash before this point stays
-	// blocked at the next boot and offers deletion retry instead of signing.
 	if err = os.Remove(a.tombstone()); err != nil && !errors.Is(err, os.ErrNotExist) {
 		return err
 	}

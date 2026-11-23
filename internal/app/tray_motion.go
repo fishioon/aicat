@@ -10,8 +10,6 @@ import (
 	"github.com/egoist/mygo"
 )
 
-// trayIconMotion owns only presentation. A click never changes proxy intent;
-// the newest real proxy state always wins over an in-flight round trip.
 type trayIconMotion struct {
 	tray       *mygo.Tray
 	frames     [][]byte

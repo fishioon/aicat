@@ -1,25 +1,3 @@
-/* Focused scenario for 接入供应商: aicat holds a vendor key and forwards local
- * agents' requests with it.
- * Failure modes: key written to aicat.yaml or a world-readable file; key
- * echoed to the page or leaked into traffic records; the agent's own
- * credential reaching the vendor; plain-http endpoints accepted; routes
- * answering before a provider is saved or after it is removed; streamed
- * responses buffered or not recorded; browser origins accepted; a providers.json
- * from before providers were named lost on upgrade; model discovery guessing another path
- * or silently changing the configured API base; a refused key shown as a working provider;
- * a model's provider prefix reaching the vendor or picking the wrong provider;
- * a protocol being rejected locally instead of returning the upstream error;
- * preset/ID/protocol fields or onboarding steps reappearing; misaligned fields;
- * public icon discovery sending a credential or blocking saving; an
- * unknown model forwarded anywhere; the old per-provider paths still served;
- * a provider saved whose key is refused or that lists no models; an
- * unticked model still offered in the list or matched by its bare name, or
- * refused when named with its prefix; a call's tokens, first-token time or
- * agent missing from usage, a streamed Chat call left without its usage, or
- * the usage file readable by others or holding a key; a saved provider with
- * no calls missing from the overview, leaving its model picker unreachable.
- * Usage: node e2e/provider.cjs bin/aicat-e2e build/provider-e2e [--appearance|--model-path|--overview-provider]
- */
 const fs = require("node:fs"),
   path = require("node:path"),
   http = require("node:http"),
@@ -90,8 +68,6 @@ function call(port, url, { method = "GET", body = "", headers = {} } = {}) {
   const check = (name) => report.checks.push(name);
   const seen = [];
   let modelListStatus = 200;
-  // Saving a provider also asks for its model list; these are the forwarded
-  // agent requests.
   const messages = () => seen.filter((s) => s.url.startsWith("/v1/messages"));
   const upstream = http.createServer((req, res) => {
     const chunks = [];
@@ -123,7 +99,6 @@ function call(port, url, { method = "GET", body = "", headers = {} } = {}) {
         res.end('{"error":{"message":"bad key"}}');
         return;
       }
-      // The model list lives under /v1 only.
       if (req.method === "GET") {
         const found = req.url === "/v1/models";
         res.writeHead(found ? modelListStatus : 404, {
@@ -214,8 +189,6 @@ function call(port, url, { method = "GET", body = "", headers = {} } = {}) {
     path.join(home, "aicat.yaml"),
     `traffic:\n  recording: true\nextensions:\n  traffic:\n    enabled: true\ngateway:\n  addr: 127.0.0.1:${port}\nui:\n  language: zh-Hans\n  theme: light\n`,
   );
-  // A file from before providers were named: one entry per vendor kind, and
-  // an explicitly configured API base.
   fs.writeFileSync(
     path.join(home, "providers.json"),
     JSON.stringify({
@@ -245,7 +218,6 @@ function call(port, url, { method = "GET", body = "", headers = {} } = {}) {
       ...process.env,
       AICAT_E2E_OS_STATE: stateFile,
       AICAT_E2E_PREVIEW: previewFile,
-      // Preview-only scenario: keep the native window out of the way.
       AICAT_E2E_BACKGROUND: "1",
     },
     stdio: ["ignore", log, log],
@@ -258,7 +230,6 @@ function call(port, url, { method = "GET", body = "", headers = {} } = {}) {
   });
   const errors = [];
   const secrets = path.join(home, "providers.json");
-  // Every provider is reached at the one endpoint; the model names it.
   const message = (model = "anthropic/claude-test") =>
     call(port, "/v1/messages?beta=true", {
       method: "POST",
@@ -409,12 +380,10 @@ function call(port, url, { method = "GET", body = "", headers = {} } = {}) {
       return;
     }
 
-    // Nothing is routed before a provider is saved.
     assert.equal((await message()).status, 400);
     assert.equal(messages().length, 0);
     check("unsaved provider is not routed");
 
-    // Startup and viewing a saved provider do not fetch models or icons.
     await page
       .locator('#connected-providers [data-provider-id="openai"]')
       .waitFor();
@@ -430,8 +399,6 @@ function call(port, url, { method = "GET", body = "", headers = {} } = {}) {
       "startup and opening a provider are read-only; explicit sync loads models and icon",
     );
 
-    // The old file is read as a named provider; its configured API base
-    // stays unchanged after syncing.
     await wait(
       async () => (await state()).providers[0]?.models.models.length === 2,
     );
@@ -444,8 +411,6 @@ function call(port, url, { method = "GET", body = "", headers = {} } = {}) {
       JSON.parse(fs.readFileSync(secrets)).providers[0].id,
       "openai",
     );
-    // A connected provider is manageable before its first model call,
-    // including after the page is reloaded.
     await page.reload();
     await page
       .locator('#connected-providers [data-provider-id="openai"]')
@@ -480,12 +445,9 @@ function call(port, url, { method = "GET", body = "", headers = {} } = {}) {
     });
     assert.equal(chat.status, 200);
     assert.equal(seen.at(-1).url, "/v1/chat/completions");
-    // The provider is named by the prefix and never sees it.
     assert.equal(seen.at(-1).body, '{"model":"gpt-x","n":1}');
     assert.equal(seen.at(-1).headers.authorization, "Bearer " + LEGACY_KEY);
     assert.equal(seen.at(-1).headers["x-api-key"], undefined);
-    // Old protocol settings do not reject requests. A prefixed model goes
-    // directly to the upstream, even when absent from its listed models.
     const mismatch = await message("openai/claude-test");
     assert.equal(mismatch.status, 401);
     assert.equal(seen.at(-1).url, "/v1/messages?beta=true");
@@ -509,7 +471,6 @@ function call(port, url, { method = "GET", body = "", headers = {} } = {}) {
         url,
       );
     assert.equal(seen.length, reached);
-    // A streamed Chat call is asked to end with its usage.
     await call(port, "/v1/chat/completions", {
       method: "POST",
       body: '{"model":"openai/gpt-x","stream":true}',
@@ -552,7 +513,6 @@ function call(port, url, { method = "GET", body = "", headers = {} } = {}) {
       "direct three-field form with aligned inputs, no presets, ID, protocol or onboarding steps",
     );
 
-    // A key must not travel in the clear to another machine.
     await page.locator("#provider-url").fill("http://example.com");
     await page.locator("#provider-key").fill(KEY);
     await page.locator("#provider-save").click();
@@ -561,8 +521,6 @@ function call(port, url, { method = "GET", body = "", headers = {} } = {}) {
     assert.equal((await state()).providers.length, 1);
     check("plain http endpoint rejected");
 
-    // A provider is one whose model list can be had: a key the vendor
-    // refuses, or an address without a list, is not saved, and says why.
     const anthropic = async () =>
       (await state()).providers.find((p) => p.id === "anthropic");
     const refused = async (url, key, why) => {
@@ -584,7 +542,6 @@ function call(port, url, { method = "GET", body = "", headers = {} } = {}) {
     await page.locator("#provider-save").click();
     await wait(async () => (await anthropic())?.models.models.length === 2);
     await page.locator("#provider-status.ok").waitFor();
-    // The model list fields are covered by e2e/codex.cjs.
     const { id, name, baseUrl, keyHint } = await anthropic();
     assert.deepEqual(
       { id, name, baseUrl, keyHint },
@@ -648,7 +605,6 @@ function call(port, url, { method = "GET", body = "", headers = {} } = {}) {
     assert.equal(await page.locator("#provider-name").inputValue(),"Anthropic");
     check("provider navigation history restores the selected provider in both directions");
 
-    // The key lives only in the 0600 file: not in the config, not in the page.
     assert.equal(fs.statSync(secrets).mode & 0o777, 0o600);
     assert(fs.readFileSync(secrets, "utf8").includes(KEY));
     assert(
@@ -658,8 +614,6 @@ function call(port, url, { method = "GET", body = "", headers = {} } = {}) {
     assert(!(await page.content()).includes(KEY));
     check("key stored in 0600 providers.json only");
 
-    // Forwarding: the saved key replaces whatever the agent sent, and the
-    // stream arrives as it is produced.
     const answer = await message();
     assert.equal(answer.status, 200);
     assert.match(answer.text, /message_start[\s\S]*message_stop/);
@@ -668,7 +622,6 @@ function call(port, url, { method = "GET", body = "", headers = {} } = {}) {
       "streamed response was buffered",
     );
     const sent = messages().at(-1);
-    // The model list sync on save used the saved key the same way.
     const listed = seen.find(
       (s) => s.url === "/v1/models" && s.headers["x-api-key"] === KEY,
     );
@@ -678,11 +631,8 @@ function call(port, url, { method = "GET", body = "", headers = {} } = {}) {
     assert.equal(sent.headers.authorization, undefined);
     assert.equal(sent.headers["anthropic-version"], "2023-06-01");
     assert.equal(sent.body, '{"model":"claude-test","stream":true}');
-    // A model only one provider of this API lists needs no prefix: the
-    // OpenAI provider lists it too, and is not asked.
     assert.equal((await message("claude-test")).status, 200);
     assert.equal(messages().at(-1).headers["x-api-key"], KEY);
-    // The model list is every provider's, by the caller's API, prefixed.
     const ids = async (headers) =>
       JSON.parse((await call(port, "/v1/models", { headers })).text).data.map(
         (m) => m.id,
@@ -703,8 +653,6 @@ function call(port, url, { method = "GET", body = "", headers = {} } = {}) {
       "request forwarded with the saved key, streamed; bare model and merged list",
     );
 
-    // Every listed model starts ticked. An unticked one leaves the list and
-    // its bare name, and still answers to its prefix.
     const ticks = page.locator("#provider-models input[type=checkbox]");
     assert.equal(await ticks.count(), 2);
     assert.match(
@@ -735,7 +683,6 @@ function call(port, url, { method = "GET", body = "", headers = {} } = {}) {
       "openai/legacy-test",
       "openai/legacy-other",
     ]);
-    // All ticks what the filter shows.
     await page.locator("#provider-models-filter").fill("other");
     assert.equal(await ticks.count(), 1);
     await page.locator("#provider-models-all").click();
@@ -749,8 +696,6 @@ function call(port, url, { method = "GET", body = "", headers = {} } = {}) {
     assert.equal((await message("claude-test")).status, 200);
     check("ticked models are offered; unticked ones only by their prefix");
 
-    // The same provider accepts requests on all three paths. No probing,
-    // conversion or retries; an unsupported API's status, headers and body survive.
     const beforeResponses = seen.length;
     const unsupported = await call(port, "/v1/responses?beta=true", {
       method: "POST",
@@ -781,7 +726,6 @@ function call(port, url, { method = "GET", body = "", headers = {} } = {}) {
       "all APIs route without protocol checks; upstream errors relayed unchanged without retry",
     );
 
-    // Browser pages may not use the route.
     assert.equal(
       (
         await call(port, "/v1/messages", {
@@ -793,7 +737,6 @@ function call(port, url, { method = "GET", body = "", headers = {} } = {}) {
     );
     check("browser origin denied");
 
-    // The exchange is in the traffic records, without either credential.
     const items = JSON.parse((await call(port, "/api/traffic")).text).items;
     const item = items.find(
       (row) => row.url.includes("/v1/messages") && row.statusCode === 200,
@@ -823,8 +766,6 @@ function call(port, url, { method = "GET", body = "", headers = {} } = {}) {
     await shot("provider-traffic-light");
     check("recorded in traffic without credentials");
 
-    // Each forwarded call is in the usage, with its tokens, first token and
-    // agent, apart from the traffic records.
     const usage = async () =>
       JSON.parse((await call(port, "/api/usage?period=today")).text);
     const held = await wait(async () => {
@@ -860,9 +801,7 @@ function call(port, url, { method = "GET", body = "", headers = {} } = {}) {
     await shot("provider-usage-light");
     check("calls summed in usage and on the overview");
 
-    // Changing the endpoint keeps the saved key.
     await page.locator("#nav-overview").click();
-    // The overview row opens the provider, by its own button or a 管理 one.
     const row = page.locator(".provider").filter({ hasText: "Anthropic" });
     await row.first().waitFor();
     const manage = row.getByText("管理");
@@ -877,7 +816,6 @@ function call(port, url, { method = "GET", body = "", headers = {} } = {}) {
     assert.equal(messages().at(-1).headers["x-api-key"], KEY);
     check("endpoint edit keeps the key");
 
-    // Removing the provider stops forwarding and erases the key.
     await page.locator("#provider-delete").click();
     await page.locator("#dialog button").filter({ hasText: "确定" }).click();
     await wait(async () => (await state()).providers.length === 1);
@@ -991,8 +929,6 @@ function call(port, url, { method = "GET", body = "", headers = {} } = {}) {
       "models and icon fetched together only on sync; typing, failed saves, page views, reload and rename do not fetch; persisted icon appears in provider list",
     );
 
-    // Legacy named Anthropic connections use an origin base, unlike the
-    // unified API base. Restart in another isolated Home to exercise migration.
     const migratedHome = path.join(root, "legacy-anthropic-home");
     fs.mkdirSync(migratedHome, { recursive: true, mode: 0o700 });
     const spare = net.createServer();

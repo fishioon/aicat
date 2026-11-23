@@ -146,7 +146,6 @@ func applyChanges(changes []change, checkpoint func(string, *writeProgress) erro
 			if err := checkpoint(c.ID, &writeProgress{Current: current.Proxies, Pending: command.after}); err != nil {
 				return err
 			}
-			// Check again after the durable write, before invoking the OS command.
 			if _, err := commandService(c, current.Proxies); err != nil {
 				return err
 			}

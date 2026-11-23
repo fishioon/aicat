@@ -21,7 +21,6 @@ import (
 	"github.com/fishioon/aicat/ui"
 )
 
-// Only test builds expose an authenticated loopback preview of the same assets.
 func desktopPreview(desktop *Desktop) (func(), error) {
 	path := os.Getenv("AICAT_E2E_PREVIEW")
 	if path == "" {
@@ -57,7 +56,6 @@ func desktopPreview(desktop *Desktop) (func(), error) {
 		w.Header().Set("Content-Type", "application/json")
 		_ = previewEncode(w, map[string]int32{"trafficSubscriptions": trafficViews.Load()})
 	})
-	// Reflect the actual bound service, rather than maintain another API registry.
 	mux.HandleFunc("/rpc", func(w http.ResponseWriter, r *http.Request) {
 		if r.Method != http.MethodPost {
 			http.Error(w, "POST required", 405)
@@ -101,7 +99,6 @@ func desktopPreview(desktop *Desktop) (func(), error) {
 		listeners[ch] = struct{}{}
 		mu.Unlock()
 		defer func() { mu.Lock(); delete(listeners, ch); mu.Unlock() }()
-		// Re-read after reconnecting too; a change may have happened while offline.
 		select {
 		case ch <- StateChange{Revision: desktop.app.revision.Load()}:
 		default:

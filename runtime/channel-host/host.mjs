@@ -31,9 +31,12 @@ fs.mkdirSync(process.env.TMPDIR, {recursive: true, mode: 0o700});
 const file = path.join(root, 'unconfirmed.json');
 const pending = fs.existsSync(file) ? JSON.parse(fs.readFileSync(file, 'utf8')) : {};
 const accounts = new Map();
-const config = {tools: {}, channels: {wecom: {enabled: true, accounts: {}}}};
+const config = {tools: {}, agents: {defaults: {mediaMaxMb: 10}}, channels: {wecom: {enabled: true, accounts: {}}}};
 const permittedSend = new AsyncLocalStorage();
+const inboundAccount = new AsyncLocalStorage();
 const rawTimes = new Map();
+const imageExtensions = new Map([['image/gif','gif'], ['image/png','png'], ['image/jpeg','jpg'], ['image/webp','webp']]);
+const stagedImage = /^([a-f0-9]{32})-[a-f0-9-]{36}\.(gif|png|jpg|webp)$/;
 const logger = {info: silent, debug: silent, warn: silent, error: silent, log: silent};
 let closing = false;
 function save() {
@@ -53,11 +56,23 @@ function push(entry) {
   if (!account || account.source !== entry.event.source || account.closing) return;
   emit({id: entry.event.id, method: 'message_push', params: {accountId: account.id, session: account.session, event: entry.event}});
 }
-function ingest(account, room, message, msgtime = null, kind = 'text', roomType = 'unknown') {
+function allowedMediaURL(value, endpoint) {
+  if (typeof value !== 'string' || !value) return false;
+  try {
+    const url = new URL(value);
+    if (url.username || url.password) return false;
+    if (endpoint.protocol === 'ws:') return url.protocol === 'http:' && url.host === endpoint.host;
+    if (url.protocol !== 'https:' || url.port) return false;
+    const host = url.hostname;
+    return ['weixin.qq.com','qpic.cn','wework.cn'].some(domain => host === domain || host.endsWith('.' + domain))
+      || /^ww-aibot-[a-z0-9-]+-\d+\.cos\.[a-z0-9-]+\.myqcloud\.com$/.test(host);
+  } catch {return false;}
+}
+function ingest(account, room, message, msgtime = null, kind = 'text', roomType = 'unknown', image) {
   if (!account || account.closing || !room || !message.msgid) throw Error('INVALID_INBOUND');
   const event = {specversion: '1.0', id: crypto.randomUUID(), source: account.source,
     type: 'org.aicat.message.received.v1', datacontenttype: 'application/json', time: new Date().toISOString(),
-    data: {room_type:roomType,msgid:message.msgid,action:'send',from:message.from,tolist:[account.botId],roomid:room,msgtype:kind,text:{content:message.text ?? ''},...(msgtime ? {msgtime} : {})}};
+    data: {room_type:roomType,msgid:message.msgid,action:'send',from:message.from,tolist:[account.botId],roomid:room,msgtype:kind,text:{content:message.text ?? ''},...(msgtime ? {msgtime} : {}),...(image ? {image} : {})}};
   const entry = {event,accountId:account.id};
   if (Buffer.byteLength(JSON.stringify(pending)) + Buffer.byteLength(JSON.stringify(entry)) > 256 * 1024 * 1024) {
     state(account, 'error', 'UNCONFIRMED_QUEUE_FULL');
@@ -93,18 +108,39 @@ WSClient.prototype.emit = function (name, ...args) {
     if (name === 'event.disconnected_event') {account.blocked=true;state(account, 'blocked', 'ACCOUNT_CONNECTED_ELSEWHERE');}
     if (name === 'message') {
       const body = args[0]?.body;
-      if (!['single','group'].includes(body?.chattype) || body?.msgtype !== 'text' || (body.chattype==='group' && !body.chatid)) {
+      const image = body?.msgtype === 'image' && allowedMediaURL(body.image?.url, account.endpoint);
+      if (!['single','group'].includes(body?.chattype) || (body?.msgtype !== 'text' && !image) || (body.chattype==='group' && !body.chatid)) {
         if (body?.msgid && (body.chatid || body.from?.userid)) ingest(account, body.chatid || body.from.userid,
           {msgid: body.msgid, from: body.from?.userid, text: 'Unsupported message type'}, null, 'unsupported',body.chattype==='group'?'group':body.chattype==='single'?'direct':'unknown');
         return false;
       }
       const rawTime = Number(body.create_time);
       const timestamp = rawTime < 1e12 ? rawTime * 1000 : rawTime;
-      rawTimes.set(JSON.stringify([account.id, body.msgid]), Number.isFinite(timestamp) && timestamp > 0 ? timestamp : null);
+      rawTimes.set(JSON.stringify([account.id, body.msgid]), {
+        time: Number.isFinite(timestamp) && timestamp > 0 ? timestamp : null, image: Boolean(image),
+      });
       if (rawTimes.size > 1000) rawTimes.delete(rawTimes.keys().next().value);
+      if (body.quote?.msgtype === 'image' && !allowedMediaURL(body.quote.image?.url, account.endpoint)) {
+        args[0] = {...args[0], body: {...body, quote: undefined}};
+      }
+      return inboundAccount.run(account, () => originalEmit.call(this, name, ...args));
     }
   }
   return originalEmit.call(this, name, ...args);
+};
+const media = {
+  saveMediaBuffer: async (bytes, contentType) => {
+    const account = inboundAccount.getStore();
+    const extension = imageExtensions.get(contentType);
+    if (!account || account.closing || !extension || !Buffer.isBuffer(bytes) || bytes.length === 0 || bytes.length > 10 * 1024 * 1024)
+      throw Error('INVALID_INBOUND_IMAGE');
+    const md5 = crypto.createHash('md5').update(bytes).digest('hex');
+    const filename = md5 + '-' + crypto.randomUUID() + '.' + extension;
+    const destination = path.join(account.attachmentDirectory, filename);
+    const fd = fs.openSync(destination, 'wx', 0o600);
+    try {fs.writeFileSync(fd, bytes); fs.fsyncSync(fd);} finally {fs.closeSync(fd);}
+    return {path: destination, contentType};
+  },
 };
 const reply = {
   finalizeInboundContext: value => value,
@@ -112,8 +148,15 @@ const reply = {
   resolveHumanDelayConfig: () => ({mode: 'off'}),
   dispatchReplyWithBufferedBlockDispatcher: async ({ctx}) => {
     const key = JSON.stringify([ctx.AccountId, ctx.MessageSid]);
-    ingest(accounts.get(ctx.AccountId), ctx.To.replace(/^wecom:/, ''),
-      {msgid: ctx.MessageSid, from: ctx.SenderId, text: ctx.RawBody ?? ctx.Body}, rawTimes.get(key) ?? null,'text',ctx.ChatType==='group'?'group':'direct');
+    const account = accounts.get(ctx.AccountId);
+    const raw = rawTimes.get(key);
+    const name = typeof ctx.MediaPath === 'string' && path.basename(ctx.MediaPath);
+    const match = name && stagedImage.exec(name);
+    const image = match && account && ctx.MediaPath === path.join(account.attachmentDirectory, name)
+      ? {path: name, filename: 'image.' + match[2], md5sum: match[1]} : undefined;
+    ingest(account, ctx.To.replace(/^wecom:/, ''),
+      {msgid: ctx.MessageSid, from: ctx.SenderId, text: raw?.image ? '' : (ctx.RawBody ?? ctx.Body)},
+      raw?.time ?? null,image ? 'image' : raw?.image ? 'unsupported' : 'text',ctx.ChatType==='group'?'group':'direct',image);
     rawTimes.delete(key);
     return {queuedFinal: false, counts: {tool: 0, block: 0, final: 0}};
   },
@@ -121,7 +164,7 @@ const reply = {
 const runtime = {
   version: '2026.5.12', config: {loadConfig: () => config, current: () => config},
   logging: {getChildLogger: () => logger},
-  channel: {reply, routing: {resolveAgentRoute: ({accountId, peer}) => ({agentId: 'aicat', accountId,
+  channel: {reply, media, routing: {resolveAgentRoute: ({accountId, peer}) => ({agentId: 'aicat', accountId,
     sessionKey: JSON.stringify([accountId, peer.id]), mainSessionKey: JSON.stringify([accountId, peer.id])})},
     session: {resolveStorePath: () => path.join(root, 'sessions'), recordInboundSession: async () => {}},
     commands: {shouldComputeCommandAuthorized: () => false, isControlCommandMessage: () => false,
@@ -153,7 +196,9 @@ async function handle(method, params) {
     const endpoint = new URL(params.endpoint || 'wss://openws.work.weixin.qq.com');
     if (endpoint.href !== 'wss://openws.work.weixin.qq.com/' &&
       !(endpoint.protocol === 'ws:' && endpoint.hostname === '127.0.0.1')) throw Error('INVALID_PLATFORM_ENDPOINT');
-    const account = {id: params.accountId, session: params.session, botId: params.botId, source: params.source,
+    if (typeof params.attachmentDirectory !== 'string' || !path.isAbsolute(params.attachmentDirectory)) throw Error('INVALID_ATTACHMENT_DIRECTORY');
+    fs.mkdirSync(params.attachmentDirectory, {recursive:true, mode:0o700});
+    const account = {id: params.accountId, session: params.session, botId: params.botId, source: params.source, endpoint, attachmentDirectory:params.attachmentDirectory,
       controller: new AbortController(), closing: false};
     config.channels.wecom.accounts[account.id] = {enabled: true, botId: params.botId, secret: params.secret,
       websocketUrl: endpoint.href, dmPolicy: 'open', allowFrom: ['*'], groupPolicy: 'open',
@@ -174,10 +219,24 @@ async function handle(method, params) {
     if (account.phase !== 'connected') throw Error('ACCOUNT_NOT_CONNECTED');
     if (event?.type !== 'org.aicat.message.send.requested.v1' ||
       event.data?.msgtype !== 'text' || typeof event.data.text.content !== 'string' || !event.data.roomid) throw Error('INVALID_SEND');
-    return permittedSend.run({accountId: account.id}, () => channel.outbound.sendText({cfg: config, accountId: account.id,
-      to: event.data.roomid, text: event.data.text.content}));
+    let result;
+    for (const text of segments(event.data.text.content, 4000)) result = await permittedSend.run({accountId: account.id}, () => channel.outbound.sendText({cfg: config, accountId: account.id,
+      to: event.data.roomid, text}));
+    return result;
   }
   throw Error('UNSUPPORTED_METHOD');
+}
+function segments(text, limit) {
+  const parts = [];
+  let part = '', size = 0;
+  for (const character of text) {
+    const length = Buffer.byteLength(character);
+    if (size + length > limit && part) {parts.push(part); part = ''; size = 0;}
+    part += character;
+    size += length;
+  }
+  parts.push(part);
+  return parts;
 }
 const lines = readline.createInterface({input: process.stdin, crlfDelay: Infinity});
 lines.on('line', line => {
@@ -190,6 +249,11 @@ lines.on('line', line => {
       const ack = request.result;
       if (entry && ack?.status === 'accepted' && ack.source === entry.event.source && ack.id === entry.event.id) {
         delete pending[request.id]; save();
+        const account = accounts.get(entry.accountId);
+        const image = entry.event.data.image?.path;
+        if (account && typeof image === 'string' && stagedImage.test(image)) {
+          fs.rmSync(path.join(account.attachmentDirectory, image), {force:true});
+        }
       }
       return;
     }

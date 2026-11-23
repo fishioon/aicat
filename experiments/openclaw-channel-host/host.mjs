@@ -11,7 +11,6 @@ import {restrictNetwork} from './network.mjs';
 import {loadPlugin} from './loader.mjs';
 
 const wire = process.stdout.write.bind(process.stdout);
-// Redirect even direct plugin stdout writes before importing any official plugin.
 process.stdout.write = process.stderr.write.bind(process.stderr);
 for (const name of ['log', 'info', 'warn', 'error', 'debug']) console[name] = (...args) => process.stderr.write(format(...args) + '\n');
 const emit = value => wire(JSON.stringify(value) + '\n');

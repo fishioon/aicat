@@ -38,11 +38,22 @@ func (h *Host) ReceiveMessage(ctx context.Context, id string, event messages.Eve
 	return receiver.Receive(ctx, event)
 }
 
-func (h *Host) SendRoomMessage(ctx context.Context, targetRoomID, text, replyTo string) (messages.Receipt, error) {
+func (h *Host) SendRoomMessage(ctx context.Context, targetRoomID, text string) (messages.Receipt, error) {
+	return h.sendRoom(ctx, targetRoomID, messages.Message{Type: "text", Text: messages.Text{Content: text}})
+}
+
+func (h *Host) SendRoomImage(ctx context.Context, targetRoomID, path string) (messages.Receipt, error) {
+	image, _ := json.Marshal(map[string]string{"path": path})
+	return h.sendRoom(ctx, targetRoomID, messages.Message{Type: "image", Image: image})
+}
+
+func (h *Host) sendRoom(ctx context.Context, targetRoomID string, message messages.Message) (messages.Receipt, error) {
 	room, err := messages.RoomIdentityByID(h.home, targetRoomID)
 	if err != nil {
 		return messages.Receipt{}, err
 	}
+	message.Action = "send"
+	message.RoomID = room.Conversation
 	event := messages.Event{
 		Subject:     targetRoomID,
 		SpecVersion: "1.0",
@@ -50,13 +61,7 @@ func (h *Host) SendRoomMessage(ctx context.Context, targetRoomID, text, replyTo 
 		Source:      "aicat-agent://mcp",
 		Type:        messages.SendRequested,
 		ContentType: "application/json",
-		Data: messages.Message{
-			Action:  "send",
-			RoomID:  room.Conversation,
-			ReplyTo: replyTo,
-			Type:    "text",
-			Text:    messages.Text{Content: text},
-		},
+		Data:        message,
 	}
 	return h.SendMessage(ctx, room.Channel, event)
 }
@@ -72,6 +77,25 @@ func (h *Host) ReadRoom(ctx context.Context, id, room string) (map[string]any, e
 	}
 	return reader.ReadRoom(ctx, room)
 }
+
+func (h *Host) GetRoomImage(ctx context.Context, roomID, mediaID string) (messages.RoomImage, error) {
+	room, err := messages.RoomIdentityByID(h.home, roomID)
+	if err != nil {
+		return messages.RoomImage{}, err
+	}
+	it := h.find(room.Channel)
+	if it == nil {
+		return messages.RoomImage{Status: "unavailable"}, nil
+	}
+	reader, ok := it.parts.Messages.(interface {
+		GetRoomImage(context.Context, messages.RoomIdentity, string) (messages.RoomImage, error)
+	})
+	if !ok {
+		return messages.RoomImage{Status: "unavailable"}, nil
+	}
+	return reader.GetRoomImage(ctx, room, mediaID)
+}
+
 func (h *Host) mountRooms(mux *http.ServeMux) {
 	mux.HandleFunc("GET /api/rooms", func(w http.ResponseWriter, r *http.Request) {
 		data, err := h.ListRooms(r.Context())
@@ -114,7 +138,7 @@ func (h *Host) mountRooms(mux *http.ServeMux) {
 	})
 	mux.HandleFunc("POST /api/messages/receive/{channel}", func(w http.ResponseWriter, r *http.Request) {
 		var event messages.Event
-		if json.NewDecoder(http.MaxBytesReader(w, r.Body, 256<<10)).Decode(&event) != nil {
+		if json.NewDecoder(http.MaxBytesReader(w, r.Body, messages.MaxEventBytes)).Decode(&event) != nil {
 			http.Error(w, "无效入站消息", 400)
 			return
 		}

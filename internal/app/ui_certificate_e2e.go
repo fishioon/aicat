@@ -12,8 +12,6 @@ import (
 	"github.com/fishioon/aicat/internal/osfixture"
 )
 
-// Only native OS panels/launching are replaced. The same menu, controller,
-// public export, filesystem lifecycle and signing implementation are exercised.
 func chooseCertificateExport(*mygo.Window) (string, error) {
 	cancel := false
 	err := osfixture.Update(func(s map[string]json.RawMessage) error { cancel = osfixture.Bool(s, "cancelExport"); return nil })

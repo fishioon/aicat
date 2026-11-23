@@ -18,6 +18,8 @@ Room 名称优先显示用户自定义名称，其次使用渠道同步的平台
 
 节点默认值来自 `aicat.yaml` 的 `roomDefaults`，Room 的覆盖设置和持久 thread 状态保存在 `rooms/<稳定ID>/room.json`。未保存设置不被状态刷新覆盖，切换 Room 或点「添加消息渠道」时提示丢弃修改。保存校验失败保持原配置，后续任务使用新配置。
 
+从 v2 以前的 Room 存储升级时，启动会将旧 Room 目录和旧 YAML Room 设置归档到 Home 的 `room-archive/pre-v2-*/`。下一条入站消息会按当前默认值建立 Room 并开始新的历史。
+
 页面通过 typed Desktop 服务读取，变更通知刷新，无额外轮询或插件业务页面。
 
 ## 验证
@@ -25,3 +27,5 @@ Room 名称优先显示用户自定义名称，其次使用渠道同步的平台
 后台定向验证：`make e2e-build` 后执行 `node e2e/messages.cjs bin/aicat-e2e build/messages-<run>`。真实 NPM 安装与宿主、Room 存储和 headless 浏览器覆盖 Room 列表与搜索、添加消息渠道跳转、设置草稿保留、校验与保存、三组触发条件、高级配置折叠与按需模型查询，以及中英文、浅深色和 1180/860 宽度，输出报告、运行日志与截图。
 
 `node e2e/rooms.cjs bin/aicat-e2e build/rooms-<run>` 额外覆盖完整 Room 调度、触发、配置、权限和账号隔离。平台与模型夹具不代表真实送达或真实模型能力；这些入口均不操作真实桌面或账号。
+
+`node e2e/room-attachments.cjs bin/aicat-e2e build/room-attachments-<run>` 通过真实 Codex app-server 和本地 Responses 夹具验收渠道附件落盘、重推、无效输入、主线程文本输入和子线程读取原图，覆盖纯文本续轮和追问复看。追加 `real-model` 使用当前已登录的 Codex 对合成图读取两处随机数字，并与合成渠道完成 MCP 回复。

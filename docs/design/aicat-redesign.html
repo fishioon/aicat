@@ -65,15 +65,13 @@ code,.code{font-family:var(--code);font-size:var(--t12)}
 .sr{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}
 svg.i{width:16px;height:16px;flex:none;fill:none;stroke:currentColor;stroke-width:1;stroke-linecap:round;stroke-linejoin:round}
 
-/* 预览条：不属于产品界面 */
 .preview{width:100%;max-width:1240px;display:flex;align-items:center;gap:12px;padding:0 4px 12px;color:var(--ink-2);font-size:var(--t12)}
 .preview strong{color:var(--ink);font-weight:600}
 .preview .grow{flex:1}
 
-/* 控件 */
 .btn{display:inline-flex;align-items:center;gap:6px;height:28px;padding:0 12px;border:1px solid var(--line);border-radius:var(--r2);background:var(--surface);white-space:nowrap}
 .btn:hover{border-color:var(--line-strong);background:var(--sunken)}
-.btn.primary{background:var(--mark);border-color:var(--mark-line);color:var(--on-mark);font-weight:600}
+.btn.primary{background:var(--mark);border-color:transparent;color:var(--on-mark);font-weight:500}
 .btn.primary:hover{filter:brightness(.95)}
 .btn.danger{color:var(--bad)}
 .btn:disabled{opacity:.5;cursor:not-allowed}
@@ -104,8 +102,7 @@ svg.i{width:16px;height:16px;flex:none;fill:none;stroke:currentColor;stroke-widt
 .copyline{display:flex;align-items:center;gap:4px;min-width:0;border:1px solid var(--line);border-radius:var(--r2);background:var(--sunken);padding:0 4px 0 12px;min-height:36px}
 .copyline code{flex:1;min-width:0;overflow-wrap:anywhere;padding:8px 0;user-select:all}
 
-/* 窗口 */
-.win{width:100%;max-width:1240px;flex:1;min-height:0;max-height:820px;display:grid;grid-template-columns:44px minmax(0,1fr);grid-template-rows:44px minmax(0,1fr);background:var(--surface);border:1px solid var(--line-strong);border-radius:var(--r3);overflow:hidden;box-shadow:0 24px 48px -24px rgba(21,25,39,.3);position:relative}
+.win{width:100%;max-width:1240px;flex:1;min-height:0;max-height:820px;display:grid;grid-template-columns:52px minmax(0,1fr);grid-template-rows:44px minmax(0,1fr);background:var(--surface);border:1px solid var(--line-strong);border-radius:var(--r3);overflow:hidden;box-shadow:0 24px 48px -24px rgba(21,25,39,.3);position:relative}
 .bar{grid-column:1/-1;display:flex;align-items:center;gap:12px;padding:0 12px 0 16px;background:var(--chrome);border-bottom:1px solid var(--line);min-width:0}
 .lights{display:flex;gap:8px;flex:none} .lights i{width:12px;height:12px;border-radius:50%;background:var(--line-strong);opacity:.55}
 .hist{display:flex;gap:2px;flex:none;margin-left:4px}
@@ -116,8 +113,8 @@ svg.i{width:16px;height:16px;flex:none;fill:none;stroke:currentColor;stroke-widt
 .crumb span:first-child{flex:none}
 .crumb span:last-child{color:var(--ink);font-weight:600}
 .bar .grow{flex:1}
-.rail{display:flex;flex-direction:column;align-items:center;gap:10px;padding:12px 0;background:var(--chrome);border-right:1px solid var(--line);min-height:0}
-.rail button{position:relative;display:grid;place-items:center;width:32px;height:32px;border:0;border-radius:var(--r2);background:none;color:var(--ink-2)}
+.rail{display:flex;flex-direction:column;align-items:center;gap:8px;padding:10px 0 8px;background:var(--chrome);border-right:1px solid var(--line);min-height:0}
+.rail button{position:relative;display:grid;place-items:center;width:36px;height:36px;border:0;border-radius:var(--r2);background:none;color:var(--ink-2)}
 .rail button svg{width:20px;height:20px}
 .rail button:hover{background:var(--sunken);color:var(--ink)}
 .rail button[aria-current="page"]{background:var(--hover);color:var(--ink)}
@@ -147,7 +144,6 @@ svg.i{width:16px;height:16px;flex:none;fill:none;stroke:currentColor;stroke-widt
 .twist[aria-expanded="true"] svg{transform:rotate(90deg)}
 .twist.none{visibility:hidden}
 
-/* 主页 */
 .ov{max-width:1080px;margin:0 auto;padding:32px}
 .ov-head{display:flex;align-items:flex-end;gap:16px;margin-bottom:24px}
 .ov-head h1{font-size:var(--t20);font-weight:600;line-height:1.3}
@@ -224,7 +220,6 @@ svg.i{width:16px;height:16px;flex:none;fill:none;stroke:currentColor;stroke-widt
 .ov-cols .sub{color:var(--ink-3);font-size:var(--t12);margin-bottom:8px}
 .endpoints{display:grid;gap:8px}
 .endpoints label{display:block;color:var(--ink-2);font-size:var(--t12);margin-bottom:4px}
-/* 接入 Agent */
 .back{margin-bottom:16px}
 .steps{display:grid;gap:24px;margin-top:24px;max-width:720px}
 .step{display:grid;grid-template-columns:28px minmax(0,1fr);gap:12px}
@@ -240,7 +235,6 @@ svg.i{width:16px;height:16px;flex:none;fill:none;stroke:currentColor;stroke-widt
 .spin{width:12px;height:12px;border-radius:50%;border:2px solid var(--line-strong);border-top-color:var(--ink);animation:spin .9s linear infinite;flex:none;display:inline-block}
 @keyframes spin{to{transform:rotate(360deg)}}
 
-/* 流量 */
 .tr{display:grid;grid-template-rows:auto minmax(120px,1fr) auto auto;height:100%;min-height:0}
 .tr.open{grid-template-rows:auto minmax(120px,5fr) minmax(0,6fr) auto}
 .tools{display:flex;align-items:center;gap:8px;padding:8px var(--gutter);border-bottom:1px solid var(--line);flex-wrap:wrap}
@@ -308,7 +302,6 @@ pre.body{margin:0;font:var(--t12)/1.6 var(--code);white-space:pre-wrap;overflow-
 .foot{display:flex;gap:16px;align-items:center;padding:0 var(--gutter);height:28px;border-top:1px solid var(--line);color:var(--ink-2);font-size:var(--t12);background:var(--chrome)}
 .foot .grow{flex:1}
 
-/* 扩展：侧栏是可折叠分组的扩展列表，主区是所选扩展的详情（参考 VS Code 的扩展视图） */
 .split.wide{grid-template-columns:272px minmax(0,1fr)}
 .xsec{display:flex;align-items:center;gap:4px;width:100%;height:28px;margin-top:4px;padding:0 8px 0 4px;border:0;border-radius:var(--r1);background:none;font-size:var(--t12);font-weight:600;color:var(--ink-2);text-align:left}
 .xsec:hover{background:var(--sunken)}
@@ -345,7 +338,7 @@ pre.body{margin:0;font:var(--t12)/1.6 var(--code);white-space:pre-wrap;overflow-
 .xd-acts{display:flex;align-items:center;gap:6px;flex-wrap:wrap;margin-top:8px}
 .xbtn{height:24px;padding:0 10px;border:0;border-radius:var(--r1);background:var(--hover);font-size:var(--t12);white-space:nowrap}
 .xbtn:hover{background:var(--line)}
-.xbtn.primary{background:var(--mark);color:var(--on-mark);font-weight:600}
+.xbtn.primary{background:var(--mark);color:var(--on-mark);font-weight:500}
 .xbtn.primary:hover{filter:brightness(.95)}
 .xd-acts .icon-btn{width:24px;height:24px;border-radius:var(--r1)}
 .xd-status{display:flex;align-items:center;gap:6px;margin-top:8px;font-size:var(--t12);color:var(--ink-2)}
@@ -366,7 +359,6 @@ pre.body{margin:0;font:var(--t12)/1.6 var(--code);white-space:pre-wrap;overflow-
 .xd-side dt{color:var(--ink-2)} .xd-side dd{margin:0;text-align:right}
 .xd-side .tags{display:flex;gap:4px;flex-wrap:wrap}
 
-/* 设置 */
 .doc{max-width:680px;padding:32px}
 .doc h1{font-size:var(--t20);font-weight:600;line-height:1.3}
 .doc .lede{color:var(--ink-2);margin-top:4px;max-width:60ch}
@@ -382,7 +374,6 @@ pre.body{margin:0;font:var(--t12)/1.6 var(--code);white-space:pre-wrap;overflow-
 .cert dd{margin:0;color:var(--ink);overflow-wrap:anywhere}
 .cert dt{white-space:nowrap}
 
-/* 浮层 */
 .toast{position:absolute;left:50%;bottom:44px;transform:translateX(-50%);display:flex;align-items:center;gap:12px;padding:8px 12px;border-radius:var(--r2);background:var(--float);color:#fff;border:1px solid var(--line-strong);font-size:var(--t12);box-shadow:0 8px 24px -8px rgba(0,0,0,.4);z-index:5;max-width:calc(100% - 32px)}
 .toast:empty{display:none}
 .toast button{border:0;background:none;color:var(--mark);font-weight:600;padding:0}
@@ -396,9 +387,9 @@ pre.body{margin:0;font:var(--t12)/1.6 var(--code);white-space:pre-wrap;overflow-
   body{padding:0}
   .preview{padding:8px 12px}
   .win{border-radius:0;border-width:1px 0 0;max-height:none}
-  .win{grid-template-columns:44px minmax(0,1fr)}
+  .win{grid-template-columns:52px minmax(0,1fr)}
   .rail{padding:8px 0}
-  .rail button{width:32px;height:32px}
+  .rail button{width:36px;height:36px}
   .lights{display:none}
   .hist{margin-left:0}
   .bar{gap:8px;padding:0 8px}
@@ -485,19 +476,17 @@ const NAV_ICON={
   home:'<path d="M3 8.2 8.6 3.4a2.2 2.2 0 0 1 2.8 0L17 8.2v6.2a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8.2Z"/><path d="M8 16.4v-3.7a1 1 0 0 1 1-1h2a1 1 0 0 1 1 1v3.7"/>',
   messages:'<path d="M4.2 3.4h11.6a1.8 1.8 0 0 1 1.8 1.8v7.2a1.8 1.8 0 0 1-1.8 1.8H9.8l-3.9 2.5c-.6.38-1.4-.05-1.4-.77v-1.73H4.2a1.8 1.8 0 0 1-1.8-1.8V5.2a1.8 1.8 0 0 1 1.8-1.8Z"/>',
   traffic:'<circle cx="10" cy="10" r="7"/><path d="M5.8 10h1.6l1.1-2.6 2.7 5.2 1.1-2.6h1.9"/>',
-  extensions:'<rect x="3.5" y="3.5" width="5.5" height="5.5" rx="1.5"/><rect x="11" y="3.5" width="5.5" height="5.5" rx="1.5"/><rect x="3.5" y="11" width="5.5" height="5.5" rx="1.5"/><rect x="11" y="11" width="5.5" height="5.5" rx="1.5"/>',
+  extensions:'<rect x="3.5" y="3.5" width="5.5" height="5.5" rx="1.5"/><rect x="3.5" y="11" width="5.5" height="5.5" rx="1.5"/><rect x="11" y="11" width="5.5" height="5.5" rx="1.5"/><path d="M13.75 3.5v5.5M11 6.25h5.5"/>',
   settings:'<path d="M3.2 6.5h8.1M14.7 6.5h2.1M3.2 13.5h2.1M8.7 13.5h8.1"/><circle cx="12.5" cy="6.5" r="2.1"/><circle cx="6.5" cy="13.5" r="2.1"/>'
 };
 const navIcon=n=>`<svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${NAV_ICON[n]}</svg>`;
 
-/* ---------- 状态与演示数据 ---------- */
 const dark=matchMedia('(prefers-color-scheme: dark)');
 const S={page:'overview',connect:false,connected:true,range:'today',metric:'token',dim:'model',prov:'anthropic',provSaved:new Set(),waiting:false,client:'claude',restart:true,drawn:false,
   themePref:'system',lang:'system',host:'127.0.0.1',port:'9981',
   trafficOn:true,paused:true,captureStarted:false,q:'',quick:'all',filter:null,sel:2231,reqTab:'header',resTab:'header',
   open:new Set(),pinned:['api.anthropic.com'],
   ext:'traffic',xq:'',xtab:'detail',xopen:{installed:true,rec:true},set:'general',sysProxy:false,cert:'trusted',hosts:['api.anthropic.com','api.openai.com','api.github.com','*.githubusercontent.com']};
-// 解密域名的匹配：精确相等，或 *.example.com 匹配任意层级的子域名（不含 example.com 本身）。
 const hostRule=h=>S.hosts.find(p=>p===h||(p.startsWith('*.')&&h.endsWith(p.slice(1))));
 const base=()=>`http://${S.host==='0.0.0.0'?'127.0.0.1':S.host}:${S.port}`;
 
@@ -554,7 +543,6 @@ function resH(r){
 }
 const STATUS_TEXT={200:'OK',304:'Not Modified',401:'Unauthorized'};
 
-/* ---------- 通用 ---------- */
 function applyTheme(){
   const t=S.themePref==='system'?(dark.matches?'dark':'light'):S.themePref;
   document.documentElement.dataset.theme=t;
@@ -576,7 +564,6 @@ const copyline=(text,what)=>`<div class="copyline"><code>${esc(text)}</code><but
 const seg=(act,cur,opts,label)=>`<div class="seg" role="radiogroup" aria-label="${label}">${opts.map(([v,t])=>`<button type="button" role="radio" aria-checked="${v===cur}" data-act="${act}" data-v="${v}">${t}</button>`).join('')}</div>`;
 
 const MODS={overview:['主页','home'],messages:['消息','messages'],traffic:['流量','traffic'],ext:['扩展','extensions'],settings:['设置','settings']};
-// 前进后退只记录位置：模块、子页面和流量侧栏筛选。
 const H={list:[],at:-1};
 const loc=()=>JSON.stringify({page:S.page,connect:S.connect,set:S.set,ext:S.ext,filter:S.filter});
 function track(){
@@ -615,15 +602,12 @@ function draw(){
   if(key){const el=document.querySelector(key);if(el)el.focus();}
 }
 
-/* ---------- 主页：用量总览 ---------- */
-// 演示数据。实际数字来自经过网关的模型请求。
 const rnd=(a,b)=>{const x=Math.sin(a*127.1+b*311.7)*43758.5453;return x-Math.floor(x);};
 const USE=[
   {agent:'Claude Code',prov:'Anthropic',model:'claude-sonnet-4-5',w:.66,tok:21000},
   {agent:'Codex',prov:'OpenAI',model:'gpt-5-codex',w:.22,tok:16000},
   {agent:'Claude Code',prov:'Anthropic',model:'claude-haiku-4-5',w:.12,tok:9000}
 ];
-// 颜色跟随实体，不跟随排名：切换时间范围或拆分维度时，同一个实体保持同一个颜色。
 const SLOT={'claude-sonnet-4-5':1,'gpt-5-codex':2,'claude-haiku-4-5':3,Anthropic:1,OpenAI:2,'Claude Code':1,Codex:2};
 const HOURS=[.9,.7,.1,0,0,0,0,.15,.2,.3,.55,.7,.6,.8,.2,.12,.1,.14,.08];
 const dayAt=i=>new Date(2026,10,11-(29-i));
@@ -769,7 +753,6 @@ function connectPage(){
   </ol></div></div>`;
 }
 
-// Existing demo providers are only used to demonstrate ID uniqueness, not presets.
 const providerDraft={name:'',id:'',url:'',saved:false,query:'',models:['gpt-5','claude-sonnet-4-5'],enabled:new Set(['gpt-5','claude-sonnet-4-5'])};
 const providerIDs=new Set(['anthropic','openai']);
 const providerSlug=value=>value.toLowerCase().replace(/[^a-z0-9]+/g,'-').replace(/^-+|-+$/g,'');
@@ -791,10 +774,15 @@ function generatedProviderID(){
   while(providerIDs.has(id))id=base+'-'+n++;
   return id;
 }
+function highlightProviderSave(key=''){
+  const {name,url,saved}=providerDraft;
+  return !saved||saved.name!==name||saved.url!==url||key!=='';
+}
 function validateProviderDraft(){
   if(!providerDraft.saved)providerDraft.id=generatedProviderID();
   const valid=!!(providerDraft.name.trim()&&providerDraft.url.trim()&&providerDraft.id&&(providerDraft.saved||$('#prov-key').value.trim()));
   $('#prov-save').disabled=!valid;
+  $('#prov-save').classList.toggle('primary',highlightProviderSave($('#prov-key').value));
   return valid;
 }
 function providerPage(){
@@ -810,7 +798,7 @@ function providerPage(){
     <div class="provider-row"><label for="prov-url">接口地址</label><input class="field code" id="prov-url" data-in="prov-url" value="${esc(d.url)}" placeholder="https://api.example.com" autocomplete="off" spellcheck="false" required></div>
     <div class="provider-row"><label for="prov-key">API Key</label><input class="field code" id="prov-key" data-in="prov-key" type="password" placeholder="${d.saved?'已保存，留空保持不变':'填写 API Key'}" autocomplete="off" ${d.saved?'':'required'}></div>
     <p class="key-note">密钥仅保存在本机。</p>
-    <div class="acts"><button type="submit" class="btn primary" id="prov-save" ${d.saved?'':'disabled'}>${d.saved?'重新保存':'添加'}</button><span class="save-status" id="prov-save-status" role="status" aria-live="polite"></span></div>
+    <div class="acts"><button type="submit" class="btn${highlightProviderSave()?' primary':''}" id="prov-save" ${d.saved?'':'disabled'}>${d.saved?'重新保存':'添加'}</button><span class="save-status" id="prov-save-status" role="status" aria-live="polite"></span></div>
   </form>${d.saved?`<section class="provider-models" aria-label="模型列表">
     <header><strong>模型列表</strong><span>2 个模型 · 已同步</span><button class="btn" type="button" data-act="provider-sync">重新同步</button></header>
     <div class="provider-model-tools"><span>已启用 ${d.enabled.size} / 2</span><input class="field" data-in="provider-model-filter" value="${esc(d.query)}" placeholder="筛选模型" aria-label="筛选模型"><button class="btn" type="button" data-act="provider-model-all">全选</button><button class="btn" type="button" data-act="provider-model-none">全不选</button></div>
@@ -818,7 +806,6 @@ function providerPage(){
   </section>`:''}</div></div>`;
 }
 
-/* ---------- 流量 ---------- */
 const fuzzy=(text,q)=>q.toLowerCase().split(/\s+/).filter(Boolean).every(w=>{let i=0;for(const ch of text.toLowerCase()){if(ch===w[i])i++;if(i===w.length)return true;}return false;});
 const hit=(r,f)=>!f||((!f.host||r.host===f.host)&&(!f.app||r.app===f.app)&&(f.path==null||r.path===f.path));
 const visible=()=>R.filter(r=>hit(r,S.filter)&&(S.quick==='all'||(S.quick==='bad'?isBad(r):r.st==='pending'))&&(!S.q||fuzzy(url(r),S.q)));
@@ -858,7 +845,6 @@ function drawSide(){
     ${tree().map(([t,nodes,cnt])=>`<div class="side-title"><span>${t}</span><span class="num">${nodes.length}</span></div><ul>${nodes.map(n=>node(n,0,cnt)).join('')}</ul>`).join('')}
     <div class="side-foot">在域名上点右键可以固定</div>`;
 }
-// 行首的状态点（参考 Proxyman、Rockxy）：绿 = 2xx，红 = 4xx / 5xx / 失败，灰 = 3xx，空心 = 未解密的隧道，转圈 = 进行中。
 function stDot(r){
   if(r.st==='pending')return '<i class="spin sd-run"></i>';
   return `<i class="sd ${r.st==='tunnel'?'ring':isBad(r)?'bad':r.st>=300?'mute':'ok'}"></i>`;
@@ -929,7 +915,7 @@ function drawInsp(){
     box.innerHTML=sum+`<div class="tunnel"><h3>这是一条加密隧道</h3>
       <p>aicat 只转发了 ${esc(r.host)} 的加密数据，没有解密内容。</p>
       ${on?`<div class="note plain">${esc(host)} ${rule===host?'已在解密域名里':'匹配解密域名 '+esc(rule)}。这条隧道建立得更早，保持未解密；新连接会被解密。</div>`
-          :`<p>解密后可以看到这个域名的请求和响应。只对之后新建的连接生效。</p><button type="button" class="btn primary" data-act="decrypt" data-v="${esc(host)}">解密此域名</button>`}
+          :`<p>解密后可以看到这个域名的请求和响应。只对之后新建的连接生效。</p><button type="button" class="btn" data-act="decrypt" data-v="${esc(host)}">解密此域名</button>`}
       ${kv(reqH(r))}</div>`;
     return;
   }
@@ -951,7 +937,6 @@ function togglePin(h){
   drawSide();
 }
 
-/* ---------- 扩展 ---------- */
 const EXTS=[{id:'traffic',name:'流量',icon:'traffic',by:'aicat',group:'installed',builtin:true,desc:'检查经过网关的 HTTP 和 HTTPS 请求与响应'}];
 const XSEC=[['installed','已安装','还没有安装扩展。'],['rec','推荐','社区扩展的发现和安装尚未提供。']];
 function drawExtSide(){
@@ -975,7 +960,7 @@ function extPage(){
       <p class="xd-meta"><span>${x.by}</span><span>随 aicat 发布</span></p>
       <p class="lede">${x.desc}。</p>
       <div class="xd-acts">
-        <button type="button" class="xbtn${on?'':' primary'}" data-act="traffic-toggle">${on?'停用':'启用'}</button>
+        <button type="button" class="xbtn" data-act="traffic-toggle">${on?'停用':'启用'}</button>
         <button type="button" class="icon-btn" data-act="ext-menu" aria-haspopup="menu" aria-label="更多操作" title="更多操作">${icon('gear')}</button></div>
       ${on?'':`<p class="xd-status">${icon('info')}这个扩展已停用，不采集新请求，导航栏里不显示“流量”。</p>`}
     </header>
@@ -1000,7 +985,6 @@ function extPage(){
   </div></section></div>`;
 }
 
-/* ---------- 设置 ---------- */
 function settingsPage(){
   const g=S.set==='general',trusted=S.cert==='trusted';
   return `<div class="split"><aside class="side" aria-label="设置分类">
@@ -1019,7 +1003,7 @@ function settingsPage(){
         <div class="ctl"><select class="field" id="host" aria-label="监听 IP">${['127.0.0.1','0.0.0.0','192.168.1.23'].map(h=>`<option ${h===S.host?'selected':''}>${h}</option>`).join('')}</select>
         <input class="field num" id="port" aria-label="端口" inputmode="numeric" value="${esc(S.port)}" style="width:72px"><button type="button" class="btn" data-act="apply-listen">应用</button></div></div>
       <div class="row"><div><h2>根证书</h2><p>解密 HTTPS 需要系统信任 aicat 的根证书。私钥只保存在这台 Mac 上。</p></div>
-        <div class="ctl">${trusted?'<span class="state ok">已信任</span>':S.cert==='auth'?'<span class="waiting" role="status"><i class="spin"></i>等待 macOS 授权…</span>':'<button type="button" class="btn primary" data-act="cert-install">安装证书</button>'}</div>
+        <div class="ctl">${trusted?'<span class="state ok">已信任</span>':S.cert==='auth'?'<span class="waiting" role="status"><i class="spin"></i>等待 macOS 授权…</span>':'<button type="button" class="btn" data-act="cert-install">安装证书</button>'}</div>
         ${trusted?`<div class="wide"><dl class="cert"><dt>名称</dt><dd>aicat</dd><dt>有效期</dt><dd class="num">2026-11-09 至 2036-11-06</dd><dt>SHA-256</dt><dd><code>7C:1E:9A:42:D0:5B:38:F1:6A:0C:E4:93:2B:77:A8:15:4D:F2:61:B9:0E:C3:58:AD:26:9F:B4:70:13:E8:5C:D7</code></dd></dl></div>
         <div class="wide"><button type="button" class="btn" data-act="say" data-v="已导出 aicat-root-ca.pem（演示）">导出公开证书</button><button type="button" class="btn" data-act="say" data-v="已打开钥匙串访问（演示）">打开钥匙串</button><button type="button" class="btn danger" data-act="cert-delete">删除证书</button></div>`:''}</div>
       <div class="row"><div><h2 id="spw">系统代理</h2><p>开启后，这台 Mac 上遵循系统代理的应用都会经过 aicat。退出 aicat 时恢复原来的设置。${trusted?'':'需要先安装并信任根证书。'}</p></div>
@@ -1031,7 +1015,6 @@ function settingsPage(){
   </div></section></div>`;
 }
 
-/* ---------- 交互 ---------- */
 const go=(p)=>{S.page=p;S.connect=false;draw();};
 const ACT={
   go:t=>go(t.dataset.v),
@@ -1129,7 +1112,7 @@ document.addEventListener('submit',e=>{
   e.preventDefault();
   if(!validateProviderDraft())return;
   providerIDs.add(providerDraft.id.trim());
-  providerDraft.saved=true;
+  providerDraft.saved={name:providerDraft.name,url:providerDraft.url};
   draw();
   $('#prov-save-status').textContent='已保存（演示）';
 });

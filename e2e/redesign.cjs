@@ -1,10 +1,3 @@
-/* Focused scenario for the redesigned shell (docs/design/aicat-redesign.html).
- * Failure modes: missing rail/breadcrumb state, traffic status/type columns
- * misreporting a response, inspector views (Query/Body/事件/Raw) not loading,
- * keyboard selection breaking, tunnel decryption entry missing, extension
- * toggle not hiding the rail entry, settings wildcard domains rejected.
- * Usage: node e2e/redesign.cjs bin/aicat-e2e build/redesign-e2e
- */
 const fs = require("node:fs"),
   path = require("node:path"),
   http = require("node:http"),
@@ -110,7 +103,6 @@ function tunnel(port, authority) {
       ...process.env,
       AICAT_E2E_OS_STATE: stateFile,
       AICAT_E2E_PREVIEW: previewFile,
-      // Preview-only scenario: keep the native window out of the way.
       AICAT_E2E_BACKGROUND: "1",
     },
     stdio: ["ignore", log, log],
@@ -133,7 +125,6 @@ function tunnel(port, authority) {
     const shot = (name) =>
       page.screenshot({ path: path.join(root, name + ".png") });
 
-    // Shell: overview is home; rail, breadcrumb and listen address.
     await page.locator("#overview").waitFor();
     assert.equal(
       await page.locator("#nav-overview").getAttribute("aria-current"),
@@ -161,16 +152,19 @@ function tunnel(port, authority) {
       })),
       { viewBox: "0 0 20 20", strokeWidth: "1" },
     );
+    const extensionsIcon = page.locator("#nav-extensions svg");
+    assert.equal(await extensionsIcon.locator("rect").count(), 3);
+    assert.equal(await extensionsIcon.locator("path").count(), 1);
     const firstTwo = await page.locator("#navigation > button").evaluateAll(
       (buttons) =>
         buttons
           .slice(0, 2)
           .map((button) => button.getBoundingClientRect().top),
     );
-    assert.equal(firstTwo[1] - firstTwo[0], 42);
+    assert.equal(firstTwo[0], 54);
+    assert.equal(firstTwo[1] - firstTwo[0], 44);
     check("navigation icon standard");
 
-    // Seed traffic through the proxy.
     const base = `http://127.0.0.1:${fixture}`;
     await send(proxyPort, base + "/v1/messages", "POST", '{"model":"m"}', {
       "Content-Type": "application/json",
@@ -186,7 +180,6 @@ function tunnel(port, authority) {
       async () =>
         (await page.evaluate(() => window.trafficView.state().total)) >= 6,
     );
-    // No provider yet: the usage board asks for one instead of numbers.
     await page.locator(".ov-empty").getByText("还没有接入供应商").waitFor();
     await page.locator("#usage-period-today[aria-checked=true]").waitFor();
     await shot("overview-light");
@@ -222,14 +215,12 @@ function tunnel(port, authority) {
     );
     check("list status/type");
 
-    // Inspector: SSE events, query, JSON body, raw.
     await page.locator(".traffic-row", { hasText: "/v1/messages" }).click();
     await page.locator('[data-side="response"] [data-view="events"]').click();
     await page.locator(".events li").nth(2).waitFor();
     assert.equal(await page.locator(".events li").count(), 3);
     await page.locator('[data-side="request"] [data-view="body"]').click();
     await page.locator('[data-side="request"] pre.body').waitFor();
-    // Sidebar outline: expand a domain and an app, and filter by a path.
     await page.locator('[data-group="domains"] .tree-toggle').nth(1).click();
     await page.locator('[data-group="apps"] .tree-toggle').first().click();
     await page
@@ -261,7 +252,6 @@ function tunnel(port, authority) {
     await page.locator('[data-side="response"] .raw-line').first().waitFor();
     check("inspector views");
 
-    // Keyboard: ↓ moves the selection, Esc clears it.
     await page.locator("#rows-viewport").focus();
     const before = await page.evaluate(
       () => window.trafficView.state().selected,
@@ -283,12 +273,10 @@ function tunnel(port, authority) {
     );
     check("keyboard");
 
-    // Tunnel detail offers decryption.
     await page.locator(".traffic-row", { hasText: "localhost:" }).click();
     await page.locator("#tunnel-detail #enable-decryption").waitFor();
     check("tunnel");
 
-    // Context menu.
     await page
       .locator(".traffic-row", { hasText: "/items" })
       .click({ button: "right" });
@@ -296,7 +284,6 @@ function tunnel(port, authority) {
     await page.keyboard.press("Escape");
     check("context menu");
 
-    // Dark theme screenshot of traffic.
     await page.locator(".traffic-row", { hasText: "/denied" }).click();
     await page.locator("#theme").click();
     await page.waitForFunction(
@@ -316,7 +303,6 @@ function tunnel(port, authority) {
     );
     check("default traffic navigation without More");
 
-    // Extensions: disable hides the rail entry; re-enable restores it.
     await page.locator("#nav-extensions").click();
     await page.locator("#feature-traffic").click();
     await wait(async () => !(await page.locator("#nav-traffic").count()));
@@ -328,7 +314,6 @@ function tunnel(port, authority) {
     await page.locator("#popup").getByText("代理设置").click();
     check("extensions");
 
-    // Settings: wildcard accepted, misplaced wildcard rejected.
     await page.locator("#settings-proxy").waitFor();
     await page.locator("#decryption-domain-input").fill("*.example.com");
     await page.locator("#add-decryption-domain").click();
@@ -345,7 +330,6 @@ function tunnel(port, authority) {
     await shot("settings-general-dark");
     check("settings");
 
-    // History: back returns to the proxy page.
     await page.locator("#history-back").click();
     await page.locator("#decryption-domain-input").waitFor();
     check("history");

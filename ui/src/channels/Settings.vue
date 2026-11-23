@@ -72,6 +72,7 @@ async function save() {
         <button
           id="wecom-save"
           class="btn"
+          :class="{ primary: !enabled && (requiresSecret || !!secret) }"
           :disabled="
             enabled ||
             busy ||

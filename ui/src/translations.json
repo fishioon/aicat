@@ -739,6 +739,7 @@
   "尚未初始化": "Not initialized",
   "当前账号": "Current account",
   "高级设置": "Advanced settings",
+  "启用时自动获取": "Filled in automatically when enabled",
   "请先初始化企业微信客户端": "Initialize the WeCom client first",
   "初始化后读取企业微信客户端本地数据库，按会话增量保存到 Room。": "After initialization, read the local WeCom database and incrementally save each conversation to a Room.",
   "启用时自动检查登录状态并准备本地数据库": "Enabling checks sign-in and prepares the local database automatically",

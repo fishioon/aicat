@@ -74,7 +74,6 @@ function resetScroll() {
   follow.resetPosition();
   traffic.scrollTop = 0;
 }
-// Selecting a request records history without changing the list's position.
 watch(
   () => [shell.route, shell.query, shell.host, shell.path, shell.app],
   resetScroll,
@@ -117,7 +116,6 @@ const summary = computed(() =>
 );
 const tunnelSelected = computed(() => !!summary.value?.tunnel);
 
-// ↑ ↓ Home End move the selection; the history keeps the current entry.
 async function key(event: KeyboardEvent) {
   const rows = filtered.value;
   if (!rows.length) return;

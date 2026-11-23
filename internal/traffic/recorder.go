@@ -157,7 +157,6 @@ func (r *Recorder) AppendBody(id BodyID, p []byte, done bool, readErr error) (Bo
 	b.info.Observed += int64(len(p))
 	room := min(s.opts.MaxBodyBytes-int64(len(b.data)), s.opts.MaxTotalBodyBytes-s.bodyBytes)
 	n := min(int64(len(p)), max(int64(0), room))
-	// Exact allocation keeps slice capacity within the capture budget.
 	if n > 0 {
 		data := make([]byte, len(b.data)+int(n))
 		copy(data, b.data)

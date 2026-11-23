@@ -39,7 +39,6 @@ type entry struct {
 	Enabled *[]string `json:"enabled,omitempty"`
 }
 
-// offers reports whether a model of the synced list is one the user enabled.
 func (e entry) offers(id string) bool {
 	return e.Enabled == nil || slices.Contains(*e.Enabled, id)
 }
@@ -77,10 +76,8 @@ type Store struct {
 	mu         sync.RWMutex
 	path       string
 	modelsPath string
-	entries    []entry // in the order they were added
+	entries    []entry
 	models     map[string]ModelList
-	// generation counts the syncs started for each provider; a sync whose
-	// generation is no longer current lost to a newer one and is dropped.
 	generation map[string]uint64
 	syncing    map[string]bool
 	client     *http.Client
@@ -105,8 +102,6 @@ func Open(home string) (*Store, error) {
 	} else if !errors.Is(err, os.ErrNotExist) {
 		return nil, err
 	}
-	// The model lists are a cache of what the vendors said: an unreadable
-	// file is synced again rather than stopping aicat.
 	if data, err = os.ReadFile(s.modelsPath); err == nil {
 		if json.Unmarshal(data, &s.models) != nil || s.models == nil {
 			s.models = map[string]ModelList{}
@@ -120,9 +115,6 @@ func Open(home string) (*Store, error) {
 	return s, nil
 }
 
-// parse reads providers.json. A file from before providers were named, one
-// entry per vendor kind, is read as three providers named after the kinds;
-// it is rewritten on the next save.
 func parse(data []byte) ([]entry, error) {
 	var top map[string]json.RawMessage
 	if err := json.Unmarshal(data, &top); err != nil {
@@ -151,8 +143,6 @@ func parse(data []byte) ([]entry, error) {
 	return migrateEntries(entries), nil
 }
 
-// Old Anthropic addresses excluded /v1. All addresses now name the API base,
-// so every incoming /v1/<endpoint> is appended in the same way. IDs and keys stay.
 func migrateEntries(entries []entry) []entry {
 	for i := range entries {
 		e := &entries[i]
@@ -255,17 +245,12 @@ func (s *Store) Save(ctx context.Context, in Input) (string, error) {
 			e.Icon = old.Icon
 		}
 	}
-	if e.Key == "" {
-		s.mu.Unlock()
-		return "", errors.New("接口地址和 API Key 都要填")
-	}
 	if in.ID != "" && old.BaseURL == e.BaseURL && old.Key == e.Key {
 		defer s.mu.Unlock()
 		next := slices.Clone(s.entries)
 		next[s.find(in.ID)] = e
 		return e.ID, s.saveLocked(next)
 	}
-	// a background sync of the old endpoint still running is dropped
 	var gen uint64
 	if in.ID != "" {
 		gen = s.startLocked(in.ID)
@@ -293,8 +278,6 @@ func (s *Store) Save(ctx context.Context, in Input) (string, error) {
 	if err != nil {
 		return "", saveError(err)
 	}
-	// Another endpoint serves other models: what was ticked for the old one
-	// does not carry over. A new key for the same endpoint keeps it.
 	if old.BaseURL != e.BaseURL {
 		e.Enabled = nil
 	}
@@ -316,7 +299,6 @@ func (s *Store) Save(ctx context.Context, in Input) (string, error) {
 	return e.ID, nil
 }
 
-// saveError says why a provider was not saved, by what the vendor answered.
 func saveError(err error) error {
 	why := "这个地址没有模型列表（/models），aicat 只接入能列出模型的供应商。请检查接口地址"
 	switch errorKind(err) {
@@ -347,9 +329,6 @@ func (s *Store) SetEnabled(id string, models []string) error {
 	return s.saveLocked(next)
 }
 
-// newIDLocked makes an unused ID from the name or endpoint host: the ID is the
-// provider's path on the gateway and the prefix of its models in Codex, so
-// it is plain ASCII and never changes afterwards.
 func (s *Store) newIDLocked(from, baseURL string) string {
 	id := slug(from)
 	if id == "" {
@@ -408,7 +387,6 @@ func (s *Store) Delete(id string) error {
 		return err
 	}
 	s.forgetModelsLocked(id)
-	// a sync still running for it is dropped when it ends
 	s.generation[id]++
 	delete(s.syncing, id)
 	return nil
@@ -524,8 +502,6 @@ func (s *Store) ResponsesModels() []ResponsesModel {
 	return out
 }
 
-// saveLocked replaces the file atomically; memory changes only after the
-// write succeeds, so a failed save leaves the running routes as they were.
 func (s *Store) saveLocked(next []entry) error {
 	if next == nil {
 		next = []entry{}
@@ -567,8 +543,6 @@ func writeJSON(path string, v any) error {
 	return os.Rename(f.Name(), path)
 }
 
-// validateBaseURL requires https, so a key is never sent in the clear; plain
-// http is accepted only for a service on this machine.
 func validateBaseURL(raw string) error {
 	u, err := url.Parse(raw)
 	if err != nil || u.Host == "" || u.User != nil || u.RawQuery != "" || u.Fragment != "" {
@@ -622,13 +596,10 @@ func (s *Store) resolve(model string) (entry, string, error) {
 	return entry{}, "", fmt.Errorf("有多个供应商提供模型 %s，请写明供应商：%s", model, strings.Join(names, "、"))
 }
 
-// listed is a model as the unified model list names it.
 type listed struct {
 	ID, Name, Provider string
 }
 
-// catalog lists the enabled models of all providers, each named
-// "<provider ID>/<model>".
 func (s *Store) catalog() []listed {
 	s.mu.RLock()
 	defer s.mu.RUnlock()

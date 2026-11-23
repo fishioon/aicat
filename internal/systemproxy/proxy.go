@@ -155,7 +155,6 @@ func (m *Manager) Enable(addr string) error {
 			after[prefix+"Proxy"] = host
 			after[prefix+"Port"] = float64(port)
 		}
-		// Authentication belongs to the previous proxy, never to aicat's listener.
 		for _, key := range []string{"HTTPUser", "HTTPPassword", "HTTPSUser", "HTTPSPassword"} {
 			delete(after, key)
 		}

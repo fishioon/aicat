@@ -43,7 +43,6 @@ type ModelList struct {
 	ErrorKind string `json:"errorKind,omitempty"`
 }
 
-// fetchError is one list URL's failure.
 type fetchError struct {
 	kind string
 	text string
@@ -59,10 +58,8 @@ func errorKind(err error) string {
 	return "endpoint"
 }
 
-// fetchTimeout bounds each list URL asked.
 const fetchTimeout = 8 * time.Second
 
-// fetchModels asks only the model-list endpoint under the configured API base.
 func fetchModels(ctx context.Context, client *http.Client, base, key string) ([]Model, string, error) {
 	endpoint := strings.TrimRight(strings.TrimSpace(base), "/") + "/models"
 	models, err := fetchList(ctx, client, endpoint, key)
@@ -82,7 +79,6 @@ type listedModel struct {
 	Modalities  struct {
 		Input []string `json:"input"`
 	} `json:"modalities"`
-	// any: a vendor's odd value must not lose the whole list
 	ContextLength any `json:"context_length"`
 	Output        any `json:"max_output_tokens"`
 	Levels        any `json:"supported_reasoning_levels"`
@@ -99,10 +95,12 @@ func fetchList(ctx context.Context, client *http.Client, url, key string) ([]Mod
 	req.Header.Set("User-Agent", "aicat")
 	// Model discovery uses the public list endpoint's common authentication
 	// forms. This does not infer or restrict which inference APIs are served.
-	req.Header.Set("X-Api-Key", key)
 	req.Header.Set("Anthropic-Version", "2023-06-01")
-	if req.URL.Hostname() != "api.anthropic.com" {
-		req.Header.Set("Authorization", "Bearer "+key)
+	if key != "" {
+		req.Header.Set("X-Api-Key", key)
+		if req.URL.Hostname() != "api.anthropic.com" {
+			req.Header.Set("Authorization", "Bearer "+key)
+		}
 	}
 	res, err := client.Do(req)
 	if err != nil {
@@ -159,8 +157,6 @@ func fetchList(ctx context.Context, client *http.Client, url, key string) ([]Mod
 	return out, nil
 }
 
-// chatModel leaves out what is not a model to talk to: embeddings, speech,
-// image and video makers, moderation and the like, by the words in its id.
 func chatModel(id string) bool {
 	id = strings.ToLower(id)
 	for _, bad := range []string{"embed", "-tts", "tts-", "image", "imagen", "imagine", "audio", "-live", "robotics", "computer-use",
@@ -190,7 +186,6 @@ func levelsOf(v any) []string {
 	return out
 }
 
-// errorMessage is the message of a vendor's JSON error reply, cut short.
 func errorMessage(b []byte) string {
 	var v struct {
 		Error   json.RawMessage `json:"error"`

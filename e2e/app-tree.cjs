@@ -1,8 +1,3 @@
-// Failure modes: domains leaking between apps, duplicate selection highlights,
-// collapse dropping app filters, shared expansion keys, a sidebar search input
-// remaining, or sidebar rows clearing the URL search. Double clicks must toggle once, keep app filters,
-// leave leaves closed, and avoid duplicate navigation history entries.
-// Use real proxy requests from two live processes.
 const assert = require("node:assert/strict");
 const fs = require("node:fs");
 const path = require("node:path");
@@ -165,7 +160,6 @@ c.close()
     await toggle(domain, "");
     await toggle(domain, "/app-tree/v1");
     await item(domain, "/app-tree/v1/a").click();
-    // Folding the independent Domain group must not clear an App subtree filter.
     const before = await visibleIDs();
     await page.locator('[data-group="domains"] .group-title').click();
     assert.deepEqual(await visibleIDs(), before);
@@ -183,7 +177,6 @@ c.close()
     await global.click();
     await expectRows(rows.filter((row) => new URL(row.url).host === domain));
 
-    // URL search and sidebar filters compose; choosing a row keeps the search.
     const search = page.locator("#search");
     const child = (row) => new URL(row.url).pathname.endsWith("/child");
     const inDomain = (row) => new URL(row.url).host === domain;
@@ -203,14 +196,12 @@ c.close()
     assert.equal(await globalToggle.getAttribute("aria-expanded"), "true");
     await global.dblclick();
     assert.equal(await globalToggle.getAttribute("aria-expanded"), "false");
-    // The arrow still supports a single click; a double click toggles only once.
     await globalToggle.click();
     assert.equal(await globalToggle.getAttribute("aria-expanded"), "true");
     await globalToggle.dblclick();
     assert.equal(await globalToggle.getAttribute("aria-expanded"), "false");
 
     await item(domain, "/app-tree/v1/ab").dblclick();
-    // A leaf has a spacer instead of an arrow, so nothing can open.
     assert.equal(
       await item(domain, "/app-tree/v1/ab")
         .locator("..")

@@ -11,7 +11,7 @@ import {
   closeDialog,
   showCertificateRecovery,
   busy,
-  ask,
+  confirmDestructive,
   refresh,
   problem,
 } from "../state/desktop";
@@ -32,15 +32,13 @@ const packageForm = computed({
 const sourceInfo = ref<Source | null>(null);
 const sourceHint = computed(() =>
   sourceInfo.value
-    ? t(
-        (
-          {
-            npm: "NPM 包",
-            github: "GitHub 仓库",
-            archive: "安装包地址",
-          } as Record<string, string>
-        )[sourceInfo.value.kind] || "",
-      )
+    ? ((
+        {
+          npm: t("NPM 包"),
+          github: t("GitHub 仓库"),
+          archive: t("安装包地址"),
+        } as Record<string, string>
+      )[sourceInfo.value.kind] ?? "")
     : t(
         "例如 @publisher/channel、github:owner/repo 或 https://example.com/extension.tgz",
       ),
@@ -264,12 +262,16 @@ async function cancelInstall() {
 function uninstall() {
   const x = current.value;
   if (!x) return;
-  ask("卸载扩展", "删除扩展安装包，保留配置、凭据和消息数据。", async () => {
-    if (await run(() => host.uninstallExtension(x.id))) {
-      navigate("extensions", { extension: x.id });
-      say(t("扩展已卸载，配置和数据已保留"));
-    }
-  });
+  confirmDestructive(
+    "卸载扩展",
+    "删除扩展安装包，保留配置、凭据和消息数据。",
+    async () => {
+      if (await run(() => host.uninstallExtension(x.id))) {
+        navigate("extensions", { extension: x.id });
+        say(t("扩展已卸载，配置和数据已保留"));
+      }
+    },
+  );
 }
 const diagnostics = computed(() => shell.route === "extension-diagnostics");
 const enabled = computed(() => !!current.value?.enabled);
@@ -353,6 +355,7 @@ function toggle() {
       { label: "取消", run: closeDialog },
       {
         label: "安装证书",
+        tone: "primary",
         run: async () => {
           closeDialog();
           if (await run(() => host.installCertificate())) await set(x, true);
@@ -611,7 +614,6 @@ function gear(event: MouseEvent) {
               v-else
               :id="'feature-' + current.id"
               class="xbtn"
-              :class="{ primary: !enabled }"
               :disabled="
                 busy ||
                 installing ||

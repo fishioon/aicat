@@ -1,10 +1,4 @@
-// Failure modes: traffic entry hidden by default; recording starts before user
-// action; toggles lose session state; restart starts recording unexpectedly;
-// paused capture blocks forwarding. This scenario runs with a headless browser
-// and a hidden native application; it does not drive WKWebView or native menus.
 // Usage: node e2e/traffic-default.cjs bin/aicat-e2e build/traffic-default-e2e
-// Capture labels must distinguish never started from paused, including clear
-// and extension toggles that must not erase the session's started state.
 const assert = require("node:assert/strict");
 const fs = require("node:fs");
 const path = require("node:path");

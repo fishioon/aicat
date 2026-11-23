@@ -1,6 +1,3 @@
-// Failure modes: a normal proxy session is reported as recovery; toggling asks
-// for extra confirmation or requires certificate trust; shutdown/crash loses the
-// original settings; restore failures disappear or external edits are overwritten.
 // Usage: node e2e/system-proxy.cjs bin/aicat-e2e build/system-proxy-<run>
 // Headless preview and real services with isolated OS writes, no native UI.
 const assert = require("node:assert/strict");

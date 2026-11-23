@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, ref, watch } from "vue";
 import { host } from "../host";
-import { ask, navigate, shell, state } from "../state/desktop";
+import { confirmDestructive, navigate, shell, state } from "../state/desktop";
 import { locale, t } from "../i18n";
 import Icon from "./Icon.vue";
 import RoomSettings from "./RoomSettings.vue";
@@ -46,7 +46,11 @@ function activity(value: string) {
 function cleanThen(action: () => void) {
   if (settings.value?.saving) return;
   if (settings.value?.dirty)
-    ask(t("放弃未保存的设置"), t("此操作将放弃当前修改。"), action);
+    confirmDestructive(
+      t("放弃未保存的设置"),
+      t("此操作将放弃当前修改。"),
+      action,
+    );
   else action();
 }
 function choose(id: string) {
@@ -157,7 +161,7 @@ onBeforeUnmount(() => {
           }}
           <button
             v-if="!rooms.length"
-            class="btn"
+            class="btn primary"
             id="room-empty-add-channel"
             @click="addChannel"
           >

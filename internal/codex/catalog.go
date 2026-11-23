@@ -7,16 +7,8 @@ import (
 	"encoding/json"
 	"slices"
 	"strings"
-
-	"github.com/fishioon/aicat/internal/codex/catalog"
-	"github.com/fishioon/aicat/internal/provider"
 )
 
-// prompt is Codex's generic system prompt (Apache-2.0, openai/codex,
-// core/gpt-5.2-codex_prompt.md), as Magpie (MIT, github.com/yetone/magpie)
-// embeds it. A provider's model needs one: Codex's own catalog only carries
-// prompts for OpenAI's models.
-//
 //go:embed prompt.md
 var prompt string
 
@@ -49,8 +41,7 @@ type entry struct {
 	Modalities []string `json:"input_modalities"`
 	Context    *int     `json:"context_window,omitempty"`
 	Tiers      []string `json:"service_tiers"`
-	// aicat serves no tool search of its own, unlike Magpie
-	SearchTool bool `json:"supports_search_tool"`
+	SearchTool bool     `json:"supports_search_tool"`
 	// required from Codex 0.147
 	Parallel bool `json:"supports_parallel_tool_calls"`
 }
@@ -60,8 +51,6 @@ type level struct {
 	Description string `json:"description"`
 }
 
-// entries renders the providers' models Codex may pick, ranked after the
-// first `after`, filling what a provider's list leaves out from models.dev.
 func (h *Handler) entries(after int) []entry {
 	models := h.providers.ResponsesModels()
 	type modelDetails struct {
@@ -121,7 +110,7 @@ func (h *Handler) entries(after int) []entry {
 		e.Truncation.Mode, e.Truncation.Limit = "tokens", 10000
 		images := info.Images
 		if m.Images != nil {
-			images = *m.Images // the vendor's own answer first
+			images = *m.Images
 		}
 		if images {
 			e.Modalities = append(e.Modalities, "image")
@@ -160,8 +149,6 @@ func (h *Handler) entries(after int) []entry {
 	return out
 }
 
-// defaultEffort is the middle of the road: medium or high when offered, else
-// the first.
 func defaultEffort(levels []level) string {
 	for _, want := range []string{"medium", "high"} {
 		if slices.ContainsFunc(levels, func(l level) bool { return l.Effort == want }) {
@@ -176,29 +163,14 @@ func defaultEffort(levels []level) string {
 // carries a tag of the providers' models too, so adding one, a sync, or a
 // catalog update has Codex ask for the list again.
 
-// tag names the providers' models as Codex is offered them.
 func (h *Handler) tag() string {
-	models := h.providers.ResponsesModels()
-	type signature struct {
-		Model   provider.ResponsesModel
-		Catalog catalog.Info
-	}
-	input := make([]signature, len(models))
-	for i, model := range models {
-		input[i].Model = model
-		if h.catalog != nil {
-			input[i].Catalog, _ = h.catalog.Lookup(model.ID)
-		}
-	}
-	b, _ := json.Marshal(input)
+	b, _ := json.Marshal(h.entries(0))
 	sum := sha256.Sum256(b)
 	return hex.EncodeToString(sum[:6])
 }
 
 const tagMark = "+aicat-"
 
-// withTag is an ETag (or none) with aicat's tag in it: W/"abc" becomes
-// W/"abc+aicat-<tag>".
 func withTag(etag, tag string) string {
 	if strings.HasSuffix(etag, `"`) && len(etag) > 1 {
 		return strings.TrimSuffix(etag, `"`) + tagMark + tag + `"`

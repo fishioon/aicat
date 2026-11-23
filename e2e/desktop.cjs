@@ -1,10 +1,3 @@
-/* Full desktop migration acceptance. Failure modes: dropped/oversized batches,
- * stale selection, focus loss, executable payloads, broken persistence/history,
- * config write failure, incorrect CA identity/trust/deletion, proxy rollback,
- * listener disruption, and closing the window stopping the gateway.
- * Same embedded frontend: real Chromium pointer/keyboard plus actual WKWebView.
- */
-// Keep the former focused command safe: this scenario now uses only preview.
 if (process.argv[4] === "traffic-default") {
   require("./traffic-default.cjs")
     .run()
@@ -39,7 +32,6 @@ async function wait(fn, ms = 15000) {
   }
   throw new Error("timeout " + (last?.stack || ""));
 }
-// Fail before starting any native app for the retired tunnel entry.
 if (process.argv[4] === "tunnel") {
   console.error(
     "Use: node e2e/tunnel.cjs <binary> <fresh-output-directory> (headless/background)",
@@ -201,13 +193,10 @@ async function launch() {
   await wait(async () => await evaluate("!!window.desktop?.state()"));
   await page.goto(fs.readFileSync(previewFile, "utf8"));
   await page.waitForFunction(() => !!window.desktop?.state());
-  // The app starts on the overview; the flows below work on traffic.
   await page.locator("#overview").waitFor();
   await navigate("traffic");
   await evaluate("(window.desktop.navigate('traffic'),true)");
 }
-// Focused regression: ambiguous Apply/App translation, unstable group order,
-// and a positional domain counter pointing at App after a reorder.
 async function verifySidebar() {
   const labels = () =>
     page.locator("#domains .group-title > span:first-child").allTextContents();
@@ -580,7 +569,6 @@ async function verifyListSelection() {
     );
     await page.locator("[data-side=request] [data-view=headers]").click();
     assert(await page.locator("[data-side=response] .raw").isVisible());
-    // Sidebar navigation keeps the URL search, so clear it explicitly.
     await search.fill("");
     for (const target of [
       "/tree/v1/a",
@@ -672,8 +660,6 @@ async function verifyListSelection() {
       ).stdout,
     );
     assert.equal(echo.body, special);
-    // The domain may already be pinned by the app-tree scenario: the menu
-    // label follows the pin state, and two toggles must end pinned.
     const pinnedNow = async () =>
       (await current()).pinnedDomains.includes("127.0.0.1:" + fixturePort);
     for (

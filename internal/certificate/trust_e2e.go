@@ -14,7 +14,6 @@ import (
 
 const TrustSupported = true
 
-// Remove replaces only the OS boundary, including a persisted partial result.
 func Remove(ctx context.Context, path string) error {
 	cert, err := readCertificate(path)
 	if err != nil {

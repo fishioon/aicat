@@ -129,7 +129,7 @@ func (g nativeGateway) Requestheaders(f *proxy.Flow) {
 			}
 			return
 		}
-		if !caps.Page {
+		if !caps.Page && !reserved {
 			return
 		}
 		event := makeGatewayEvent(f, "request")

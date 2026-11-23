@@ -11,7 +11,7 @@ import (
 	"github.com/fishioon/aicat/internal/config"
 )
 
-const ChannelAPI = 1
+const ChannelAPI = 3
 
 type Manifest struct {
 	StatusMessages map[string]map[string]string `json:"statusMessages,omitempty"`
@@ -27,13 +27,19 @@ type Manifest struct {
 }
 
 type Capabilities struct {
-	Hosts      []string `json:"hosts"`
-	Routes     []string `json:"routes"`
-	Send       bool     `json:"send"`
-	Intercepts []string `json:"intercepts"`
-	Page       bool     `json:"page"`
-	WebSocket  bool     `json:"websocket"`
-	Native     []string `json:"native"`
+	Hosts      []string          `json:"hosts"`
+	Routes     []string          `json:"routes"`
+	Send       bool              `json:"send"`
+	SendImage  bool              `json:"sendImage,omitempty"`
+	Intercepts []string          `json:"intercepts"`
+	Page       bool              `json:"page"`
+	WebSocket  bool              `json:"websocket"`
+	GetImage   *ImagePullOptions `json:"getImage,omitempty"`
+}
+
+type ImagePullOptions struct {
+	RoomContext bool `json:"roomContext,omitempty"`
+	TimeoutMS   int  `json:"timeoutMs,omitempty"`
 }
 
 type Field struct {
@@ -41,6 +47,7 @@ type Field struct {
 	Label    string `json:"label"`
 	Type     string `json:"type"`
 	Required bool   `json:"required"`
+	Prepared bool   `json:"prepared,omitempty"`
 }
 
 func inspectManifest(packageDir string, d Descriptor) (Manifest, string, error) {
@@ -78,8 +85,14 @@ func inspectManifest(packageDir string, d Descriptor) (Manifest, string, error) 
 			}
 		}
 	}
-	if m.API != ChannelAPI || m.ID != d.ID || m.Entry == "" || len(m.Fields) > 64 || len(m.IdentityFields) > 64 || len(m.Capabilities.Intercepts) > 64 || len(m.Capabilities.Native) > 16 {
+	if m.API != ChannelAPI || m.ID != d.ID || m.Entry == "" || len(m.Fields) > 64 || len(m.IdentityFields) > 64 || len(m.Capabilities.Intercepts) > 64 {
 		return Manifest{}, "", errors.New("渠道 API 版本、标识或入口无效")
+	}
+	if options := m.Capabilities.GetImage; options != nil && (options.TimeoutMS < 0 || options.TimeoutMS > 30_000) {
+		return Manifest{}, "", errors.New("渠道取图超时声明无效")
+	}
+	if m.Capabilities.SendImage && !m.Capabilities.Send {
+		return Manifest{}, "", errors.New("图片外发需要声明发送能力")
 	}
 	if m.Room != nil {
 		if err = m.Room.Validate(); err != nil {
@@ -88,8 +101,11 @@ func inspectManifest(packageDir string, d Descriptor) (Manifest, string, error) 
 	}
 	seen := map[string]bool{}
 	for _, field := range m.Fields {
-		if field.Key == "" || strings.ContainsAny(field.Key, ". /\\\x00\r\n") || len(field.Key) > 128 || len(field.Label) > 256 || field.Key == "agent" || field.Key == "enabled" || field.Key == "model" || field.Key == "prompt" || seen[field.Key] || (field.Type != "string" && field.Type != "directory" && field.Type != "boolean" && field.Type != "secret") {
-			return Manifest{}, "", errors.New("渠道配置字段无效或侵入 Room 配置")
+		if field.Key == "" || strings.ContainsAny(field.Key, ". /\\\x00\r\n") || len(field.Key) > 128 || len(field.Label) > 256 || seen[field.Key] || (field.Type != "string" && field.Type != "directory" && field.Type != "boolean" && field.Type != "secret") {
+			return Manifest{}, "", errors.New("渠道配置字段无效")
+		}
+		if field.Prepared && m.Prepare == "" {
+			return Manifest{}, "", errors.New("由准备入口写入的字段需要声明准备入口")
 		}
 		seen[field.Key] = true
 	}
@@ -113,9 +129,6 @@ func inspectManifest(packageDir string, d Descriptor) (Manifest, string, error) 
 		}
 	}
 	if m.Prepare != "" {
-		if len(m.Capabilities.Native) == 0 {
-			return Manifest{}, "", errors.New("自动准备入口需要声明原生能力")
-		}
 		if _, err = safeEntry(packageDir, m.Prepare); err != nil {
 			return Manifest{}, "", err
 		}
@@ -134,18 +147,8 @@ func inspectManifest(packageDir string, d Descriptor) (Manifest, string, error) 
 		}
 	}
 	for _, route := range m.Capabilities.Routes {
-		if !m.Capabilities.Page || !strings.HasPrefix(route, "/.aicat/"+m.ID+"/") || strings.ContainsAny(route, "?#\\\r\n\x00") || strings.Contains(route, "..") {
+		if !strings.HasPrefix(route, "/.aicat/"+m.ID+"/") || strings.ContainsAny(route, "?#\\\r\n\x00") || strings.Contains(route, "..") {
 			return Manifest{}, "", errors.New("渠道采集入口必须位于自身命名空间")
-		}
-	}
-	nativeSeen := map[string]bool{}
-	for _, capability := range m.Capabilities.Native {
-		if nativeSeen[capability] {
-			return Manifest{}, "", errors.New("原生能力声明重复")
-		}
-		nativeSeen[capability] = true
-		if capability != "wecom-local" {
-			return Manifest{}, "", errors.New("未知原生能力")
 		}
 	}
 	entry, err := safeEntry(packageDir, m.Entry)

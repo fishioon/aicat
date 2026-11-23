@@ -26,7 +26,6 @@ def inventory(kind,name,version,out):
    content=archive.extractfile(entry).read();file=target/rel;file.parent.mkdir(parents=True,exist_ok=True);file.write_bytes(content)
    if not str(rel).endswith(('.js','.mjs','.cjs')) or '.test.' in str(rel):continue
    text=content.decode('utf8');files+=1
-   # Scope is literal imports and literal runtime paths, not a complete call graph.
    for match in re.finditer(r'(?:^|;)\s*(?:import|export)\s+([^;]*?)\s+from\s*[\'"](openclaw/plugin-sdk[^\'"]*)[\'"]',text,re.M):
     clause,module=match.groups();symbols=[]
     named=re.search(r'\{([^}]+)\}',clause)

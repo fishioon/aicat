@@ -10,8 +10,6 @@ import (
 // forwarding.
 const AgentHeader = "X-Aicat-Agent"
 
-// known maps the product name agents send in User-Agent to how the
-// overview names them.
 var known = map[string]string{
 	"claude-cli":     "Claude Code",
 	"claude-code":    "Claude Code",

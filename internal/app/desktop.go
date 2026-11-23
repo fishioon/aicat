@@ -336,11 +336,8 @@ func (d *Desktop) ClearTraffic(ctx context.Context) error {
 	return d.app.r.traffic.Clear()
 }
 
-// trafficViews counts active native channel subscriptions for diagnostics.
 var trafficViews atomic.Int32
 
-// setTraffic applies the traffic extension's switch: capture stops or
-// resumes, keeping the session's pause.
 func (a *application) setTraffic(enabled bool) {
 	a.enabled = enabled
 	a.captureStarted = a.captureStarted || (enabled && a.recording)

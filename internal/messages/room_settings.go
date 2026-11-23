@@ -6,10 +6,7 @@ import (
 	"github.com/fishioon/aicat/internal/config"
 )
 
-const roomSettingsVersion = 1
-
 type roomOverrides struct {
-	Version   int                   `json:"version,omitempty"`
 	Name      *string               `json:"name,omitempty"`
 	Automatic *bool                 `json:"automatic,omitempty"`
 	Prompt    *string               `json:"prompt,omitempty"`
