@@ -174,10 +174,24 @@ async function handle(method, params) {
     if (account.phase !== 'connected') throw Error('ACCOUNT_NOT_CONNECTED');
     if (event?.type !== 'org.aicat.message.send.requested.v1' ||
       event.data?.msgtype !== 'text' || typeof event.data.text.content !== 'string' || !event.data.roomid) throw Error('INVALID_SEND');
-    return permittedSend.run({accountId: account.id}, () => channel.outbound.sendText({cfg: config, accountId: account.id,
-      to: event.data.roomid, text: event.data.text.content}));
+    let result;
+    for (const text of segments(event.data.text.content, 4000)) result = await permittedSend.run({accountId: account.id}, () => channel.outbound.sendText({cfg: config, accountId: account.id,
+      to: event.data.roomid, text}));
+    return result;
   }
   throw Error('UNSUPPORTED_METHOD');
+}
+function segments(text, limit) {
+  const parts = [];
+  let part = '', size = 0;
+  for (const character of text) {
+    const length = Buffer.byteLength(character);
+    if (size + length > limit && part) {parts.push(part); part = ''; size = 0;}
+    part += character;
+    size += length;
+  }
+  parts.push(part);
+  return parts;
 }
 const lines = readline.createInterface({input: process.stdin, crlfDelay: Infinity});
 lines.on('line', line => {

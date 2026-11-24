@@ -81,6 +81,7 @@ fmt-check:
 
 frontend-check: ui/node_modules/.aicat-install bindings channel-check
 	npm --prefix ui run check
+	npm --prefix ui run lint:translations
 	npm --prefix ui run format:check
 	node --check e2e/desktop.cjs
 	node --check e2e/design.cjs

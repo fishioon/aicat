@@ -5,7 +5,7 @@ import {
   shell,
   navigate,
   run,
-  ask,
+  confirmDestructive,
   say,
   problem,
   refresh,
@@ -32,12 +32,14 @@ watch(
   },
   { immediate: true },
 );
-const incomplete = computed(
+const highlightSave = computed(
   () =>
-    !name.value.trim() ||
-    !baseUrl.value.trim() ||
-    (!key.value.trim() && !saved.value),
+    !saved.value ||
+    name.value !== saved.value.name ||
+    baseUrl.value !== saved.value.baseUrl ||
+    key.value !== "",
 );
+const incomplete = computed(() => !name.value.trim() || !baseUrl.value.trim());
 // Saving a new endpoint or key first asks the vendor for its model list; a
 // provider that gives none is not saved, and why is shown under the form.
 let active = true;
@@ -78,7 +80,7 @@ async function save() {
 function remove() {
   const id = shell.provider;
   const label = saved.value?.name ?? "";
-  ask(
+  confirmDestructive(
     "移除供应商",
     "删除保存的接口地址和 API Key。指向 aicat 的 Agent 将无法再调用这个供应商。",
     async () => {
@@ -259,7 +261,6 @@ function tickShown(on: boolean) {
                   : 'API Key'
               "
               autocomplete="off"
-              :required="!saved"
             />
           </div>
           <p class="provider-key-note">{{ t("密钥仅保存在本机。") }}</p>
@@ -268,7 +269,7 @@ function tickShown(on: boolean) {
               id="provider-save"
               type="submit"
               class="btn"
-              :class="{ primary: !saved }"
+              :class="{ primary: highlightSave }"
               :disabled="incomplete || modelBusy"
             >
               {{ t(saving ? "正在保存…" : saved ? "保存" : "添加") }}

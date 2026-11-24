@@ -6,7 +6,6 @@ import (
 	"errors"
 	"log/slog"
 	"path/filepath"
-	"strings"
 	"sync"
 	"time"
 
@@ -26,7 +25,6 @@ type Task struct {
 	Error                string              `json:"error,omitempty"`
 	CreatedAt            string              `json:"createdAt"`
 	Trigger              Message             `json:"trigger"`
-	TriggerReason        string              `json:"triggerReason,omitempty"`
 }
 
 type Dispatcher struct {
@@ -52,43 +50,57 @@ func newDispatcher(ctx context.Context, c *Channel) *Dispatcher {
 }
 
 func (d *Dispatcher) Enqueue(source string, record Record) {
-	message := record.Event.Data
-	if message.Historical || (message.Schedule == nil && d.options.Accept != nil && !d.options.Accept(message)) || message.Type != "text" || strings.TrimSpace(message.Text.Content) == "" {
-		return
-	}
-	var timestamp time.Time
-	if message.Time != nil {
-		timestamp = time.UnixMilli(*message.Time)
-	} else {
-		var err error
-		timestamp, err = time.Parse(time.RFC3339Nano, record.Event.Time)
-		if err != nil {
-			return
-		}
-	}
-	age := time.Since(timestamp)
-	if age > 10*time.Minute || age < -time.Minute {
-		return
-	}
-	settings, settingsErr := d.rooms.readSettings(roomID(d.id, source, message.RoomID))
-	reason := roomTriggerReason(settings.Trigger, message, d.options.SelfID)
-	if settingsErr == nil && (!settings.Automatic || reason == "") {
-		return
-	}
-	dir := d.rooms.directory(source, message.RoomID)
-	log := filepath.Join(dir, "context", "messages.log")
-	task := Task{ID: record.ID, Account: d.id, Source: source, Room: record.Event.Data.RoomID, Log: log, Status: "pending", CreatedAt: record.RecordedAt, Trigger: record.Event.Data}
-	task.Settings = settings
-	raw, _ := json.Marshal(task.Settings)
-	task.ConfigurationVersion = digest(raw)
-	task.TriggerReason = reason
-	if settingsErr != nil {
-		task.Status, task.Error = "failed", settingsErr.Error()
-	}
-	d.rooms.tasks.save(queuedTask{task: task, dir: dir})
+	d.enqueueRoom(source, []*Record{&record}, "")
+}
 
-	d.Signal()
-	return
+func (d *Dispatcher) enqueueRoom(source string, records []*Record, batch string) {
+	room := records[0].Event.Data.RoomID
+	dir := d.rooms.directory(source, room)
+	settings, settingsErr := d.rooms.readSettings(filepath.Base(dir))
+	if settingsErr == nil && !settings.Automatic {
+		return
+	}
+	raw, _ := json.Marshal(settings)
+	version := digest(raw)
+	maxAge := 10 * time.Minute
+	if cfg, err := config.Load(d.rooms.home); err == nil {
+		maxAge, _ = cfg.TriggerMaxAge()
+	}
+	var tasks []queuedTask
+	for _, record := range records {
+		message := record.Event.Data
+		if message.Historical {
+			continue
+		}
+		var timestamp time.Time
+		if message.Time != nil {
+			timestamp = time.UnixMilli(*message.Time)
+		} else {
+			var err error
+			timestamp, err = time.Parse(time.RFC3339Nano, record.Event.Time)
+			if err != nil {
+				continue
+			}
+		}
+		age := time.Since(timestamp)
+		if age > maxAge || age < -time.Minute {
+			slog.Info("message outside trigger window not dispatched", "channel", d.id, "room", room, "message", message.ID, "age", age.Round(time.Second).String(), "maxAge", maxAge.String())
+			continue
+		}
+		if settingsErr == nil && !shouldTrigger(settings.Trigger, message, d.options.SelfID) {
+			continue
+		}
+		task := Task{ID: record.ID, Account: d.id, Source: source, Room: room, Log: filepath.Join(dir, "context", "messages.log"),
+			Status: "pending", CreatedAt: record.RecordedAt, Trigger: message, Settings: settings, ConfigurationVersion: version}
+		if settingsErr != nil {
+			task.Status, task.Error = "failed", settingsErr.Error()
+		}
+		tasks = append(tasks, queuedTask{task: task, dir: dir, batch: batch})
+	}
+	if len(tasks) > 0 {
+		d.rooms.tasks.save(tasks...)
+		d.Signal()
+	}
 }
 
 func (d *Dispatcher) Signal() {
@@ -140,29 +152,13 @@ func (d *Dispatcher) scan() {
 }
 
 func (d *Dispatcher) pending(dir string) []queuedTask {
-	return d.rooms.tasks.selectTasks(d.source, dir, "pending")
-}
-
-func triggerPrompt(tasks []queuedTask) string {
-	messages := []Message{}
-	requesters := []map[string]string{}
-	positions := map[string]int{}
-	for _, item := range tasks {
-		message := item.task.Trigger
-		messages = append(messages, message)
-		requester := map[string]string{"from": message.From, "msgid": message.ID, "roomid": message.RoomID}
-		if pos, ok := positions[message.From]; ok {
-			requesters[pos] = requester
-		} else {
-			positions[message.From] = len(requesters)
-			requesters = append(requesters, requester)
+	tasks := d.rooms.tasks.selectTasks(d.source, dir, "pending")
+	for i := 1; i < len(tasks); i++ {
+		if tasks[i].batch != tasks[0].batch {
+			return tasks[:i]
 		}
 	}
-	raw, _ := json.Marshal(messages)
-	people, _ := json.Marshal(requesters)
-	context, _ := json.Marshal(tasks[0].task.Settings.Context)
-	room, _ := json.Marshal(map[string]string{"id": roomID(tasks[0].task.Account, tasks[0].task.Source, tasks[0].task.Room), "channel": tasks[0].task.Account, "conversation": tasks[0].task.Room})
-	return "trigger_messages:\n" + string(raw) + "\nrequesters:\n" + string(people) + "\nroom_context:\n" + string(context) + "\nsource_room:\n" + string(room)
+	return tasks
 }
 
 func (d *Dispatcher) saveTasks(tasks []queuedTask, status string, cause error) {
@@ -174,9 +170,9 @@ func (d *Dispatcher) saveTasks(tasks []queuedTask, status string, cause error) {
 		}
 		d.rooms.tasks.save(item)
 		if cause != nil {
-			slog.Error("message task failed", "channel", d.id, "task", item.task.ID, "status", status, "message", item.task.Trigger.ID, "localID", item.task.Trigger.LocalID, "room", item.task.Room, "reason", item.task.TriggerReason, "error", cause)
+			slog.Error("message task failed", "channel", d.id, "task", item.task.ID, "status", status, "message", item.task.Trigger.ID, "localID", item.task.Trigger.LocalID, "room", item.task.Room, "error", cause)
 		} else {
-			slog.Info("message task updated", "channel", d.id, "task", item.task.ID, "status", status, "message", item.task.Trigger.ID, "localID", item.task.Trigger.LocalID, "room", item.task.Room, "reason", item.task.TriggerReason)
+			slog.Info("message task updated", "channel", d.id, "task", item.task.ID, "status", status, "message", item.task.Trigger.ID, "localID", item.task.Trigger.LocalID, "room", item.task.Room)
 		}
 	}
 	d.notify()
@@ -188,19 +184,23 @@ func (d *Dispatcher) process(dir string) {
 	d.mu.Unlock()
 	for d.ctx.Err() == nil && d.connected() {
 		tasks := d.pending(dir)
+		if len(tasks) == 0 {
+			return
+		}
 		settings, settingsErr := d.rooms.readSettings(filepath.Base(dir))
-		valid := []queuedTask{}
+		raw, _ := json.Marshal(settings)
+		version := digest(raw)
+		valid := tasks[:0]
 		for _, item := range tasks {
 			if settingsErr != nil {
 				d.saveTasks([]queuedTask{item}, "failed", settingsErr)
-			} else if !settings.Automatic || roomTriggerReason(settings.Trigger, item.task.Trigger, d.options.SelfID) == "" || (item.task.Trigger.Schedule == nil && d.options.Accept != nil && !d.options.Accept(item.task.Trigger)) {
+			} else if !settings.Automatic || !shouldTrigger(settings.Trigger, item.task.Trigger, d.options.SelfID) {
 				d.saveTasks([]queuedTask{item}, "skipped", nil)
 			} else if item.task.Trigger.ID == "" || item.task.Trigger.RoomID != item.task.Room {
 				d.saveTasks([]queuedTask{item}, "failed", errors.New("旧格式任务缺少完整触发消息，请重新发送"))
 			} else {
 				item.task.Settings = settings
-				raw, _ := json.Marshal(item.task.Settings)
-				item.task.ConfigurationVersion = digest(raw)
+				item.task.ConfigurationVersion = version
 				valid = append(valid, item)
 			}
 		}
@@ -208,11 +208,6 @@ func (d *Dispatcher) process(dir string) {
 		if len(tasks) == 0 {
 			return
 		}
-		end := 1
-		for end < len(tasks) && tasks[end].task.ConfigurationVersion == tasks[0].task.ConfigurationVersion {
-			end++
-		}
-		tasks = tasks[:end]
 		d.saveTasks(tasks, "running", nil)
 		thread, err := d.thread(dir, tasks[0].task)
 		if err != nil {
@@ -257,6 +252,7 @@ func (d *Dispatcher) process(dir string) {
 				err = d.runner.Steer(ctx, thread, triggerPrompt(next))
 				if err == nil {
 					tasks = append(tasks, next...)
+					d.Signal()
 				} else if errors.Is(err, agent.ErrTurnEnded) {
 					d.saveTasks(next, "pending", nil)
 				} else {
@@ -279,13 +275,17 @@ func (d *Dispatcher) process(dir string) {
 }
 
 func (d *Dispatcher) thread(dir string, task Task) (string, error) {
-	instructions := agentInstructions + "\nRoom prompt:\n" + task.Settings.Prompt
+	stableRoomID := filepath.Base(dir)
+	instructions := "roomid: " + stableRoomID + "\n" + agentInstructions
+	if task.Settings.Prompt != "" {
+		instructions += "\nRoom prompt:\n" + task.Settings.Prompt
+	}
 	cfg, err := config.Load(d.rooms.home)
 	if err != nil {
 		return "", err
 	}
 	binary := cfg.MessageExecution.CodexBinary
-	record, err := readRoomRecord(d.rooms.home, filepath.Base(dir))
+	record, err := readRoomRecord(d.rooms.home, stableRoomID)
 	if err != nil {
 		return "", err
 	}
@@ -297,30 +297,49 @@ func (d *Dispatcher) thread(dir string, task Task) (string, error) {
 		if err = d.runner.Unsubscribe(d.ctx, state.ThreadID); err != nil {
 			return "", err
 		}
-		state.ThreadID = ""
+		state = roomRuntimeState{}
 	}
-	id, err := d.runner.Thread(d.ctx, binary, dir, state.ThreadID, agent.ThreadOptions{Instructions: instructions, Model: task.Settings.Model})
+	publication, err := d.runner.RoomPublication(stableRoomID)
 	if err != nil {
 		return "", err
 	}
-	instructionsHash := digest([]byte(instructions))
-	update := state.ThreadID != "" && state.InstructionsHash != instructionsHash
-	if update {
-		if err = d.runner.UpdateInstructions(d.ctx, id, instructions); err != nil {
+	if publication.Directory != "" {
+		resources, err := json.Marshal(publication)
+		if err != nil {
+			return "", err
+		}
+		instructions += "\nresources: " + string(resources) + "\n" + publicationInstructions
+	}
+	id, err := d.runner.Thread(d.ctx, binary, dir, state.ThreadID, agent.ThreadOptions{Instructions: instructions, Model: task.Settings.Model, PublicationDir: publication.Directory})
+	if err != nil {
+		return "", err
+	}
+	roomContext := roomContextInput(task.Settings.Context)
+	next := roomRuntimeState{
+		ThreadID: id, Model: task.Settings.Model,
+		InstructionsHash: digest([]byte(instructions)),
+		ContextHash:      digest([]byte(roomContext)),
+	}
+	if state == next {
+		return id, nil
+	}
+	if state.ThreadID != "" && state.InstructionsHash != next.InstructionsHash {
+		if err = d.runner.InjectText(d.ctx, id, "developer", instructions); err != nil {
 			return "", err
 		}
 	}
-	if state.ThreadID == "" || update {
-		state.ThreadID = id
-		state.InstructionsHash = instructionsHash
-		state.Model = task.Settings.Model
-		if _, err = d.rooms.updateRecord(filepath.Base(dir), func(record *RoomRecord) error {
-			record.Runtime = &state
-			return nil
-		}); err != nil {
+	if state.ContextHash != next.ContextHash && (state.ThreadID != "" || len(task.Settings.Context) > 0) {
+		if err = d.runner.InjectText(d.ctx, id, "user", roomContext); err != nil {
 			return "", err
 		}
 	}
+	if _, err = d.rooms.updateRecord(stableRoomID, func(record *RoomRecord) error {
+		record.Runtime = &next
+		return nil
+	}); err != nil {
+		return "", err
+	}
+
 	return id, nil
 }
 
@@ -337,7 +356,6 @@ type DispatcherOptions struct {
 	Source    string
 	Connected func() bool
 	Changed   func()
-	Accept    func(Message) bool
 	Runner    *agent.Runner
 }
 

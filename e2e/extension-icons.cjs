@@ -99,7 +99,7 @@ async function rpc(method, args = []) {
         (theme) => document.documentElement.dataset.theme === theme,
         theme,
       );
-      for (const id of ["codex", "wecom"]) {
+      for (const id of ["codex", "wecom", "wecom-local"]) {
         await page.locator("#extension-" + id).click();
         const detail = page.locator(
           `.extension-detail[data-extension="${id}"] .extension-emblem`,

@@ -225,6 +225,7 @@ export function popup(
 }
 export interface DialogAction {
   label: string;
+  tone?: "primary" | "danger";
   run: () => unknown;
 }
 export const modal = shallowRef<{
@@ -267,6 +268,7 @@ export function showCertificateRecovery(): boolean {
       { label: "取消", run: closeDialog },
       {
         label: "代理设置",
+        tone: "primary",
         run: () => {
           closeDialog();
           navigate("proxy");
@@ -276,7 +278,11 @@ export function showCertificateRecovery(): boolean {
   };
   return true;
 }
-export function ask(title: string, message: string, action: () => unknown) {
+export function confirmDestructive(
+  title: string,
+  message: string,
+  action: () => unknown,
+) {
   modal.value = {
     title,
     message: t(message),
@@ -284,6 +290,7 @@ export function ask(title: string, message: string, action: () => unknown) {
       { label: "取消", run: closeDialog },
       {
         label: "确定",
+        tone: "danger",
         run: () => {
           closeDialog();
           return action();

@@ -13,7 +13,7 @@ func RoomIdentityByID(home, id string) (RoomIdentity, error) {
 	return readRoomIdentity(home, id)
 }
 
-func (c *Channel) CheckScheduledRoom(ctx context.Context, room RoomIdentity) error {
+func (c *Channel) checkScheduledRoom(ctx context.Context, room RoomIdentity) error {
 	if err := ctx.Err(); err != nil {
 		return err
 	}
@@ -41,7 +41,7 @@ func (c *Channel) CheckScheduledRoom(ctx context.Context, room RoomIdentity) err
 }
 
 func (c *Channel) ReceiveScheduled(ctx context.Context, room RoomIdentity, occurrence scheduler.Occurrence) error {
-	if err := c.CheckScheduledRoom(ctx, room); err != nil {
+	if err := c.checkScheduledRoom(ctx, room); err != nil {
 		return err
 	}
 	now := time.Now().UTC()

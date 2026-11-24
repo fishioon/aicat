@@ -8,7 +8,7 @@ const paths: Record<NavIconName, string> = {
   traffic:
     '<circle cx="10" cy="10" r="7"/><path d="M5.8 10h1.6l1.1-2.6 2.7 5.2 1.1-2.6h1.9"/>',
   extensions:
-    '<rect x="3.5" y="3.5" width="5.5" height="5.5" rx="1.5"/><rect x="11" y="3.5" width="5.5" height="5.5" rx="1.5"/><rect x="3.5" y="11" width="5.5" height="5.5" rx="1.5"/><rect x="11" y="11" width="5.5" height="5.5" rx="1.5"/>',
+    '<rect x="3.5" y="3.5" width="5.5" height="5.5" rx="1.5"/><rect x="3.5" y="11" width="5.5" height="5.5" rx="1.5"/><rect x="11" y="11" width="5.5" height="5.5" rx="1.5"/><path d="M13.75 3.5v5.5M11 6.25h5.5"/>',
   settings:
     '<path d="M3.2 6.5h8.1M14.7 6.5h2.1M3.2 13.5h2.1M8.7 13.5h8.1"/><circle cx="12.5" cy="6.5" r="2.1"/><circle cx="6.5" cy="13.5" r="2.1"/>',
 };

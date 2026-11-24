@@ -1,11 +1,8 @@
 package messages
 
 import (
-	"errors"
-	"os"
 	"path/filepath"
 	"sync"
-	"time"
 
 	"github.com/fishioon/aicat/internal/channelplugin"
 	"github.com/fishioon/aicat/internal/config"
@@ -53,34 +50,11 @@ func (s *roomStore) directory(source, room string) string {
 	return filepath.Join(s.home, "rooms", roomID(s.channel, source, room))
 }
 
-func (s *roomStore) append(source string, event Event) (Record, error) {
+func (s *roomStore) appendRoom(source, room string, records []*Record) error {
 	s.logMu.Lock()
 	defer s.logMu.Unlock()
-	dir := s.directory(source, event.Data.RoomID)
-	record := Record{ID: newID(), RecordedAt: time.Now().UTC().Format(time.RFC3339Nano), Event: event}
-	if err := s.register(source, event.Data.RoomID, record.RecordedAt); err != nil {
-		return Record{}, err
+	if err := s.register(source, room, records[0].RecordedAt); err != nil {
+		return err
 	}
-	if event.Type != Received {
-		return Record{}, errors.New("Room 日志只保存平台消息")
-	}
-	err := appendJSONL(filepath.Join(dir, "context", "messages.log"), func(offset int64) any {
-		record.Offset = offset
-		return event.Data
-	})
-	if err != nil {
-		return Record{}, err
-	}
-	legacy := filepath.Join(dir, "messages.jsonl")
-	if info, err := os.Lstat(legacy); err == nil && info.Mode().IsRegular() {
-		if err = os.Remove(legacy); err != nil {
-			return Record{}, err
-		}
-		if err = syncDir(dir); err != nil {
-			return Record{}, err
-		}
-	} else if err != nil && !errors.Is(err, os.ErrNotExist) {
-		return Record{}, err
-	}
-	return record, nil
+	return appendJSONL(filepath.Join(s.directory(source, room), "context", "messages.log"), records)
 }

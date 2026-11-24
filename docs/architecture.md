@@ -42,6 +42,7 @@ flowchart TB
 | `internal/app` | 应用装配、`Desktop` 服务、窗口/托盘/剪贴板/系统对话框 | 组合其余包；业务包不回调 `app` |
 | `internal/gateway` | 装配代理、连接生命周期、CA 注入、解密选择与直接出站 | 使用 go-mitmproxy，不依赖 MyGo，不承载业务规则 |
 | `internal/gateway/addons/api` | 把 HTTP handler 接入监听地址 | 只识别发给 aicat 的请求，不接管代理站点的同名路径 |
+| `internal/gateway/addons/publicfiles` | 在同一监听器提供发布目录 | 只匹配 `ai.cat/public/`，仅提供 GET 和 HEAD |
 | `internal/gateway/addons/traffic` | 把代理阶段转成流量观测 | 使用 traffic 的写入接口，不依赖 UI |
 | `internal/traffic` | 流量模型、有界记录、body 读取、查询与变化订阅 | 不依赖 gateway、go-mitmproxy 或 MyGo |
 | `internal/mcpserver` | 流量查询、Room 目录、消息发送与定时规则的 MCP 适配 | 复用进程内服务，在入口认证 |
@@ -75,7 +76,11 @@ flowchart TB
 | absolute-form HTTP 请求 | 目标为 aicat 时进入控制入口，其余作为代理请求进入 traffic addon |
 | 以 aicat 为目标的请求 | 由 api addon 交给 API、MCP、供应商与 Codex 的 HTTP handler |
 
+连接到 aicat listener 时，`ai.cat` 是应用的保留 HTTP authority。绝对 URL 形式的 `http://ai.cat/…` 直接进入同一组本地 handler，无需 DNS。发往该名称的 CONNECT 返回 407。
+
 控制路由同时核对 TCP peer（loopback 或本机地址）、目标 authority 和 Origin，不只匹配路径；监听 `0.0.0.0` 时控制接口仍只对本机开放。控制流量无论使用路径或完整 URL 都不进入代理采集：api addon 先校验原始连接并标记请求，traffic addon 跳过该标记；模型 handler 仍单独生成脱敏的模型记录。完整 URL 形式保持请求与响应流式传输。MCP 另外核对 Bearer token。
+
+配置 `gateway.publicFiles.directory` 后，静态文件 addon 处理 `Host: ai.cat` 的 `/public/`，可供上游反向代理读取。静态服务支持目录中的 `index.html` 与相对资源、HEAD 和 Range。缺少入口的目录返回 404，文件读取约束在发布目录内。已开启发布的节点会把该目录加入 Room Agent 的可写根。其他站点的同名路径继续转发。 [配置与本地验证](public-files.md)
 
 网关最终转发使用直接连接的 transport，不继承指向自身的 `HTTP_PROXY`/`HTTPS_PROXY`。未进入 TLS 隧道的请求使用代理库提供的独立 HTTP 客户端，按目标复用连接；同一客户端代理连接可交替访问多个站点。CONNECT 与已解密 TLS 继续使用对应隧道的传输链路。
 
@@ -148,7 +153,7 @@ UI、HTTP API 与 MCP 读取同一个服务实例；`Recorder` 是只交给代�
 
 ## 扩展执行
 
-流量与 Codex 模型路由在 Go 内运行；企业微信 BOT 经 OpenClaw 兼容适配加载官方包；所有 NPM 扩展的实现、打包和专属验收位于独立仓库，应用资源不附带其源码或归档。企业微信客户端由 [aicat-wecom-local](https://github.com/fishioon/aicat-wecom-local) 维护。通用包宿主不依赖平台SDK。声明、生命周期、动态登记及能力边界见[NPM 渠道包](extension-packages-design.md)。
+流量与 Codex 模型路由在 Go 内运行；企业微信 BOT 经 OpenClaw 兼容适配加载官方包；所有 NPM 扩展的实现、打包和专属验收位于独立仓库，应用资源不附带其源码或归档。企业微信客户端由 [aicat-wecom-local](https://github.com/fishioon/aicat-wecom-local) 维护，Linux 微信由 [aicat-wechat-linux](https://github.com/fishioon/aicat-wechat-linux) 维护。通用包宿主不依赖平台SDK。声明、生命周期、动态登记及能力边界见[NPM 渠道包](extension-packages-design.md)。
 
 统一 gateway addon 将声明的 HTTP/页面/WebSocket 观测交给包，限制域名、路径、大小、队列及时间；包实现采集、解析与原生准备。企业微信客户端的Profile、密钥协议、只读SQLite/WAL和发送脚本由包维护，宿主提供实际用户Home、原版SQLite3MC库与准备进程管理。
 
@@ -158,7 +163,7 @@ UI、HTTP API 与 MCP 读取同一个服务实例；`Recorder` 是只交给代�
 
 定时规则通过 MCP 管理，定义保存于 aicat.yaml 的 schedules。周期规则直接注册到 robfig/cron，单次规则使用 time.AfterFunc；只注册未来时间，进程重启不补跑错过的触发。单次到点先持久停用规则再投递，周期失败只记日志并等下一个 cron 时间，不重试；无独立交付状态文件。系统触发写一条运行日志后直接进入原 Dispatcher，不写入 messages.log；账号绑定、自动处理和渠道状态不符时跳过本次，触发条件不筛掉定时触发。现有内存 Task 表示一次 Agent 处理。修改和删除规则会取消尚未触发的注册，不撤回已投递的消息。
 
-消息必须通过MCP `messages_send`显式发送。`target_room_id`必填，Agent可用`rooms_list`获取稳定ID，并可发送到当前或其他可见Room。aicat解析目标、检查渠道账号绑定后直接交给渠道并写运行日志，不保存外发记录；渠道决定实际发送、确认类型和结果。旧账号subject不能写回新账号Room；`reply_to`只在命中目标Room的平台消息时传给渠道。每次调用只发送一次，失败或结果不明不自动重发，普通Agent output不隐式发布。完整契约见[消息接入规范](message-ingress-standard.md)。
+消息必须通过MCP `messages_send`显式发送。`target_room_id`必填，Agent可用`rooms_list`获取稳定ID，并可发送到当前或其他可见Room。aicat解析目标、检查渠道账号绑定后直接交给渠道并写运行日志，不保存外发记录；渠道决定实际发送、确认类型和结果。旧账号subject不能写回新账号Room。每次调用只发送一次，失败或结果不明不自动重发，普通Agent output不隐式发布。完整契约见[消息接入规范](message-ingress-standard.md)。
 
 
 旧配置若仍启用 rewrite 或包含规则，启动明确报不支持，不静默跳过。旧插件文件不由主程序加载，也不自动删除。
@@ -175,6 +180,7 @@ UI、HTTP API 与 MCP 读取同一个服务实例；`Recorder` 是只交给代�
 | `credentials/wecom.json` | 企业微信 Bot ID 与 Secret，0600，仅配置和连接读取 |
 | `credentials/wecom-local.json` | 企业微信客户端的 Base64 派生前密钥，绑定账号和目录，0600，不回传界面 |
 | `state/wecom-local/` | 企业微信客户端宿主锁与按账号、数据目录隔离的读取游标 |
+| `credentials/wechat-linux.json` | Linux 微信渠道的 Webox Token，0600，不回传界面 |
 | `state/channel-host/` | 宿主未确认消息与进程锁，不是 Room 历史 |
 | `rooms/*/context/messages.log` | 按账号和会话隔离的平台原始消息日志，每行一条消息正文，供 Agent 读取 |
 | `logs/aicat.log` | 独立的 info、warn、error 运行日志，包括 Agent 外发、定时触发与任务执行，不记录聊天正文 |
@@ -182,6 +188,7 @@ UI、HTTP API 与 MCP 读取同一个服务实例；`Recorder` 是只交给代�
 | `extensions/<ID>/<版本或内容目录>/` | NPM 渠道包、依赖锁与版本安装记录；自定义来源按归档和锁摘要区分目录 |
 | `channel-catalog.json` | 动态登记的渠道来源 |
 | `rooms/*/room.json` | 渠道、来源、平台会话绑定、Room 覆盖设置与持久 thread 状态 |
+| `room-archive/pre-v2-*/` | v2 以前的完整 Room 目录或旧 Room 配置 `room-config.yaml`，供人工查看和恢复 |
 | `rooms/*/presentation.json` | 渠道同步的会话名称、头像与成员展示信息，不含 Room 行为配置 |
 | `cache/models-dev.json` | models.dev 目录的本地副本 |
 

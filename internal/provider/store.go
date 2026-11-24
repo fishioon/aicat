@@ -255,10 +255,6 @@ func (s *Store) Save(ctx context.Context, in Input) (string, error) {
 			e.Icon = old.Icon
 		}
 	}
-	if e.Key == "" {
-		s.mu.Unlock()
-		return "", errors.New("接口地址和 API Key 都要填")
-	}
 	if in.ID != "" && old.BaseURL == e.BaseURL && old.Key == e.Key {
 		defer s.mu.Unlock()
 		next := slices.Clone(s.entries)

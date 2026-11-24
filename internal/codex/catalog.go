@@ -7,16 +7,8 @@ import (
 	"encoding/json"
 	"slices"
 	"strings"
-
-	"github.com/fishioon/aicat/internal/codex/catalog"
-	"github.com/fishioon/aicat/internal/provider"
 )
 
-// prompt is Codex's generic system prompt (Apache-2.0, openai/codex,
-// core/gpt-5.2-codex_prompt.md), as Magpie (MIT, github.com/yetone/magpie)
-// embeds it. A provider's model needs one: Codex's own catalog only carries
-// prompts for OpenAI's models.
-//
 //go:embed prompt.md
 var prompt string
 
@@ -178,19 +170,7 @@ func defaultEffort(levels []level) string {
 
 // tag names the providers' models as Codex is offered them.
 func (h *Handler) tag() string {
-	models := h.providers.ResponsesModels()
-	type signature struct {
-		Model   provider.ResponsesModel
-		Catalog catalog.Info
-	}
-	input := make([]signature, len(models))
-	for i, model := range models {
-		input[i].Model = model
-		if h.catalog != nil {
-			input[i].Catalog, _ = h.catalog.Lookup(model.ID)
-		}
-	}
-	b, _ := json.Marshal(input)
+	b, _ := json.Marshal(h.entries(0))
 	sum := sha256.Sum256(b)
 	return hex.EncodeToString(sum[:6])
 }

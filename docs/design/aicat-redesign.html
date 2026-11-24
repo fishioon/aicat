@@ -73,7 +73,7 @@ svg.i{width:16px;height:16px;flex:none;fill:none;stroke:currentColor;stroke-widt
 /* 控件 */
 .btn{display:inline-flex;align-items:center;gap:6px;height:28px;padding:0 12px;border:1px solid var(--line);border-radius:var(--r2);background:var(--surface);white-space:nowrap}
 .btn:hover{border-color:var(--line-strong);background:var(--sunken)}
-.btn.primary{background:var(--mark);border-color:var(--mark-line);color:var(--on-mark);font-weight:600}
+.btn.primary{background:var(--mark);border-color:transparent;color:var(--on-mark);font-weight:500}
 .btn.primary:hover{filter:brightness(.95)}
 .btn.danger{color:var(--bad)}
 .btn:disabled{opacity:.5;cursor:not-allowed}
@@ -105,7 +105,7 @@ svg.i{width:16px;height:16px;flex:none;fill:none;stroke:currentColor;stroke-widt
 .copyline code{flex:1;min-width:0;overflow-wrap:anywhere;padding:8px 0;user-select:all}
 
 /* 窗口 */
-.win{width:100%;max-width:1240px;flex:1;min-height:0;max-height:820px;display:grid;grid-template-columns:44px minmax(0,1fr);grid-template-rows:44px minmax(0,1fr);background:var(--surface);border:1px solid var(--line-strong);border-radius:var(--r3);overflow:hidden;box-shadow:0 24px 48px -24px rgba(21,25,39,.3);position:relative}
+.win{width:100%;max-width:1240px;flex:1;min-height:0;max-height:820px;display:grid;grid-template-columns:52px minmax(0,1fr);grid-template-rows:44px minmax(0,1fr);background:var(--surface);border:1px solid var(--line-strong);border-radius:var(--r3);overflow:hidden;box-shadow:0 24px 48px -24px rgba(21,25,39,.3);position:relative}
 .bar{grid-column:1/-1;display:flex;align-items:center;gap:12px;padding:0 12px 0 16px;background:var(--chrome);border-bottom:1px solid var(--line);min-width:0}
 .lights{display:flex;gap:8px;flex:none} .lights i{width:12px;height:12px;border-radius:50%;background:var(--line-strong);opacity:.55}
 .hist{display:flex;gap:2px;flex:none;margin-left:4px}
@@ -116,8 +116,8 @@ svg.i{width:16px;height:16px;flex:none;fill:none;stroke:currentColor;stroke-widt
 .crumb span:first-child{flex:none}
 .crumb span:last-child{color:var(--ink);font-weight:600}
 .bar .grow{flex:1}
-.rail{display:flex;flex-direction:column;align-items:center;gap:10px;padding:12px 0;background:var(--chrome);border-right:1px solid var(--line);min-height:0}
-.rail button{position:relative;display:grid;place-items:center;width:32px;height:32px;border:0;border-radius:var(--r2);background:none;color:var(--ink-2)}
+.rail{display:flex;flex-direction:column;align-items:center;gap:8px;padding:10px 0 8px;background:var(--chrome);border-right:1px solid var(--line);min-height:0}
+.rail button{position:relative;display:grid;place-items:center;width:36px;height:36px;border:0;border-radius:var(--r2);background:none;color:var(--ink-2)}
 .rail button svg{width:20px;height:20px}
 .rail button:hover{background:var(--sunken);color:var(--ink)}
 .rail button[aria-current="page"]{background:var(--hover);color:var(--ink)}
@@ -345,7 +345,7 @@ pre.body{margin:0;font:var(--t12)/1.6 var(--code);white-space:pre-wrap;overflow-
 .xd-acts{display:flex;align-items:center;gap:6px;flex-wrap:wrap;margin-top:8px}
 .xbtn{height:24px;padding:0 10px;border:0;border-radius:var(--r1);background:var(--hover);font-size:var(--t12);white-space:nowrap}
 .xbtn:hover{background:var(--line)}
-.xbtn.primary{background:var(--mark);color:var(--on-mark);font-weight:600}
+.xbtn.primary{background:var(--mark);color:var(--on-mark);font-weight:500}
 .xbtn.primary:hover{filter:brightness(.95)}
 .xd-acts .icon-btn{width:24px;height:24px;border-radius:var(--r1)}
 .xd-status{display:flex;align-items:center;gap:6px;margin-top:8px;font-size:var(--t12);color:var(--ink-2)}
@@ -396,9 +396,9 @@ pre.body{margin:0;font:var(--t12)/1.6 var(--code);white-space:pre-wrap;overflow-
   body{padding:0}
   .preview{padding:8px 12px}
   .win{border-radius:0;border-width:1px 0 0;max-height:none}
-  .win{grid-template-columns:44px minmax(0,1fr)}
+  .win{grid-template-columns:52px minmax(0,1fr)}
   .rail{padding:8px 0}
-  .rail button{width:32px;height:32px}
+  .rail button{width:36px;height:36px}
   .lights{display:none}
   .hist{margin-left:0}
   .bar{gap:8px;padding:0 8px}
@@ -485,7 +485,7 @@ const NAV_ICON={
   home:'<path d="M3 8.2 8.6 3.4a2.2 2.2 0 0 1 2.8 0L17 8.2v6.2a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8.2Z"/><path d="M8 16.4v-3.7a1 1 0 0 1 1-1h2a1 1 0 0 1 1 1v3.7"/>',
   messages:'<path d="M4.2 3.4h11.6a1.8 1.8 0 0 1 1.8 1.8v7.2a1.8 1.8 0 0 1-1.8 1.8H9.8l-3.9 2.5c-.6.38-1.4-.05-1.4-.77v-1.73H4.2a1.8 1.8 0 0 1-1.8-1.8V5.2a1.8 1.8 0 0 1 1.8-1.8Z"/>',
   traffic:'<circle cx="10" cy="10" r="7"/><path d="M5.8 10h1.6l1.1-2.6 2.7 5.2 1.1-2.6h1.9"/>',
-  extensions:'<rect x="3.5" y="3.5" width="5.5" height="5.5" rx="1.5"/><rect x="11" y="3.5" width="5.5" height="5.5" rx="1.5"/><rect x="3.5" y="11" width="5.5" height="5.5" rx="1.5"/><rect x="11" y="11" width="5.5" height="5.5" rx="1.5"/>',
+  extensions:'<rect x="3.5" y="3.5" width="5.5" height="5.5" rx="1.5"/><rect x="3.5" y="11" width="5.5" height="5.5" rx="1.5"/><rect x="11" y="11" width="5.5" height="5.5" rx="1.5"/><path d="M13.75 3.5v5.5M11 6.25h5.5"/>',
   settings:'<path d="M3.2 6.5h8.1M14.7 6.5h2.1M3.2 13.5h2.1M8.7 13.5h8.1"/><circle cx="12.5" cy="6.5" r="2.1"/><circle cx="6.5" cy="13.5" r="2.1"/>'
 };
 const navIcon=n=>`<svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${NAV_ICON[n]}</svg>`;
@@ -791,10 +791,15 @@ function generatedProviderID(){
   while(providerIDs.has(id))id=base+'-'+n++;
   return id;
 }
+function highlightProviderSave(key=''){
+  const {name,url,saved}=providerDraft;
+  return !saved||saved.name!==name||saved.url!==url||key!=='';
+}
 function validateProviderDraft(){
   if(!providerDraft.saved)providerDraft.id=generatedProviderID();
   const valid=!!(providerDraft.name.trim()&&providerDraft.url.trim()&&providerDraft.id&&(providerDraft.saved||$('#prov-key').value.trim()));
   $('#prov-save').disabled=!valid;
+  $('#prov-save').classList.toggle('primary',highlightProviderSave($('#prov-key').value));
   return valid;
 }
 function providerPage(){
@@ -810,7 +815,7 @@ function providerPage(){
     <div class="provider-row"><label for="prov-url">接口地址</label><input class="field code" id="prov-url" data-in="prov-url" value="${esc(d.url)}" placeholder="https://api.example.com" autocomplete="off" spellcheck="false" required></div>
     <div class="provider-row"><label for="prov-key">API Key</label><input class="field code" id="prov-key" data-in="prov-key" type="password" placeholder="${d.saved?'已保存，留空保持不变':'填写 API Key'}" autocomplete="off" ${d.saved?'':'required'}></div>
     <p class="key-note">密钥仅保存在本机。</p>
-    <div class="acts"><button type="submit" class="btn primary" id="prov-save" ${d.saved?'':'disabled'}>${d.saved?'重新保存':'添加'}</button><span class="save-status" id="prov-save-status" role="status" aria-live="polite"></span></div>
+    <div class="acts"><button type="submit" class="btn${highlightProviderSave()?' primary':''}" id="prov-save" ${d.saved?'':'disabled'}>${d.saved?'重新保存':'添加'}</button><span class="save-status" id="prov-save-status" role="status" aria-live="polite"></span></div>
   </form>${d.saved?`<section class="provider-models" aria-label="模型列表">
     <header><strong>模型列表</strong><span>2 个模型 · 已同步</span><button class="btn" type="button" data-act="provider-sync">重新同步</button></header>
     <div class="provider-model-tools"><span>已启用 ${d.enabled.size} / 2</span><input class="field" data-in="provider-model-filter" value="${esc(d.query)}" placeholder="筛选模型" aria-label="筛选模型"><button class="btn" type="button" data-act="provider-model-all">全选</button><button class="btn" type="button" data-act="provider-model-none">全不选</button></div>
@@ -929,7 +934,7 @@ function drawInsp(){
     box.innerHTML=sum+`<div class="tunnel"><h3>这是一条加密隧道</h3>
       <p>aicat 只转发了 ${esc(r.host)} 的加密数据，没有解密内容。</p>
       ${on?`<div class="note plain">${esc(host)} ${rule===host?'已在解密域名里':'匹配解密域名 '+esc(rule)}。这条隧道建立得更早，保持未解密；新连接会被解密。</div>`
-          :`<p>解密后可以看到这个域名的请求和响应。只对之后新建的连接生效。</p><button type="button" class="btn primary" data-act="decrypt" data-v="${esc(host)}">解密此域名</button>`}
+          :`<p>解密后可以看到这个域名的请求和响应。只对之后新建的连接生效。</p><button type="button" class="btn" data-act="decrypt" data-v="${esc(host)}">解密此域名</button>`}
       ${kv(reqH(r))}</div>`;
     return;
   }
@@ -975,7 +980,7 @@ function extPage(){
       <p class="xd-meta"><span>${x.by}</span><span>随 aicat 发布</span></p>
       <p class="lede">${x.desc}。</p>
       <div class="xd-acts">
-        <button type="button" class="xbtn${on?'':' primary'}" data-act="traffic-toggle">${on?'停用':'启用'}</button>
+        <button type="button" class="xbtn" data-act="traffic-toggle">${on?'停用':'启用'}</button>
         <button type="button" class="icon-btn" data-act="ext-menu" aria-haspopup="menu" aria-label="更多操作" title="更多操作">${icon('gear')}</button></div>
       ${on?'':`<p class="xd-status">${icon('info')}这个扩展已停用，不采集新请求，导航栏里不显示“流量”。</p>`}
     </header>
@@ -1019,7 +1024,7 @@ function settingsPage(){
         <div class="ctl"><select class="field" id="host" aria-label="监听 IP">${['127.0.0.1','0.0.0.0','192.168.1.23'].map(h=>`<option ${h===S.host?'selected':''}>${h}</option>`).join('')}</select>
         <input class="field num" id="port" aria-label="端口" inputmode="numeric" value="${esc(S.port)}" style="width:72px"><button type="button" class="btn" data-act="apply-listen">应用</button></div></div>
       <div class="row"><div><h2>根证书</h2><p>解密 HTTPS 需要系统信任 aicat 的根证书。私钥只保存在这台 Mac 上。</p></div>
-        <div class="ctl">${trusted?'<span class="state ok">已信任</span>':S.cert==='auth'?'<span class="waiting" role="status"><i class="spin"></i>等待 macOS 授权…</span>':'<button type="button" class="btn primary" data-act="cert-install">安装证书</button>'}</div>
+        <div class="ctl">${trusted?'<span class="state ok">已信任</span>':S.cert==='auth'?'<span class="waiting" role="status"><i class="spin"></i>等待 macOS 授权…</span>':'<button type="button" class="btn" data-act="cert-install">安装证书</button>'}</div>
         ${trusted?`<div class="wide"><dl class="cert"><dt>名称</dt><dd>aicat</dd><dt>有效期</dt><dd class="num">2026-11-09 至 2036-11-06</dd><dt>SHA-256</dt><dd><code>7C:1E:9A:42:D0:5B:38:F1:6A:0C:E4:93:2B:77:A8:15:4D:F2:61:B9:0E:C3:58:AD:26:9F:B4:70:13:E8:5C:D7</code></dd></dl></div>
         <div class="wide"><button type="button" class="btn" data-act="say" data-v="已导出 aicat-root-ca.pem（演示）">导出公开证书</button><button type="button" class="btn" data-act="say" data-v="已打开钥匙串访问（演示）">打开钥匙串</button><button type="button" class="btn danger" data-act="cert-delete">删除证书</button></div>`:''}</div>
       <div class="row"><div><h2 id="spw">系统代理</h2><p>开启后，这台 Mac 上遵循系统代理的应用都会经过 aicat。退出 aicat 时恢复原来的设置。${trusted?'':'需要先安装并信任根证书。'}</p></div>
@@ -1129,7 +1134,7 @@ document.addEventListener('submit',e=>{
   e.preventDefault();
   if(!validateProviderDraft())return;
   providerIDs.add(providerDraft.id.trim());
-  providerDraft.saved=true;
+  providerDraft.saved={name:providerDraft.name,url:providerDraft.url};
   draw();
   $('#prov-save-status').textContent='已保存（演示）';
 });

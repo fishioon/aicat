@@ -5,6 +5,7 @@
   "scripts": {
     "dev": "vite --host 127.0.0.1 --port 5173 --strictPort",
     "check": "vue-tsc --noEmit",
+    "lint:translations": "node scripts/check-translations.mjs",
     "build": "npm run check && vite build",
     "build:e2e": "vite build --mode e2e --outDir dist-e2e",
     "format": "prettier --write src --ignore-path .prettierignore",
@@ -16,6 +17,7 @@
   },
   "devDependencies": {
     "@vitejs/plugin-vue": "6.0.10",
+    "@vue/compiler-dom": "3.5.45",
     "prettier": "3.9.10",
     "typescript": "5.9.3",
     "vite": "8.3.8",

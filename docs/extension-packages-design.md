@@ -1,6 +1,6 @@
 # NPM 消息渠道包
 
-流量与 Codex 模型路由是内置扩展；消息渠道以 NPM 包声明交付，可从 registry、公开 GitHub 仓库或安装包地址安装。推荐目录包括企业微信官方 OpenClaw BOT 与 `@aicat/wecom-local`。后者在独立的 [aicat-wecom-local](https://github.com/fishioon/aicat-wecom-local) 仓库维护，尚未发布到公网 registry；目录元数据不代表包已可下载。主仓库及应用资源只提供通用宿主，不包含 NPM 扩展源码或归档。企业微信官方包走专用 OpenClaw 兼容适配，平台 SDK 不作为通用原生宿主的顶层依赖。
+流量与 Codex 模型路由是内置扩展；消息渠道以 NPM 包声明交付，可从 registry、公开 GitHub 仓库或安装包地址安装。推荐目录包括企业微信官方 OpenClaw BOT、`@aicat/wecom-local` 与 `@aicat/wechat-linux`。后两者分别在独立的 [aicat-wecom-local](https://github.com/fishioon/aicat-wecom-local) 与 [aicat-wechat-linux](https://github.com/fishioon/aicat-wechat-linux) 仓库维护，尚未发布到公网 registry；目录元数据不代表包已可下载。主仓库及应用资源只提供通用宿主，不包含 NPM 扩展源码或归档。企业微信官方包走专用 OpenClaw 兼容适配，平台 SDK 不作为通用原生宿主的顶层依赖。
 
 ## 安装与生命周期
 
@@ -28,7 +28,7 @@
   "version":"1.0.0",
   "type":"module",
   "aicat":{
-    "api":1,"id":"example.chat","entry":"index.mjs",
+    "api":3,"id":"example.chat","entry":"index.mjs",
     "identityFields":["account"],
     "fields":[{"key":"account","type":"string","label":"账号","required":true}],
     "capabilities":{"send":true},
@@ -37,23 +37,28 @@
 }
 ```
 
-入口及可选 prepare 都必须是包内常规文件，解析符号链接后不能越界。fields 支持 string/directory/boolean/secret；公开字段存 extensions.<id>.settings，secret 保存在私有 credentials.<values>，空值保留现有凭据。身份字段只能引用必填公开文本字段，不能把 model、prompt 或 Agent 配置塞进渠道字段。
+入口及可选 prepare 都必须是包内常规文件，解析符号链接后不能越界。fields 支持 string/directory/boolean/secret；公开字段存 extensions.<id>.settings，secret 保存在私有 credentials.<values>，空值保留现有凭据。声明 `prepared: true` 的字段由 prepare 写入：保存配置时不要求必填，界面放在高级设置中，启用前由 prepare 补齐后再按必填校验；声明 prepared 需要包同时提供 prepare。身份字段只能引用必填公开文本字段。
 
 Room 默认模板可以描述业务 prompt、上下文及 Chat、规则匹配与自己发送三项触发的默认值，但不能自行开启自动处理或外发。模板只在读取 Room 有效配置时叠加到 `roomDefaults`，不写入 `aicat.yaml`，也不覆盖 Room 已保存的覆盖项。
 
 ## 宿主协议
 
-每渠道独立 Bun 进程和 state/<channel>，通过 stdio JSONL 的 channel_open/close/send/observe、channel_status 与 message_push 交接；凭据通过 stdin，session 与 source 由 Go 绑定。createChannel(api) 返回 open、close 与可选 send/observe。api 包含 configuration、stateDirectory、signal、status、publish、updateRoom 及已声明的 native context。
+每渠道独立 Bun 进程和 state/<channel>，通过 stdio JSONL 的 channel_open/close/send/observe、channel_status、message_push 与 message_publish 交接；凭据通过 stdin，session 与 source 由 Go 绑定。createChannel(api) 返回 open、close 与可选 send/observe。api 包含 configuration、stateDirectory、signal、status、publish、updateRoom 及 native 环境路径（userHome、sqliteLibrary）。
 
-publish 先进入宿主持久待确认队列，实际 Room fsync 确认后 Promise 才完成。失败保留队列，重启重推；账号和来源变化不能重推到另一账号。单事件最多 256 KiB，待确认队列最多 32 MiB；协议帧有上限，进程独占锁防止并发宿主覆盖状态。插件控制采集游标，但不能自己写 Room 或创建 Agent。
+原生渠道统一声明 `aicat.api: 3`，调用 `publish(messages)` 提交 1 至 500 条有序消息。单条消息使用 `publish([message])`。每条事件上限 256 KiB，同一批可包含多个 Room。全部 Room 落盘后，每个命中触发规则的 Room 调度一次。插件收到成功回执后保存本批游标。调用失败返回错误，读取进度由插件维护。
 
-`updateRoom` 通过相同队列提交会话名称、头像、类型和成员展示信息，独立于 `publish` 的聊天消息；不触发 Agent，不覆盖用户设置。数据字段与持久化语义见[消息接入规范](message-ingress-standard.md)。
+`updateRoom` 通过持久待确认队列提交会话名称、头像、类型和成员展示信息，独立于 `publish` 的聊天消息；不触发 Agent，不覆盖用户设置。数据字段与持久化语义见[消息接入规范](message-ingress-standard.md)。
+
+原生渠道宿主提供 `attachmentDirectory`，按渠道和绑定来源隔离。渠道先在该目录写临时文件并原子改名，再通过 `publish` 提交相对文件名 `image.path` 和文件内容的 MD5 `image.md5sum`。文件在确认前应保留，确认后可清理。
+
+提供 `image.media_id` 的原生包可实现 `getImage({ media_id, directory })`。宿主通过 `channel_get_image` 发起一次按需取图，`directory` 是绑定附件目录下本次调用专用的暂存目录。插件按原文件名复制文件并返回 `{ path, md5sum }`，其中 `path` 为完整的单层文件名。文件暂不可用时返回 `null`。宿主负责暂存清理和 Room 附件持久化。
 
 ## 能力
 
 - Send 为可选平台外发，仍需 Room 允许且渠道启用。
-- Hosts/Intercepts 精确声明代理观测与解密域名，Page/Routes 将采集入口限制在 /.aicat/<id>/，WebSocket 声明帧观测。统一 gateway addon 转交包入口，按大小/时间/队列上限交接；停用或无效采集路径本地拒绝，不转发给平台。
-- prepare 需要明确 native 声明。当前原生能力 wecom-local 提供实际用户 Home、应用共享的原版 SQLite3MC 库，以及用户启用时的一次性准备。平台 Profile、查询、数据库解析、发送脚本均随 NPM 包维护；宿主仅提供能力与进程生命周期。
+- Hosts/Intercepts 精确声明代理观测与解密域名，Page 声明页面请求与响应观测，Routes 声明位于 /.aicat/<id>/ 的采集入口，两者相互独立；WebSocket 声明帧观测。统一 gateway addon 转交包入口，按大小/时间/队列上限交接；停用或无效采集路径本地拒绝，不转发给平台。
+- prepare 是可选的启用前准备入口，由包自行决定内容，常用于在渠道打开前确定身份字段。宿主在用户启用时以 Bun 运行一次，经 stdin 交入当前配置并提供真实 HOME 与 AICAT_SQLITE3MC_LIBRARY，按返回的 values 写回字段与凭据；失败不启用。同一渠道的 prepare 在本机用户内互斥。
+- 宿主向原生渠道提供真实用户目录（`userHome`）与应用共享的原版 SQLite3MC 库路径（`sqliteLibrary`）；目标客户端、目录或数据库是否可用由插件自行检查并报错。平台 Profile、查询、数据库解析、发送脚本均随 NPM 包维护；宿主仅提供运行环境与进程生命周期。
 
 `statusMessages` 可按界面语言声明状态码提示，例如 `{"zh-Hans":{"READ_FAILED":"读取失败，请检查来源。"},"en":{"READ_FAILED":"Cannot read the source."}}`。文案随扩展包维护；宿主只校验声明并按当前界面语言显示，缺少翻译时保留原始状态码。最多 8 种语言、每种 128 条提示，单条文本最多 1024 字节。
 

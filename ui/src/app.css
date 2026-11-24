@@ -8,7 +8,7 @@
 */
 :root {
   color-scheme: light;
-  --rail-width: 44px;
+  --rail-width: 52px;
   --sidebar-width: 224px;
   --chrome: #f6f6f7;
   --surface: #ffffff;
@@ -164,9 +164,9 @@ code,
 }
 .btn.primary {
   background: var(--mark);
-  border-color: var(--mark-line);
+  border-color: transparent;
   color: var(--on-mark);
-  font-weight: 600;
+  font-weight: 500;
 }
 .btn.primary:hover {
   filter: brightness(0.95);
@@ -417,7 +417,7 @@ select.field {
   color: var(--ink-2);
 }
 
-/* Window skeleton: 44px title bar, 44px rail, module sidebar, main. */
+/* Window skeleton: 44px title bar, 52px rail, module sidebar, main. */
 .titlebar {
   position: fixed;
   inset: 0 0 auto;
@@ -515,8 +515,8 @@ select.field {
   display: flex;
   flex-direction: column;
   align-items: center;
-  gap: 10px;
-  padding: 12px 0;
+  gap: 8px;
+  padding: 10px 0 8px;
   background: var(--chrome);
   border-right: 1px solid var(--line);
   min-height: 0;
@@ -524,8 +524,8 @@ select.field {
 .rail button {
   display: grid;
   place-items: center;
-  width: 32px;
-  height: 32px;
+  width: 36px;
+  height: 36px;
   padding: 0;
   border: 0;
   border-radius: var(--r2);
@@ -2283,7 +2283,7 @@ pre.body {
 .xbtn.primary {
   background: var(--mark);
   color: var(--on-mark);
-  font-weight: 600;
+  font-weight: 500;
 }
 .xbtn.primary:hover {
   filter: brightness(0.95);

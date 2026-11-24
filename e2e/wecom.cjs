@@ -492,7 +492,6 @@ async function runRecovery() {
   const before = deliveries.length;
   const longReceipt = receipt(await mcp(longEvent));
   assert.equal(longReceipt.status, "sent");
-  assert.equal(longReceipt.parts.length, 4);
   assert.equal(
     deliveries
       .slice(before)
@@ -500,9 +499,8 @@ async function runRecovery() {
       .join(""),
     longText,
   );
-  assert(longReceipt.parts.every((part) => part.status === "sent"));
   assert.equal(deliveries.length, before + 4);
-  check("long explicit send returns segment results in UTF-8-safe parts");
+  check("the channel adapter splits a long explicit send into UTF-8-safe platform segments and returns one result");
   const partialEvent = event("partial-mcp", "乙🙂".repeat(2200));
   const partialBefore = deliveries.length;
   holdAt = partialBefore + 2;
@@ -513,10 +511,6 @@ async function runRecovery() {
   process.kill(failedPID, "SIGKILL");
   const partialReceipt = receipt(await partial);
   assert.equal(partialReceipt.status, "unknown");
-  assert.deepEqual(
-    partialReceipt.parts.map((part) => part.status),
-    ["sent", "unknown"],
-  );
   holdAt = Infinity;
   await wait(async () => (await state()).phase === "connected");
   report.pids.push((await state()).pid);

@@ -5,14 +5,17 @@ import (
 	"github.com/fishioon/aicat/internal/traffic"
 	"gopkg.in/yaml.v3"
 	"net"
+	"net/url"
 	"os"
 	"path/filepath"
 	"strings"
+	"time"
 )
 
 type Config struct {
 	MessageExecution struct {
-		CodexBinary string `yaml:"codexBinary,omitempty"`
+		CodexBinary   string `yaml:"codexBinary,omitempty"`
+		TriggerMaxAge string `yaml:"triggerMaxAge,omitempty"`
 	} `yaml:"messageExecution,omitempty"`
 	RoomDefaults RoomDefaults        `yaml:"roomDefaults"`
 	Schedules    map[string]Schedule `yaml:"schedules,omitempty"`
@@ -27,9 +30,10 @@ type Config struct {
 	// its own settings later.
 	Extensions map[string]Extension `yaml:"extensions"`
 	Gateway    struct {
-		Addr              string   `yaml:"addr"`
-		InterceptHosts    []string `yaml:"interceptHosts"`
-		BufferedBodyLimit int64    `yaml:"bufferedBodyLimit"`
+		Addr              string       `yaml:"addr"`
+		InterceptHosts    []string     `yaml:"interceptHosts"`
+		BufferedBodyLimit int64        `yaml:"bufferedBodyLimit"`
+		PublicFiles       *PublicFiles `yaml:"publicFiles,omitempty"`
 	} `yaml:"gateway"`
 	Traffic struct {
 		// Recording sets the initial capture state; UI toggles are session-only.
@@ -39,6 +43,12 @@ type Config struct {
 		MaxBodyBytes      int64    `yaml:"maxBodyBytes"`
 		MaxTotalBodyBytes int64    `yaml:"maxTotalBodyBytes"`
 	} `yaml:"traffic"`
+}
+
+type PublicFiles struct {
+	Directory    string `yaml:"directory"`
+	BaseURL      string `yaml:"baseURL,omitempty"`
+	LoopbackPort uint16 `yaml:"loopbackPort,omitempty"`
 }
 
 // Extension is an extension's section in aicat.yaml.
@@ -97,13 +107,33 @@ func Load(home string) (Config, error) {
 		}
 		c.Extensions["traffic"] = Extension{Enabled: true}
 	}
+	if files := c.Gateway.PublicFiles; files != nil && files.BaseURL != "" {
+		u, err := url.Parse(files.BaseURL)
+		if err != nil || (u.Scheme != "https" && !(u.Scheme == "http" && net.ParseIP(u.Hostname()).IsLoopback())) || u.Hostname() == "" || u.User != nil || u.RawQuery != "" || u.Fragment != "" {
+			return c, fmt.Errorf("gateway.publicFiles.baseURL 需要公开 HTTPS 目录 URL 或本机 HTTP 目录 URL")
+		}
+	}
 	if err := c.UI.Validate(); err != nil {
 		return c, err
 	}
 	if err := c.RoomDefaults.Validate(); err != nil {
 		return c, err
 	}
+	if _, err := c.TriggerMaxAge(); err != nil {
+		return c, err
+	}
 	return c, nil
+}
+
+func (c Config) TriggerMaxAge() (time.Duration, error) {
+	if c.MessageExecution.TriggerMaxAge == "" {
+		return 10 * time.Minute, nil
+	}
+	age, err := time.ParseDuration(c.MessageExecution.TriggerMaxAge)
+	if err != nil || age <= 0 {
+		return 0, fmt.Errorf("messageExecution.triggerMaxAge 需要是正的时长，例如 10m 或 1h")
+	}
+	return age, nil
 }
 func (c Config) TrafficOptions() traffic.Options {
 	return traffic.Options{MaxRecords: c.Traffic.MaxRecords, MaxBodyBytes: c.Traffic.MaxBodyBytes, MaxTotalBodyBytes: c.Traffic.MaxTotalBodyBytes}

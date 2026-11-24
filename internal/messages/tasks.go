@@ -6,14 +6,17 @@ import (
 )
 
 type queuedTask struct {
-	task Task
-	dir  string
+	batch string
+	order uint64
+	task  Task
+	dir   string
 }
 
 type taskStore struct {
-	mu     sync.RWMutex
-	active map[string]queuedTask
-	recent map[string][]Task
+	sequence uint64
+	mu       sync.RWMutex
+	active   map[string]queuedTask
+	recent   map[string][]Task
 }
 
 func newTaskStore() *taskStore {
@@ -54,10 +57,16 @@ func (s *taskStore) remember(item queuedTask) {
 	s.recent[task.Source] = recent
 }
 
-func (s *taskStore) save(item queuedTask) {
+func (s *taskStore) save(items ...queuedTask) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	s.remember(item)
+	for _, item := range items {
+		if item.order == 0 {
+			s.sequence++
+			item.order = s.sequence
+		}
+		s.remember(item)
+	}
 }
 
 func (s *taskStore) list(source string) []Task {
@@ -76,7 +85,7 @@ func (s *taskStore) selectTasks(source, dir, status string) []queuedTask {
 		}
 	}
 	sort.Slice(result, func(i, j int) bool {
-		return result[i].task.CreatedAt < result[j].task.CreatedAt || (result[i].task.CreatedAt == result[j].task.CreatedAt && result[i].task.ID < result[j].task.ID)
+		return result[i].order < result[j].order
 	})
 	return result
 }

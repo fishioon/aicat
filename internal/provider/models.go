@@ -99,10 +99,12 @@ func fetchList(ctx context.Context, client *http.Client, url, key string) ([]Mod
 	req.Header.Set("User-Agent", "aicat")
 	// Model discovery uses the public list endpoint's common authentication
 	// forms. This does not infer or restrict which inference APIs are served.
-	req.Header.Set("X-Api-Key", key)
 	req.Header.Set("Anthropic-Version", "2023-06-01")
-	if req.URL.Hostname() != "api.anthropic.com" {
-		req.Header.Set("Authorization", "Bearer "+key)
+	if key != "" {
+		req.Header.Set("X-Api-Key", key)
+		if req.URL.Hostname() != "api.anthropic.com" {
+			req.Header.Set("Authorization", "Bearer "+key)
+		}
 	}
 	res, err := client.Do(req)
 	if err != nil {

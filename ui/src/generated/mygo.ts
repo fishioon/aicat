@@ -49,14 +49,6 @@ export interface ClientApp {
   bundleId?: string;
 }
 
-export interface Delivery {
-  source: string;
-  id: string;
-  status: string;
-  result?: PlatformResult;
-  error?: string;
-}
-
 export interface Descriptor {
   source?: string;
   reference?: string;
@@ -157,6 +149,7 @@ export interface Field {
   label: string;
   type: string;
   required: boolean;
+  prepared?: boolean;
 }
 
 /** Group sums the calls sharing a key: a model, a provider ID or an agent. */
@@ -198,7 +191,6 @@ export interface Message {
   schedule?: Occurrence;
   historical?: boolean;
   summary?: string;
-  reply_to?: string;
   context_key?: string;
   local_id?: string;
   server_id?: string;
@@ -208,11 +200,10 @@ export interface Message {
   self?: boolean;
   room_type?: string;
   mention_ids?: string[];
-  mention_all?: boolean;
   mention_status?: string;
   sender_kind?: string;
+  sender_remark?: string;
   media_status?: string;
-  raw_content?: string;
   image?: unknown;
   voice?: unknown;
   file?: unknown;
@@ -350,7 +341,6 @@ export interface Receipt {
   status: string;
   result?: PlatformResult;
   error?: string;
-  parts?: Delivery[];
 }
 
 export interface Report {
@@ -484,7 +474,6 @@ export interface Task {
   error?: string;
   createdAt: string;
   trigger: Message;
-  triggerReason?: string;
 }
 
 export interface Text {

@@ -213,9 +213,11 @@ func (h *Handler) forward(w http.ResponseWriter, r *http.Request, e entry, rest 
 			// Let the transport negotiate and undo compression, so captured
 			// bodies stay readable.
 			pr.Out.Header.Del("Accept-Encoding")
-			if apiOf(r.URL.Path) == "anthropic" {
+			switch {
+			case e.Key == "":
+			case apiOf(r.URL.Path) == "anthropic":
 				pr.Out.Header.Set("X-Api-Key", e.Key)
-			} else {
+			default:
 				pr.Out.Header.Set("Authorization", "Bearer "+e.Key)
 			}
 		},

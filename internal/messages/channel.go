@@ -21,6 +21,7 @@ type Channel struct {
 	host               *channelhost.Manager
 	mu                 sync.Mutex
 	sendMu             sync.Mutex
+	imageMu            sync.Mutex
 	state              State
 	account            *channelhost.Account
 	onChange           func()
@@ -84,7 +85,7 @@ func (c *Channel) Snapshot() State {
 
 func (c *Channel) Configure(account AccountConfig) error {
 	if c.nativePackage() {
-		return c.configureNative(account.Values)
+		return c.configureNative(account.Values, false)
 	}
 	c.mu.Lock()
 	defer c.mu.Unlock()
@@ -190,12 +191,14 @@ func (c *Channel) Run(ctx context.Context) {
 		}
 		c.status("connecting", "")
 		configuration := map[string]any{}
+		var attachmentDirectory string
 		if c.nativePackage() {
 			configuration, err = c.nativeConfiguration()
 			if err != nil {
 				c.status("unconfigured", err.Error())
 				return
 			}
+			attachmentDirectory = filepath.Join(c.home, "state", c.id, digest([]byte(c.id)), "attachments", digest([]byte(source)))
 		}
 		nativeContext, err := c.nativeContext()
 		if err != nil {
@@ -203,8 +206,10 @@ func (c *Channel) Run(ctx context.Context) {
 			return
 		}
 		openCtx, cancel := context.WithTimeout(ctx, 30*time.Second)
-		a, err := c.host.Open(openCtx, channelhost.Binding{NativeContext: nativeContext, Configuration: configuration, AccountID: c.id, Session: newID(), BotID: credentials.AccountID, Secret: credentials.Secret, Source: source, Endpoint: c.endpoint},
-			func(raw json.RawMessage) (any, error) { return c.receive(source, raw) }, c.status)
+		a, err := c.host.Open(openCtx, channelhost.Binding{AttachmentDirectory: attachmentDirectory, NativeContext: nativeContext, Configuration: configuration, AccountID: c.id, Session: newID(), BotID: credentials.AccountID, Secret: credentials.Secret, Source: source, Endpoint: c.endpoint},
+			func(raw json.RawMessage, batch bool) (any, error) {
+				return c.receive(source, attachmentDirectory, raw, batch)
+			}, c.status)
 		cancel()
 		if err == nil {
 			c.mu.Lock()
@@ -250,9 +255,24 @@ func (c *Channel) source(identity string) string {
 	return "aicat-channel://" + c.id + "/" + digest([]byte(identity))
 }
 
-func (c *Channel) receive(source string, raw json.RawMessage) (any, error) {
+func (c *Channel) receive(source, attachmentDirectory string, raw json.RawMessage, batch bool) (any, error) {
+	if batch {
+		var request struct {
+			ID     string
+			Source string
+			Events []Event
+		}
+		if json.Unmarshal(raw, &request) != nil || request.ID == "" || request.Source != source || len(request.Events) == 0 || len(request.Events) > 500 {
+			return nil, errors.New("无效入站消息批次")
+		}
+		if _, err := c.receiveEvents(source, attachmentDirectory, request.Events, request.ID); err != nil {
+			slog.Warn("room publish failed", "channel", c.id, "count", len(request.Events), "error", err)
+			return nil, err
+		}
+		return map[string]string{"source": source, "id": request.ID, "status": "accepted"}, nil
+	}
 	var event Event
-	if len(raw) > 256<<10 || json.Unmarshal(raw, &event) != nil || event.Source != source {
+	if len(raw) > MaxEventBytes || json.Unmarshal(raw, &event) != nil || event.Source != source {
 		return nil, errors.New("无效渠道消息")
 	}
 	if event.Type == PresentationUpdated {
@@ -262,8 +282,11 @@ func (c *Channel) receive(source string, raw json.RawMessage) (any, error) {
 		c.changed()
 		return map[string]string{"source": source, "id": event.ID, "status": "accepted"}, nil
 	}
-	record, err := c.Receive(context.Background(), event)
+	records, err := c.receiveEvents(source, attachmentDirectory, []Event{event}, "")
 	if err != nil {
+		if errors.Is(err, channelhost.ErrInvalidAttachment) {
+			return nil, err
+		}
 		c.mu.Lock()
 		c.state.Error = "Room 消息保存失败，等待重试"
 		c.mu.Unlock()
@@ -279,7 +302,7 @@ func (c *Channel) receive(source string, raw json.RawMessage) (any, error) {
 	if recovered {
 		c.changed()
 	}
-	return map[string]string{"source": record.Event.Source, "id": record.Event.ID, "status": "accepted"}, nil
+	return map[string]string{"source": records[0].Event.Source, "id": records[0].Event.ID, "status": "accepted"}, nil
 }
 func (c *Channel) Receive(ctx context.Context, event Event) (Record, error) {
 	if err := ctx.Err(); err != nil {
@@ -289,26 +312,33 @@ func (c *Channel) Receive(ctx context.Context, event Event) (Record, error) {
 	if err != nil {
 		return Record{}, err
 	}
-	source := c.source(credentials.AccountID)
-	raw, err := json.Marshal(event)
+	records, err := c.receiveEvents(c.source(credentials.AccountID), "", []Event{event}, "")
 	if err != nil {
 		return Record{}, err
 	}
+	return records[0], nil
+}
+
+func (c *Channel) receiveEvents(source, attachmentDirectory string, events []Event, batch string) ([]Record, error) {
 	c.mu.Lock()
 	d := c.dispatcher
 	c.mu.Unlock()
-	record, err := c.inbox.ReceiveAndDispatch(source, raw, d)
+	records, err := c.inbox.receiveAndDispatch(source, attachmentDirectory, events, d, batch)
 	if err != nil {
-		return Record{}, err
+		return nil, err
 	}
 	c.mu.Lock()
-	c.state.Records = append(c.state.Records, record)
+	recent := records
+	if len(recent) > 50 {
+		recent = recent[len(recent)-50:]
+	}
+	c.state.Records = append(c.state.Records, recent...)
 	if len(c.state.Records) > 50 {
 		c.state.Records = c.state.Records[len(c.state.Records)-50:]
 	}
 	c.mu.Unlock()
 	c.changed()
-	return record, nil
+	return records, nil
 }
 func (c *Channel) ReadRoom(ctx context.Context, room string) (map[string]any, error) {
 	if err := ctx.Err(); err != nil {
@@ -350,8 +380,7 @@ func (c *Channel) Validated() bool {
 }
 func (c *Channel) Validate(ctx context.Context) error {
 	if c.nativePackage() {
-		_, err := c.nativeConfiguration()
-		return err
+		return c.validateNativeDraft()
 	}
 	account, err := c.credentials()
 	if err != nil {

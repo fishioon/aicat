@@ -161,13 +161,17 @@ function tunnel(port, authority) {
       })),
       { viewBox: "0 0 20 20", strokeWidth: "1" },
     );
+    const extensionsIcon = page.locator("#nav-extensions svg");
+    assert.equal(await extensionsIcon.locator("rect").count(), 3);
+    assert.equal(await extensionsIcon.locator("path").count(), 1);
     const firstTwo = await page.locator("#navigation > button").evaluateAll(
       (buttons) =>
         buttons
           .slice(0, 2)
           .map((button) => button.getBoundingClientRect().top),
     );
-    assert.equal(firstTwo[1] - firstTwo[0], 42);
+    assert.equal(firstTwo[0], 54);
+    assert.equal(firstTwo[1] - firstTwo[0], 44);
     check("navigation icon standard");
 
     // Seed traffic through the proxy.

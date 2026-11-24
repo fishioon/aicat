@@ -86,7 +86,7 @@ async function main() {
       assert.equal(Math.round((await side.boundingBox()).width), width);
       assert.equal(Number(await splitter.getAttribute("aria-valuenow")), width);
       const content = await panel.boundingBox();
-      assert.equal(content.x, 44 + width);
+      assert.equal(content.x, 52 + width);
       assert.equal((await page.locator("#breadcrumb").boundingBox()).x, content.x);
       assert(content.width >= 320);
       assert.equal(await page.locator(".page").evaluate(el => el.scrollWidth <= el.clientWidth), true);
@@ -95,7 +95,7 @@ async function main() {
       const box = await splitter.boundingBox();
       await page.mouse.move(box.x + box.width / 2, box.y + 100);
       await page.mouse.down();
-      await page.mouse.move(44 + width, box.y + 140, { steps: 8 });
+      await page.mouse.move(52 + width, box.y + 140, { steps: 8 });
       await page.mouse.up();
       assert(!(await splitter.evaluate(el => el.classList.contains("dragging"))));
     }
@@ -114,7 +114,7 @@ async function main() {
         await page.screenshot({ path: path.join(root, `${route}-${theme}-max.png`) });
         await page.locator("#sidebar-toggle").click();
         assert.equal(await splitter.count(), 0);
-        assert.equal((await panel.boundingBox()).x, 44);
+        assert.equal((await panel.boundingBox()).x, 52);
         await page.locator("#sidebar-toggle").click();
         await verifyWidth(480);
         await splitter.press("Home");
@@ -145,17 +145,17 @@ async function main() {
     report.checks.push("Shared width survives pages, proxy/diagnostics, history and preserves search");
     await splitter.press("End");
     await page.setViewportSize({ width: 760, height: 820 });
-    await page.waitForFunction(() => document.querySelector("#sidebar-split").getAttribute("aria-valuenow") === "396");
-    await verifyWidth(396);
+    await page.waitForFunction(() => document.querySelector("#sidebar-split").getAttribute("aria-valuenow") === "388");
+    await verifyWidth(388);
     await dragTo(700);
-    await verifyWidth(396);
+    await verifyWidth(388);
     await page.screenshot({ path: path.join(root, "narrow-max.png") });
     await page.setViewportSize({ width: 1180, height: 820 });
     await splitter.press("Home");
     const box = await splitter.boundingBox();
     await page.mouse.move(box.x, box.y + 100);
     await page.mouse.down();
-    await page.mouse.move(44 + 320, box.y + 100, { steps: 4 });
+    await page.mouse.move(52 + 320, box.y + 100, { steps: 4 });
     await splitter.dispatchEvent("pointercancel", { pointerId: 1 });
     await page.mouse.up();
     assert(!(await splitter.evaluate(el => el.classList.contains("dragging"))));

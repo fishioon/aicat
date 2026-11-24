@@ -14,16 +14,10 @@ const threads = new Map(),
 let seq = 0,
   mcpID = 100;
 
-function parse(text) {
-  return JSON.parse(
-    text.split("trigger_messages:\n")[1].split("\nrequesters:\n")[0],
-  );
-}
-
-function sourceRoom(text) {
-  const value = JSON.parse(text.split("\nsource_room:\n")[1]);
-  assert(value.id);
-  return value.id;
+function roomIDFromInstructions(text) {
+  const header = /^roomid: ([0-9a-f]{64})(?:\n|$)/.exec(text);
+  assert(header, "missing thread Room ID");
+  return header[1];
 }
 
 function mcpURL() {
@@ -91,7 +85,6 @@ async function reply(thread, content) {
   await mcpTool("messages_send", {
     target_room_id: turn.roomID,
     text: content,
-    reply_to: message.msgid,
   });
   finish(thread);
 }
@@ -167,18 +160,36 @@ readline.createInterface({ input: process.stdin }).on("line", async (line) => {
       return;
     }
     const id = params.threadId || "thread-" + process.pid + "-" + ++seq;
-    threads.set(id, params);
+    threads.set(id, { cwd: params.cwd, roomID: roomIDFromInstructions(params.developerInstructions) });
     emit({ id: message.id, result: { thread: { id }, model: params.model || "room-a" } });
     return;
   }
   if (message.method === "thread/inject_items") {
+    const thread = threads.get(params.threadId);
+    assert(thread);
+    for (const item of params.items) {
+      assert.equal(item.type, "message");
+      assert.equal(item.content.length, 1);
+      assert.equal(item.content[0].type, "input_text");
+      if (item.role === "developer") {
+        assert.equal(roomIDFromInstructions(item.content[0].text), thread.roomID);
+      } else {
+        assert.equal(item.role, "user");
+        assert.deepEqual(Object.keys(JSON.parse(item.content[0].text)), ["room_context"]);
+      }
+    }
     emit({ id: message.id, result: {} });
     return;
   }
   if (message.method === "turn/start") {
-    const messages = parse(params.input[0].text);
+    assert.equal(params.input.length, 1);
+    assert.equal(params.input[0].type, "text");
+    const input = JSON.parse(params.input[0].text);
+    assert.deepEqual(Object.keys(input), ["trigger_messages"]);
+    const messages = input.trigger_messages;
+    const { cwd, roomID } = threads.get(params.threadId);
     const history = fs
-      .readFileSync(path.join(threads.get(params.threadId).cwd, "context/messages.log"), "utf8")
+      .readFileSync(path.join(cwd, "context/messages.log"), "utf8")
       .trim()
       .split("\n")
       .map(JSON.parse);
@@ -192,7 +203,7 @@ readline.createInterface({ input: process.stdin }).on("line", async (line) => {
     active.set(params.threadId, {
       id,
       messages,
-      roomID: sourceRoom(params.input[0].text),
+      roomID,
       scheduleActions: [],
     });
     emit({ id: message.id, result: { turn: { id } } });
@@ -211,7 +222,6 @@ readline.createInterface({ input: process.stdin }).on("line", async (line) => {
           }),
         30,
       );
-      return;
     }
     setTimeout(() => processTrigger(params.threadId), 80);
     return;
@@ -219,7 +229,11 @@ readline.createInterface({ input: process.stdin }).on("line", async (line) => {
   if (message.method === "turn/steer") {
     const turn = active.get(params.threadId);
     assert(turn && turn.id === params.expectedTurnId);
-    turn.messages.push(...parse(params.input[0].text));
+    assert.equal(params.input.length, 1);
+    assert.equal(params.input[0].type, "text");
+    const input = JSON.parse(params.input[0].text);
+    assert.deepEqual(Object.keys(input), ["trigger_messages"]);
+    turn.messages.push(...input.trigger_messages);
     emit({ id: message.id, result: {} });
     setTimeout(() => processTrigger(params.threadId), 80);
     return;

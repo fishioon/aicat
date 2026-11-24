@@ -198,6 +198,7 @@ function collect(resolve) {
               {
                 slug: "gpt-native",
                 display_name: "Native",
+                base_instructions: "Native model instructions.",
                 priority: 1,
                 default_reasoning_level: "medium",
                 supported_reasoning_levels: [
@@ -547,7 +548,17 @@ function collect(resolve) {
     );
     assert.equal(good.default_reasoning_level, "medium");
     assert.deepEqual(good.input_modalities, ["text", "image"]);
-    assert(good.base_instructions.startsWith("You are Codex"));
+    const providerPrompt = fs.readFileSync(
+      path.join(__dirname, "../internal/codex/prompt.md"),
+      "utf8",
+    );
+    assert.equal(listed[0].base_instructions, "Native model instructions.");
+    for (const model of listed.slice(1)) {
+      assert.equal(model.base_instructions, providerPrompt);
+    }
+    check(
+      "native model keeps backend instructions and each provider model gets the embedded prompt",
+    );
     assert.equal(listed[2].display_name, "chat-only · Compat");
     assert.equal(vision.display_name, "Vision X · Compat");
     assert.equal(vision.context_window, 64000);

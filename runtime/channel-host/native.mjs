@@ -22,8 +22,13 @@ fs.writeFileSync(lock,String(process.pid));
 const pendingFile = path.join(root, "unconfirmed.json");
 const pending = fs.existsSync(pendingFile)
   ? JSON.parse(fs.readFileSync(pendingFile, "utf8")) : {};
+const messageReceived = "org.aicat.message.received.v1";
+for (const { event } of Object.values(pending)) {
+  if (event.type === messageReceived) delete event.data.raw_content;
+}
 const accounts = new Map();
 const waiters = new Map();
+const publishCalls = new Map();
 let closing = false;
 
 function savePending() {
@@ -36,12 +41,43 @@ function savePending() {
   try { fs.fsyncSync(dir); } finally { fs.closeSync(dir); }
 }
 
+function removePending(key) {
+  const record = pending[key];
+  delete pending[key];
+  try { savePending(); }
+  catch (error) { pending[key] = record; throw error; }
+}
+
 function pushStored(record) {
   const account = accounts.get(record.accountId);
   if (!account || account.closing || account.binding.source !== record.event.source) return;
   emit({ id: record.event.id, method: "message_push", params: {
     accountId: record.accountId, session: account.binding.session, event: record.event,
   } });
+}
+
+async function publishOnce(account, event) {
+  const id = crypto.randomUUID();
+  const { accountId, session } = account.binding;
+  let timeout;
+  let abort;
+  try {
+    return await new Promise((resolve, reject) => {
+      abort = () => reject(Error("ACCOUNT_SESSION_CLOSED"));
+      account.controller.signal.addEventListener("abort", abort, { once: true });
+      timeout = setTimeout(() => reject(Error("ROOM_RECEIVE_TIMEOUT")), 30000);
+      publishCalls.set(id, (reply) => {
+        const ack = reply.result;
+        if (ack?.status === "accepted" && ack.id === event.id && ack.source === event.source) resolve(ack);
+        else reject(Error(reply.error?.code === -32002 ? "INVALID_IMAGE_ATTACHMENT" : "ROOM_RECEIVE_FAILED"));
+      });
+      emit({ id, method: "message_publish", params: { accountId, session, event } });
+    });
+  } finally {
+    clearTimeout(timeout);
+    account.controller.signal.removeEventListener("abort", abort);
+    publishCalls.delete(id);
+  }
 }
 
 async function open(binding) {
@@ -51,6 +87,8 @@ async function open(binding) {
   accounts.set(binding.accountId, account);
   const directory = path.join(root, crypto.createHash("sha256").update(binding.accountId).digest("hex"));
   fs.mkdirSync(directory, { recursive: true, mode: 0o700 });
+  const attachmentDirectory = binding.attachmentDirectory;
+  if (attachmentDirectory) fs.mkdirSync(attachmentDirectory, { recursive: true, mode: 0o700 });
   const status = (phase, error = "") => {
     if (!account.closing) emit({ method: "channel_status", params: {
       accountId: binding.accountId, session: binding.session, phase, error,
@@ -65,7 +103,9 @@ async function open(binding) {
         const record = { accountId: binding.accountId, event };
         if (Buffer.byteLength(JSON.stringify(event)) > 256 * 1024) throw Error("CHANNEL_MESSAGE_TOO_LARGE");
         if (pending[key]) {
-          if (JSON.stringify(pending[key].event.data) !== JSON.stringify(event.data))
+          const stored = { ...pending[key].event.data, sender_remark: undefined };
+          const retry = { ...event.data, sender_remark: undefined };
+          if (JSON.stringify(stored) !== JSON.stringify(retry))
             throw Error("MESSAGE_ID_CONFLICT");
           const acknowledged = wait();
           pushStored(pending[key]);
@@ -79,11 +119,35 @@ async function open(binding) {
         pushStored(record);
         return acknowledged;
   }
+  function messageEvent(message) {
+    if (account.closing || closing || !message?.msgid || !message?.roomid)
+      throw Error("INVALID_CHANNEL_MESSAGE");
+    if (typeof message.msgid !== "string" || typeof message.roomid !== "string" || message.roomid.length>256 || message.reply_id || message.delivery ||
+        (message.msgtime != null && (!Number.isSafeInteger(message.msgtime) || message.msgtime<0 || message.msgtime>253402300799999)) ||
+        (message.summary != null && (typeof message.summary!=="string" || Buffer.byteLength(message.summary)>8192)))
+      throw Error("INVALID_CHANNEL_MESSAGE");
+    const eventId = crypto.createHash("sha256").update(binding.source + "\0" + message.roomid + "\0" + message.msgid).digest("hex");
+    const data = { ...message, action: "receive" };
+    delete data.raw_content;
+    if (data.image && "attachment_id" in Object(data.image)) throw Error("INVALID_IMAGE_ATTACHMENT");
+    if (data.image && "path" in Object(data.image) &&
+        (!attachmentDirectory || data.msgtype !== "image" ||
+         typeof data.image.path !== "string" ||
+         typeof data.image.md5sum !== "string" || !/^[a-f0-9]{32}$/.test(data.image.md5sum)))
+      throw Error("INVALID_IMAGE_ATTACHMENT");
+    const event = { specversion: "1.0", id: eventId, source: binding.source,
+      type: messageReceived, datacontenttype: "application/json",
+      time: message.msgtime != null ? new Date(message.msgtime).toISOString() : new Date().toISOString(),
+      data,
+    };
+    if (Buffer.byteLength(JSON.stringify(event)) > 256 * 1024) throw Error("CHANNEL_MESSAGE_TOO_LARGE");
+    return event;
+  }
   try {
     const module = await import(pathToFileURL(entry).href);
     if (typeof module.createChannel !== "function") throw Error("INVALID_CHANNEL_ENTRY");
     account.plugin = await module.createChannel({
-      stateDirectory: directory, signal: account.controller.signal,
+      stateDirectory: directory, attachmentDirectory, signal: account.controller.signal,
       configuration: binding.configuration ?? {}, native: binding.nativeContext ?? {}, status,
       updateRoom(presentation) {
         if (account.closing || closing || typeof presentation?.roomid !== "string" || !presentation.roomid)
@@ -93,20 +157,10 @@ async function open(binding) {
         return enqueue({ specversion: "1.0", id, source: binding.source,
           type: "org.aicat.room.presentation.updated.v1", datacontenttype: "application/json", data });
       },
-      publish(message) {
-        if (account.closing || closing || !message?.msgid || !message?.roomid)
-          throw Error("INVALID_CHANNEL_MESSAGE");
-        if (typeof message.msgid !== "string" || typeof message.roomid !== "string" || message.roomid.length>256 || message.reply_id || message.delivery ||
-            (message.msgtime != null && (!Number.isSafeInteger(message.msgtime) || message.msgtime<0 || message.msgtime>253402300799999)) ||
-            (message.summary != null && (typeof message.summary!=="string" || Buffer.byteLength(message.summary)>8192)))
-          throw Error("INVALID_CHANNEL_MESSAGE");
-        const eventId = crypto.createHash("sha256").update(binding.source + "\0" + message.roomid + "\0" + message.msgid).digest("hex");
-        const event = { specversion: "1.0", id: eventId, source: binding.source,
-          type: "org.aicat.message.received.v1", datacontenttype: "application/json",
-          time: message.msgtime != null ? new Date(message.msgtime).toISOString() : new Date().toISOString(),
-          data: { ...message, action: "receive" },
-        };
-        return enqueue(event);
+      publish(messages) {
+        if (!Array.isArray(messages) || !messages.length || messages.length > 500) throw Error("INVALID_CHANNEL_BATCH");
+        const events = messages.map(messageEvent);
+        return publishOnce(account, { id: crypto.randomUUID(), source: binding.source, events });
       },
     });
     if (!account.plugin || typeof account.plugin.open !== "function") throw Error("INVALID_CHANNEL_LIFECYCLE");
@@ -152,6 +206,10 @@ async function handle(method, params) {
     if (typeof account.plugin.observe !== "function") throw Error("CHANNEL_OBSERVE_UNSUPPORTED");
     return (await account.plugin.observe(params.event)) ?? {};
   }
+  if (method === "channel_get_image") {
+    if (typeof account.plugin.getImage !== "function") return null;
+    return (await account.plugin.getImage({ media_id: params.media_id, directory: params.directory })) ?? null;
+  }
   throw Error("UNSUPPORTED_METHOD");
 }
 
@@ -162,17 +220,27 @@ lines.on("line", (line) => {
     if (Buffer.byteLength(line) > 4 * 1024 * 1024) throw Error("FRAME_TOO_LARGE");
     request = JSON.parse(line);
     if (!request.method) {
+      const publish = publishCalls.get(request.id);
+      if (publish) {
+        publish(request);
+        return;
+      }
       const ack = request.result;
       if (request.error) {
-        for (const waiter of waiters.get(request.id) ?? []) waiter.reject(Error("ROOM_RECEIVE_FAILED"));
+        const invalidAttachment = request.error.code === -32002;
+        if (invalidAttachment) {
+          const entry = Object.entries(pending).find(([, record]) => record.event.id === request.id);
+          if (entry) removePending(entry[0]);
+        }
+        const error = Error(invalidAttachment ? "INVALID_IMAGE_ATTACHMENT" : "ROOM_RECEIVE_FAILED");
+        for (const waiter of waiters.get(request.id) ?? []) waiter.reject(error);
         waiters.delete(request.id);
         return;
       }
       for (const [key, record] of Object.entries(pending)) {
         if (record.event.id === request.id && ack?.status === "accepted" &&
             ack.source === record.event.source && ack.id === record.event.id) {
-          delete pending[key];
-          try {savePending();} catch(error) {pending[key]=record;throw error;}
+          removePending(key);
           for (const waiter of waiters.get(record.event.id) ?? []) waiter.resolve(ack);
           waiters.delete(record.event.id);
           break;

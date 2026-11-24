@@ -97,6 +97,18 @@ func (c *Channel) nativeConfiguration() (map[string]any, error) {
 	return c.nativeValues(true)
 }
 
+func (c *Channel) validateNativeDraft() error {
+	m, err := channelplugin.New(c.home).Manifest(c.id)
+	if err != nil {
+		return err
+	}
+	values, err := c.nativeValues(false)
+	if err != nil {
+		return err
+	}
+	return validateNativeSettings(m, values, true)
+}
+
 func (c *Channel) nativeValues(validate bool) (map[string]any, error) {
 	m, err := channelplugin.New(c.home).Manifest(c.id)
 	if err != nil {
@@ -122,20 +134,21 @@ func (c *Channel) nativeValues(validate bool) (map[string]any, error) {
 		merged[key] = value
 	}
 	if validate {
-		if err = validateNativeSettings(m, merged); err != nil {
+		if err = validateNativeSettings(m, merged, false); err != nil {
 			return nil, err
 		}
 	}
 	return merged, nil
 }
 
-func validateNativeSettings(m channelplugin.Manifest, settings map[string]any) error {
+func validateNativeSettings(m channelplugin.Manifest, settings map[string]any, deferPrepared bool) error {
 	known := map[string]bool{}
 	for _, field := range m.Fields {
 		known[field.Key] = true
 		value, exists := settings[field.Key]
+		required := field.Required && !(deferPrepared && field.Prepared)
 		if !exists {
-			if field.Required {
+			if required {
 				return errors.New("请填写渠道配置：" + field.Label)
 			}
 			continue
@@ -147,10 +160,10 @@ func validateNativeSettings(m channelplugin.Manifest, settings map[string]any) e
 			}
 		case "string", "secret", "directory":
 			text, ok := value.(string)
-			if !ok || len(text) > 4096 || strings.ContainsRune(text, 0) || (field.Required && strings.TrimSpace(text) == "") {
+			if !ok || len(text) > 4096 || strings.ContainsRune(text, 0) || (required && strings.TrimSpace(text) == "") {
 				return errors.New("渠道配置文本无效：" + field.Label)
 			}
-			if field.Type == "directory" && !filepath.IsAbs(text) {
+			if field.Type == "directory" && text != "" && !filepath.IsAbs(text) {
 				return errors.New("渠道目录必须是绝对路径")
 			}
 		}
@@ -163,7 +176,7 @@ func validateNativeSettings(m channelplugin.Manifest, settings map[string]any) e
 	return nil
 }
 
-func (c *Channel) configureNative(patch map[string]any) error {
+func (c *Channel) configureNative(patch map[string]any, prepared bool) error {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	if c.account != nil || c.state.Phase == "connecting" {
@@ -202,7 +215,7 @@ func (c *Channel) configureNative(patch map[string]any) error {
 		}
 		settings[key] = value
 	}
-	if err = validateNativeSettings(m, settings); err != nil {
+	if err = validateNativeSettings(m, settings, !prepared); err != nil {
 		return err
 	}
 	public, private := map[string]any{}, map[string]any{}

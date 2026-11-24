@@ -3,12 +3,23 @@ import { computed, ref, watch } from "vue";
 import { host } from "../host";
 import { shell, state, busy, run, say, navigate } from "../state/desktop";
 import { t } from "../i18n";
+import ChannelField from "./ChannelField.vue";
 
 const id = computed(() => shell.extension);
 const extension = computed(() =>
   state.value?.extensions.find((x) => x.id === id.value),
 );
 const fields = computed(() => extension.value?.configFields ?? []);
+const entered = computed(() => fields.value.filter((field) => !field.prepared));
+const prepared = computed(() => fields.value.filter((field) => field.prepared));
+const folded = computed(() =>
+  extension.value?.automaticSetup && !prepared.value.length
+    ? fields.value
+    : prepared.value,
+);
+const open = computed(() =>
+  folded.value === fields.value ? [] : entered.value,
+);
 const values = ref<Record<string, string | boolean>>({});
 const error = ref("");
 let generation = 0;
@@ -56,48 +67,58 @@ async function save() {
   }
 }
 
-watch([id, () => JSON.stringify(fields.value)], () => void load(), {
-  immediate: true,
-});
+watch(
+  [id, () => JSON.stringify(fields.value), () => extension.value?.enabled],
+  () => void load(),
+  {
+    immediate: true,
+  },
+);
 </script>
 <template>
   <section id="native-channel-settings">
     <p v-if="error" role="alert">{{ error }}</p>
-    <details v-if="fields.length" :open="!extension?.automaticSetup">
-      <summary v-if="extension?.automaticSetup">{{ t("高级设置") }}</summary>
-      <form class="form" @submit.prevent="save">
-        <template v-for="field in fields" :key="field.key">
-          <label :for="`channel-${field.key}`">{{
-            field.label || field.key
-          }}</label>
-          <input
-            v-if="field.type === 'boolean'"
-            :id="`channel-${field.key}`"
-            type="checkbox"
+    <form v-if="fields.length" class="form" @submit.prevent="save">
+      <ChannelField
+        v-for="field in open"
+        :key="field.key"
+        :field="field"
+        v-model="values[field.key]"
+        :disabled="!!extension?.enabled || busy"
+      />
+      <details v-if="folded.length" class="wide">
+        <summary>{{ t("高级设置") }}</summary>
+        <div class="form">
+          <ChannelField
+            v-for="field in folded"
+            :key="field.key"
+            :field="field"
             v-model="values[field.key]"
-            :disabled="extension?.enabled || busy"
+            :disabled="!!extension?.enabled || busy"
           />
-          <input
-            v-else
-            :id="`channel-${field.key}`"
-            class="field"
-            :type="field.type === 'secret' ? 'password' : 'text'"
-            v-model="values[field.key]"
-            :required="field.required && field.type !== 'secret'"
-            :disabled="extension?.enabled || busy"
-            :autocomplete="field.type === 'secret' ? 'new-password' : 'off'"
-            :placeholder="
-              field.type === 'secret' ? t('留空保留已保存的凭据') : ''
-            "
-          />
-        </template>
-        <div class="acts wide">
-          <button class="btn" :disabled="extension?.enabled || busy">
-            {{ t("保存渠道配置") }}
-          </button>
+          <div v-if="!open.length" class="acts wide">
+            <button
+              class="btn"
+              :class="{
+                primary: !extension?.ready && !extension?.automaticSetup,
+              }"
+              :disabled="extension?.enabled || busy"
+            >
+              {{ t("保存渠道配置") }}
+            </button>
+          </div>
         </div>
-      </form>
-    </details>
+      </details>
+      <div v-if="open.length" class="acts wide">
+        <button
+          class="btn"
+          :class="{ primary: !extension?.ready && !extension?.automaticSetup }"
+          :disabled="extension?.enabled || busy"
+        >
+          {{ t("保存渠道配置") }}
+        </button>
+      </div>
+    </form>
     <p v-else>{{ t("此渠道无需填写账号配置。") }}</p>
     <p>{{ t("消息处理、model 和 Room prompt 在对应会话中设置。") }}</p>
     <button class="btn" type="button" @click="navigate('messages')">

@@ -2,42 +2,31 @@ package messages
 
 import (
 	"regexp"
+	"slices"
+	"strings"
 
 	"github.com/fishioon/aicat/internal/config"
 )
 
-func roomTriggerReason(trigger config.RoomTrigger, message Message, self string) string {
+func shouldTrigger(trigger config.RoomTrigger, message Message, self string) bool {
 	if message.Schedule != nil {
-		return "schedule"
+		return true
 	}
 	if message.Self {
-		if matchesPattern(trigger.Self, message) {
-			return "self"
-		}
-		return ""
+		return matchesPattern(trigger.Self, message)
 	}
-	if trigger.Chat.Enabled && chatAddressed(message, self) {
-		return "chat"
-	}
-	if matchesPattern(trigger.Regex, message) {
-		return "regex"
-	}
-	return ""
+	return (trigger.Chat.Enabled && chatAddressed(message, self)) || matchesPattern(trigger.Regex, message)
 }
 
 func chatAddressed(message Message, self string) bool {
-	if message.RoomType == "direct" || message.RoomType == "private" {
-		return true
-	}
-	if message.RoomType != "group" || message.MentionStatus != "parsed" || self == "" {
+	switch message.RoomType {
+	case "direct", "private":
+		return strings.TrimSpace(message.Text.Content) != "" || message.MediaStatus == "available" || imageMediaID(message) == ""
+	case "group":
+		return message.MentionStatus == "parsed" && self != "" && slices.Contains(message.MentionIDs, self)
+	default:
 		return false
 	}
-	for _, id := range message.MentionIDs {
-		if id == self {
-			return true
-		}
-	}
-	return false
 }
 
 func matchesPattern(trigger config.RoomPatternTrigger, message Message) bool {

@@ -19,6 +19,7 @@ aicat 的品牌定位是「你的通用 AI 连接工具」，采用模块化设�
 | [定时消息](schedules.md) | Agent 创建单次或周期规则，到点驱动原 Room 的 Agent | MCP schedules_set、schedules_list、schedules_delete |
 | [Room 管理](messages.md) | 列出所有渠道的Room并编辑设置 | 消息导航 |
 | [企业微信客户端](wecom-local.md) | 本地消息增量进入 Room，Agent 通过 MCP 请求客户端脚本发送文本 | 扩展 → 已安装 → 企业微信客户端 |
+| [Linux 微信](wechat-linux.md) | Webox 中备注以 `webox.` 开头的会话进入 Room，Agent 通过 MCP 经 Webox 回复文本 | 扩展 → 推荐 → Linux 微信 |
 | [企业微信 BOT](wecom.md) | 配置机器人、接收私聊文本并通过界面或 MCP 显式发送 | 扩展 → 推荐 → 企业微信 BOT → 安装 → 配置验证 → 启用 |
 | [Agent 查询接口](agent-access.md) | 通过 HTTP 或 MCP 查询实际经过网关的请求 | 同一监听地址的 `/api/*` 与 `/mcp` |
 
@@ -29,7 +30,7 @@ aicat 的品牌定位是「你的通用 AI 连接工具」，采用模块化设�
 | 能力 | 当前边界 |
 | --- | --- |
 | 多密钥、失败切换与协议转换 | 尚未实现；[供应商接入](providers.md)每种只保管一把密钥，[Codex 扩展](codex.md)只按 `供应商/模型` 分流，供应商不支持 Responses 时返回上游错误 |
-| MCP 服务聚合 | 尚未实现；现有 `/mcp` 是 aicat 自身管理服务 |
+| MCP 服务聚合 | 员工消息可接入一个按来源授权的 MCP 上游，见[员工消息工具](agent-access.md#员工消息工具)。通用多上游聚合尚未实现。 |
 | Skill 分发与完整消息渠道体验 | Skill、扫码和多账号界面尚未实现；当前可安装[企业微信 BOT](wecom.md)，验证账号后支持单账号文本收发与 Codex 自动处理，完整方向见[草案](../message-extension-design.md) |
 | 费用、用量热力图、请求明细与导出、读取 Agent 会话日志 | 主页已按供应商入口的调用显示 Token、请求、缓存命中率与耗时；费用与这些视图尚未实现 |
 | Agent 任务名称、进度、产物及 Skill 实际使用情况 | 需要 Agent 另行上报，不能从代理记录推断；上报能力尚未实现 |
@@ -73,7 +74,7 @@ npm --prefix e2e ci
 
 `<run>` 换成本次运行的唯一名称。日常只验证受影响的流程；整组桌面包含设计稿比较，不应用它代替每个小流程的定向验证。`traffic-default.cjs` 与 `tunnel.cjs` 是无头浏览器与后台应用的独立入口；桌面脚本对 `traffic-default` 保留兼容转发，对旧 `tunnel` 参数在启动应用前退出并提示新命令。`desktop.cjs` 的独立原生场景有 `sidebar`、`app-tree`、`list-selection` 与 `icons`，其余功能文件中的配方用于定向操作，不能给脚本传入不存在的场景名。需要新增自动场景时先提供独立入口。全套 `make e2e` 留到整轮开发结束统一验收，默认仅运行后台场景并汇总报告，不包含原生窗口、真实授权和真实消息送达。
 
-企业微信客户端的专属验收位于 [aicat-wecom-local](https://github.com/fishioon/aicat-wecom-local)；在对应仓库执行 `npm run e2e -- --aicat ../aicat`。主仓库的完整后台验收只依赖主工程及合成渠道夹具。
+企业微信客户端与 Linux 微信的专属验收分别位于 [aicat-wecom-local](https://github.com/fishioon/aicat-wecom-local) 与 [aicat-wechat-linux](https://github.com/fishioon/aicat-wechat-linux)；在对应仓库执行 `npm run e2e -- --aicat ../aicat`。主仓库的完整后台验收只依赖主工程及合成渠道夹具。
 
 整轮后台验收统一使用 `make e2e`；指定组使用 `python3 e2e/prototype.py --background --scenarios <场景名...> --output build/acceptance-<run>`。新增场景包含 overview、connect、provider-lifecycle、provider-model-state、inspector-copy、proxy-settings、certificate、certificate-entries、traffic-browse、traffic-content、traffic-events、traffic-lifecycle、http-origins、agent-traffic、control-traffic、busy-state、desktop-shell、navigation、extension-details、ipv6-tunnel、app-tree 和 list-selection。后台场景不替代真实原生菜单、窗口和授权验收。
 

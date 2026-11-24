@@ -4,77 +4,119 @@ import (
 	"bufio"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"os"
 	"path/filepath"
 	"time"
 )
 
-func (s *Inbox) ReceiveAndDispatch(source string, raw json.RawMessage, d *Dispatcher) (Record, error) {
+func (s *Inbox) receiveAndDispatch(source, attachmentDirectory string, events []Event, d *Dispatcher, batch string) ([]Record, error) {
 	s.ingressMu.Lock()
 	defer s.ingressMu.Unlock()
-	var incoming Event
-	if len(raw) > 16<<20 || json.Unmarshal(raw, &incoming) != nil {
+	records := make([]Record, len(events))
+	var rooms []string
+	groups := make(map[string][]*Record)
+	for i, event := range events {
+		record, err := s.prepareRecord(source, attachmentDirectory, event, batch != "")
+		if err != nil {
+			return nil, err
+		}
+		records[i] = record
+		if record.Status == "duplicate" {
+			continue
+		}
+		room := event.Data.RoomID
+		if groups[room] == nil {
+			rooms = append(rooms, room)
+		}
+		groups[room] = append(groups[room], &records[i])
+	}
+	for _, room := range rooms {
+		if err := s.rooms.appendRoom(source, room, groups[room]); err != nil {
+			return nil, fmt.Errorf("Room %s, message %s: %w", room, groups[room][0].Event.Data.ID, err)
+		}
+	}
+	if d != nil {
+		for _, room := range rooms {
+			d.enqueueRoom(source, groups[room], batch)
+		}
+	}
+	return records, nil
+}
+
+func (s *Inbox) prepareRecord(source, attachmentDirectory string, incoming Event, direct bool) (Record, error) {
+	if incoming.Source != source || incoming.Type != Received || incoming.Data.RoomID == "" || incoming.Data.Schedule != nil {
 		return Record{}, errors.New("无效入站消息")
 	}
-	if incoming.Source != source || incoming.Type != Received || incoming.SpecVersion != "1.0" || incoming.ContentType != "application/json" || incoming.ID == "" || incoming.Data.ID == "" || incoming.Data.RoomID == "" || incoming.Data.Schedule != nil {
-		return Record{}, errors.New("无效入站消息")
-	}
-	if incoming.Time != "" {
-		if _, err := time.Parse(time.RFC3339Nano, incoming.Time); err != nil {
+	if !direct {
+		raw, err := json.Marshal(incoming)
+		if err != nil || len(raw) > MaxEventBytes || incoming.SpecVersion != "1.0" || incoming.ContentType != "application/json" || incoming.ID == "" || incoming.Data.ID == "" || len(incoming.Data.Summary) > 8<<10 {
+			return Record{}, errors.New("无效入站消息")
+		}
+		if incoming.Data.Time != nil && (*incoming.Data.Time < 0 || *incoming.Data.Time > 253402300799999) {
 			return Record{}, errors.New("无效消息时间")
 		}
 	}
-	if incoming.Data.Time != nil && (*incoming.Data.Time < 0 || *incoming.Data.Time > 253402300799999) {
-		return Record{}, errors.New("无效消息时间")
+	stamp := time.Now().UTC()
+	if incoming.Time != "" && (!direct || incoming.Data.Time == nil) {
+		var err error
+		stamp, err = time.Parse(time.RFC3339Nano, incoming.Time)
+		if err != nil {
+			return Record{}, errors.New("无效消息时间")
+		}
 	}
-	rows, err := s.Read(source, incoming.Data.RoomID, 200)
+	attachment, err := normalizeImageAttachment(&incoming.Data, attachmentDirectory)
 	if err != nil {
 		return Record{}, err
+	}
+	if !direct {
+		duplicate, err := s.findDuplicate(source, incoming)
+		if err != nil {
+			return Record{}, err
+		}
+		if duplicate != nil {
+			return *duplicate, nil
+		}
+	}
+	if incoming.Data.Time == nil {
+		value := stamp.UnixMilli()
+		incoming.Data.Time = &value
+		incoming.Time = stamp.Format(time.RFC3339Nano)
+	}
+	if attachment != nil {
+		if err = attachment.store(attachmentDirectory, s.rooms.directory(source, incoming.Data.RoomID)); err != nil {
+			return Record{}, err
+		}
+	}
+	return Record{ID: newID(), RecordedAt: time.Now().UTC().Format(time.RFC3339Nano), Event: incoming}, nil
+}
+
+func (s *Inbox) findDuplicate(source string, incoming Event) (*Record, error) {
+	rows, err := s.Read(source, incoming.Data.RoomID, 200)
+	if err != nil {
+		return nil, err
 	}
 	for _, row := range rows {
 		if row.ID == incoming.Data.ID {
 			if incoming.Data.Time == nil {
 				incoming.Data.Time = row.Time
 			}
+			incoming.Data.SenderRemark = row.SenderRemark
 			candidateData := incoming.Data
 			candidateData.Historical = row.Historical
 			if row.Time == nil {
 				candidateData.Time = nil
 			}
-			if row.RoomType == "" || row.RoomType == "unknown" {
-				candidateData.RoomType = row.RoomType
-			}
 			previous, _ := json.Marshal(row)
 			candidate, _ := json.Marshal(candidateData)
 			if string(previous) != string(candidate) {
-				return Record{}, errors.New("入站消息 ID 内容冲突")
+				return nil, errors.New("入站消息 ID 内容冲突")
 			}
-			return Record{ID: incoming.ID, Event: incoming, Status: "duplicate"}, nil
+			return &Record{ID: incoming.ID, Event: incoming, Status: "duplicate"}, nil
 		}
 	}
-	if incoming.Data.Time == nil {
-		stamp := time.Now().UTC()
-		if incoming.Time != "" {
-			var err error
-			stamp, err = time.Parse(time.RFC3339Nano, incoming.Time)
-			if err != nil {
-				return Record{}, errors.New("无效消息时间")
-			}
-		}
-		value := stamp.UnixMilli()
-		incoming.Data.Time = &value
-		incoming.Time = stamp.Format(time.RFC3339Nano)
-	}
-	raw, err = json.Marshal(incoming)
-	if err != nil {
-		return Record{}, err
-	}
-	record, err := s.Receive(source, raw)
-	if err == nil && d != nil {
-		d.Enqueue(source, record)
-	}
-	return record, err
+	return nil, nil
 }
 
 func (s *Inbox) Read(source, room string, limit int) ([]Message, error) {

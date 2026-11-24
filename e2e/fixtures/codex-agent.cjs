@@ -9,30 +9,26 @@ const trace = (value) =>
     JSON.stringify({ ...value, pid: process.pid }) + "\n",
   );
 const emit = (value) => process.stdout.write(JSON.stringify(value) + "\n");
-const workspaces = new Map(),
+const threads = new Map(),
   turns = new Map();
 let seq = 0,
   mcpID = 1000;
 
-function parse(text) {
-  assert(text.startsWith("trigger_messages:\n"));
-  const [messages] = text
-    .slice("trigger_messages:\n".length)
-    .split("\nrequesters:\n");
-  const list = JSON.parse(messages);
-  assert(list.length);
-  for (const message of list) {
+function parseInput(text) {
+  const input = JSON.parse(text);
+  assert.deepEqual(Object.keys(input), ["trigger_messages"]);
+  assert(input.trigger_messages.length);
+  for (const message of input.trigger_messages) {
     assert(message.msgid);
-    assert(message.roomid);
     assert.equal(message.msgtype, "text");
   }
-  return list;
+  return input;
 }
 
-function sourceRoom(text) {
-  const room = JSON.parse(text.split("\nsource_room:\n")[1]);
-  assert(room.id);
-  return room.id;
+function roomIDFromInstructions(text) {
+  const header = /^roomid: ([0-9a-f]{64})(?:\n|$)/.exec(text);
+  assert(header, "missing thread Room ID");
+  return header[1];
 }
 
 function mcpURL() {
@@ -84,7 +80,6 @@ async function finish(thread) {
     await mcpTool("messages_send", {
       target_room_id: turn.roomID,
       text,
-      reply_to: message.msgid,
     });
     return finish(thread);
   }
@@ -131,9 +126,15 @@ readline.createInterface({ input: process.stdin }).on("line", async (line) => {
     assert.equal(params.permissions, "aicat-room");
     assert.equal(params.approvalPolicy, "never");
     assert(!params.dynamicTools);
-    const id = params.threadId || "thread-" + path.basename(params.cwd);
-    workspaces.set(id, params.cwd);
+    const roomID = roomIDFromInstructions(params.developerInstructions);
+    const id = params.threadId || "thread-" + process.pid + "-" + ++seq;
+    threads.set(id, { cwd: params.cwd, roomID });
     emit({ id: message.id, result: { thread: { id } } });
+    return;
+  }
+  if (message.method === "thread/inject_items") {
+    assert(threads.has(params.threadId));
+    emit({ id: message.id, result: {} });
     return;
   }
   if (message.method === "turn/interrupt") {
@@ -145,10 +146,13 @@ readline.createInterface({ input: process.stdin }).on("line", async (line) => {
   }
   if (message.method === "turn/start") {
     assert(!turns.has(params.threadId));
-    const messages = parse(params.input[0].text);
+    assert.equal(params.input.length, 1);
+    assert.equal(params.input[0].type, "text");
+    const { trigger_messages: messages } = parseInput(params.input[0].text);
+    const { cwd, roomID } = threads.get(params.threadId);
     const history = fs
       .readFileSync(
-        path.join(workspaces.get(params.threadId), "context/messages.log"),
+        path.join(cwd, "context/messages.log"),
         "utf8",
       )
       .trim()
@@ -161,7 +165,7 @@ readline.createInterface({ input: process.stdin }).on("line", async (line) => {
     turns.set(params.threadId, {
       id,
       messages,
-      roomID: sourceRoom(params.input[0].text),
+      roomID,
     });
     emit({ id: message.id, result: { turn: { id } } });
     if (messages.some((messageValue) => messageValue.msgid === "oversized-agent")) {
@@ -189,7 +193,10 @@ readline.createInterface({ input: process.stdin }).on("line", async (line) => {
   const turn = turns.get(params.threadId);
   assert(turn);
   assert.equal(params.expectedTurnId, turn.id);
-  turn.messages.push(...parse(params.input[0].text));
+  assert.equal(params.input.length, 1);
+  assert.equal(params.input[0].type, "text");
+  const input = parseInput(params.input[0].text);
+  turn.messages.push(...input.trigger_messages);
   emit({ id: message.id, result: {} });
   schedule(params.threadId);
 });

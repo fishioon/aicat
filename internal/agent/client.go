@@ -70,8 +70,8 @@ func startCodexClient(binary, workspace, mcpURL, mcpTokenFile string) (*codexCli
 		if pwd, err := filepath.Abs(workspace); err == nil {
 			env = append(env, "PWD="+pwd)
 		}
-		command.Env = env
 	}
+	command.Env = env
 	command.Dir = workspace
 	command.Stdin = nil
 	command.Stderr = io.Discard

@@ -28,7 +28,6 @@ type Message struct {
 	Schedule      *scheduler.Occurrence `json:"schedule,omitempty"`
 	Historical    bool                  `json:"historical,omitempty"`
 	Summary       string                `json:"summary,omitempty"`
-	ReplyTo       string                `json:"reply_to,omitempty"`
 	ContextKey    string                `json:"context_key,omitempty"`
 	LocalID       string                `json:"local_id,omitempty"`
 	ServerID      string                `json:"server_id,omitempty"`
@@ -38,11 +37,10 @@ type Message struct {
 	Self          bool                  `json:"self,omitempty"`
 	RoomType      string                `json:"room_type,omitempty"`
 	MentionIDs    []string              `json:"mention_ids,omitempty"`
-	MentionAll    bool                  `json:"mention_all,omitempty"`
 	MentionStatus string                `json:"mention_status,omitempty"`
 	SenderKind    string                `json:"sender_kind,omitempty"`
+	SenderRemark  string                `json:"sender_remark,omitempty"`
 	MediaStatus   string                `json:"media_status,omitempty"`
-	RawContent    string                `json:"raw_content,omitempty"`
 	Image         json.RawMessage       `json:"image,omitempty"`
 	Voice         json.RawMessage       `json:"voice,omitempty"`
 	File          json.RawMessage       `json:"file,omitempty"`
@@ -65,7 +63,6 @@ type AccountConfig struct {
 
 type Receipt struct {
 	Delivery
-	Parts []Delivery `json:"parts,omitempty"`
 }
 
 type Delivery struct {

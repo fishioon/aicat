@@ -46,7 +46,7 @@ func (s *Inbox) updatePresentation(source string, raw json.RawMessage) error {
 		return errors.New("无效会话展示信息")
 	}
 	value := event.Data
-	if value.RoomID == "" || !validDisplayText(value.RoomID, 256) || !validDisplayText(value.Name, 1024) || !validAvatar(value.Avatar) || len(value.Members) > 512 || (value.Kind != "" && value.Kind != "direct" && value.Kind != "group" && value.Kind != "system") {
+	if value.RoomID == "" || !validDisplayText(value.RoomID, 256) || !validDisplayText(value.Name, 1024) || !validAvatar(value.Avatar) || (value.Kind != "" && value.Kind != "direct" && value.Kind != "group" && value.Kind != "system") {
 		return errors.New("无效会话展示信息")
 	}
 	for id, person := range value.Members {

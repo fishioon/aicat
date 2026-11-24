@@ -26,7 +26,9 @@ func New(authority string, handler http.Handler) *Addon {
 	return &Addon{authority: authority, handler: handler}
 }
 func (a *Addon) owns(authority string) bool {
-	return strings.EqualFold(authority, a.authority) || strings.EqualFold(authority, listenaddr.ClientAddress(a.authority))
+	return requestmeta.IsLocalAuthority(authority) ||
+		strings.EqualFold(authority, a.authority) ||
+		strings.EqualFold(authority, listenaddr.ClientAddress(a.authority))
 }
 
 func (a *Addon) accessError(r *http.Request) string {
@@ -61,7 +63,7 @@ func (a *Addon) Requestheaders(flow *proxy.Flow) {
 }
 
 func (a *Addon) AccessProxyServer(r *http.Request, w http.ResponseWriter) {
-	if w.Header().Get("X-Aicat-Instance") != "" {
+	if requestmeta.OriginHandled(r) || w.Header().Get("X-Aicat-Instance") != "" {
 		return
 	}
 	if message := a.accessError(r); message != "" {

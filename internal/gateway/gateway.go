@@ -6,6 +6,7 @@ import (
 	"crypto/rand"
 	"errors"
 	"fmt"
+	"github.com/fishioon/aicat/internal/gateway/requestmeta"
 	"github.com/fishioon/aicat/internal/listenaddr"
 	"github.com/lqqyt2423/go-mitmproxy/cert"
 	"github.com/lqqyt2423/go-mitmproxy/proxy"
@@ -55,6 +56,19 @@ func newListener(o Options) (*listener, error) {
 		return nil, err
 	}
 	p.SetShouldInterceptRule(func(r *http.Request) bool { return o.ShouldIntercept != nil && o.ShouldIntercept(r) })
+	p.SetAuthProxy(func(_ http.ResponseWriter, r *http.Request) (bool, error) {
+		if r.Method == http.MethodConnect && requestmeta.IsLocalAuthority(r.Host) {
+			return false, errors.New("ai.cat uses local HTTP")
+		}
+		if r.URL.IsAbs() && requestmeta.IsLocalAuthority(r.URL.Host) {
+			if r.URL.Scheme != "http" || r.URL.User != nil {
+				return false, errors.New("ai.cat requires an HTTP URL without userinfo")
+			}
+			r.Host = r.URL.Host
+			r.URL.Scheme, r.URL.Host = "", ""
+		}
+		return true, nil
+	})
 	// Outbound traffic must never inherit an environment proxy pointing at us.
 	p.SetUpstreamProxy(func(*http.Request) (*url.URL, error) { return nil, nil })
 	p.AddAddon(&httpTransport{})

@@ -20,18 +20,21 @@ import (
 	"time"
 )
 
-type EventHandler func(json.RawMessage) (any, error)
+type EventHandler func(event json.RawMessage, direct bool) (any, error)
 type StatusHandler func(string, string)
 
+var ErrInvalidAttachment = errors.New("无效图片附件")
+
 type Binding struct {
-	NativeContext map[string]string `json:"nativeContext,omitempty"`
-	Configuration map[string]any    `json:"configuration,omitempty"`
-	AccountID     string            `json:"accountId"`
-	Session       string            `json:"session"`
-	BotID         string            `json:"botId"`
-	Secret        string            `json:"secret"`
-	Source        string            `json:"source"`
-	Endpoint      string            `json:"endpoint,omitempty"`
+	AttachmentDirectory string            `json:"attachmentDirectory,omitempty"`
+	NativeContext       map[string]string `json:"nativeContext,omitempty"`
+	Configuration       map[string]any    `json:"configuration,omitempty"`
+	AccountID           string            `json:"accountId"`
+	Session             string            `json:"session"`
+	BotID               string            `json:"botId"`
+	Secret              string            `json:"secret"`
+	Source              string            `json:"source"`
+	Endpoint            string            `json:"endpoint,omitempty"`
 }
 
 type Manager struct {
@@ -125,7 +128,7 @@ func (m *Manager) Open(ctx context.Context, binding Binding, onEvent EventHandle
 			return nil, errors.New("应用内置 Bun 无法启动，请修复应用")
 		}
 		m.process = p
-		go p.read(stdout)
+		go p.read(stdout, script == "native.mjs")
 	}
 	p := m.process
 	a := &Account{Binding: binding, p: p, onEvent: onEvent, onStatus: onStatus}
@@ -184,9 +187,13 @@ func (p *process) call(ctx context.Context, method string, params any) (json.Raw
 	}
 }
 
-func (p *process) read(stdout io.ReadCloser) {
+func (p *process) read(stdout io.ReadCloser, native bool) {
 	scanner := bufio.NewScanner(stdout)
-	scanner.Buffer(make([]byte, 4096), 16<<20)
+	maxFrame := 16 << 20
+	if native {
+		maxFrame = (500*256 + 1024) << 10
+	}
+	scanner.Buffer(make([]byte, 4096), maxFrame)
 	for scanner.Scan() {
 		var frame struct {
 			ID     string `json:"id"`
@@ -222,12 +229,17 @@ func (p *process) read(stdout io.ReadCloser) {
 		if frame.Method == "channel_status" {
 			a.onStatus(frame.Params.Phase, frame.Params.Error)
 		}
-		if frame.Method == "message_push" {
-			result, err := a.onEvent(frame.Params.Event)
+		batch := native && frame.Method == "message_publish"
+		if frame.Method == "message_push" || batch {
+			result, err := a.onEvent(frame.Params.Event, batch)
 			if err == nil {
 				_ = p.write(map[string]any{"jsonrpc": "2.0", "id": frame.ID, "result": result})
 			} else {
-				_ = p.write(map[string]any{"jsonrpc": "2.0", "id": frame.ID, "error": map[string]any{"code": -32001, "message": "ROOM_RECEIVE_FAILED"}})
+				code, message := -32001, "ROOM_RECEIVE_FAILED"
+				if errors.Is(err, ErrInvalidAttachment) {
+					code, message = -32002, "INVALID_IMAGE_ATTACHMENT"
+				}
+				_ = p.write(map[string]any{"jsonrpc": "2.0", "id": frame.ID, "error": map[string]any{"code": code, "message": message}})
 			}
 		}
 	}
@@ -281,6 +293,12 @@ func (a *Account) Send(ctx context.Context, event any) (json.RawMessage, error) 
 
 func (a *Account) Observe(ctx context.Context, event any) (json.RawMessage, error) {
 	return a.p.call(ctx, "channel_observe", map[string]any{"accountId": a.AccountID, "session": a.Session, "event": event})
+}
+
+func (a *Account) GetImage(ctx context.Context, mediaID, directory string) (json.RawMessage, error) {
+	return a.p.call(ctx, "channel_get_image", map[string]string{
+		"accountId": a.AccountID, "session": a.Session, "media_id": mediaID, "directory": directory,
+	})
 }
 
 func (m *Manager) Validate(ctx context.Context, id, botID, secret, endpoint string) error {

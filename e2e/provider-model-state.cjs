@@ -113,6 +113,11 @@ async function verify({ page, root, current, wait, proxyPort }) {
     await page.locator("#provider-key").fill("fixture-model-key");
     await page.locator("#provider-save").click();
     await page.locator("#provider-models").waitFor();
+    await page.locator("#provider-save:not(.primary)").waitFor();
+    await page.locator("#provider-name").fill("Edited provider");
+    await page.locator("#provider-save.primary").waitFor();
+    await page.locator("#provider-name").fill("Model provider");
+    await page.locator("#provider-save:not(.primary)").waitFor();
     const id = (await current()).providers.find(
       (provider) => provider.name === "Model provider",
     ).id;

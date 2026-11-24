@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"log/slog"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -18,13 +19,15 @@ var ErrTurnEnded = errors.New("Codex turn 已结束")
 var ErrUnknown = errors.New("Codex 任务结果不明")
 
 type Runner struct {
-	mu           sync.Mutex
-	client       *codexClient
-	sessions     map[string]*turnSession
-	closed       bool
-	loaded       map[string]bool
-	mcpURL       string
-	mcpTokenFile string
+	mu               sync.Mutex
+	client           *codexClient
+	sessions         map[string]*turnSession
+	closed           bool
+	loaded           map[string]bool
+	mcpURL           string
+	mcpTokenFile     string
+	publishDirectory string
+	publishBaseURL   string
 }
 
 type turnSession struct {
@@ -33,14 +36,20 @@ type turnSession struct {
 }
 
 type Options struct {
-	MCPURL       string
-	MCPTokenFile string
+	MCPURL           string
+	MCPTokenFile     string
+	PublishDirectory string
+	PublishBaseURL   string
 }
 
 func New() *Runner { return NewWithMCP(Options{}) }
 
 func NewWithMCP(options Options) *Runner {
-	return &Runner{sessions: make(map[string]*turnSession), loaded: map[string]bool{}, mcpURL: options.MCPURL, mcpTokenFile: options.MCPTokenFile}
+	return &Runner{
+		sessions: make(map[string]*turnSession), loaded: map[string]bool{},
+		mcpURL: options.MCPURL, mcpTokenFile: options.MCPTokenFile,
+		publishDirectory: options.PublishDirectory, publishBaseURL: options.PublishBaseURL,
+	}
 }
 
 func executable(binary string) (string, error) {
@@ -108,8 +117,9 @@ func (r *Runner) route(client *codexClient) {
 }
 
 type ThreadOptions struct {
-	Instructions string
-	Model        string
+	PublicationDir string
+	Instructions   string
+	Model          string
 }
 
 func (r *Runner) Thread(ctx context.Context, binary, workspace, threadID string, options ThreadOptions) (string, error) {
@@ -123,7 +133,13 @@ func (r *Runner) Thread(ctx context.Context, binary, workspace, threadID string,
 	if threadID != "" && loaded {
 		return threadID, nil
 	}
-	params := map[string]any{"cwd": workspace, "approvalPolicy": "never", "permissions": "aicat-room", "runtimeWorkspaceRoots": []string{workspace}, "developerInstructions": options.Instructions}
+	roots := []string{workspace}
+	if options.PublicationDir != "" {
+		roots = append(roots, options.PublicationDir)
+	} else if r.publishDirectory != "" && r.publishBaseURL == "" {
+		roots = append(roots, r.publishDirectory)
+	}
+	params := map[string]any{"cwd": workspace, "approvalPolicy": "never", "permissions": "aicat-room", "runtimeWorkspaceRoots": roots, "developerInstructions": options.Instructions}
 	if options.Model != "" {
 		params["model"] = options.Model
 	}
@@ -151,7 +167,7 @@ func (r *Runner) Thread(ctx context.Context, binary, workspace, threadID string,
 		return "", errors.New("Codex 未返回 thread.id")
 	}
 	if options.Model != "" && response.Model != "" && response.Model != options.Model {
-		return "", fmt.Errorf("Codex 返回的模型 %s 与 Room 选择的 %s 不一致", response.Model, options.Model)
+		slog.Warn("codex thread model differs from Room model", "thread", response.Thread.ID, "room", options.Model, "codex", response.Model)
 	}
 	if threadID != "" && threadID != response.Thread.ID {
 		return "", errors.New("Codex 恢复了不同的会话")
@@ -176,7 +192,7 @@ func (r *Runner) Unsubscribe(ctx context.Context, threadID string) error {
 	return err
 }
 
-func (r *Runner) UpdateInstructions(ctx context.Context, threadID, instructions string) error {
+func (r *Runner) InjectText(ctx context.Context, threadID, role, text string) error {
 	r.mu.Lock()
 	client := r.client
 	r.mu.Unlock()
@@ -185,7 +201,7 @@ func (r *Runner) UpdateInstructions(ctx context.Context, threadID, instructions 
 	}
 	callCtx, cancel := context.WithTimeout(ctx, 30*time.Second)
 	defer cancel()
-	_, err := client.request(callCtx, "thread/inject_items", map[string]any{"threadId": threadID, "items": []any{map[string]any{"type": "message", "role": "developer", "content": []any{map[string]string{"type": "input_text", "text": instructions}}}}})
+	_, err := client.request(callCtx, "thread/inject_items", map[string]any{"threadId": threadID, "items": []any{map[string]any{"type": "message", "role": role, "content": []any{map[string]string{"type": "input_text", "text": text}}}}})
 	return err
 }
 
@@ -250,10 +266,7 @@ func (r *Runner) TurnWithModel(ctx context.Context, threadID, taskID, prompt, mo
 					ToModel string `json:"toModel"`
 				}
 				if json.Unmarshal(event.Params, &changed) == nil && changed.TurnID == turnID && changed.ToModel != model {
-					interruptCtx, stop := context.WithTimeout(context.Background(), 3*time.Second)
-					_, _ = client.request(interruptCtx, "turn/interrupt", map[string]string{"threadId": threadID, "turnId": turnID})
-					stop()
-					return fmt.Errorf("Codex 将 Room 模型更改为 %s，本次处理已停止", changed.ToModel)
+					slog.Warn("codex rerouted Room turn model", "thread", threadID, "turn", turnID, "room", model, "codex", changed.ToModel)
 				}
 			}
 			if len(event.ID) > 0 {

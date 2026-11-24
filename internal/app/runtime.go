@@ -10,6 +10,7 @@ import (
 	"github.com/fishioon/aicat/internal/extension"
 	"github.com/fishioon/aicat/internal/gateway"
 	"github.com/fishioon/aicat/internal/gateway/addons/api"
+	"github.com/fishioon/aicat/internal/gateway/addons/publicfiles"
 	capture "github.com/fishioon/aicat/internal/gateway/addons/traffic"
 	"github.com/fishioon/aicat/internal/listenaddr"
 	"github.com/fishioon/aicat/internal/mcpserver"
@@ -82,6 +83,15 @@ func start(ctx context.Context, o Options) (result *runtime, startErr error) {
 	if o.Intercept != nil {
 		cfg.Gateway.InterceptHosts = o.Intercept
 	}
+	var publishing *publicfiles.Addon
+	var publishDirectory, publishBaseURL string
+	if settings := cfg.Gateway.PublicFiles; settings != nil {
+		publishing, err = publicfiles.New(settings.Directory)
+		if err != nil {
+			return nil, err
+		}
+		publishDirectory, publishBaseURL = settings.Directory, settings.BaseURL
+	}
 	caDir := filepath.Join(o.Home, "ca")
 	if err = os.MkdirAll(caDir, 0700); err != nil {
 		return nil, err
@@ -113,6 +123,14 @@ func start(ctx context.Context, o Options) (result *runtime, startErr error) {
 	endpoints.Handle(provider.Path, models)
 	endpoints.Handle(usage.Path, usage.Handler(calls, providers.Name))
 	runCtx, cancel := context.WithCancel(context.WithoutCancel(ctx))
+	if settings := cfg.Gateway.PublicFiles; settings != nil && settings.LoopbackPort != 0 {
+		if err := publishing.ListenLoopback(runCtx, settings.LoopbackPort); err != nil {
+			cancel()
+			service.Close()
+			calls.Close()
+			return nil, err
+		}
+	}
 	var gw *gateway.Gateway
 	if _, err = mcpserver.Token(o.Home); err != nil {
 		cancel()
@@ -120,7 +138,12 @@ func start(ctx context.Context, o Options) (result *runtime, startErr error) {
 		calls.Close()
 		return nil, err
 	}
-	messageRunner := agent.NewWithMCP(agent.Options{MCPURL: "http://" + listenaddr.ClientAddress(cfg.Gateway.Addr) + "/mcp", MCPTokenFile: filepath.Join(o.Home, "mcp-token")})
+	messageRunner := agent.NewWithMCP(agent.Options{
+		MCPURL:           "http://" + listenaddr.ClientAddress(cfg.Gateway.Addr) + "/mcp",
+		MCPTokenFile:     filepath.Join(o.Home, "mcp-token"),
+		PublishDirectory: publishDirectory,
+		PublishBaseURL:   publishBaseURL,
+	})
 	extensions, err := extension.New(runCtx, extension.Env{Home: o.Home, AgentRunner: messageRunner, ChannelHost: channelhost.New(o.Home), Providers: providers, Forward: models, Recorder: service.Recorder(), Recording: addon.Recording}, builtins)
 	if err != nil {
 		messageRunner.Close()
@@ -130,7 +153,7 @@ func start(ctx context.Context, o Options) (result *runtime, startErr error) {
 		return nil, err
 	}
 	extensions.Mount(endpoints)
-	schedules, err := scheduler.Open(o.Home, extensions.CheckScheduledRoom, extensions.DeliverScheduled)
+	schedules, err := scheduler.Open(o.Home, extensions.ScheduledRoomExists, extensions.DeliverScheduled)
 	if err != nil {
 		messageRunner.Close()
 		cancel()
@@ -154,7 +177,13 @@ func start(ctx context.Context, o Options) (result *runtime, startErr error) {
 	}
 	gw, err = gateway.New(gateway.Options{Addr: cfg.Gateway.Addr, CA: ca, ShouldIntercept: intercept, BufferedBodyLimit: cfg.Gateway.BufferedBodyLimit, AddressAddons: func(address string) []proxy.Addon {
 		// extensions answer the requests they serve before capture sees them
-		return append(append([]proxy.Addon{api.New(address, endpoints)}, extensions.Addons()...), addon)
+		var addons []proxy.Addon
+		if publishing != nil {
+			addons = append(addons, publishing)
+		}
+		addons = append(addons, api.New(address, endpoints))
+		addons = append(addons, extensions.Addons()...)
+		return append(addons, addon)
 	}})
 	if err != nil {
 		messageRunner.Close()

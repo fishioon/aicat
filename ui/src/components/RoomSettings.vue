@@ -248,7 +248,8 @@ defineExpose({ dirty, saving });
         {{ t("撤销修改") }}
       </button>
       <button
-        class="btn primary"
+        class="btn"
+        :class="{ primary: dirty || saving }"
         id="room-settings-save"
         :disabled="saving || !dirty"
       >

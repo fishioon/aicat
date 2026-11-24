@@ -21,46 +21,53 @@ const channelIcons = import.meta.glob<string>("./*/assets/*.png", {
   query: "?url",
   import: "default",
 });
-const channelUI = (id: string): ExtensionUI => ({
-  iconImage: channelIcons[`./${id}/assets/${id}.png`],
-  Settings:
-    state.value?.extensions.find((x) => x.id === id)?.packageFormat === "aicat"
-      ? NativeSettings
-      : ChannelSettings,
-  Diagnostics: ChannelDiagnostics,
-  Body: state.value?.extensions.some(
-    (x) => x.id === id && x.enabled && x.needsTrust,
-  )
-    ? NativeBody
-    : undefined,
-  status: () => {
-    const x = state.value?.extensions.find((x) => x.id === id);
-    const channel = state.value?.messageChannels[id];
-    return {
-      id: id + "-status",
-      text:
-        (channel?.error
-          ? (x?.statusMessages?.[locale.value]?.[channel.error] ??
-            channel.error)
-          : "") ||
-        t(
-          !x?.installed
-            ? "请先安装插件"
-            : x.enabled
-              ? channel?.phase === "connected"
-                ? "已连接"
-                : "正在连接"
-              : !channel?.validated
-                ? x?.automaticSetup
-                  ? "启用时自动准备账号"
-                  : "请配置并验证账号"
-                : x.packageFormat === "aicat"
-                  ? "配置完成，可以启用"
-                  : "配置验证通过，可以启用",
-        ),
-    };
-  },
-});
+const channelIconAliases: Record<string, string> = {
+  "wecom-local": "wecom",
+};
+const channelUI = (id: string): ExtensionUI => {
+  const iconID = channelIconAliases[id] ?? id;
+  return {
+    iconImage: channelIcons[`./${iconID}/assets/${iconID}.png`],
+    Settings:
+      state.value?.extensions.find((x) => x.id === id)?.packageFormat ===
+      "aicat"
+        ? NativeSettings
+        : ChannelSettings,
+    Diagnostics: ChannelDiagnostics,
+    Body: state.value?.extensions.some(
+      (x) => x.id === id && x.enabled && x.needsTrust,
+    )
+      ? NativeBody
+      : undefined,
+    status: () => {
+      const x = state.value?.extensions.find((x) => x.id === id);
+      const channel = state.value?.messageChannels[id];
+      return {
+        id: id + "-status",
+        text:
+          (channel?.error
+            ? (x?.statusMessages?.[locale.value]?.[channel.error] ??
+              channel.error)
+            : "") ||
+          t(
+            !x?.installed
+              ? "请先安装插件"
+              : x.enabled
+                ? channel?.phase === "connected"
+                  ? "已连接"
+                  : "正在连接"
+                : !channel?.validated
+                  ? x?.automaticSetup
+                    ? "启用时自动准备账号"
+                    : "请配置并验证账号"
+                  : x.packageFormat === "aicat"
+                    ? "配置完成，可以启用"
+                    : "配置验证通过，可以启用",
+          ),
+      };
+    },
+  };
+};
 export const uiOf = (id: string): ExtensionUI =>
   (state.value?.extensions.find((x) => x.id === id)?.packageFormat === "aicat"
     ? channelUI(id)
