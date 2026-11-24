@@ -46,6 +46,7 @@ type Message struct {
 	File          json.RawMessage       `json:"file,omitempty"`
 	Link          json.RawMessage       `json:"link,omitempty"`
 	ID            string                `json:"msgid,omitempty"`
+	ReplyTo       string                `json:"reply_to,omitempty"`
 	Action        string                `json:"action"`
 	From          string                `json:"from,omitempty"`
 	ToList        []string              `json:"tolist,omitempty"`

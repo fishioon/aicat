@@ -209,6 +209,7 @@ export interface Message {
   file?: unknown;
   link?: unknown;
   msgid?: string;
+  reply_to?: string;
   action: string;
   from?: string;
   tolist?: string[];

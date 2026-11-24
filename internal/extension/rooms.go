@@ -39,10 +39,21 @@ func (h *Host) ReceiveMessage(ctx context.Context, id string, event messages.Eve
 }
 
 func (h *Host) SendRoomMessage(ctx context.Context, targetRoomID, text string) (messages.Receipt, error) {
+	return h.sendRoom(ctx, targetRoomID, messages.Message{Type: "text", Text: messages.Text{Content: text}})
+}
+
+func (h *Host) SendRoomImage(ctx context.Context, targetRoomID, path string) (messages.Receipt, error) {
+	image, _ := json.Marshal(map[string]string{"path": path})
+	return h.sendRoom(ctx, targetRoomID, messages.Message{Type: "image", Image: image})
+}
+
+func (h *Host) sendRoom(ctx context.Context, targetRoomID string, message messages.Message) (messages.Receipt, error) {
 	room, err := messages.RoomIdentityByID(h.home, targetRoomID)
 	if err != nil {
 		return messages.Receipt{}, err
 	}
+	message.Action = "send"
+	message.RoomID = room.Conversation
 	event := messages.Event{
 		Subject:     targetRoomID,
 		SpecVersion: "1.0",
@@ -50,12 +61,7 @@ func (h *Host) SendRoomMessage(ctx context.Context, targetRoomID, text string) (
 		Source:      "aicat-agent://mcp",
 		Type:        messages.SendRequested,
 		ContentType: "application/json",
-		Data: messages.Message{
-			Action: "send",
-			RoomID: room.Conversation,
-			Type:   "text",
-			Text:   messages.Text{Content: text},
-		},
+		Data:        message,
 	}
 	return h.SendMessage(ctx, room.Channel, event)
 }

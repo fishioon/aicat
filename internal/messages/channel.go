@@ -153,7 +153,12 @@ func (c *Channel) Run(ctx context.Context) {
 	c.mu.Lock()
 	c.dispatcher = dispatcher
 	c.failures = make(chan channelFailure, 1)
+	manifest := c.manifest
 	c.mu.Unlock()
+	var imagePull *channelplugin.ImagePullOptions
+	if manifest != nil {
+		imagePull = manifest.Capabilities.GetImage
+	}
 	defer func() {
 		stop()
 		dispatcher.Close()
@@ -198,15 +203,15 @@ func (c *Channel) Run(ctx context.Context) {
 				c.status("unconfigured", err.Error())
 				return
 			}
-			attachmentDirectory = filepath.Join(c.home, "state", c.id, digest([]byte(c.id)), "attachments", digest([]byte(source)))
 		}
+		attachmentDirectory = filepath.Join(c.home, "state", c.id, digest([]byte(c.id)), "attachments", digest([]byte(source)))
 		nativeContext, err := c.nativeContext()
 		if err != nil {
 			c.status("error", err.Error())
 			return
 		}
 		openCtx, cancel := context.WithTimeout(ctx, 30*time.Second)
-		a, err := c.host.Open(openCtx, channelhost.Binding{AttachmentDirectory: attachmentDirectory, NativeContext: nativeContext, Configuration: configuration, AccountID: c.id, Session: newID(), BotID: credentials.AccountID, Secret: credentials.Secret, Source: source, Endpoint: c.endpoint},
+		a, err := c.host.Open(openCtx, channelhost.Binding{AttachmentDirectory: attachmentDirectory, ImagePull: imagePull, SendImage: manifest != nil && manifest.Capabilities.SendImage, NativeContext: nativeContext, Configuration: configuration, AccountID: c.id, Session: newID(), BotID: credentials.AccountID, Secret: credentials.Secret, Source: source, Endpoint: c.endpoint},
 			func(raw json.RawMessage, batch bool) (any, error) {
 				return c.receive(source, attachmentDirectory, raw, batch)
 			}, c.status)

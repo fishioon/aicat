@@ -22,6 +22,7 @@ const imageFile = path.join(root, "vision-probe.png");
 const cachedImageFile = path.join(root, "channel-cached-image.png");
 const imageRequests = path.join(root, "image-requests.jsonl");
 const channelMediaID = "fixture/image:original:1";
+const slowMediaID = "fixture/image:slow";
 const eagerFilename = "原图 1.png";
 const lazyFilename = "原图 2.png";
 const report = { passed: false, realModel, checks: [] };
@@ -137,8 +138,15 @@ export function createChannel(api) {
       }
       return { acknowledged: true };
     },
-    getImage({ media_id, directory }) {
+    async getImage(request) {
+      if (Object.keys(request).sort().join(",") !== "directory,media_id")
+        throw Error("UNEXPECTED_IMAGE_ARGUMENTS");
+      const { media_id, directory } = request;
       fs.appendFileSync(${JSON.stringify(imageRequests)}, JSON.stringify(media_id) + "\\n");
+      if (media_id === ${JSON.stringify(slowMediaID)}) {
+        await Bun.sleep(7000);
+        return null;
+      }
       if (media_id !== ${JSON.stringify(channelMediaID)} || !fs.existsSync(${JSON.stringify(cachedImageFile)})) return null;
       const bytes = fs.readFileSync(${JSON.stringify(cachedImageFile)});
       const filename = ${JSON.stringify(lazyFilename)};
@@ -509,6 +517,27 @@ async function main() {
     assert.notEqual(lazyReads[0].threadId, lazyReads[1].threadId);
     assert.deepEqual(readJSONL(sentLog).slice(-2).map((event) => event.data.text.content), [visionCode, detailCode]);
     mark("裸图只入 Room，追问调用 MCP 按需取图，两个子线程复用原图并经主线程 MCP 回复");
+
+    await emit({ ...bare, msgid: "slow-image", historical: true, image: { media_id: slowMediaID } });
+    const response = await fetch("http://127.0.0.1:" + port + "/mcp", {
+      method: "POST",
+      headers: {
+        Authorization: "Bearer " + fs.readFileSync(path.join(home, "mcp-token"), "utf8").trim(),
+        "Content-Type": "application/json",
+        Accept: "application/json, text/event-stream",
+      },
+      body: JSON.stringify({
+        jsonrpc: "2.0", id: "default-image-timeout", method: "tools/call",
+        params: { name: "messages_get_image", arguments: { room_id: room.id, media_id: slowMediaID } },
+      }),
+      signal: AbortSignal.timeout(12_000),
+    });
+    assert(response.ok);
+    const timeout = await response.json();
+    assert.equal(timeout.result?.isError, true, JSON.stringify(timeout));
+    assert.match(timeout.result.content[0].text, /context deadline exceeded/);
+    assert.deepEqual(readJSONL(imageRequests), [channelMediaID, slowMediaID]);
+    mark("未声明取图能力的渠道仍只接收原有参数，调用保留默认超时且无重试");
   }
   await page.goto(preview);
   await page.locator("#nav-messages").click();

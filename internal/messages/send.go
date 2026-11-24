@@ -10,13 +10,29 @@ import (
 	"unicode/utf8"
 )
 
+func validOutgoingText(text string) bool {
+	return strings.TrimSpace(text) != "" && len(text) <= 256<<10 && utf8.ValidString(text)
+}
+
 func (c *Channel) Send(ctx context.Context, event Event) (Receipt, error) {
 	if event.SpecVersion != "1.0" || event.Type != SendRequested || event.ContentType != "application/json" ||
 		event.ID == "" || len(event.ID) > 256 || (event.Source != "aicat-ui://desktop" && event.Source != "aicat-agent://mcp") ||
 		event.Data.RoomID == "" || len(event.Data.RoomID) > 256 || strings.ContainsAny(event.Data.RoomID, "\r\n") ||
-		event.Data.Action != "send" || event.Data.Type != "text" || strings.TrimSpace(event.Data.Text.Content) == "" || len(event.Data.Text.Content) > 256<<10 || !utf8.ValidString(event.Data.Text.Content) ||
+		event.Data.Action != "send" ||
 		event.Data.ID != "" || event.Data.From != "" || event.Data.Time != nil {
-		return Receipt{}, errors.New("无效的文本发送 CloudEvent")
+		return Receipt{}, errors.New("无效的发送 CloudEvent")
+	}
+	switch event.Data.Type {
+	case "text":
+		if !validOutgoingText(event.Data.Text.Content) {
+			return Receipt{}, errors.New("无效的外发文本")
+		}
+	case "image":
+		if event.Source != "aicat-agent://mcp" || event.Subject == "" || event.Data.Text.Content != "" {
+			return Receipt{}, errors.New("无效的图片发送请求")
+		}
+	default:
+		return Receipt{}, errors.New("不支持的外发消息类型")
 	}
 	c.sendMu.Lock()
 	defer c.sendMu.Unlock()
@@ -27,9 +43,24 @@ func (c *Channel) Send(ctx context.Context, event Event) (Receipt, error) {
 	if a == nil || phase != "connected" {
 		return Receipt{}, errors.New("账号尚未连接")
 	}
+	outbound := event
+	if event.Data.Type == "image" {
+		rejected := Receipt{Delivery: Delivery{Status: "failed"}}
+		if !a.SendImage {
+			return rejected, errors.New("这个渠道不支持发送图片")
+		}
+		if err := CheckRoomBinding(c.id, a.Source, event); err != nil {
+			return rejected, err
+		}
+		file, err := roomImagePath(c.rooms.directory(a.Source, event.Data.RoomID), event.Data.Image)
+		if err != nil {
+			return rejected, err
+		}
+		outbound.Data.Image, _ = json.Marshal(outboundImage{Path: file})
+	}
 	receipt := Receipt{Delivery: Delivery{Source: event.Source, ID: event.ID}}
 	sendCtx, cancel := context.WithTimeout(ctx, 30*time.Second)
-	raw, sendErr := a.Send(sendCtx, event)
+	raw, sendErr := a.Send(sendCtx, outbound)
 	cancel()
 	var platformResult PlatformResult
 	if sendErr == nil {

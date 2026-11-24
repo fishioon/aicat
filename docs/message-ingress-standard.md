@@ -31,6 +31,8 @@
 
 渠道把当前绑定账号发出的消息标记为 `self: true`，包括用户本人发送的消息和 aicat 外发后在平台上回流的消息。aicat 不区分二者，只按该标记和 Room 触发配置决定是否触发。
 
+`reply_to` 保存同 Room 内被引用消息的原始 `msgid`，并传入 Agent 的触发消息。Agent 按该 ID 查找原消息及其图片引用。
+
 渠道提交解析后的正文和平台消息字段。旧渠道提交的 `raw_content` 会在接入时忽略。读取或去重时也会忽略旧 Room 记录中的该字段。
 
 `sender_remark` 是可选字符串，由渠道填写读取消息时的发送者备注。aicat 将它保存到 Room 日志，并在该消息触发 Agent 时交给 `trigger_messages[]`。
@@ -122,7 +124,8 @@ Agent 通过 schedules_set、schedules_list、schedules_delete 管理指定 Room
 Agent 通过真实 HTTP `/mcp` 及 Bearer 认证调用工具。普通 commentary/final_answer 不发布、不转发，也不写入Room消息。
 
 - `rooms_list({query?,channel?,limit?})`：返回稳定Room ID、渠道、名称、最近摘要和更新时间。
-- `messages_send({target_room_id,text})`：`target_room_id` 必填。回复当前 Room 直接使用 thread 指令里的 `roomid`，发往其他已知 Room 时使用其稳定 ID，需要查找目标时调用 `rooms_list`。
+- `messages_send` 要求 `target_room_id`，并接收 `text` 或 `image: {path}` 其中一项。回复当前 Room 直接使用 thread 指令里的 `roomid`，发往其他已知 Room 时使用其稳定 ID，需要查找目标时调用 `rooms_list`。
+- `image.path` 相对于目标 Room，支持不超过 10 MiB 的 PNG、JPEG、GIF、WebP。宿主校验文件后把图片路径交给声明支持发图的渠道，调用返回前应保留原图。
 - aicat解析稳定Room ID，校验渠道账号绑定，把 roomid 与正文交给渠道实现并写一条运行日志；平台寻址（会话名称、搜索方式与发送前核对）完全由渠道负责，Room 不保存平台寻址配置；外发不写入 messages.log，也不保存持久请求记录。渠道决定是否支持发送、确认类型和返回状态。
 - 不把模型提供的来源当作可信身份。
 - 每次调用只发送一次，结果直接返回。结果为 failed、unknown 或报错时不自动重发，由 Agent 如实说明；工具描述包含这一约束。

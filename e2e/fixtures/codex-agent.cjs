@@ -20,7 +20,7 @@ function parseInput(text) {
   assert(input.trigger_messages.length);
   for (const message of input.trigger_messages) {
     assert(message.msgid);
-    assert.equal(message.msgtype, "text");
+    assert.equal(message.msgtype, message.msgid === "incoming-gif" ? "image" : "text");
   }
   return input;
 }
@@ -73,10 +73,16 @@ async function finish(thread) {
   if (next < turn.messages.length) {
     turn.next = next + 1;
     const message = turn.messages[next];
-    const text =
+    let text =
       message.msgid === "long-response"
         ? "长🙂\n".repeat(1200)
         : "Codex reply " + message.msgid;
+    if (message.msgid === "incoming-gif") {
+      const cwd = threads.get(thread).cwd;
+      const original = fs.readFileSync(path.join(cwd, message.image.path));
+      assert.match(original.subarray(0, 6).toString("ascii"), /^GIF8[79]a$/);
+      text = "已收到 GIF 原件";
+    }
     await mcpTool("messages_send", {
       target_room_id: turn.roomID,
       text,

@@ -53,6 +53,10 @@ Room 默认模板可以描述业务 prompt、上下文及 Chat、规则匹配与
 
 提供 `image.media_id` 的原生包可实现 `getImage({ media_id, directory })`。宿主通过 `channel_get_image` 发起一次按需取图，`directory` 是绑定附件目录下本次调用专用的暂存目录。插件按原文件名复制文件并返回 `{ path, md5sum }`，其中 `path` 为完整的单层文件名。文件暂不可用时返回 `null`。宿主负责暂存清理和 Room 附件持久化。
 
+`capabilities.getImage` 可声明 `timeoutMs` 和 `roomContext`。超时上限为 30 秒，缺省为 5 秒；`roomContext: true` 时，宿主将绑定的平台会话 ID 作为 `roomid` 一并交给 `getImage`。
+
+`capabilities.sendImage: true` 要求同时声明 `send: true`。Agent 通过 `messages_send` 的 `image.path` 提供目标 Room 内的 PNG、JPEG、GIF 或 WebP 文件，大小不超过 10 MiB。宿主校验路径与文件后，将绝对路径交给渠道。发送调用返回前，Agent 应保留该文件。
+
 ## 能力
 
 - Send 为可选平台外发，仍需 Room 允许且渠道启用。

@@ -27,12 +27,19 @@ type Manifest struct {
 }
 
 type Capabilities struct {
-	Hosts      []string `json:"hosts"`
-	Routes     []string `json:"routes"`
-	Send       bool     `json:"send"`
-	Intercepts []string `json:"intercepts"`
-	Page       bool     `json:"page"`
-	WebSocket  bool     `json:"websocket"`
+	Hosts      []string          `json:"hosts"`
+	Routes     []string          `json:"routes"`
+	Send       bool              `json:"send"`
+	SendImage  bool              `json:"sendImage,omitempty"`
+	Intercepts []string          `json:"intercepts"`
+	Page       bool              `json:"page"`
+	WebSocket  bool              `json:"websocket"`
+	GetImage   *ImagePullOptions `json:"getImage,omitempty"`
+}
+
+type ImagePullOptions struct {
+	RoomContext bool `json:"roomContext,omitempty"`
+	TimeoutMS   int  `json:"timeoutMs,omitempty"`
 }
 
 type Field struct {
@@ -80,6 +87,12 @@ func inspectManifest(packageDir string, d Descriptor) (Manifest, string, error) 
 	}
 	if m.API != ChannelAPI || m.ID != d.ID || m.Entry == "" || len(m.Fields) > 64 || len(m.IdentityFields) > 64 || len(m.Capabilities.Intercepts) > 64 {
 		return Manifest{}, "", errors.New("渠道 API 版本、标识或入口无效")
+	}
+	if options := m.Capabilities.GetImage; options != nil && (options.TimeoutMS < 0 || options.TimeoutMS > 30_000) {
+		return Manifest{}, "", errors.New("渠道取图超时声明无效")
+	}
+	if m.Capabilities.SendImage && !m.Capabilities.Send {
+		return Manifest{}, "", errors.New("图片外发需要声明发送能力")
 	}
 	if m.Room != nil {
 		if err = m.Room.Validate(); err != nil {

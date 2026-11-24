@@ -7,7 +7,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"github.com/fishioon/aicat/internal/channelplugin"
 	"io"
 	"os"
 	"os/exec"
@@ -18,6 +17,8 @@ import (
 	"sync/atomic"
 	"syscall"
 	"time"
+
+	"github.com/fishioon/aicat/internal/channelplugin"
 )
 
 type EventHandler func(event json.RawMessage, direct bool) (any, error)
@@ -26,15 +27,17 @@ type StatusHandler func(string, string)
 var ErrInvalidAttachment = errors.New("无效图片附件")
 
 type Binding struct {
-	AttachmentDirectory string            `json:"attachmentDirectory,omitempty"`
-	NativeContext       map[string]string `json:"nativeContext,omitempty"`
-	Configuration       map[string]any    `json:"configuration,omitempty"`
-	AccountID           string            `json:"accountId"`
-	Session             string            `json:"session"`
-	BotID               string            `json:"botId"`
-	Secret              string            `json:"secret"`
-	Source              string            `json:"source"`
-	Endpoint            string            `json:"endpoint,omitempty"`
+	AttachmentDirectory string                          `json:"attachmentDirectory,omitempty"`
+	ImagePull           *channelplugin.ImagePullOptions `json:"-"`
+	SendImage           bool                            `json:"-"`
+	NativeContext       map[string]string               `json:"nativeContext,omitempty"`
+	Configuration       map[string]any                  `json:"configuration,omitempty"`
+	AccountID           string                          `json:"accountId"`
+	Session             string                          `json:"session"`
+	BotID               string                          `json:"botId"`
+	Secret              string                          `json:"secret"`
+	Source              string                          `json:"source"`
+	Endpoint            string                          `json:"endpoint,omitempty"`
 }
 
 type Manager struct {
@@ -295,10 +298,22 @@ func (a *Account) Observe(ctx context.Context, event any) (json.RawMessage, erro
 	return a.p.call(ctx, "channel_observe", map[string]any{"accountId": a.AccountID, "session": a.Session, "event": event})
 }
 
-func (a *Account) GetImage(ctx context.Context, mediaID, directory string) (json.RawMessage, error) {
-	return a.p.call(ctx, "channel_get_image", map[string]string{
+func (a *Account) GetImage(ctx context.Context, roomID, mediaID, directory string) (json.RawMessage, error) {
+	params := map[string]string{
 		"accountId": a.AccountID, "session": a.Session, "media_id": mediaID, "directory": directory,
-	})
+	}
+	timeout := 5 * time.Second
+	if options := a.ImagePull; options != nil {
+		if options.RoomContext {
+			params["roomid"] = roomID
+		}
+		if options.TimeoutMS > 0 {
+			timeout = time.Duration(options.TimeoutMS) * time.Millisecond
+		}
+	}
+	callCtx, cancel := context.WithTimeout(ctx, timeout)
+	defer cancel()
+	return a.p.call(callCtx, "channel_get_image", params)
 }
 
 func (m *Manager) Validate(ctx context.Context, id, botID, secret, endpoint string) error {

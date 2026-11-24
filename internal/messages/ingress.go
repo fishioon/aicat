@@ -46,7 +46,8 @@ func (s *Inbox) receiveAndDispatch(source, attachmentDirectory string, events []
 }
 
 func (s *Inbox) prepareRecord(source, attachmentDirectory string, incoming Event, direct bool) (Record, error) {
-	if incoming.Source != source || incoming.Type != Received || incoming.Data.RoomID == "" || incoming.Data.Schedule != nil {
+	if incoming.Source != source || incoming.Type != Received || incoming.Data.RoomID == "" || incoming.Data.Schedule != nil ||
+		len(incoming.Data.ReplyTo) > 256 || (incoming.Data.ReplyTo != "" && incoming.Data.ReplyTo == incoming.Data.ID) {
 		return Record{}, errors.New("无效入站消息")
 	}
 	if !direct {

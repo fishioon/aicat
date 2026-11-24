@@ -8,7 +8,6 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
-	"time"
 )
 
 type RoomImage struct {
@@ -21,6 +20,31 @@ func availableRoomImage(id string) RoomImage {
 	return RoomImage{Status: "available", Path: "attachments/" + id, Filename: filepath.Base(id)}
 }
 
+func cachedRoomImage(roomDir, refFile string) (RoomImage, error) {
+	raw, err := os.ReadFile(refFile)
+	if os.IsNotExist(err) {
+		return RoomImage{}, nil
+	}
+	if err != nil {
+		return RoomImage{}, err
+	}
+	var ref map[string]string
+	if json.Unmarshal(raw, &ref) != nil || !validAttachmentID(ref["attachment_id"]) {
+		return RoomImage{}, nil
+	}
+	root, err := os.OpenRoot(roomDir)
+	if err != nil {
+		return RoomImage{}, nil
+	}
+	defer root.Close()
+	image := availableRoomImage(ref["attachment_id"])
+	info, err := root.Lstat(image.Path)
+	if err == nil && info.Mode().IsRegular() {
+		return image, nil
+	}
+	return RoomImage{}, nil
+}
+
 func (c *Channel) GetRoomImage(ctx context.Context, room RoomIdentity, mediaID string) (RoomImage, error) {
 	if room.Channel != c.id || room.ID != roomID(c.id, room.Source, room.Conversation) ||
 		strings.TrimSpace(mediaID) == "" || len(mediaID) > 1024 {
@@ -28,25 +52,11 @@ func (c *Channel) GetRoomImage(ctx context.Context, room RoomIdentity, mediaID s
 	}
 	roomDir := c.rooms.directory(room.Source, room.Conversation)
 	refFile := filepath.Join(roomDir, "attachments", ".media-"+digest([]byte(mediaID))+".json")
-	c.imageMu.Lock()
-	defer c.imageMu.Unlock()
 	if err := ctx.Err(); err != nil {
 		return RoomImage{}, err
 	}
-	if raw, err := os.ReadFile(refFile); err == nil {
-		var ref map[string]string
-		if json.Unmarshal(raw, &ref) == nil && validAttachmentID(ref["attachment_id"]) {
-			image := availableRoomImage(ref["attachment_id"])
-			if root, err := os.OpenRoot(roomDir); err == nil {
-				info, err := root.Lstat(image.Path)
-				_ = root.Close()
-				if err == nil && info.Mode().IsRegular() {
-					return image, nil
-				}
-			}
-		}
-	} else if !os.IsNotExist(err) {
-		return RoomImage{}, err
+	if image, err := cachedRoomImage(roomDir, refFile); err != nil || image.Status == "available" {
+		return image, err
 	}
 	if err := requireRoomImage(ctx, roomDir, mediaID); err != nil {
 		return RoomImage{}, err
@@ -62,9 +72,7 @@ func (c *Channel) GetRoomImage(ctx context.Context, room RoomIdentity, mediaID s
 		return RoomImage{}, err
 	}
 	defer os.RemoveAll(directory)
-	callCtx, cancel := context.WithTimeout(ctx, 5*time.Second)
-	defer cancel()
-	raw, err := account.GetImage(callCtx, mediaID, directory)
+	raw, err := account.GetImage(ctx, room.Conversation, mediaID, directory)
 	if err != nil {
 		return RoomImage{}, err
 	}
@@ -81,6 +89,14 @@ func (c *Channel) GetRoomImage(ctx context.Context, room RoomIdentity, mediaID s
 	attachment, err := newImageAttachment(staged.Path, staged.Path, staged.MD5Sum)
 	if err != nil {
 		return RoomImage{}, err
+	}
+	c.imageMu.Lock()
+	defer c.imageMu.Unlock()
+	if err := ctx.Err(); err != nil {
+		return RoomImage{}, err
+	}
+	if image, err := cachedRoomImage(roomDir, refFile); err != nil || image.Status == "available" {
+		return image, err
 	}
 	if err = attachment.store(directory, roomDir); err != nil {
 		return RoomImage{}, err

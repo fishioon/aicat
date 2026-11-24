@@ -208,7 +208,9 @@ async function handle(method, params) {
   }
   if (method === "channel_get_image") {
     if (typeof account.plugin.getImage !== "function") return null;
-    return (await account.plugin.getImage({ media_id: params.media_id, directory: params.directory })) ?? null;
+    const request = { media_id: params.media_id, directory: params.directory };
+    if (params.roomid !== undefined) request.roomid = params.roomid;
+    return (await account.plugin.getImage(request)) ?? null;
   }
   throw Error("UNSUPPORTED_METHOD");
 }

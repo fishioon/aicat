@@ -65,6 +65,7 @@ type BodyOutput struct {
 type AgentRooms interface {
 	ListRooms(context.Context) ([]messages.RoomSummary, error)
 	SendRoomMessage(context.Context, string, string) (messages.Receipt, error)
+	SendRoomImage(context.Context, string, string) (messages.Receipt, error)
 	GetRoomImage(context.Context, string, string) (messages.RoomImage, error)
 }
 
@@ -83,13 +84,18 @@ type RoomListItem struct {
 }
 
 type SendMessageInput struct {
-	TargetRoomID string `json:"target_room_id" jsonschema:"Stable aicat Room ID. For a reply to the current Room, use roomid from the thread instructions."`
-	Text         string `json:"text" jsonschema:"Text to send to the target Room."`
+	TargetRoomID string          `json:"target_room_id" jsonschema:"Stable aicat Room ID. For a reply to the current Room, use roomid from the thread instructions."`
+	Text         *string         `json:"text,omitempty" jsonschema:"Text to send. Provide either text or image."`
+	Image        *SendImageInput `json:"image,omitempty" jsonschema:"Native image to send. Provide either text or image."`
 }
 
 type GetImageInput struct {
 	RoomID  string `json:"room_id" jsonschema:"Stable ID of the current Room. Use roomid from the thread instructions."`
-	MediaID string `json:"media_id" jsonschema:"Opaque image.media_id from this Room's messages."`
+	MediaID string `json:"media_id" jsonschema:"Opaque image.media_id from this Room."`
+}
+
+type SendImageInput struct {
+	Path string `json:"path" jsonschema:"Path relative to the target Room directory. Keep the image available until this call returns. Supported formats are PNG, JPEG, GIF and WebP up to 10 MiB."`
 }
 
 func add[In, Out any](s *mcp.Server, name, description string, readOnly, destructive bool, fn func(context.Context, In) (Out, error), schemas ...any) {
@@ -101,17 +107,6 @@ func add[In, Out any](s *mcp.Server, name, description string, readOnly, destruc
 	mcp.AddTool(s, tool, func(ctx context.Context, _ *mcp.CallToolRequest, in In) (*mcp.CallToolResult, Out, error) {
 		out, err := fn(ctx, in)
 		return nil, out, err
-	})
-}
-func addRoomTools(server *mcp.Server, rooms AgentRooms) {
-	add(server, "messages_send", "Send text once. The channel determines delivery confirmation. Report failures, errors or unknown results without retrying automatically.", false, false, func(ctx context.Context, in SendMessageInput) (messages.Receipt, error) {
-		if strings.TrimSpace(in.TargetRoomID) == "" || strings.TrimSpace(in.Text) == "" {
-			return messages.Receipt{}, errors.New("target_room_id and text are required")
-		}
-		return rooms.SendRoomMessage(ctx, in.TargetRoomID, in.Text)
-	})
-	add(server, "messages_get_image", "Resolve an image for reading. Use image.path or attachments/<attachment_id> when available. If only media_id is known, call this tool for the Room-relative path and filename. Report unavailable images as unread.", false, false, func(ctx context.Context, in GetImageInput) (messages.RoomImage, error) {
-		return rooms.GetRoomImage(ctx, in.RoomID, in.MediaID)
 	})
 }
 func New(home string, flows *traffic.Service, rooms AgentRooms, schedules *scheduler.Service) (http.Handler, error) {
@@ -153,7 +148,21 @@ func New(home string, flows *traffic.Service, rooms AgentRooms, schedules *sched
 		}
 		return result, nil
 	})
-	addRoomTools(server, rooms)
+	add(server, "messages_send", "Send one text message or one native image to the target Room once. The channel determines delivery confirmation. Report failures, errors or unknown results without retrying automatically.", false, false, func(ctx context.Context, in SendMessageInput) (messages.Receipt, error) {
+		if strings.TrimSpace(in.TargetRoomID) == "" {
+			return messages.Receipt{}, errors.New("target_room_id is required")
+		}
+		if in.Image != nil && in.Text == nil && strings.TrimSpace(in.Image.Path) != "" {
+			return rooms.SendRoomImage(ctx, in.TargetRoomID, in.Image.Path)
+		}
+		if in.Image == nil && in.Text != nil && strings.TrimSpace(*in.Text) != "" {
+			return rooms.SendRoomMessage(ctx, in.TargetRoomID, *in.Text)
+		}
+		return messages.Receipt{}, errors.New("provide either text or image.path")
+	})
+	add(server, "messages_get_image", "Fetch the original image identified by image.media_id in the current Room. Returns its Room-relative path and filename when available.", false, false, func(ctx context.Context, in GetImageInput) (messages.RoomImage, error) {
+		return rooms.GetRoomImage(ctx, in.RoomID, in.MediaID)
+	})
 	listSchema, err := jsonschema.For[ListInput](nil)
 	if err != nil {
 		return nil, err
