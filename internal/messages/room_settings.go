@@ -27,11 +27,11 @@ type roomPatternOverrides struct {
 }
 
 func (s *roomStore) readSettings(id string) (config.RoomSettings, error) {
-	if s.defaultsErr != nil {
-		return config.RoomSettings{}, s.defaultsErr
-	}
-	settings := s.defaults
 	record, err := readRoomRecord(s.home, id)
+	if err != nil {
+		return config.RoomSettings{}, err
+	}
+	settings, err := s.defaultSettings(record.Source)
 	if err != nil {
 		return config.RoomSettings{}, err
 	}
@@ -45,14 +45,19 @@ func (s *roomStore) readSettings(id string) (config.RoomSettings, error) {
 }
 
 func (s *roomStore) writeSettings(id string, settings config.RoomSettings) error {
-	if s.defaultsErr != nil {
-		return s.defaultsErr
-	}
 	if err := settings.Validate(); err != nil {
 		return err
 	}
-	overrides := diffRoomOverrides(s.defaults, settings)
-	_, err := s.updateRecord(id, func(record *RoomRecord) error {
+	record, err := readRoomRecord(s.home, id)
+	if err != nil {
+		return err
+	}
+	defaults, err := s.defaultSettings(record.Source)
+	if err != nil {
+		return err
+	}
+	overrides := diffRoomOverrides(defaults, settings)
+	_, err = s.updateRecord(id, func(record *RoomRecord) error {
 		record.Settings = overrides
 		return nil
 	})

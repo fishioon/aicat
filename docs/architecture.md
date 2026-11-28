@@ -159,7 +159,7 @@ UI、HTTP API 与 MCP 读取同一个服务实例；`Recorder` 是只交给代�
 
 消息经 Inbox.ReceiveAndDispatch 校验来源、同步落盘，再调度并确认。Room 按渠道、来源和平台会话隔离，room.json 保存绑定、设置覆盖和 thread 运行状态，aicat.yaml 的 roomDefaults 提供节点默认行为。messages.log 只保存渠道提交的平台原始消息，渠道把当前账号发出的消息标记为 `self: true`。Room 管理页经typed Desktop服务列出全部渠道的Room，支持名称/渠道/标识搜索并编辑设置；Agent 外发、定时触发与任务执行只写入 `logs/aicat.log`。
 
-所有消息渠道共享同一个固定Codex app-server和Agent配置。Dispatcher 叠加固定Agent prompt和Room prompt，业务context作为数据；model按Room选择并从model/list读取。Room复用持久thread及相同配置下的steer。任务重启不恢复。配置版本影响后续任务，模型改变重新建thread。app-server启动时通过`mcp_servers.aicat`直接注入aicat的MCP地址和Bearer凭据，Agent自行发现Room、消息、定时与流量工具；普通Agent output不进入Room，也不自动发送。
+所有消息渠道共享同一个固定Codex app-server和Agent配置。Dispatcher 使用固定Agent prompt和有效Room prompt，业务context作为数据；有效配置依次应用全局roomDefaults、渠道静态模板、绑定来源的动态默认快照及Room覆盖项。动态快照通过原渠道持久确认链路提交，按source隔离，不增加身份专用加载器或权限。model按Room选择并从model/list读取。Room复用持久thread及相同配置下的steer。任务重启不恢复。配置版本影响后续任务，模型改变重新建thread。app-server启动时通过`mcp_servers.aicat`直接注入aicat的MCP地址和Bearer凭据，Agent自行发现Room、消息、定时与流量工具；普通Agent output不进入Room，也不自动发送。
 
 定时规则通过 MCP 管理，定义保存于 aicat.yaml 的 schedules。周期规则直接注册到 robfig/cron，单次规则使用 time.AfterFunc；只注册未来时间，进程重启不补跑错过的触发。单次到点先持久停用规则再投递，周期失败只记日志并等下一个 cron 时间，不重试；无独立交付状态文件。系统触发写一条运行日志后直接进入原 Dispatcher，不写入 messages.log；账号绑定、自动处理和渠道状态不符时跳过本次，触发条件不筛掉定时触发。现有内存 Task 表示一次 Agent 处理。修改和删除规则会取消尚未触发的注册，不撤回已投递的消息。
 

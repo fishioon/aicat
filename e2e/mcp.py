@@ -141,7 +141,7 @@ def main():
         code, tools = rpc('tools/list')
         names = {value['name'] for value in tools['result']['tools']}
         check('traffic, Room messaging, image retrieval and schedule MCP tools are advertised', names == {
-            'traffic_list', 'traffic_get', 'traffic_body', 'rooms_list', 'messages_send', 'messages_get_image',
+            'traffic_list', 'traffic_get', 'traffic_body', 'rooms_list', 'messages_send', 'messages_get_media',
             'schedules_set', 'schedules_list', 'schedules_delete',
         })
         check('rooms_list starts empty without configured message channels', tool('rooms_list', {}) == [])

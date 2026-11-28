@@ -36,7 +36,7 @@ const receipt=r=>r.result?.structuredContent||JSON.parse(r.result.content[0].tex
  for(const [name,api] of [['room-channel',3],['bad-channel',1],['bad-entry',3],['bad-template',3],['bad-field',3],['bad-status',3]]){
   const dir=path.join(root,name,'package');fs.mkdirSync(dir,{recursive:true});
   fs.writeFileSync(path.join(dir,'package.json'),JSON.stringify({name:'@fixture/'+name,version:'1.0.0',type:'module',scripts:{postinstall:"touch INSTALL_SCRIPT_RAN"},aicat:{api,id:'fixture.'+name,entry:name==='bad-entry'?'../index.mjs':'index.mjs',identityFields:['account'],selfField:'account',fields:[{key:'account',type:'string',required:true,label:'账号'},...(name==='bad-field'?[{key:'a.b',type:'string'}]:[])],statusMessages:name==='bad-status'?{en:{INVALID:'x'.repeat(1025)}}:undefined,capabilities:{send:true},room:{automatic:name==='bad-template',trigger:{chat:{enabled:true},regex:{enabled:true,pattern:'.*'}}}}}));
-  fs.writeFileSync(path.join(dir,'index.mjs'),`import fs from 'node:fs';import path from 'node:path';export function createChannel(api){return {open(){return {opened:true}},close(){},async observe(event){if(event.query?.input)await api.publish(event.query.input);if(event.query?.message)await api.publish([event.query.message]);return {account:api.configuration.account}},send(event){fs.appendFileSync(path.join(api.stateDirectory,'sent.jsonl'),JSON.stringify(event)+'\\n');if(event.data.text.content.includes('uncertain'))throw Error('PLATFORM_UNCERTAIN');return {confirmation:'fixture_platform',chatId:event.data.roomid}}}}`);
+  fs.writeFileSync(path.join(dir,'index.mjs'),`import fs from 'node:fs';import path from 'node:path';export function createChannel(api){return {open(){return {opened:true}},close(){},async observe(event){if(event.query?.defaults)await api.updateDefaults(event.query.defaults);if(event.query?.input)await api.publish(event.query.input);if(event.query?.message)await api.publish([event.query.message]);return {account:api.configuration.account}},send(event){fs.appendFileSync(path.join(api.stateDirectory,'sent.jsonl'),JSON.stringify(event)+'\\n');if(event.data.text.content.includes('uncertain'))throw Error('PLATFORM_UNCERTAIN');return {confirmation:'fixture_platform',chatId:event.data.roomid}}}}`);
   const tgz=path.join(root,name+'.tgz');execFileSync('tar',['-czf',tgz,'-C',path.dirname(dir),'package']);archives[name]=fs.readFileSync(tgz);
  }
  const versionDir=path.join(root,'room-channel-v2','package');fs.mkdirSync(path.dirname(versionDir),{recursive:true});fs.cpSync(path.join(root,'room-channel','package'),versionDir,{recursive:true});const versionManifest=JSON.parse(fs.readFileSync(path.join(versionDir,'package.json')));versionManifest.version='1.0.1';fs.writeFileSync(path.join(versionDir,'package.json'),JSON.stringify(versionManifest));const versionArchive=path.join(root,'room-channel-v2.tgz');execFileSync('tar',['-czf',versionArchive,'-C',path.dirname(versionDir),'package']);archives['room-channel-v2']=fs.readFileSync(versionArchive);
@@ -89,6 +89,50 @@ const receipt=r=>r.result?.structuredContent||JSON.parse(r.result.content[0].tex
  assert(!Object.hasOwn(storedTrigger,'raw_content')&&!Object.hasOwn(firstTrigger,'raw_content'));
  check('turn/start receives normalized message content while platform metadata is available in Room history');
  const storedA=JSON.parse(fs.readFileSync(path.join(home,'rooms',a.id,'room.json'),'utf8'));check('Room binding, settings and thread state share room.json',storedA.version===2&&storedA.id===a.id&&storedA.settings.automatic===true&&storedA.runtime.threadId&&!fs.existsSync(path.join(home,'rooms',a.id,'settings.json'))&&!fs.existsSync(path.join(home,'rooms',a.id,'agent.json')));
+ const configFile=path.join(home,'aicat.yaml'),globalConfig=JSON.parse(execFileSync(path.join(path.dirname(binary),'channel-host/bun'),['-e','console.log(JSON.stringify(Bun.YAML.parse(await Bun.file(process.argv.at(-1)).text())))',configFile],{encoding:'utf8'}));
+ globalConfig.roomDefaults={prompt:'GLOBAL_PROFILE',context:{global:'profile'}};fs.writeFileSync(configFile,JSON.stringify(globalConfig));
+ await emit('profile-room','profile-seed');const profileRoom=await room('profile-room');
+ await configure('profile-room',{automatic:true,model:'room-a'});
+ assert.equal((await room('profile-room')).settings.prompt,'GLOBAL_PROFILE');
+ globalConfig.roomDefaults.prompt='GLOBAL_PROFILE_UPDATED';fs.writeFileSync(configFile,JSON.stringify(globalConfig));
+ assert.equal((await room('profile-room')).settings.prompt,'GLOBAL_PROFILE_UPDATED');
+ const defaults=values=>rpc('ReadExtensionData',channel,{defaults:values});
+ const profileCount=(await messages('profile-room')).length,profileTasks=(await tasks('profile-room')).length;
+ await defaults({prompt:'CHANNEL_PROFILE_ONE',context:{self_avatar:'https://avatars.fixture.test/one.png'}});
+ assert.equal((await room('profile-room')).settings.prompt,'CHANNEL_PROFILE_ONE');
+ assert.equal((await room('chat-a')).settings.prompt,'ROOM_PROMPT_A');
+ assert.equal((await room('profile-room')).settings.model,'room-a');
+ assert.equal((await messages('profile-room')).length,profileCount);assert.equal((await tasks('profile-room')).length,profileTasks);
+ await assert.rejects(defaults({automatic:true}));
+ await emit('profile-room','profile-first');await wait(()=>completed('profile-room','profile-first'));
+ const profileTurn=trace().find(frame=>frame.method==='turn/start'&&frame.params.clientUserMessageId==='profile-first');
+ assert(trace().find(frame=>frame.method==='thread/start'&&frame.params.cwd.endsWith(profileRoom.id)).params.developerInstructions.includes('CHANNEL_PROFILE_ONE'));
+ check('live global and account defaults inherit into Rooms while explicit Room fields win, without creating messages or tasks');
+ fs.writeFileSync(path.join(root,'codex-gates.json'),JSON.stringify(['profile-held']));
+ await emit('profile-room','profile-held');await wait(()=>trace().some(frame=>frame.method==='turn/start'&&frame.params.clientUserMessageId==='profile-held'));
+ await defaults({prompt:'CHANNEL_PROFILE_TWO',context:{self_avatar:'https://avatars.fixture.test/two.png'}});
+ await emit('profile-room','profile-next');await pause(150);
+ assert(!trace().some(frame=>frame.method==='turn/steer'&&frame.params.input[0].text.includes('profile-next')));
+ fs.writeFileSync(path.join(root,'codex-gates.json'),'[]');await wait(async()=>await completed('profile-room','profile-held')&&await completed('profile-room','profile-next'));
+ const nextProfileTurn=trace().find(frame=>frame.method==='turn/start'&&frame.params.clientUserMessageId==='profile-next');
+ assert.equal(nextProfileTurn.params.threadId,profileTurn.params.threadId);
+ const profileDeveloper=trace().filter(frame=>frame.method==='thread/inject_items'&&frame.params.threadId===profileTurn.params.threadId)
+   .flatMap(frame=>frame.params.items).filter(item=>item.role==='developer');
+ assert(profileDeveloper.at(-1).content[0].text.includes('CHANNEL_PROFILE_TWO'));
+ assert.deepEqual(contexts(profileTurn.params.threadId),[{self_avatar:'https://avatars.fixture.test/one.png'},{self_avatar:'https://avatars.fixture.test/two.png'}]);
+ check('account profile changes update the existing thread on its next independent turn and never steer a turn with new settings');
+ await defaults({});assert.equal((await room('profile-room')).settings.prompt,'GLOBAL_PROFILE_UPDATED');
+ await emit('profile-room','profile-clear');await wait(()=>completed('profile-room','profile-clear'));
+ check('clearing dynamic account defaults restores global inheritance and refreshes an existing thread');
+ const defaultsFile=path.join(home,'state/channel-defaults',hash(channel+'\0'+a.source)+'.json');
+ fs.renameSync(defaultsFile,defaultsFile+'.kept');fs.mkdirSync(defaultsFile);
+ await assert.rejects(defaults({prompt:'PROFILE_FAILED_OLD'}));
+ fs.rmdirSync(defaultsFile);fs.renameSync(defaultsFile+'.kept',defaultsFile);
+ await defaults({prompt:'PROFILE_RECOVERED_NEW'});await pause(2300);
+ assert.equal((await room('profile-room')).settings.prompt,'PROFILE_RECOVERED_NEW');
+ await defaults({});
+ check('a new successful profile snapshot supersedes failed pending updates and cannot revert on retry');
+ globalConfig.roomDefaults={};fs.writeFileSync(configFile,JSON.stringify(globalConfig));
  fs.writeFileSync(path.join(root,'codex-gates.json'),JSON.stringify(['config-held']));
  await emit('chat-a','config-held');await wait(()=>completed('chat-a','config-held','running'));
  await configure('chat-a',{model:'room-b',prompt:'ROOM_PROMPT_CHANGED'});await emit('chat-a','config-follow');await pause(150);
@@ -167,6 +211,15 @@ const receipt=r=>r.result?.structuredContent||JSON.parse(r.result.content[0].tex
  await wait(()=>completed('chat-a','group-me'));
  await emit('chat-a','image-direct','',{room_type:'direct',msgtype:'image',text:undefined,image:{url:'https://example.invalid/a.png'}});
  await wait(()=>completed('chat-a','image-direct'));
+ const archiveLink = { title: '归档链接标题', description: '归档摘要', link_url: 'https://example.invalid/doc', image_url: 'https://example.invalid/cover.png' };
+ const archiveCard = { corpname: '示例企业', userid: 'zhangsan' };
+ const archiveNews = { item: [{ title: '图文一', description: '图文摘要', url: 'https://example.invalid/news/1', picurl: 'https://example.invalid/news/1.png' }] };
+ await emit('chat-a','archive-link','',{room_type:'direct',action:'send',msgtype:'link',text:undefined,link:archiveLink});
+ await wait(()=>completed('chat-a','archive-link'));
+ await emit('chat-a','archive-card','',{room_type:'direct',action:'send',msgtype:'card',text:undefined,card:archiveCard});
+ await wait(()=>completed('chat-a','archive-card'));
+ await emit('chat-a','archive-news','',{room_type:'direct',action:'send',msgtype:'news',text:undefined,info:archiveNews});
+ await wait(()=>completed('chat-a','archive-news'));
  const turnMessages = trace().filter(frame => ['turn/start', 'turn/steer'].includes(frame.method)).flatMap(frame => turnInput(frame).trigger_messages);
  const roomTasks = await tasks('chat-a');
  const ignoredGroup = new Set(['group-all', 'group-plain']);
@@ -176,6 +229,23 @@ const receipt=r=>r.result?.structuredContent||JSON.parse(r.result.content[0].tex
  assert(!turnMessages.some(message => ignoredGroup.has(message.msgid)));
  assert.deepEqual(turnMessages.find(message => message.msgid === 'group-me').mention_ids, ['account-a']);
  assert.equal(turnMessages.find(message => message.msgid === 'image-direct').image.url, 'https://example.invalid/a.png');
+ assert(!Object.hasOwn(turnMessages.find(message => message.msgid === 'image-direct'), 'text'));
+ for (const [id, msgtype, field, expected] of [
+   ['archive-link', 'link', 'link', archiveLink],
+   ['archive-card', 'card', 'card', archiveCard],
+   ['archive-news', 'news', 'info', archiveNews],
+ ]) {
+   const stored = history.find(message => message.msgid === id);
+   const delivered = turnMessages.find(message => message.msgid === id);
+   assert.equal(stored.msgtype, msgtype);
+   assert.equal(stored.action, 'send');
+   assert.deepEqual(stored[field], expected);
+   assert(!Object.hasOwn(stored, 'text'));
+   assert.equal(delivered.msgtype, msgtype);
+   assert.equal(delivered.action, 'send');
+   assert.deepEqual(delivered[field], expected);
+   assert(!Object.hasOwn(delivered, 'text'));
+ }
  assert(roomTasks.every(task => !Object.hasOwn(task, 'triggerReason')));
  assert(turnMessages.every(message => !Object.hasOwn(message, 'trigger_reason') && !Object.hasOwn(message, 'mention_all')));
  const taskLog = fs.readFileSync(path.join(home,'logs','aicat.log'),'utf8').split('\n').filter(line => /msg="message task (updated|failed)"/.test(line));
@@ -196,8 +266,19 @@ const receipt=r=>r.result?.structuredContent||JSON.parse(r.result.content[0].tex
  browser=await chromium.launch({headless:true,executablePath:process.env.AICAT_CHROMIUM||'/Applications/Google Chrome.app/Contents/MacOS/Google Chrome'});page=await browser.newPage({viewport:{width:1280,height:1000}});const errors=[];report.pageErrors=errors;page.on('pageerror',e=>errors.push(e.message));await page.goto(preview);await page.waitForFunction(()=>!!window.desktop?.state());await page.locator('#nav-messages').click();await page.locator('[data-room-id="'+b.id+'"]').click();await page.locator('#room-settings').waitFor();await page.locator('#room-advanced > summary').click();await page.locator('#room-model').waitFor();assert.equal(await page.locator('#room-model').inputValue(),'room-b');await page.locator('#room-prompt').fill('UNSAVED_ROOM_PROMPT');await rpc('SetPreferences',{language:'zh-Hans',theme:'dark'});assert.equal(await page.locator('#room-prompt').inputValue(),'UNSAVED_ROOM_PROMPT');await page.locator('#room-settings-save').click();await wait(async()=> (await room('chat-b')).settings.prompt==='UNSAVED_ROOM_PROMPT');
  await page.screenshot({path:path.join(root,'messages-dark.png'),fullPage:true});await rpc('SetPreferences',{language:'zh-Hans',theme:'light'});await page.screenshot({path:path.join(root,'messages-light.png'),fullPage:true});
  check('Room management page selects Room, preserves drafts during refresh and saves typed Room settings',errors.length===0);check('Room queries expose no reading state',!('unread' in await room('chat-b'))&&!('lastMessageKey' in await room('chat-b')));
+ await page.locator('[data-room-id="'+profileRoom.id+'"]').click();await page.locator('#room-settings').waitFor();
+ await page.locator('#room-name').fill('Profile room draft');
+ await defaults({prompt:'PROFILE_UPDATED_DURING_DRAFT'});
+ await page.locator('#room-settings-save').click();
+ await wait(async()=>(await room('profile-room')).settings.name==='Profile room draft');
+ assert.equal((await room('profile-room')).settings.prompt,'PROFILE_UPDATED_DURING_DRAFT');
+ await defaults({prompt:'PROFILE_AFTER_DRAFT_SAVE'});
+ assert.equal((await room('profile-room')).settings.prompt,'PROFILE_AFTER_DRAFT_SAVE');
+ await page.screenshot({path:path.join(root,'profile-draft.png'),fullPage:true});
+ check('saving an unrelated Room draft preserves the latest inherited profile and does not pin the old prompt');
  await page.locator('#nav-extensions').click();for(const id of [channel,'wecom-local','wecom']){await page.locator('[id="extension-'+id+'"]').click();assert.equal(await page.locator('[id*="agent-binary"],[id*="agent-enabled"],[id*="agent-save"]').count(),0);}check('all existing channel pages omit Codex and Agent configuration forms');
  const before = (await messages('chat-a')).length;
+ await defaults({prompt:'PERSISTED_ACCOUNT_PROFILE'});
  const sentBeforeRestart = sent().length;
  const staleConversation = 'stale-v1';
  const staleID = hash(channel + '\0' + a.source + '\0' + staleConversation);
@@ -235,6 +316,7 @@ const receipt=r=>r.result?.structuredContent||JSON.parse(r.result.content[0].tex
  assert.match(fs.readFileSync(path.join(configArchive, 'room-config.yaml'), 'utf8'), /legacy YAML prompt/);
  assert.doesNotMatch(fs.readFileSync(path.join(home, 'aicat.yaml'), 'utf8'), /legacy YAML prompt/);
  check('restart archives complete pre-v2 Room directories and old YAML settings without listing them', !fs.existsSync(staleDir) && !fs.existsSync(detachedDir) && !(await list()).some(item => item.id === staleID));
+ check('restart restores account defaults without triggering or replacing explicit Room settings',(await room('profile-room')).settings.prompt==='PERSISTED_ACCOUNT_PROFILE');
  check('restart retains v2 Room settings and history, discards tasks, and never resends', (await messages('chat-a')).length === before && (await tasks('chat-a')).length === 0 && (await room('chat-b')).settings.prompt === 'UNSAVED_ROOM_PROMPT' && sent().length === sentBeforeRestart);
  const beforeResume = trace().length;
  await emit('chat-b', 'resume-legacy-context');
@@ -256,7 +338,7 @@ const receipt=r=>r.result?.structuredContent||JSON.parse(r.result.content[0].tex
  check('resuming an older Room initializes its configured context once and retains the stable Room ID');
  await emit(staleConversation, 'fresh-v2');
  const freshRoom = await room(staleConversation);
- check('the next message creates a fresh Room at the same stable ID with defaults and fresh history', freshRoom.id === staleID && !freshRoom.settings.automatic && !freshRoom.settings.prompt && (await messages(staleConversation)).map(row => row.msgid).join() === 'fresh-v2');
+ check('the next message creates a fresh Room at the same stable ID with defaults and fresh history', freshRoom.id === staleID && !freshRoom.settings.automatic && freshRoom.settings.prompt==='PERSISTED_ACCOUNT_PROFILE' && (await messages(staleConversation)).map(row => row.msgid).join() === 'fresh-v2');
  await stop();
  await start();
  await wait(async()=> (await rpc('State')).messageChannels[channel].phase === 'connected');
@@ -269,8 +351,9 @@ const receipt=r=>r.result?.structuredContent||JSON.parse(r.result.content[0].tex
  assert.deepEqual(contexts(threadId, secondResume), []);
  check('a resumed thread keeps its saved context without a duplicate user item');
  check('no outbound ledger is written for Room sends',!fs.existsSync(path.join(home,'rooms',a.id,'outbound'))&&!fs.existsSync(path.join(home,'rooms',a.id,'deliveries')));
+ await defaults({prompt:'ACCOUNT_A_PROFILE'});
  await rpc('SetExtensionEnabled',channel,false);assert((await tool('messages_send',sendArgs(a.id,'off'))).result.isError);await rpc('UninstallExtension',channel);check('disabled or uninstalled channel rejects sending and retains Room history',(await messages('chat-a')).length===before);
- await rpc('InstallExtension',channel);await rpc('ConfigureMessageChannel',channel,{accountId:'',secret:'',values:{account:'account-b'}});await rpc('SetExtensionEnabled',channel,true);await wait(async()=> (await rpc('State')).messageChannels[channel].phase==='connected');await emit('chat-a','account-b-seed');const isolated=(await list()).filter(x=>x.conversation==='chat-a'&&x.channel===channel);check('same conversation under another account creates isolated Room with safe defaults',isolated.length===2&&isolated.some(x=>x.id!==a.id&&!x.settings.automatic));const old=await tool('messages_send',sendArgs(a.id,'old'));check('old account task cannot send into another account Room',old.result.isError);
+ await rpc('InstallExtension',channel);await rpc('ConfigureMessageChannel',channel,{accountId:'',secret:'',values:{account:'account-b'}});await rpc('SetExtensionEnabled',channel,true);await wait(async()=> (await rpc('State')).messageChannels[channel].phase==='connected');await emit('chat-a','account-b-seed');assert.equal((await room('chat-a')).settings.prompt,'');const isolated=(await list()).filter(x=>x.conversation==='chat-a'&&x.channel===channel);check('same conversation under another account creates isolated Room with safe defaults',isolated.length===2&&isolated.some(x=>x.id!==a.id&&!x.settings.automatic));const old=await tool('messages_send',sendArgs(a.id,'old'));check('old account task cannot send into another account Room',old.result.isError);
  await rpc('SetExtensionEnabled',channel,false);await rpc('InstallChannelPackage',{...descriptor('room-channel'),version:'1.0.1'});
  check('an installed third-party channel updates to a separately versioned NPM package without changing Room history',(await rpc('State')).extensions.find(x=>x.id===channel).installedVersion==='1.0.1'&&rows(path.join(home,'rooms',a.id,'context/messages.log')).length===before);
  report.passed=true;

@@ -28,7 +28,7 @@ var ErrInvalidAttachment = errors.New("无效图片附件")
 
 type Binding struct {
 	AttachmentDirectory string                          `json:"attachmentDirectory,omitempty"`
-	ImagePull           *channelplugin.ImagePullOptions `json:"-"`
+	MediaPull           *channelplugin.MediaPullOptions `json:"-"`
 	SendImage           bool                            `json:"-"`
 	NativeContext       map[string]string               `json:"nativeContext,omitempty"`
 	Configuration       map[string]any                  `json:"configuration,omitempty"`
@@ -298,12 +298,12 @@ func (a *Account) Observe(ctx context.Context, event any) (json.RawMessage, erro
 	return a.p.call(ctx, "channel_observe", map[string]any{"accountId": a.AccountID, "session": a.Session, "event": event})
 }
 
-func (a *Account) GetImage(ctx context.Context, roomID, mediaID, directory string) (json.RawMessage, error) {
+func (a *Account) GetMedia(ctx context.Context, roomID, msgtype, mediaID, directory string) (json.RawMessage, error) {
 	params := map[string]string{
-		"accountId": a.AccountID, "session": a.Session, "media_id": mediaID, "directory": directory,
+		"accountId": a.AccountID, "session": a.Session, "media_id": mediaID, "msgtype": msgtype, "directory": directory,
 	}
 	timeout := 5 * time.Second
-	if options := a.ImagePull; options != nil {
+	if options := a.MediaPull; options != nil {
 		if options.RoomContext {
 			params["roomid"] = roomID
 		}
@@ -313,7 +313,7 @@ func (a *Account) GetImage(ctx context.Context, roomID, mediaID, directory strin
 	}
 	callCtx, cancel := context.WithTimeout(ctx, timeout)
 	defer cancel()
-	return a.p.call(callCtx, "channel_get_image", params)
+	return a.p.call(callCtx, "channel_get_media", params)
 }
 
 func (m *Manager) Validate(ctx context.Context, id, botID, secret, endpoint string) error {

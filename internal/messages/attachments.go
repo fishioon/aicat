@@ -15,7 +15,10 @@ import (
 	"github.com/fishioon/aicat/internal/channelhost"
 )
 
-const maxImageBytes = 10 << 20
+const (
+	maxImageBytes = 10 << 20
+	maxFileBytes  = 50 << 20
+)
 
 var attachmentMD5 = regexp.MustCompile(`^[a-f0-9]{32}$`)
 var legacyAttachmentID = regexp.MustCompile(`^(?:[a-f0-9]{32}|[a-f0-9]{64})\.[a-zA-Z0-9]+$`)
@@ -78,6 +81,10 @@ func newImageAttachment(name, filename, md5sum string) (*imageAttachment, error)
 }
 
 func (attachment imageAttachment) store(directory, room string) error {
+	return attachment.storeWithLimit(directory, room, maxImageBytes)
+}
+
+func (attachment imageAttachment) storeWithLimit(directory, room string, maxBytes int64) error {
 	root, err := os.OpenRoot(directory)
 	if err != nil {
 		return err
@@ -95,7 +102,7 @@ func (attachment imageAttachment) store(directory, room string) error {
 	if err != nil {
 		return err
 	}
-	if !info.Mode().IsRegular() || info.Size() > maxImageBytes {
+	if !info.Mode().IsRegular() || info.Size() > maxBytes {
 		return channelhost.ErrInvalidAttachment
 	}
 	if err = prepareDir(room); err != nil {
@@ -118,11 +125,11 @@ func (attachment imageAttachment) store(directory, room string) error {
 	}
 	defer dest.Remove(temp)
 	defer output.Close()
-	n, err := io.Copy(output, io.LimitReader(input, maxImageBytes+1))
+	n, err := io.Copy(output, io.LimitReader(input, maxBytes+1))
 	if err != nil {
 		return err
 	}
-	if n > maxImageBytes {
+	if n > maxBytes {
 		return channelhost.ErrInvalidAttachment
 	}
 	if err = output.Sync(); err != nil {

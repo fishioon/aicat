@@ -1,0 +1,7 @@
+Tool: built-in imagegen
+Purpose: New reconstruction from the recovered historical character description; not a recovered original image.
+
+Use case: stylized-concept
+Asset type: square avatar for Xiaxia (虾虾), an AI assistant for Netcat (私云).
+Primary request: recreate a portrait using the recovered historical character description. Anime style adult young woman with pink shoulder-length short hair, ONE red shrimp-claw-shaped hair clip on the character's RIGHT side (viewer's LEFT), light blue collared blouse with a white bow at the collar. Friendly, clever, composed expression, slight smile. Bust portrait, centered face and shoulders with safe margin for circular cropping. Clean polished 2D anime illustration, restrained shading, crisp readable silhouette, pale blue plain background. The red shrimp claw clip must be visually unmistakable and the ONLY shrimp motif.
+Constraints: single adult character, no extra accessories, no animal ears, no actual shrimp body, no mascot animal, no words, no logos, no watermark. Preserve pink shoulder-length hair, right-side red shrimp-claw clip, light blue blouse, white bow. This is a new reconstruction, not a recovered original.

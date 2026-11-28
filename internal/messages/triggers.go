@@ -21,7 +21,7 @@ func shouldTrigger(trigger config.RoomTrigger, message Message, self string) boo
 func chatAddressed(message Message, self string) bool {
 	switch message.RoomType {
 	case "direct", "private":
-		return strings.TrimSpace(message.Text.Content) != "" || message.MediaStatus == "available" || imageMediaID(message) == ""
+		return strings.TrimSpace(message.TextContent()) != "" || message.MediaStatus == "available" || imageMediaID(message) == ""
 	case "group":
 		return message.MentionStatus == "parsed" && self != "" && slices.Contains(message.MentionIDs, self)
 	default:
@@ -30,5 +30,5 @@ func chatAddressed(message Message, self string) bool {
 }
 
 func matchesPattern(trigger config.RoomPatternTrigger, message Message) bool {
-	return trigger.Enabled && regexp.MustCompile(trigger.Pattern).MatchString(message.Text.Content)
+	return trigger.Enabled && message.Type == "text" && regexp.MustCompile(trigger.Pattern).MatchString(message.TextContent())
 }

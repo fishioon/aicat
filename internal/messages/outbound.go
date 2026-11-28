@@ -22,11 +22,11 @@ func Deliver(ctx context.Context, home, channel, source string, event Event, sen
 	}
 	switch m.Type {
 	case "text":
-		if !validOutgoingText(m.Text.Content) {
+		if !validOutgoingText(m.TextContent()) {
 			return Receipt{}, errors.New("无效外发请求")
 		}
 	case "image":
-		if event.Source != "aicat-agent://mcp" || event.Subject == "" || m.Text.Content != "" {
+		if event.Source != "aicat-agent://mcp" || event.Subject == "" || m.TextContent() != "" {
 			return Receipt{}, errors.New("无效的图片发送请求")
 		}
 	default:

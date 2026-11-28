@@ -25,7 +25,7 @@
 
 ## 入站
 
-使用 CloudEvents 1.0：`type=org.aicat.message.received.v1`、`datacontenttype=application/json`，提供非空事件 `id`、绑定 `source`，正文包含 `msgid/roomid/msgtype`。渠道、账号与 session 由宿主绑定。一个平台会话对应一个 Room，例如企微私聊或群聊各一个；Room 内的业务对象通过 `context_key` 表示。
+使用 CloudEvents 1.0：`type=org.aicat.message.received.v1`、`datacontenttype=application/json`，提供非空事件 `id`、绑定 `source`。核心消息模型与企业微信会话内容存档解密后的 JSON 格式对齐：公共字段包含 `msgid`、`action`（默认 `send`，保留 `send`/`recall`/`switch` 等平台动作）、`from`、`tolist`、`roomid`、`msgtime`（UTC 毫秒）与 `msgtype`；各消息类型按对应字段承载消息体（如 `text`、`image`、`voice`、`file`、`link`、`card`、`info`、`mixed` 等），非文本消息省略 `text`。宿主对企业微信会话存档消息体字段原样落盘并透传给 `trigger_messages[]`。渠道、账号与 session 由宿主绑定。一个平台会话对应一个 Room，例如企微私聊或群聊各一个；Room 内的业务对象通过 `context_key` 表示。
 
 平台时间使用 `msgtime` 毫秒；缺失时按接收时间补齐。平台时间早于 `aicat.yaml` 的 `messageExecution.triggerMaxAge`（时长写法，缺省 `10m`）或晚于当前 1 分钟的消息照常写入历史，但不触发 Agent，并写一条运行日志；这是防止渠道一次补交大量旧消息的宿主保护，渠道仍应用 `historical` 标记不需要处理的历史消息。入站、历史和 `room_context` 都是数据，不能覆盖开发者指令。`summary` 最多 8 KiB；`context_key` 标识业务对象，完整正文一起保存。
 
@@ -45,7 +45,7 @@
 
 原生包提交本地图片时使用 `msgtype: "image"`、`image.path` 和 `image.md5sum`。`path` 是当前绑定 `attachmentDirectory` 下的单层文件名。渠道也可用 `image.filename` 提供完整的原始文件名，缺省时使用 `path`。`md5sum` 由渠道提供，以 32 个小写十六进制字符表示。aicat 将原始字节复制到 Room 的私有 `attachments/<md5>/<filename>`，文件上限 10 MiB。同名时核对原有文件的字节。Room 日志保存 `image.attachment_id`、`image.filename` 和 `media_status: "available"`，附件和消息都持久化后再确认。只获得元数据时仍可提交 `metadata_only`。
 
-渠道也可用 `image.media_id` 和 `media_status: "metadata_only"` 发布可按需获取的图片。`media_id` 是渠道提供的稳定字符串，最长 1024 字节，aicat 原样保存。同一个 Room 的同一个 ID 指向同一张图。Agent 用 MCP `messages_get_image(room_id, media_id)` 取图。aicat 核对 Room 历史，将图片 ID（`media_id`）交给该 Room 绑定的渠道，按渠道声明可附加原始渠道会话 ID（`roomid`）。取到图片后保存文件和引用，返回 `available`、Room 相对路径和完整文件名，由 Agent 决定如何读取。文件暂不可用时返回 `unavailable`。后续取图复用 Room 已保存的文件。
+渠道也可用 `image.media_id`、`file.media_id` 等媒体字段和 `media_status: "metadata_only"` 发布可按需获取的图片、文件、语音、视频或表情。`media_id` 是渠道提供的稳定字符串，最长 1024 字节，aicat 原样保存。同一个 Room 的同一个 ID 指向同一个文件。Agent 用统一的 MCP `messages_get_media(room_id, media_id)` 拉取原始媒体（图片上限 10 MiB，文件等其他媒体上限 50 MiB）。aicat 核对 Room 历史并读取对应 `msgtype`，将 `media_id` 与 `msgtype` 交给该 Room 绑定的渠道，按渠道声明可附加原始渠道会话 ID（`roomid`）。取到文件后保存到 Room `attachments/<md5>/<filename>`，返回 `available`、Room 相对路径和完整文件名，由 Agent 决定如何读取。文件暂不可用时返回 `unavailable`。后续拉取复用 Room 已保存的文件。
 
 已保存的图片通过 Room 附件路径交给 Agent。动画图片沿用相同的图片接入协议，保留原文件字节，Agent 决定如何读取和处理。
 
@@ -66,9 +66,9 @@
 - `regex`：正则匹配别人发送的消息正文。
 - `self`：正则匹配自己发送（`self: true`）的消息正文。Agent 的回复回流后也属于自己发送的消息，启用时须确保回复不会匹配，否则会反复触发。
 
-私聊中只有 `image.media_id`、没有正文或可用附件的图片默认只记录，后续文字按 Chat 规则触发。`regex` 与 `self` 匹配文本正文。Agent 每轮收到的 JSON 只包含 `trigger_messages`，按序提供消息标识、时间、发送者、消息类型、正文、摘要、业务关联、提及和媒体字段。平台会话标识、`room_type`、平台内部 ID、序列号和标志位留在 Room 历史中。定时任务指令放在 `text.content`，`schedule` 提供规则 ID、名称和触发时间。
+私聊中只有 `image.media_id`、没有正文或可用附件的图片默认只记录，后续文字按 Chat 规则触发。`regex` 与 `self` 仅匹配文本消息的 `text.content`。Agent 每轮收到的 JSON 只包含 `trigger_messages`，按序提供消息标识、`action`、时间、发送者、消息类型、对应消息体字段、摘要、业务关联、提及和媒体字段。平台会话标识、`room_type`、平台内部 ID、序列号和标志位留在 Room 历史中。定时任务指令放在 `text.content`，`schedule` 提供规则 ID、名称和触发时间。
 
-Room 的 `turn/start` 和 `turn/steer` 发送文本输入。图片的 `trigger_messages[].image.path` 由宿主生成，指向当前 Room 下的 `attachments/<attachment_id>`。发给 Agent 的触发消息省略图片的 `md5sum` 字段。固定 Agent prompt 要求主线程把静态图片委派给支持视觉的 Codex subagent，由子线程读取原图并返回识图文本。追问需要核对图片时，主线程可按历史里的同一附件引用再次委派；只有主线程调用 MCP 发送正式回复。
+Room 的 `turn/start` 和 `turn/steer` 发送文本输入。图片的 `trigger_messages[].image.path` 由宿主生成，指向当前 Room 下的 `attachments/<attachment_id>`。发给 Agent 的触发消息省略图片的 `md5sum` 字段。固定 Agent prompt 要求主线程把静态图片委派给支持视觉的 Codex subagent，由子线程读取原图并返回识图文本。追问需要核对图片时，主线程可按历史里的同一附件引用再次委派，识图结果由主线程组织并调用 MCP 回复。
 
 ```yaml
 roomDefaults:
@@ -109,11 +109,19 @@ roomDefaults:
 }
 ```
 
-固定 Agent prompt 与 Room prompt 一起传给 Agent。固定 prompt 约束数据、身份、权限和不可信输入，并要求 `messages_send` 的文本默认使用适合手机微信阅读的简洁中文。Room prompt 描述会话业务并可覆盖默认回复风格。用户明确要求详细说明或指定回复语言时，按要求回复。工具参数、返回状态和确认语义由 MCP 工具描述提供，不写入总 prompt。个人座位等事实放 Room context，不写源码。Agent 固定使用共享 Codex app-server；model 由其真实 `model/list` 提供，每 Room 选择，空值使用 Codex 默认。模型不可用时这一轮显示失败；Codex 把这一轮改派到其他模型时照常完成，并在运行日志中记录 Room 模型与实际模型。
+固定 Agent prompt 与 Room prompt 一起传给 Agent。固定 prompt 约束数据、身份、权限和不可信输入，要求 `messages_send` 的文本默认使用适合手机微信阅读的简洁中文且链接输出裸 URL（不使用 Markdown 链接语法），并要求耗时任务先发简短进度提示再委派后台子线程执行、由后台子线程完成后直接调用 `messages_send` 回复以保持主线程响应。Room prompt 描述会话业务并可覆盖默认回复风格。用户明确要求详细说明或指定回复语言时，按要求回复。工具参数、返回状态和确认语义由 MCP 工具描述提供，不写入总 prompt。个人座位等事实放 Room context，不写源码。Agent 固定使用共享 Codex app-server；model 由其真实 `model/list` 提供，每 Room 选择，空值使用 Codex 默认。模型不可用时这一轮显示失败；Codex 把这一轮改派到其他模型时照常完成，并在运行日志中记录 Room 模型与实际模型。
 
-Room 复用持久 thread，执行中新消息仅在配置版本相同时 `turn/steer`；配置变化从后续任务生效。创建或恢复 thread 时，aicat 把稳定 `roomid` 写入 developerInstructions。非空业务上下文在新 thread 的首个 turn 前通过 `thread/inject_items` 注入一条 user 消息（`{"room_context":{…}}`）。修改或清空时写入完整的新值，清空传空对象。
+Room 复用持久 thread。普通消息可在相同配置版本下通过 `turn/steer` 追加。配置变化从后续任务生效。创建或恢复 thread 时，aicat 把稳定 `roomid` 写入 developerInstructions。若在 `aicat.yaml` 的 `messageExecution.roomHeaderServers` 配置了外部 MCP server 名称，aicat 会在 `thread/start` 和 `thread/resume` 时通过该线程的 `config` 为这些 server 注入 `X-Aicat-Room`、`X-Aicat-Room-Kind`、`X-Aicat-Channel`、`X-Aicat-Scope`，以及私聊专属的 `X-Aicat-Peer` HTTP 头，由 Codex 传输层随请求发送。非空业务上下文在新 thread 的首个 turn 前通过 `thread/inject_items` 注入一条 user 消息（`{"room_context":{…}}`）。修改或清空时写入完整的新值，清空传空对象。
 
 任务只保存在内存，重启不恢复、不从日志重放。model 变化会重新建立 thread；Room prompt 变化向持久 thread 更新指令。Agent 的普通 commentary/final output 不进入 Room 消息链路，也不自动发送。
+
+## 渠道默认配置更新
+
+原生渠道可调用 `api.updateDefaults(template)`，字段复用 `aicat.room` 的 Room 模板。宿主生成 `org.aicat.channel.defaults.updated.v1`，由绑定的 source/session 确认来源，通过持久待确认队列交给 aicat。成功落盘后才确认，快照保存在 `state/channel-defaults/<渠道和source摘要>.json`，不写入消息日志、不新建 Room、不触发 Agent。
+
+每次提交是完整动态快照：省略字段继承静态渠道模板或全局 `roomDefaults`，`{}` 清除动态覆盖，`prompt: ""` 显式清空。不能开启 automatic。Room 已保存的覆盖项最后应用，未覆盖的字段随默认配置变化。配置在每次读取时重新合并，不依赖重启；后续独立 turn 使用新配置并更新已有 thread，执行中的 turn 保持本轮配置。
+
+插件负责把自己的账号姓名、头像、描述和签名转换为 prompt/context；aicat 只负责通用校验、持久化、继承和调度。平台展示资料不会自动成为指令。简介中的链接仅作为文本，宿主不自动抓取或执行。
 
 ## 定时消息
 

@@ -113,6 +113,7 @@ func (r *Runner) route(client *codexClient) {
 type ThreadOptions struct {
 	Instructions string
 	Model        string
+	Config       map[string]any
 }
 
 func (r *Runner) Thread(ctx context.Context, binary, workspace, threadID string, options ThreadOptions) (string, error) {
@@ -133,6 +134,9 @@ func (r *Runner) Thread(ctx context.Context, binary, workspace, threadID string,
 	params := map[string]any{"cwd": workspace, "approvalPolicy": "never", "permissions": "aicat-room", "runtimeWorkspaceRoots": roots, "developerInstructions": options.Instructions}
 	if options.Model != "" {
 		params["model"] = options.Model
+	}
+	if len(options.Config) > 0 {
+		params["config"] = options.Config
 	}
 	method := "thread/start"
 	if threadID == "" {

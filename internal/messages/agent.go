@@ -6,6 +6,7 @@ import (
 	"errors"
 	"log/slog"
 	"path/filepath"
+	"strings"
 	"sync"
 	"time"
 
@@ -299,7 +300,8 @@ func (d *Dispatcher) thread(dir string, task Task) (string, error) {
 		}
 		state = roomRuntimeState{}
 	}
-	id, err := d.runner.Thread(d.ctx, binary, dir, state.ThreadID, agent.ThreadOptions{Instructions: instructions, Model: task.Settings.Model})
+	threadConfig := roomThreadConfig(d.rooms.home, stableRoomID, d.options.SelfID, record, cfg.MessageExecution.RoomHeaderServers)
+	id, err := d.runner.Thread(d.ctx, binary, dir, state.ThreadID, agent.ThreadOptions{Instructions: instructions, Model: task.Settings.Model, Config: threadConfig})
 	if err != nil {
 		return "", err
 	}
@@ -330,6 +332,50 @@ func (d *Dispatcher) thread(dir string, task Task) (string, error) {
 	}
 
 	return id, nil
+}
+
+func roomThreadConfig(home, stableRoomID, selfID string, record RoomRecord, servers []string) map[string]any {
+	if len(servers) == 0 {
+		return nil
+	}
+	kind := ""
+	if p, err := readPresentation(home, stableRoomID); err == nil {
+		kind = p.Kind
+	}
+	peer := ""
+	if strings.HasPrefix(record.Conversation, "S:") {
+		if a, b, ok := strings.Cut(strings.TrimPrefix(record.Conversation, "S:"), "_"); ok && a != "" && b != "" {
+			if selfID != "" && a == selfID && b != selfID {
+				kind, peer = "direct", b
+			} else if selfID != "" && b == selfID && a != selfID {
+				kind, peer = "direct", a
+			}
+		}
+	} else if kind == "direct" {
+		peer = record.Conversation
+	}
+	if kind == "" {
+		kind = "group"
+	}
+	result := map[string]any{}
+	for _, server := range servers {
+		server = strings.TrimSpace(server)
+		if server == "" {
+			continue
+		}
+		prefix := "mcp_servers." + server + ".http_headers."
+		result[prefix+"X-Aicat-Room"] = stableRoomID
+		result[prefix+"X-Aicat-Room-Kind"] = kind
+		result[prefix+"X-Aicat-Channel"] = record.Channel
+		result[prefix+"X-Aicat-Scope"] = record.Source
+		if kind == "direct" && peer != "" {
+			result[prefix+"X-Aicat-Peer"] = peer
+		}
+	}
+	if len(result) == 0 {
+		return nil
+	}
+	return result
 }
 
 func (d *Dispatcher) Close() {

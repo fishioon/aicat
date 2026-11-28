@@ -202,7 +202,7 @@ func summarizeRoom(home string, identity RoomIdentity, settings config.RoomSetti
 	}
 	preview := last.Summary
 	if preview == "" {
-		preview = last.Text.Content
+		preview = last.TextContent()
 	}
 	runes := []rune(preview)
 	if len(runes) > 160 {

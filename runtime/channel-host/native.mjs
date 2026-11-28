@@ -23,6 +23,7 @@ const pendingFile = path.join(root, "unconfirmed.json");
 const pending = fs.existsSync(pendingFile)
   ? JSON.parse(fs.readFileSync(pendingFile, "utf8")) : {};
 const messageReceived = "org.aicat.message.received.v1";
+const defaultsUpdated = "org.aicat.channel.defaults.updated.v1";
 for (const { event } of Object.values(pending)) {
   if (event.type === messageReceived) delete event.data.raw_content;
 }
@@ -113,8 +114,20 @@ async function open(binding) {
         }
         if (Buffer.byteLength(JSON.stringify(pending)) + Buffer.byteLength(JSON.stringify(record)) > 32 * 1024 * 1024)
           throw Error("UNCONFIRMED_QUEUE_FULL");
+        const superseded = event.type === defaultsUpdated ? Object.entries(pending).filter(([, old]) =>
+          old.event.source === event.source && old.event.type === defaultsUpdated) : [];
+        for (const [oldKey] of superseded) delete pending[oldKey];
         pending[key] = record;
-        savePending();
+        try { savePending(); }
+        catch (error) {
+          delete pending[key];
+          for (const [oldKey, old] of superseded) pending[oldKey] = old;
+          throw error;
+        }
+        for (const [, old] of superseded) {
+          for (const waiter of waiters.get(old.event.id) ?? []) waiter.reject(Error("CHANNEL_DEFAULTS_SUPERSEDED"));
+          waiters.delete(old.event.id);
+        }
         const acknowledged = wait();
         pushStored(record);
         return acknowledged;
@@ -127,7 +140,8 @@ async function open(binding) {
         (message.summary != null && (typeof message.summary!=="string" || Buffer.byteLength(message.summary)>8192)))
       throw Error("INVALID_CHANNEL_MESSAGE");
     const eventId = crypto.createHash("sha256").update(binding.source + "\0" + message.roomid + "\0" + message.msgid).digest("hex");
-    const data = { ...message, action: "receive" };
+    const action = typeof message.action === "string" && message.action ? message.action : "send";
+    const data = { ...message, action };
     delete data.raw_content;
     if (data.image && "attachment_id" in Object(data.image)) throw Error("INVALID_IMAGE_ATTACHMENT");
     if (data.image && "path" in Object(data.image) &&
@@ -149,6 +163,14 @@ async function open(binding) {
     account.plugin = await module.createChannel({
       stateDirectory: directory, attachmentDirectory, signal: account.controller.signal,
       configuration: binding.configuration ?? {}, native: binding.nativeContext ?? {}, status,
+      updateDefaults(template) {
+        if (account.closing || closing || !template || Array.isArray(template) || typeof template !== "object" || template.automatic === true)
+          throw Error("INVALID_CHANNEL_DEFAULTS");
+        const data = JSON.parse(JSON.stringify(template));
+        const id = crypto.randomUUID();
+        return enqueue({ specversion: "1.0", id, source: binding.source,
+          type: defaultsUpdated, datacontenttype: "application/json", data });
+      },
       updateRoom(presentation) {
         if (account.closing || closing || typeof presentation?.roomid !== "string" || !presentation.roomid)
           throw Error("INVALID_ROOM_PRESENTATION");
@@ -206,11 +228,11 @@ async function handle(method, params) {
     if (typeof account.plugin.observe !== "function") throw Error("CHANNEL_OBSERVE_UNSUPPORTED");
     return (await account.plugin.observe(params.event)) ?? {};
   }
-  if (method === "channel_get_image") {
-    if (typeof account.plugin.getImage !== "function") return null;
-    const request = { media_id: params.media_id, directory: params.directory };
+  if (method === "channel_get_media") {
+    if (typeof account.plugin.getMedia !== "function") return null;
+    const request = { media_id: params.media_id, msgtype: params.msgtype, directory: params.directory };
     if (params.roomid !== undefined) request.roomid = params.roomid;
-    return (await account.plugin.getImage(request)) ?? null;
+    return (await account.plugin.getMedia(request)) ?? null;
   }
   throw Error("UNSUPPORTED_METHOD");
 }

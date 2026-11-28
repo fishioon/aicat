@@ -47,7 +47,7 @@ func (c *Channel) ReceiveScheduled(ctx context.Context, room RoomIdentity, occur
 	now := time.Now().UTC()
 	stamp := now.UnixMilli()
 	id := "schedule-" + newID()
-	event := Event{Subject: room.ID, SpecVersion: "1.0", ID: id, Source: "aicat://scheduler", Type: Received, Time: now.Format(time.RFC3339Nano), ContentType: "application/json", Data: Message{ID: id, Action: "receive", From: "aicat://scheduler", RoomID: room.Conversation, Time: &stamp, Type: "text", SenderKind: "system", Schedule: &occurrence, Text: Text{Content: "定时任务：" + occurrence.Name + "\n" + occurrence.Prompt}}}
+	event := Event{Subject: room.ID, SpecVersion: "1.0", ID: id, Source: "aicat://scheduler", Type: Received, Time: now.Format(time.RFC3339Nano), ContentType: "application/json", Data: Message{ID: id, Action: "send", From: "aicat://scheduler", RoomID: room.Conversation, Time: &stamp, Type: "text", SenderKind: "system", Schedule: &occurrence, ArchiveBody: ArchiveBody{Text: &Text{Content: "定时任务：" + occurrence.Name + "\n" + occurrence.Prompt}}}}
 	c.mu.Lock()
 	d := c.dispatcher
 	c.mu.Unlock()

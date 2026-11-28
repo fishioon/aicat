@@ -18,6 +18,8 @@ Room 名称优先显示用户自定义名称，其次使用渠道同步的平台
 
 节点默认值来自 `aicat.yaml` 的 `roomDefaults`，Room 的覆盖设置和持久 thread 状态保存在 `rooms/<稳定ID>/room.json`。未保存设置不被状态刷新覆盖，切换 Room 或点「添加消息渠道」时提示丢弃修改。保存校验失败保持原配置，后续任务使用新配置。
 
+身份和表达方式使用现有 prompt/context，依次继承全局默认、渠道模板及绑定账号的动态默认配置、Room 覆盖项。渠道资料更新在后续独立 turn 生效；Room 已显式配置的字段优先。配置示例与资料来源见 [Agent 身份](../agent-identity.md)。
+
 从 v2 以前的 Room 存储升级时，启动会将旧 Room 目录和旧 YAML Room 设置归档到 Home 的 `room-archive/pre-v2-*/`。下一条入站消息会按当前默认值建立 Room 并开始新的历史。
 
 页面通过 typed Desktop 服务读取，变更通知刷新，无额外轮询或插件业务页面。

@@ -204,10 +204,6 @@ export interface Message {
   sender_kind?: string;
   sender_remark?: string;
   media_status?: string;
-  image?: unknown;
-  voice?: unknown;
-  file?: unknown;
-  link?: unknown;
   msgid?: string;
   reply_to?: string;
   action: string;
@@ -216,7 +212,37 @@ export interface Message {
   roomid: string;
   msgtime?: number;
   msgtype: string;
-  text: Text;
+  text?: Text;
+  image?: unknown;
+  voice?: unknown;
+  video?: unknown;
+  file?: unknown;
+  link?: unknown;
+  card?: unknown;
+  location?: unknown;
+  emotion?: unknown;
+  weapp?: unknown;
+  chatrecord?: unknown;
+  revoke?: unknown;
+  agree?: unknown;
+  disagree?: unknown;
+  todo?: unknown;
+  vote?: unknown;
+  collect?: unknown;
+  redpacket?: unknown;
+  meeting?: unknown;
+  docmsg?: unknown;
+  markdown?: unknown;
+  info?: unknown;
+  calendar?: unknown;
+  mixed?: unknown;
+  meeting_voice_call?: unknown;
+  voip_doc_share?: unknown;
+  external_redpacket?: unknown;
+  sphfeed?: unknown;
+  voiptext?: unknown;
+  qydiskfile?: unknown;
+  meeting_notification?: unknown;
 }
 
 export interface MessagesRecord {

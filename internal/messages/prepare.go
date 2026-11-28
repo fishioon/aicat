@@ -31,5 +31,8 @@ func (c *Channel) PrepareRooms() error {
 	c.mu.Lock()
 	c.manifest = &manifest
 	c.mu.Unlock()
-	return c.rooms.applyTemplate(manifest.Room)
+	if manifest.Room != nil {
+		return manifest.Room.Validate()
+	}
+	return nil
 }

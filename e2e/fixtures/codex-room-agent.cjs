@@ -108,15 +108,16 @@ async function processTrigger(thread) {
     turn.timer = setTimeout(() => processTrigger(thread), 50);
     return;
   }
-  if (message.text.content.startsWith("schedule-actions:")) {
+  const content = message.text?.content ?? "";
+  if (content.startsWith("schedule-actions:")) {
     turn.scheduleActions = JSON.parse(
-      message.text.content.slice("schedule-actions:".length),
+      content.slice("schedule-actions:".length),
     );
     return schedule(thread);
   }
-  if (message.text.content === "ordinary-only") return finish(thread);
-  if (message.text.content.includes("hold-agent")) return;
-  if (message.text.content === "forged-target") {
+  if (content === "ordinary-only") return finish(thread);
+  if (content.includes("hold-agent")) return;
+  if (content === "forged-target") {
     try {
       await mcpTool("messages_send", {
         target_room_id: "not-a-room",

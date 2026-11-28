@@ -66,7 +66,7 @@ type AgentRooms interface {
 	ListRooms(context.Context) ([]messages.RoomSummary, error)
 	SendRoomMessage(context.Context, string, string) (messages.Receipt, error)
 	SendRoomImage(context.Context, string, string) (messages.Receipt, error)
-	GetRoomImage(context.Context, string, string) (messages.RoomImage, error)
+	GetRoomMedia(context.Context, string, string) (messages.RoomMedia, error)
 }
 
 type RoomListInput struct {
@@ -89,9 +89,9 @@ type SendMessageInput struct {
 	Image        *SendImageInput `json:"image,omitempty" jsonschema:"Native image to send. Provide either text or image."`
 }
 
-type GetImageInput struct {
+type GetMediaInput struct {
 	RoomID  string `json:"room_id" jsonschema:"Stable ID of the current Room. Use roomid from the thread instructions."`
-	MediaID string `json:"media_id" jsonschema:"Opaque image.media_id from this Room."`
+	MediaID string `json:"media_id" jsonschema:"Opaque media_id from an image, file, voice, video, or emotion message in this Room."`
 }
 
 type SendImageInput struct {
@@ -160,8 +160,8 @@ func New(home string, flows *traffic.Service, rooms AgentRooms, schedules *sched
 		}
 		return messages.Receipt{}, errors.New("provide either text or image.path")
 	})
-	add(server, "messages_get_image", "Fetch the original image identified by image.media_id in the current Room. Returns its Room-relative path and filename when available.", false, false, func(ctx context.Context, in GetImageInput) (messages.RoomImage, error) {
-		return rooms.GetRoomImage(ctx, in.RoomID, in.MediaID)
+	add(server, "messages_get_media", "Fetch the original media (image, file, voice, video, or emotion) identified by media_id in the current Room. Returns its Room-relative path and filename when available.", false, false, func(ctx context.Context, in GetMediaInput) (messages.RoomMedia, error) {
+		return rooms.GetRoomMedia(ctx, in.RoomID, in.MediaID)
 	})
 	listSchema, err := jsonschema.For[ListInput](nil)
 	if err != nil {

@@ -43,15 +43,17 @@ Room 默认模板可以描述业务 prompt、上下文及 Chat、规则匹配与
 
 ## 宿主协议
 
-每渠道独立 Bun 进程和 state/<channel>，通过 stdio JSONL 的 channel_open/close/send/observe、channel_status、message_push 与 message_publish 交接；凭据通过 stdin，session 与 source 由 Go 绑定。createChannel(api) 返回 open、close 与可选 send/observe。api 包含 configuration、stateDirectory、signal、status、publish、updateRoom 及 native 环境路径（userHome、sqliteLibrary）。
+每渠道独立 Bun 进程和 state/<channel>，通过 stdio JSONL 的 channel_open/close/send/observe、channel_status、message_push 与 message_publish 交接；凭据通过 stdin，session 与 source 由 Go 绑定。createChannel(api) 返回 open、close 与可选 send/observe。api 包含 configuration、stateDirectory、signal、status、publish、updateRoom、updateDefaults 及 native 环境路径（userHome、sqliteLibrary）。
 
 原生渠道统一声明 `aicat.api: 3`，调用 `publish(messages)` 提交 1 至 500 条有序消息。单条消息使用 `publish([message])`。每条事件上限 256 KiB，同一批可包含多个 Room。全部 Room 落盘后，每个命中触发规则的 Room 调度一次。插件收到成功回执后保存本批游标。调用失败返回错误，读取进度由插件维护。
 
 `updateRoom` 通过持久待确认队列提交会话名称、头像、类型和成员展示信息，独立于 `publish` 的聊天消息；不触发 Agent，不覆盖用户设置。数据字段与持久化语义见[消息接入规范](message-ingress-standard.md)。
 
+`updateDefaults(template)` 通过同一持久确认链路提交当前绑定来源的完整默认配置快照，字段复用 Room 模板；不能开启 automatic。保存成功才确认，不追加聊天记录或触发 Agent。省略字段继承静态模板/全局默认，空对象清除动态覆盖，显式空 prompt 清空该字段。快照按 source 隔离并在重启后保留；新快照替代同来源待确认的旧快照。修改影响后续任务，已有 Room 的显式覆盖优先。
+
 原生渠道宿主提供 `attachmentDirectory`，按渠道和绑定来源隔离。渠道先在该目录写临时文件并原子改名，再通过 `publish` 提交相对文件名 `image.path` 和文件内容的 MD5 `image.md5sum`。文件在确认前应保留，确认后可清理。
 
-提供 `image.media_id` 的原生包可实现 `getImage({ media_id, directory })`。宿主通过 `channel_get_image` 发起一次按需取图，默认调用超时为 5 秒。`capabilities.getImage.roomContext: true` 可附加 Room 绑定的原始渠道会话 ID `roomid`。`capabilities.getImage.timeoutMs` 可声明 1 至 30000 毫秒的超时，省略或设为 0 时使用默认值。
+提供 `media_id` 的原生包可实现 `getMedia({ media_id, msgtype, directory })`。宿主通过 `channel_get_media` 发起一次按需媒体拉取，默认调用超时为 5 秒。`capabilities.getMedia.roomContext: true` 可附加 Room 绑定的原始渠道会话 ID `roomid`。`capabilities.getMedia.timeoutMs` 可声明 1 至 30000 毫秒的超时，省略或设为 0 时使用默认值。
 
 `directory` 是绑定附件目录下本次调用专用的暂存目录。插件按原文件名复制文件并返回 `{ path, md5sum }`，其中 `path` 为完整的单层文件名。文件暂不可用时返回 `null`。宿主负责暂存清理和 Room 附件持久化。
 

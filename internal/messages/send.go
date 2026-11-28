@@ -24,11 +24,11 @@ func (c *Channel) Send(ctx context.Context, event Event) (Receipt, error) {
 	}
 	switch event.Data.Type {
 	case "text":
-		if !validOutgoingText(event.Data.Text.Content) {
+		if !validOutgoingText(event.Data.TextContent()) {
 			return Receipt{}, errors.New("无效的外发文本")
 		}
 	case "image":
-		if event.Source != "aicat-agent://mcp" || event.Subject == "" || event.Data.Text.Content != "" {
+		if event.Source != "aicat-agent://mcp" || event.Subject == "" || event.Data.TextContent() != "" {
 			return Receipt{}, errors.New("无效的图片发送请求")
 		}
 	default:

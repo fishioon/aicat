@@ -39,12 +39,12 @@ func (h *Host) ReceiveMessage(ctx context.Context, id string, event messages.Eve
 }
 
 func (h *Host) SendRoomMessage(ctx context.Context, targetRoomID, text string) (messages.Receipt, error) {
-	return h.sendRoom(ctx, targetRoomID, messages.Message{Type: "text", Text: messages.Text{Content: text}})
+	return h.sendRoom(ctx, targetRoomID, messages.Message{Type: "text", ArchiveBody: messages.ArchiveBody{Text: &messages.Text{Content: text}}})
 }
 
 func (h *Host) SendRoomImage(ctx context.Context, targetRoomID, path string) (messages.Receipt, error) {
 	image, _ := json.Marshal(map[string]string{"path": path})
-	return h.sendRoom(ctx, targetRoomID, messages.Message{Type: "image", Image: image})
+	return h.sendRoom(ctx, targetRoomID, messages.Message{Type: "image", ArchiveBody: messages.ArchiveBody{Image: image}})
 }
 
 func (h *Host) sendRoom(ctx context.Context, targetRoomID string, message messages.Message) (messages.Receipt, error) {
@@ -78,22 +78,22 @@ func (h *Host) ReadRoom(ctx context.Context, id, room string) (map[string]any, e
 	return reader.ReadRoom(ctx, room)
 }
 
-func (h *Host) GetRoomImage(ctx context.Context, roomID, mediaID string) (messages.RoomImage, error) {
+func (h *Host) GetRoomMedia(ctx context.Context, roomID, mediaID string) (messages.RoomMedia, error) {
 	room, err := messages.RoomIdentityByID(h.home, roomID)
 	if err != nil {
-		return messages.RoomImage{}, err
+		return messages.RoomMedia{}, err
 	}
 	it := h.find(room.Channel)
 	if it == nil {
-		return messages.RoomImage{Status: "unavailable"}, nil
+		return messages.RoomMedia{Status: "unavailable"}, nil
 	}
 	reader, ok := it.parts.Messages.(interface {
-		GetRoomImage(context.Context, messages.RoomIdentity, string) (messages.RoomImage, error)
+		GetRoomMedia(context.Context, messages.RoomIdentity, string) (messages.RoomMedia, error)
 	})
 	if !ok {
-		return messages.RoomImage{Status: "unavailable"}, nil
+		return messages.RoomMedia{Status: "unavailable"}, nil
 	}
-	return reader.GetRoomImage(ctx, room, mediaID)
+	return reader.GetRoomMedia(ctx, room, mediaID)
 }
 
 func (h *Host) mountRooms(mux *http.ServeMux) {

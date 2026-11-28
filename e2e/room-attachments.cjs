@@ -138,7 +138,7 @@ export function createChannel(api) {
       }
       return { acknowledged: true };
     },
-    async getImage(request) {
+    async getMedia(request) {
       if (Object.keys(request).sort().join(",") !== "directory,media_id")
         throw Error("UNEXPECTED_IMAGE_ARGUMENTS");
       const { media_id, directory } = request;
@@ -269,10 +269,10 @@ function responseFixture(headers, body, res) {
     if (!phase.result) {
       output = text("已收到纯文本。");
     } else if (phase.pull && !rendered.includes(attachment)) {
-      assert(!body.input.some((item) => item.type === "custom_tool_call" && item.input.includes("mcp__aicat__messages_get_image")),
-        "messages_get_image ran without returning the Room path");
+      assert(!body.input.some((item) => item.type === "custom_tool_call" && item.input.includes("mcp__aicat__messages_get_media")),
+        "messages_get_media ran without returning the Room path");
       const args = { room_id: phase.roomID, media_id: channelMediaID };
-      output = exec("text(await tools.mcp__aicat__messages_get_image(" + JSON.stringify(args) + "));");
+      output = exec("text(await tools.mcp__aicat__messages_get_media(" + JSON.stringify(args) + "));");
     } else if (!phase.spawnCall) {
       assert(rendered.includes(attachment), "main Room context lost the attachment reference");
       const spawnTool = responseTool(tools, "spawn_agent");
@@ -528,7 +528,7 @@ async function main() {
       },
       body: JSON.stringify({
         jsonrpc: "2.0", id: "default-image-timeout", method: "tools/call",
-        params: { name: "messages_get_image", arguments: { room_id: room.id, media_id: slowMediaID } },
+        params: { name: "messages_get_media", arguments: { room_id: room.id, media_id: slowMediaID } },
       }),
       signal: AbortSignal.timeout(12_000),
     });

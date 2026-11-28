@@ -208,7 +208,7 @@ async function send() {
             <span v-if="record.event.data.media_status === 'metadata_only'">{{
               t("{type}（仅元数据）", { type: record.event.data.msgtype })
             }}</span>
-            <details v-if="record.event.data.text.content">
+            <details v-if="record.event.data.text?.content">
               <summary>{{ preview(record.event.data.text.content) }}</summary>
               <pre class="body">{{ record.event.data.text.content }}</pre>
             </details>

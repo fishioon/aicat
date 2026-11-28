@@ -15,7 +15,7 @@ Agent 从同一代理监听地址读取真实流量记录，通过 HTTP 获取�
 - 从设置 → 代理读取监听地址；默认 HTTP 基地址为 `http://127.0.0.1:9981`。
 - HTTP：`GET /api/traffic`、`GET /api/traffic/{id}`、`GET /api/bodies/{id}`。
 - Agent 的 MCP 客户端配置 Streamable HTTP 地址 `<基地址>/mcp`，Authorization 为当前 Home 的 `mcp-token` 对应的 Bearer。
-- MCP 流量查询使用 `traffic_list`、`traffic_get`、`traffic_body`。`rooms_list` 返回稳定 Room ID，`messages_send` 按 `target_room_id` 发送文本，`messages_get_image` 按 Room ID 和媒体 ID 获取图片的相对路径。定时任务使用 `schedules_set`、`schedules_list`、`schedules_delete` 管理。详见[定时消息](schedules.md)。
+- MCP 流量查询使用 `traffic_list`、`traffic_get`、`traffic_body`。`rooms_list` 返回稳定 Room ID，`messages_send` 按 `target_room_id` 发送文本，`messages_get_media` 按 Room ID 和媒体 ID 获取图片的相对路径。定时任务使用 `schedules_set`、`schedules_list`、`schedules_delete` 管理。详见[定时消息](schedules.md)。
 
 ## Driving it with HTTP and MCP
 

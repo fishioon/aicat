@@ -8,6 +8,7 @@ import type { RoomSettings, RoomSummary } from "../generated/mygo";
 const props = defineProps<{ room: RoomSummary }>();
 const emit = defineEmits<{ saved: [] }>();
 const draft = ref<RoomSettings>();
+let original: RoomSettings | undefined;
 const context = ref("{}");
 const dirty = ref(false);
 const saving = ref(false);
@@ -22,6 +23,7 @@ const modelMissing = computed(
 );
 
 function reset() {
+  original = JSON.parse(JSON.stringify(props.room.settings));
   draft.value = JSON.parse(JSON.stringify(props.room.settings));
   context.value = JSON.stringify(props.room.settings.context ?? {}, null, 2);
   dirty.value = false;
@@ -47,7 +49,7 @@ function advancedToggle(event: Event) {
 }
 
 async function save() {
-  if (!draft.value || saving.value) return;
+  if (!draft.value || !original || saving.value) return;
   saving.value = true;
   error.value = "";
   try {
@@ -61,6 +63,25 @@ async function save() {
       throw Error(t("上下文必须是键值均为文本的 JSON 对象"));
     const settings: RoomSettings = JSON.parse(JSON.stringify(draft.value));
     settings.context = values as Record<string, string>;
+    const current = (await host.readRoomByID(props.room.id)).settings;
+    if (settings.name === original.name) settings.name = current.name;
+    if (settings.automatic === original.automatic)
+      settings.automatic = current.automatic;
+    if (settings.prompt === original.prompt) settings.prompt = current.prompt;
+    if (settings.model === original.model) settings.model = current.model;
+    if (JSON.stringify(settings.context) === JSON.stringify(original.context))
+      settings.context = current.context;
+    if (settings.trigger.chat.enabled === original.trigger.chat.enabled)
+      settings.trigger.chat.enabled = current.trigger.chat.enabled;
+    for (const key of ["regex", "self"] satisfies (keyof Pick<
+      RoomSettings["trigger"],
+      "regex" | "self"
+    >)[]) {
+      if (settings.trigger[key].enabled === original.trigger[key].enabled)
+        settings.trigger[key].enabled = current.trigger[key].enabled;
+      if (settings.trigger[key].pattern === original.trigger[key].pattern)
+        settings.trigger[key].pattern = current.trigger[key].pattern;
+    }
     await host.updateRoomSettings(props.room.id, settings);
     dirty.value = false;
     say(t("Room 设置已保存，下次任务生效"));

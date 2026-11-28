@@ -13,8 +13,9 @@ import (
 
 type Config struct {
 	MessageExecution struct {
-		CodexBinary   string `yaml:"codexBinary,omitempty"`
-		TriggerMaxAge string `yaml:"triggerMaxAge,omitempty"`
+		CodexBinary       string   `yaml:"codexBinary,omitempty"`
+		TriggerMaxAge     string   `yaml:"triggerMaxAge,omitempty"`
+		RoomHeaderServers []string `yaml:"roomHeaderServers,omitempty"`
 	} `yaml:"messageExecution,omitempty"`
 	RoomDefaults RoomDefaults        `yaml:"roomDefaults"`
 	Schedules    map[string]Schedule `yaml:"schedules,omitempty"`

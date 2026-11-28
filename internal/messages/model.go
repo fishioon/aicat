@@ -24,6 +24,40 @@ type Text struct {
 	Content string `json:"content"`
 }
 
+type ArchiveBody struct {
+	Text                *Text           `json:"text,omitempty"`
+	Image               json.RawMessage `json:"image,omitempty"`
+	Voice               json.RawMessage `json:"voice,omitempty"`
+	Video               json.RawMessage `json:"video,omitempty"`
+	File                json.RawMessage `json:"file,omitempty"`
+	Link                json.RawMessage `json:"link,omitempty"`
+	Card                json.RawMessage `json:"card,omitempty"`
+	Location            json.RawMessage `json:"location,omitempty"`
+	Emotion             json.RawMessage `json:"emotion,omitempty"`
+	Weapp               json.RawMessage `json:"weapp,omitempty"`
+	ChatRecord          json.RawMessage `json:"chatrecord,omitempty"`
+	Revoke              json.RawMessage `json:"revoke,omitempty"`
+	Agree               json.RawMessage `json:"agree,omitempty"`
+	Disagree            json.RawMessage `json:"disagree,omitempty"`
+	Todo                json.RawMessage `json:"todo,omitempty"`
+	Vote                json.RawMessage `json:"vote,omitempty"`
+	Collect             json.RawMessage `json:"collect,omitempty"`
+	RedPacket           json.RawMessage `json:"redpacket,omitempty"`
+	Meeting             json.RawMessage `json:"meeting,omitempty"`
+	DocMsg              json.RawMessage `json:"docmsg,omitempty"`
+	Markdown            json.RawMessage `json:"markdown,omitempty"`
+	Info                json.RawMessage `json:"info,omitempty"`
+	Calendar            json.RawMessage `json:"calendar,omitempty"`
+	Mixed               json.RawMessage `json:"mixed,omitempty"`
+	MeetingVoiceCall    json.RawMessage `json:"meeting_voice_call,omitempty"`
+	VoipDocShare        json.RawMessage `json:"voip_doc_share,omitempty"`
+	ExternalRedPacket   json.RawMessage `json:"external_redpacket,omitempty"`
+	SphFeed             json.RawMessage `json:"sphfeed,omitempty"`
+	VoipText            json.RawMessage `json:"voiptext,omitempty"`
+	QydiskFile          json.RawMessage `json:"qydiskfile,omitempty"`
+	MeetingNotification json.RawMessage `json:"meeting_notification,omitempty"`
+}
+
 type Message struct {
 	Schedule      *scheduler.Occurrence `json:"schedule,omitempty"`
 	Historical    bool                  `json:"historical,omitempty"`
@@ -41,10 +75,6 @@ type Message struct {
 	SenderKind    string                `json:"sender_kind,omitempty"`
 	SenderRemark  string                `json:"sender_remark,omitempty"`
 	MediaStatus   string                `json:"media_status,omitempty"`
-	Image         json.RawMessage       `json:"image,omitempty"`
-	Voice         json.RawMessage       `json:"voice,omitempty"`
-	File          json.RawMessage       `json:"file,omitempty"`
-	Link          json.RawMessage       `json:"link,omitempty"`
 	ID            string                `json:"msgid,omitempty"`
 	ReplyTo       string                `json:"reply_to,omitempty"`
 	Action        string                `json:"action"`
@@ -53,7 +83,14 @@ type Message struct {
 	RoomID        string                `json:"roomid"`
 	Time          *int64                `json:"msgtime,omitempty"`
 	Type          string                `json:"msgtype"`
-	Text          Text                  `json:"text"`
+	ArchiveBody
+}
+
+func (m Message) TextContent() string {
+	if m.Text == nil {
+		return ""
+	}
+	return m.Text.Content
 }
 
 type AccountConfig struct {

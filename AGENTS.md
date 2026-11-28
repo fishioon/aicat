@@ -14,7 +14,7 @@
 | 何时读 | 读什么 |
 | --- | --- |
 | 新增或修改消息接入插件 | [消息接入规范](docs/message-ingress-standard.md)：插件提交消息 → aicat 写入 Room → 驱动 Agent → 显式调用 MCP 回复 → aicat 交回插件；接入完成必须有整条链路的定向 E2E 证明 |
-| 改动界面文字、语言切换或无障碍属性 | [UI 文案](docs/agents/rules/ui-copy.md) |
+| 新增或调整界面、修改语言切换或无障碍属性 | [UI 文案](docs/agents/rules/ui-copy.md) |
 | 改动 CSS、组件样式或主题色 | [样式](docs/agents/rules/ui-style.md) |
 | 重启桌面端、网关或替换构建产物 | [重启 aicat](docs/agents/rules/restart-aicat.md) |
 | 运行或编写 E2E 验收场景 | [E2E 后台运行](docs/agents/rules/e2e-background.md) |

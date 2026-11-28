@@ -162,7 +162,7 @@ async function verify({ page, root, home, current, wait, stop, launch }) {
     .result.tools.map((tool) => tool.name)
     .sort();
   assert.deepEqual(names, [
-    "messages_get_image",
+    "messages_get_media",
     "messages_send",
     "rooms_list",
     "schedules_delete",

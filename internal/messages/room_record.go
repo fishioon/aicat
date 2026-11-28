@@ -15,7 +15,10 @@ func (s *roomStore) writeRecord(record RoomRecord) error {
 		return errors.New("Room 记录无效")
 	}
 	if record.Settings != nil {
-		settings := s.defaults
+		settings, err := s.defaultSettings(record.Source)
+		if err != nil {
+			return err
+		}
 		applyRoomOverrides(&settings, *record.Settings)
 		if err := settings.Validate(); err != nil {
 			return err
