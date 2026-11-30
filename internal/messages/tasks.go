@@ -1,15 +1,17 @@
 package messages
 
 import (
+	"github.com/fishioon/aicat/internal/agent"
 	"sort"
 	"sync"
 )
 
 type queuedTask struct {
-	batch string
-	order uint64
-	task  Task
-	dir   string
+	privateMessage *agent.PrivateMessage
+	batch          string
+	order          uint64
+	task           Task
+	dir            string
 }
 
 type taskStore struct {

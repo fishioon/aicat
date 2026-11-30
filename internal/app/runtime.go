@@ -67,6 +67,11 @@ func start(ctx context.Context, o Options) (result *runtime, startErr error) {
 		}
 	}()
 
+	signer, err := agent.LoadPrivateMessageSigner(o.Home)
+	if err != nil {
+		return nil, err
+	}
+
 	cfg, err := config.Load(o.Home)
 	if err != nil {
 		return nil, err
@@ -131,6 +136,7 @@ func start(ctx context.Context, o Options) (result *runtime, startErr error) {
 		return nil, err
 	}
 	messageRunner := agent.NewWithMCP(agent.Options{
+		PrivateMessages:  signer,
 		MCPURL:           "http://" + listenaddr.ClientAddress(cfg.Gateway.Addr) + "/mcp",
 		MCPTokenFile:     filepath.Join(o.Home, "mcp-token"),
 		PublishDirectory: publishDirectory,

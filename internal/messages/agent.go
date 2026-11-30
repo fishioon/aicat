@@ -96,7 +96,12 @@ func (d *Dispatcher) enqueueRoom(source string, records []*Record, batch string)
 		if settingsErr != nil {
 			task.Status, task.Error = "failed", settingsErr.Error()
 		}
-		tasks = append(tasks, queuedTask{task: task, dir: dir, batch: batch})
+		item := queuedTask{task: task, dir: dir, batch: batch}
+		if record.Event.fromChannelSession && !message.Self && message.From != "" && message.From != d.options.SelfID && message.SenderKind != "room" && message.RoomType == "direct" && d.options.SelfID != "" &&
+			(room == "S:"+d.options.SelfID+"_"+message.From || room == "S:"+message.From+"_"+d.options.SelfID) {
+			item.privateMessage = &agent.PrivateMessage{Channel: d.id, Scope: source, Room: filepath.Base(dir), Peer: message.From, ID: message.ID, Identity: message.SenderIdentity}
+		}
+		tasks = append(tasks, item)
 	}
 	if len(tasks) > 0 {
 		d.rooms.tasks.save(tasks...)
@@ -219,8 +224,12 @@ func (d *Dispatcher) process(dir string) {
 		done := make(chan error, 1)
 		started := make(chan struct{})
 		first := tasks[0].task
+		var privateMessage *agent.PrivateMessage
+		if len(tasks) == 1 {
+			privateMessage = tasks[0].privateMessage
+		}
 		go func() {
-			done <- d.runner.TurnWithModel(ctx, thread, first.Trigger.ID, triggerPrompt(tasks), first.Settings.Model, started)
+			done <- d.runner.TurnWithModel(ctx, thread, first.Trigger.ID, triggerPrompt(tasks), first.Settings.Model, privateMessage, started)
 		}()
 		ready := false
 		finished := false

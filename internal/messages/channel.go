@@ -270,6 +270,9 @@ func (c *Channel) receive(source, attachmentDirectory string, raw json.RawMessag
 		if json.Unmarshal(raw, &request) != nil || request.ID == "" || request.Source != source || len(request.Events) == 0 || len(request.Events) > 500 {
 			return nil, errors.New("无效入站消息批次")
 		}
+		for i := range request.Events {
+			request.Events[i].fromChannelSession = true
+		}
 		if _, err := c.receiveEvents(source, attachmentDirectory, request.Events, request.ID); err != nil {
 			slog.Warn("room publish failed", "channel", c.id, "count", len(request.Events), "error", err)
 			return nil, err
@@ -294,6 +297,7 @@ func (c *Channel) receive(source, attachmentDirectory string, raw json.RawMessag
 		c.changed()
 		return map[string]string{"source": source, "id": event.ID, "status": "accepted"}, nil
 	}
+	event.fromChannelSession = true
 	records, err := c.receiveEvents(source, attachmentDirectory, []Event{event}, "")
 	if err != nil {
 		if errors.Is(err, channelhost.ErrInvalidAttachment) {

@@ -112,6 +112,7 @@ roomDefaults:
 固定 Agent prompt 与 Room prompt 一起传给 Agent。固定 prompt 约束数据、身份、权限和不可信输入，要求 `messages_send` 的文本默认使用适合手机微信阅读的简洁中文且链接输出裸 URL（不使用 Markdown 链接语法），并要求耗时任务先发简短进度提示再委派后台子线程执行、由后台子线程完成后直接调用 `messages_send` 回复以保持主线程响应。Room prompt 描述会话业务并可覆盖默认回复风格。用户明确要求详细说明或指定回复语言时，按要求回复。工具参数、返回状态和确认语义由 MCP 工具描述提供，不写入总 prompt。个人座位等事实放 Room context，不写源码。Agent 固定使用共享 Codex app-server；model 由其真实 `model/list` 提供，每 Room 选择，空值使用 Codex 默认。模型不可用时这一轮显示失败；Codex 把这一轮改派到其他模型时照常完成，并在运行日志中记录 Room 模型与实际模型。
 
 Room 复用持久 thread。普通消息可在相同配置版本下通过 `turn/steer` 追加。配置变化从后续任务生效。创建或恢复 thread 时，aicat 把稳定 `roomid` 写入 developerInstructions。若在 `aicat.yaml` 的 `messageExecution.roomHeaderServers` 配置了外部 MCP server 名称，aicat 会在 `thread/start` 和 `thread/resume` 时通过该线程的 `config` 为这些 server 注入 `X-Aicat-Room`、`X-Aicat-Room-Kind`、`X-Aicat-Channel`、`X-Aicat-Scope`，以及私聊专属的 `X-Aicat-Peer` HTTP 头，由 Codex 传输层随请求发送。非空业务上下文在新 thread 的首个 turn 前通过 `thread/inject_items` 注入一条 user 消息（`{"room_context":{…}}`）。修改或清空时写入完整的新值，清空传空对象。
+配置了私聊消息签名时，宿主为该 MCP 服务附加 Room 绑定，并把单条企微对端消息的证明写入 `turn/start.responsesapiClientMetadata`。接收端将证明与线程头一起核对。证明保留原始 `msgid`，同一消息重投可以读取原回执。追加消息使一次调用对应多条触发时清除本轮证明。
 
 任务只保存在内存，重启不恢复、不从日志重放。model 变化会重新建立 thread；Room prompt 变化向持久 thread 更新指令。Agent 的普通 commentary/final output 不进入 Room 消息链路，也不自动发送。
 

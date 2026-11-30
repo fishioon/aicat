@@ -4,6 +4,7 @@ import (
 	"context"
 	"flag"
 	"fmt"
+	"github.com/fishioon/aicat/internal/agent"
 	"github.com/fishioon/aicat/internal/app"
 	"log/slog"
 	"os"
@@ -35,6 +36,7 @@ func run() error {
 	home := fs.String("home", filepath.Join(userHome, ".aicat"), "aicat data directory (use a separate directory for testing)")
 	addr := fs.String("addr", "", "override proxy/API listen address (default 127.0.0.1:9981)")
 	intercept := fs.String("intercept", "", "override exact HTTPS host allowlist, comma separated; empty passes through")
+	checkPrivateMessage := fs.Bool("check-private-message", false, "check private message credential access")
 	showVersion := fs.Bool("version", false, "print version")
 	if err = fs.Parse(args); err != nil {
 		if err == flag.ErrHelp {
@@ -52,6 +54,16 @@ func run() error {
 	abs, err := filepath.Abs(*home)
 	if err != nil {
 		return err
+	}
+	if *checkPrivateMessage {
+		signer, err := agent.LoadPrivateMessageSigner(abs)
+		if err != nil {
+			return err
+		}
+		if signer == nil {
+			return fmt.Errorf("私聊消息签名未配置")
+		}
+		return nil
 	}
 	o := app.Options{Home: abs, Addr: *addr}
 	fs.Visit(func(f *flag.Flag) {

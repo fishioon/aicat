@@ -26,6 +26,7 @@ type Runner struct {
 	loaded           map[string]bool
 	mcpURL           string
 	mcpTokenFile     string
+	privateMessages  *PrivateMessageSigner
 	publishDirectory string
 }
 
@@ -35,6 +36,7 @@ type turnSession struct {
 }
 
 type Options struct {
+	PrivateMessages  *PrivateMessageSigner
 	MCPURL           string
 	MCPTokenFile     string
 	PublishDirectory string
@@ -43,7 +45,7 @@ type Options struct {
 func New() *Runner { return NewWithMCP(Options{}) }
 
 func NewWithMCP(options Options) *Runner {
-	return &Runner{sessions: make(map[string]*turnSession), loaded: map[string]bool{}, mcpURL: options.MCPURL, mcpTokenFile: options.MCPTokenFile, publishDirectory: options.PublishDirectory}
+	return &Runner{privateMessages: options.PrivateMessages, sessions: make(map[string]*turnSession), loaded: map[string]bool{}, mcpURL: options.MCPURL, mcpTokenFile: options.MCPTokenFile, publishDirectory: options.PublishDirectory}
 }
 
 func executable(binary string) (string, error) {
@@ -136,6 +138,7 @@ func (r *Runner) Thread(ctx context.Context, binary, workspace, threadID string,
 		params["model"] = options.Model
 	}
 	if len(options.Config) > 0 {
+		r.privateMessages.bindRoom(options.Config)
 		params["config"] = options.Config
 	}
 	method := "thread/start"
@@ -201,10 +204,10 @@ func (r *Runner) InjectText(ctx context.Context, threadID, role, text string) er
 }
 
 func (r *Runner) Turn(ctx context.Context, threadID, taskID, prompt string, started chan<- struct{}) error {
-	return r.TurnWithModel(ctx, threadID, taskID, prompt, "", started)
+	return r.TurnWithModel(ctx, threadID, taskID, prompt, "", nil, started)
 }
 
-func (r *Runner) TurnWithModel(ctx context.Context, threadID, taskID, prompt, model string, started chan<- struct{}) error {
+func (r *Runner) TurnWithModel(ctx context.Context, threadID, taskID, prompt, model string, message *PrivateMessage, started chan<- struct{}) error {
 	r.mu.Lock()
 	client := r.client
 	if client == nil || client.isDone() || r.closed {
@@ -221,7 +224,7 @@ func (r *Runner) TurnWithModel(ctx context.Context, threadID, taskID, prompt, mo
 	r.mu.Unlock()
 	defer func() { r.mu.Lock(); delete(r.sessions, threadID); r.mu.Unlock() }()
 	callCtx, cancel := context.WithTimeout(ctx, 30*time.Second)
-	params := map[string]any{"threadId": threadID, "clientUserMessageId": taskID, "approvalPolicy": "never", "input": []any{map[string]any{"type": "text", "text": prompt}}}
+	params := map[string]any{"threadId": threadID, "clientUserMessageId": taskID, "responsesapiClientMetadata": r.privateMessages.metadata(threadID, message), "approvalPolicy": "never", "input": []any{map[string]any{"type": "text", "text": prompt}}}
 	if model != "" {
 		params["model"] = model
 	}
@@ -305,7 +308,7 @@ func (r *Runner) Steer(ctx context.Context, threadID, prompt string) error {
 	}
 	callCtx, cancel := context.WithTimeout(ctx, 30*time.Second)
 	defer cancel()
-	_, err := client.request(callCtx, "turn/steer", map[string]any{"threadId": threadID, "expectedTurnId": turn, "input": []any{map[string]string{"type": "text", "text": prompt}}})
+	_, err := client.request(callCtx, "turn/steer", map[string]any{"threadId": threadID, "expectedTurnId": turn, "responsesapiClientMetadata": map[string]string{}, "input": []any{map[string]string{"type": "text", "text": prompt}}})
 	if err != nil && (strings.Contains(err.Error(), "not active") || strings.Contains(err.Error(), "expectedTurnId") || strings.Contains(err.Error(), "no active turn")) {
 		return ErrTurnEnded
 	}
