@@ -300,7 +300,7 @@ func (d *Dispatcher) thread(dir string, task Task) (string, error) {
 		}
 		state = roomRuntimeState{}
 	}
-	threadConfig := roomThreadConfig(d.rooms.home, stableRoomID, d.options.SelfID, record, cfg.MessageExecution.RoomHeaderServers)
+	threadConfig := roomThreadConfig(d.rooms.home, stableRoomID, d.options.SelfID, record, cfg.MessageExecution.RoomHeaderServers, task.Trigger)
 	id, err := d.runner.Thread(d.ctx, binary, dir, state.ThreadID, agent.ThreadOptions{Instructions: instructions, Model: task.Settings.Model, Config: threadConfig})
 	if err != nil {
 		return "", err
@@ -334,7 +334,7 @@ func (d *Dispatcher) thread(dir string, task Task) (string, error) {
 	return id, nil
 }
 
-func roomThreadConfig(home, stableRoomID, selfID string, record RoomRecord, servers []string) map[string]any {
+func roomThreadConfig(home, stableRoomID, selfID string, record RoomRecord, servers []string, trigger Message) map[string]any {
 	if len(servers) == 0 {
 		return nil
 	}
@@ -370,6 +370,10 @@ func roomThreadConfig(home, stableRoomID, selfID string, record RoomRecord, serv
 		result[prefix+"X-Aicat-Scope"] = record.Source
 		if kind == "direct" && peer != "" {
 			result[prefix+"X-Aicat-Peer"] = peer
+			result[prefix+"X-Aicat-Peer-Identity"] = ""
+			if identity := trigger.SenderIdentity; trigger.From == peer && identity != nil {
+				result[prefix+"X-Aicat-Peer-Identity"] = identity.Authority + "/" + identity.Subject
+			}
 		}
 	}
 	if len(result) == 0 {

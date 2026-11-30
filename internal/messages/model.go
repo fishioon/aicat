@@ -58,31 +58,37 @@ type ArchiveBody struct {
 	MeetingNotification json.RawMessage `json:"meeting_notification,omitempty"`
 }
 
+type SenderIdentity struct {
+	Authority string `json:"authority"`
+	Subject   string `json:"subject"`
+}
+
 type Message struct {
-	Schedule      *scheduler.Occurrence `json:"schedule,omitempty"`
-	Historical    bool                  `json:"historical,omitempty"`
-	Summary       string                `json:"summary,omitempty"`
-	ContextKey    string                `json:"context_key,omitempty"`
-	LocalID       string                `json:"local_id,omitempty"`
-	ServerID      string                `json:"server_id,omitempty"`
-	Sequence      string                `json:"sequence,omitempty"`
-	ContentType   int64                 `json:"content_type,omitempty"`
-	Flag          int64                 `json:"flag,omitempty"`
-	Self          bool                  `json:"self,omitempty"`
-	RoomType      string                `json:"room_type,omitempty"`
-	MentionIDs    []string              `json:"mention_ids,omitempty"`
-	MentionStatus string                `json:"mention_status,omitempty"`
-	SenderKind    string                `json:"sender_kind,omitempty"`
-	SenderRemark  string                `json:"sender_remark,omitempty"`
-	MediaStatus   string                `json:"media_status,omitempty"`
-	ID            string                `json:"msgid,omitempty"`
-	ReplyTo       string                `json:"reply_to,omitempty"`
-	Action        string                `json:"action"`
-	From          string                `json:"from,omitempty"`
-	ToList        []string              `json:"tolist,omitempty"`
-	RoomID        string                `json:"roomid"`
-	Time          *int64                `json:"msgtime,omitempty"`
-	Type          string                `json:"msgtype"`
+	SenderIdentity *SenderIdentity       `json:"sender_identity,omitempty"`
+	Schedule       *scheduler.Occurrence `json:"schedule,omitempty"`
+	Historical     bool                  `json:"historical,omitempty"`
+	Summary        string                `json:"summary,omitempty"`
+	ContextKey     string                `json:"context_key,omitempty"`
+	LocalID        string                `json:"local_id,omitempty"`
+	ServerID       string                `json:"server_id,omitempty"`
+	Sequence       string                `json:"sequence,omitempty"`
+	ContentType    int64                 `json:"content_type,omitempty"`
+	Flag           int64                 `json:"flag,omitempty"`
+	Self           bool                  `json:"self,omitempty"`
+	RoomType       string                `json:"room_type,omitempty"`
+	MentionIDs     []string              `json:"mention_ids,omitempty"`
+	MentionStatus  string                `json:"mention_status,omitempty"`
+	SenderKind     string                `json:"sender_kind,omitempty"`
+	SenderRemark   string                `json:"sender_remark,omitempty"`
+	MediaStatus    string                `json:"media_status,omitempty"`
+	ID             string                `json:"msgid,omitempty"`
+	ReplyTo        string                `json:"reply_to,omitempty"`
+	Action         string                `json:"action"`
+	From           string                `json:"from,omitempty"`
+	ToList         []string              `json:"tolist,omitempty"`
+	RoomID         string                `json:"roomid"`
+	Time           *int64                `json:"msgtime,omitempty"`
+	Type           string                `json:"msgtype"`
 	ArchiveBody
 }
 
