@@ -188,6 +188,7 @@ export interface Input {
 }
 
 export interface Message {
+  sender_identity?: SenderIdentity;
   schedule?: Occurrence;
   historical?: boolean;
   summary?: string;
@@ -436,6 +437,11 @@ export interface RoomTrigger {
   chat: RoomChatTrigger;
   regex: RoomPatternTrigger;
   self: RoomPatternTrigger;
+}
+
+export interface SenderIdentity {
+  authority: string;
+  subject: string;
 }
 
 export interface Source {
