@@ -59,7 +59,7 @@ const receipt=r=>r.result?.structuredContent||JSON.parse(r.result.content[0].tex
  assert.deepEqual((await rpc('ListRoomModels')).map(x=>x.model),['room-a','room-b']);
  const legacyPayload=Buffer.from('fixture platform payload').toString('base64');
  const channelMetadata={room_type:'direct',local_id:'db-local',server_id:'db-server',sequence:'42',content_type:9,flag:2,tolist:['account-a'],mention_status:'parsed'};
- const messageData={summary:'business summary',context_key:'business-42',mention_ids:['account-a']};
+ const messageData={summary:'business summary',context_key:'business-42',mention_ids:['account-a'],sender_remark:'ai.fixture',sender_identity:{authority:'1970325000000000',subject:'fixture'}};
  await emit('chat-a','reply-a','reply-a',{...channelMetadata,...messageData,raw_content:legacyPayload});await emit('chat-b','reply-b');await wait(async()=> await completed('chat-a','reply-a')&&await completed('chat-b','reply-b'));
  const trace=()=>rows(path.join(root,'codex-trace.jsonl'));let turnA=trace().find(x=>x.method==='turn/start'&&x.params.clientUserMessageId==='reply-a'),turnB=trace().find(x=>x.method==='turn/start'&&x.params.clientUserMessageId==='reply-b');
  const turnInput = frame => JSON.parse(frame.params.input[0].text);
@@ -85,6 +85,9 @@ const receipt=r=>r.result?.structuredContent||JSON.parse(r.result.content[0].tex
  assert.equal(storedTrigger.roomid, 'chat-a');
  for(const [key,value] of Object.entries(channelMetadata)){assert.deepEqual(storedTrigger[key],value);assert(!Object.hasOwn(firstTrigger,key),key);}
  for(const [key,value] of Object.entries(messageData))assert.deepEqual(firstTrigger[key],value);
+ assert.deepEqual(storedTrigger.sender_identity,firstTrigger.sender_identity);
+ assert(!Object.hasOwn(inputB.trigger_messages[0],'sender_identity'));
+ check('channel sender identity reaches model input and history unchanged; absent identity stays absent');
  assert.deepEqual(firstTrigger.text,{content:'reply-a'});
  assert(!Object.hasOwn(storedTrigger,'raw_content')&&!Object.hasOwn(firstTrigger,'raw_content'));
  check('turn/start receives normalized message content while platform metadata is available in Room history');

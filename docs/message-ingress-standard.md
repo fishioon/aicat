@@ -35,6 +35,8 @@
 
 `sender_remark` 是可选字符串，由渠道填写读取消息时的发送者备注。aicat 将它保存到 Room 日志，并在该消息触发 Agent 时交给 `trigger_messages[]`。
 
+`sender_identity` 是渠道解析的可选 `{authority, subject}` 身份，同样保存到 Room 日志并透传给 `trigger_messages[]`，供模型理解发送者。个人业务授权以宿主配置的 MCP 请求头为准，不接受模型从备注、正文或消息身份字段声明当前操作者。
+
 `reply_to` 是可选的同 Room 原始消息 `msgid`。aicat 将它保存到 Room 日志并传给触发 Agent，引用的正文和媒体由 Agent 按原消息 ID 查找。
 
 `rooms/<稳定ID>/context/messages.log` 只保存渠道提交的平台原始消息，不写入 Agent 外发、定时触发或其他 aicat 内部事件。先追加并 fsync，再提交内存调度，成功后才确认。落盘失败不确认、不执行；接收确认不代表 Agent 完成。旧待确认事件、OpenClaw 适配器和 HTTP 接收入口在最近可读 200 条内按消息 ID 比较正文，相同内容重推确认但不重复写入或触发，冲突拒绝；超窗不保证永久去重。历史、过期或明显未来的消息只保存。
@@ -113,6 +115,8 @@ roomDefaults:
 
 Room 复用持久 thread。普通消息可在相同配置版本下通过 `turn/steer` 追加。配置变化从后续任务生效。创建或恢复 thread 时，aicat 把稳定 `roomid` 写入 developerInstructions。若在 `aicat.yaml` 的 `messageExecution.roomHeaderServers` 配置了外部 MCP server 名称，aicat 会在 `thread/start` 和 `thread/resume` 时通过该线程的 `config` 为这些 server 注入 `X-Aicat-Room`、`X-Aicat-Room-Kind`、`X-Aicat-Channel`、`X-Aicat-Scope`，以及私聊专属的 `X-Aicat-Peer` HTTP 头，由 Codex 传输层随请求发送。非空业务上下文在新 thread 的首个 turn 前通过 `thread/inject_items` 注入一条 user 消息（`{"room_context":{…}}`）。修改或清空时写入完整的新值，清空传空对象。
 企微私聊的企业成员身份通过固定 `X-Aicat-Peer-Identity` Header 传递，值为 `<authority>/<subject>`，由插件核实的私聊对端身份生成，在创建或恢复 thread 时写入 MCP 配置。身份不依赖回合元数据或消息条数；不向 MCP 传递原始消息编号，也不承诺原消息重投去重。
+
+请求头随 `thread/start` 或实际的 `thread/resume` 设置；已加载线程直接复用，后续 `turn/start` 和 `turn/steer` 不重新设置请求头。当前按会话内身份固定处理，不支持会话运行期间自动刷新备注对应的身份。
 
 任务只保存在内存，重启不恢复、不从日志重放。model 变化会重新建立 thread；Room prompt 变化向持久 thread 更新指令。Agent 的普通 commentary/final output 不进入 Room 消息链路，也不自动发送。
 
