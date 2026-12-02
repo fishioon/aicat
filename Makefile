@@ -3,7 +3,7 @@ VERSION ?= dev
 LDFLAGS := -s -w -X main.version=$(VERSION)
 DESKTOP_LDFLAGS := $(LDFLAGS) -X github.com/egoist/mygo.production=1
 .DEFAULT_GOAL := build
-.PHONY: build cli app app-icon run bindings frontend frontend-check frontend-e2e e2e-build vet fmt-check verify e2e design-shots clean tray-icons channel-check
+.PHONY: build cli app app-icon run bindings frontend frontend-check frontend-e2e check-fast e2e-fast e2e-build vet fmt-check verify e2e design-shots clean e2e-clean tray-icons channel-check
 
 APP_ICON_NAME := aicat
 APP_ICON_SOURCE := build/darwin/$(APP_ICON_NAME).icon
@@ -115,6 +115,16 @@ verify: frontend-check fmt-check vet build cli app
 	bin/aicat-cli serve --help
 	python3 e2e/build.py
 
+check-fast:
+	$(GO) test ./...
+	$(GO) vet ./...
+	npm --prefix ui run check
+	npm --prefix ui run lint:translations
+
+e2e-fast: bin/channel-host/.ready
+	@mkdir -p bin
+	$(GO) build -tags e2e -trimpath -ldflags "$(DESKTOP_LDFLAGS)" -o bin/aicat-e2e ./cmd/aicat
+
 e2e-build: frontend-e2e bin/channel-host/.ready
 	@mkdir -p bin
 	$(GO) build -race -tags e2e -trimpath -ldflags "$(DESKTOP_LDFLAGS)" -o bin/aicat-e2e ./cmd/aicat
@@ -128,7 +138,10 @@ e2e: e2e-build
 design-shots:
 	node e2e/design-shots.cjs build/design-shots $(SCENES)
 
-clean:
+e2e-clean:
+	python3 e2e/artifacts.py prune
+
+clean: e2e-clean
 	rm -rf bin .mygo ui/dist ui/dist-e2e
 
 channel-check:

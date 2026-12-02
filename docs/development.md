@@ -35,9 +35,11 @@
 | `make app-icon` | 从 `build/darwin/aicat.icon` 生成新版 `Assets.car` 与兼容用 `aicat.icns` |
 | `make run` | 构建前端、内置渠道资源和 bin/aicat-dev 后运行开发桌面入口 |
 | `make tray-icons` | 从 `assets/logo.svg` 生成原始卷尾、30% 卷曲端点及统一画布的 25 帧 PNG 图集；原生托盘以模板图着色 |
+| `make check-fast` | 秒级开发自检：`go test`、`go vet`、`vue-tsc` 与翻译检查 |
 | `make verify` | 格式、类型检查、vet、已有 Go 检查、release 构建、app 打包、CLI smoke 及构建验收 |
+| `make e2e-fast` | 仅增量编译不带 `-race` 的桌面验收入口 `bin/aicat-e2e`（改前端时先跑 `make frontend-e2e`） |
 | `make e2e-build` | 生成独立验收前端，构建带 race 的桌面与 CLI 验收入口 |
-| `make e2e` | 构建后运行完整后台验收：无头浏览器、HTTP/TLS、MCP、扩展生命周期与消息 fixture，不操作真实桌面或账号 |
+| `make e2e` | 构建后并发运行完整后台验收：无头浏览器、HTTP/TLS、MCP、扩展生命周期与消息 fixture，不操作真实桌面或账号 |
 | `make design-shots` | 渲染 `aicat-redesign.html` 各场景的浅深色截图到 `build/design-shots/`，`SCENES="overview traffic"` 只渲染指定场景；用于标注评审 |
 
 `runtime/channel-host/` 保存宿主及共享 SDK shim 源文件，prepare.mjs 在构建阶段复制源码和 Bun 1.4.4，无需安装宿主运行依赖；同时用 Python 3.9+ 和 clang 从锁定源码构建原版 SQLite3 Multiple Ciphers 2.7.0，构建缓存位于 build/sqlite3mc-stock/。首次构建需下载归档，可用 AICAT_SQLITE3MC_SOURCE 指定同 SHA-256 的本地归档；成品无需 Python、编译器或网络下载。`make channel-check` 检查通用宿主与共享适配层的 JavaScript 语法。NPM 扩展的源码、类型依赖、打包和专属 E2E 在独立仓库维护，主工程构建不访问这些仓库，也不把扩展归档放入成品。产物在 bin/channel-host/；make app 将其放入 Contents/Resources/channel-host/。宿主修改后重新构建。官方渠道插件由用户点击安装时用应用内 Bun 下载，禁用安装脚本；用户启动或启用时不安装依赖。
@@ -56,7 +58,7 @@ Go 的 `Desktop` 是前后端接口的唯一声明：具体方法和 DTO 经 `my
 
 ## 验证流程
 
-日常功能只验证受影响的流程。整轮开发结束、准备统一验收时运行：
+日常验证按变更范围分层：纯逻辑、配置与触发规则优先用 `go test` 和 `make check-fast` 秒级验证；仅在触及跨进程边界、持久化/重启或核心 UI 流程时用 `make e2e-fast` 跑受影响的定向后台 E2E；整轮开发结束、准备统一验收时运行：
 
 ```sh
 npm --prefix e2e ci
@@ -64,7 +66,7 @@ make verify
 make e2e
 ```
 
-不在实现后补写单元测试；确需隔离测试先列出失败方式。构建验收 `e2e/build.py` 使用生产二进制在占用端口下生成类型，确认没有创建数据 Home，核对 DTO、参数约束、生产资源和包体积，工件输出到 `build/build-e2e-*/`。桌面验收还实际断言 production 模式及忽略开发 URL。
+纯逻辑测试保持极简表驱动，不 mock 外部进程或 UI。构建验收 `e2e/build.py` 使用生产二进制在占用端口下生成类型，确认没有创建数据 Home，核对 DTO、参数约束、生产资源和包体积，工件输出到 `build/build-e2e-*/`。桌面验收还实际断言 production 模式及忽略开发 URL。
 
 Playwright 使用锁定版本和已安装的 Chrome，不下载浏览器。macOS 默认浏览器路径为 `/Applications/Google Chrome.app/Contents/MacOS/Google Chrome`；可用 `AICAT_CHROMIUM` 改写，`AICAT_PLAYWRIGHT` 可指定已有 playwright 包路径。
 
@@ -126,7 +128,7 @@ NPM 扩展的专属验收在各自仓库执行：企业微信客户端见 [aicat
 
 `make e2e` 使用 `e2e/prototype.py --background` 汇总后台场景，包含品牌语言、标题栏导航、托盘资源及 WebSocket 补丁验证，保留每组报告、日志、截图、运行命令、源码和二进制 hash；源码摘要包含依赖补丁与构建入口，失败仍执行其余组并以非零状态退出。原生窗口、WKWebView 交互、真实授权和真实消息送达不在后台覆盖内。
 
-`e2e/prototype.py` 不带 `--background` 或 `--only` 时会操作真实桌面，须事先取得明确同意；三组必须全部通过。`--output` 指定工件根目录，默认 `build/full-e2e-*/`。
+`e2e/prototype.py` 不带 `--background` 或 `--only` 时会操作真实桌面，须事先取得明确同意；三组必须全部通过。`--output` 指定工件根目录，默认 `build/e2e-runs/<run>/`，指定目录必须位于 `build/` 内且尚不存在。报告位于该目录的 `evidence/report.json`。
 
 | 组 | 实际验证 |
 | --- | --- |
@@ -136,6 +138,29 @@ NPM 扩展的专属验收在各自仓库执行：企业微信客户端见 [aicat
 | mcp | MCP 认证与 schema、已停用脚本工具不可用、正文透明转发与有界采集、SSE、旧改写配置显式报错 |
 
 工件含报告、日志、源码与二进制 hash、依赖、配置和截图。画面验收需要 macOS 解锁；锁屏时不能把缓存截图或未运行用例报告为通过。Chromium 输入与 WKWebView DOM/原生壳覆盖分别记录，不把前者称为 WKWebView 指针事件覆盖。
+
+## 验收产物管理
+
+`e2e/prototype.py` 是日常和完整验收的统一入口。每轮在 `work/` 中创建隔离环境，结束后将报告、日志、截图、依赖摘要及指定协议证据复制到 `evidence/`；不归档 Home、凭据目录、应用包或 node_modules。报告中的执行命令记录原始路径，复跑使用相同参数并省略 `--output` 或指定新的输出目录。`run.json` 记录原始工作目录与证据目录的映射。
+
+通过后回收工作环境；失败环境保留最近三轮。普通证据保留 14 天，最近三轮失败环境尚在时同时保留其证据。正式验收使用 `--archive`，证据不自动过期；归档验收通过后仍回收工作环境，失败时保留环境。正在使用的目录和未完成运行不会自动回收。运行完成时和 `make e2e-clean` 均执行回收；`make clean` 也执行同一回收流程，只处理带本工具登记和标记的目录，不清空整个 `build/`。
+
+普通场景复用同一轮构建出的程序与只读运行时，独立 Home、端口和进程；安装、升级、卸载场景各自安装插件，复用包管理器下载缓存。打包场景保留真实 App 目录结构，不把可写安装目录改为共享链接。
+
+```sh
+python3 e2e/prototype.py --background --scenarios rooms messages
+python3 e2e/prototype.py --background --archive
+make e2e-clean
+```
+
+直接运行低层场景脚本不会自动管理产物。需要单独运行时通过通用入口传入 `{work}`，作为该脚本的输出目录：
+
+```sh
+python3 e2e/artifacts.py run -- python3 e2e/mcp.py --output '{work}'
+python3 e2e/artifacts-check.py
+```
+
+`artifacts-check.py` 在独立沙箱中通过命令行验证成功回收、失败保留三轮、活跃进程保护、14 天过期、归档保留、链接排除和禁止覆盖已有输出，不触碰真实验收登记。老目录没有生命周期标记，不套用自动删除；历史整理只回收确认闲置的可重建副本，并留下路径清单。
 
 ## 隔离与权限
 
