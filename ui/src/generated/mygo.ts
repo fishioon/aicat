@@ -231,6 +231,7 @@ export interface Message {
   vote?: unknown;
   collect?: unknown;
   redpacket?: unknown;
+  transfer?: unknown;
   meeting?: unknown;
   docmsg?: unknown;
   markdown?: unknown;
@@ -412,6 +413,10 @@ export interface RoomPresentation {
   members: Record<string, PersonPresentation>;
 }
 
+export interface RoomProactiveTrigger {
+  enabled: boolean;
+}
+
 export interface RoomSettings {
   name: string;
   automatic: boolean;
@@ -435,8 +440,18 @@ export interface RoomSummary {
 
 export interface RoomTrigger {
   chat: RoomChatTrigger;
+  proactive: RoomProactiveTrigger;
   regex: RoomPatternTrigger;
   self: RoomPatternTrigger;
+}
+
+export interface ScheduleSpec {
+  name: string;
+  prompt: string;
+  at?: string;
+  cron?: string;
+  timezone?: string;
+  enabled: boolean;
 }
 
 export interface SenderIdentity {
@@ -542,6 +557,13 @@ export interface TrafficRecord {
   responseSent?: Response;
 }
 
+export interface View {
+  room_id: string;
+  id: string;
+  schedule: ScheduleSpec;
+  next_run?: string;
+}
+
 // ---- Services ----
 
 /**
@@ -573,6 +595,9 @@ export const Desktop = {
   deleteProvider(id: string): Promise<void> {
     return call("Desktop.DeleteProvider", id);
   },
+  deleteSchedule(roomID: string, id: string): Promise<void> {
+    return call("Desktop.DeleteSchedule", roomID, id);
+  },
   exportCertificate(): Promise<void> {
     return call("Desktop.ExportCertificate");
   },
@@ -596,6 +621,9 @@ export const Desktop = {
   },
   listRooms(): Promise<RoomSummary[]> {
     return call("Desktop.ListRooms");
+  },
+  listSchedules(): Promise<View[]> {
+    return call("Desktop.ListSchedules");
   },
   openKeychain(): Promise<void> {
     return call("Desktop.OpenKeychain");
@@ -680,6 +708,9 @@ export const Desktop = {
   },
   setRecording(enabled: boolean): Promise<void> {
     return call("Desktop.SetRecording", enabled);
+  },
+  setScheduleEnabled(roomID: string, id: string, enabled: boolean): Promise<View> {
+    return call("Desktop.SetScheduleEnabled", roomID, id, enabled);
   },
   setSystemProxy(enabled: boolean): Promise<void> {
     return call("Desktop.SetSystemProxy", enabled);

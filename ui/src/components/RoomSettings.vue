@@ -3,10 +3,11 @@ import { computed, ref, watch } from "vue";
 import { host } from "../host";
 import { say } from "../state/desktop";
 import { t } from "../i18n";
-import type { RoomSettings, RoomSummary } from "../generated/mygo";
+import ScheduleList from "./ScheduleList.vue";
+import type { RoomSettings, RoomSummary, View } from "../generated/mygo";
 
-const props = defineProps<{ room: RoomSummary }>();
-const emit = defineEmits<{ saved: [] }>();
+const props = defineProps<{ room: RoomSummary; schedules: View[] }>();
+const emit = defineEmits<{ saved: []; schedulesChanged: [] }>();
 const draft = ref<RoomSettings>();
 let original: RoomSettings | undefined;
 const context = ref("{}");
@@ -73,6 +74,10 @@ async function save() {
       settings.context = current.context;
     if (settings.trigger.chat.enabled === original.trigger.chat.enabled)
       settings.trigger.chat.enabled = current.trigger.chat.enabled;
+    if (
+      settings.trigger.proactive.enabled === original.trigger.proactive.enabled
+    )
+      settings.trigger.proactive.enabled = current.trigger.proactive.enabled;
     for (const key of ["regex", "self"] satisfies (keyof Pick<
       RoomSettings["trigger"],
       "regex" | "self"
@@ -156,6 +161,17 @@ defineExpose({ dirty, saving });
             }}
           </p>
           <label class="room-check-row">
+            <span>{{ t("主动模式") }}</span>
+            <input
+              id="room-trigger-proactive"
+              type="checkbox"
+              v-model="draft.trigger.proactive.enabled"
+            />
+          </label>
+          <p class="room-help">
+            {{ t("将群成员的新消息交给 Agent，由它判断是否回复。") }}
+          </p>
+          <label class="room-check-row">
             <span>{{ t("规则匹配") }}</span>
             <input
               id="room-trigger-regex"
@@ -204,7 +220,7 @@ defineExpose({ dirty, saving });
             />
           </template>
           <p class="room-help">
-            {{ t("三项可以单独开启，也可以同时开启；任一项命中即触发。") }}
+            {{ t("各项可以单独开启，也可以同时开启；任一项命中即触发。") }}
           </p>
         </details>
         <details
@@ -257,6 +273,19 @@ defineExpose({ dirty, saving });
             v-model="context"
           ></textarea>
         </details>
+      </fieldset>
+      <fieldset
+        id="room-schedules"
+        class="room-setting-section"
+        @input.stop
+        @change.stop
+      >
+        <legend>{{ t("定时规则") }}</legend>
+        <ScheduleList
+          :items="schedules"
+          :room="room"
+          @changed="emit('schedulesChanged')"
+        />
       </fieldset>
     </div>
     <footer class="room-panel-footer">

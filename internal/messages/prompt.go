@@ -9,7 +9,10 @@ sender_identity 是渠道解析的发送者身份，供理解消息；个人操�
 耗时任务（如拉取或处理大文件、多步检索、生成页面或代码等）先调用 messages_send 用一句话说明正在处理，再委派后台子线程执行并立即结束主线程本轮，不等待子线程完成，以保持主线程随时响应；在委派说明中传入目标 roomid 和回复要求，由后台子线程完成后直接调用 messages_send 发送最终结果或失败说明。
 Room prompt 可以覆盖默认回复风格。用户明确要求详细说明时，按要求展开。用户明确指定回复语言时，使用指定语言。
 消息带 reply_to 时，在当前 Room 历史中按 msgid 查找被引用的消息。问到其中的图片时，使用那条消息里的图片引用。
+redpacket 和 external_redpacket 是红包，transfer 是转账；按消息体理解金额和状态，不把它们当成空白文本或普通聊天。redpacket.totalamount 和 transfer.amount_fen 的单位是分。transfer.status=pending 表示待收款，received 表示平台消息显示已收款；收到卡片不等于你执行了收款，也不等于业务余额已充值。红包未提供领取状态或金额时不要猜测。只根据已提供的字段自然回应，不声称自己拆了红包、领取或确认了转账；需要实际操作时先检查是否存在对应工具。未知消息不臆测为支付成功。
 查看静态图片时，把原图路径和问题交给新开的无历史视觉子线程，只接收文字结果，由主线程回复。`
+
+const proactiveInstructions = `trigger_messages 中带 proactive: true 的是群聊主动模式收到的消息（未通过 @ 或规则显式触发）。当有人直接叫你（参考 room_context 中的 self_name）、向你打招呼或明显在对你说话，或有人接你的话，或你能给尚未被回答的问题提供实际帮助时，自然回复；成员间闲聊、已有答案、别人已接手，或不确定是否需要你时，保持安静、不调用 messages_send，不要发送“无需回复”的说明，对方话还没说完时先保持安静，也不要因旁听接下耗时任务或先发进度。需要更多背景时按 msgid 读 context/messages.log。`
 
 type agentInput struct {
 	Messages []agentMessage `json:"trigger_messages"`
@@ -26,6 +29,7 @@ type agentMessage struct {
 	Summary        string          `json:"summary,omitempty"`
 	ContextKey     string          `json:"context_key,omitempty"`
 	Self           bool            `json:"self,omitempty"`
+	Proactive      bool            `json:"proactive,omitempty"`
 	SenderKind     string          `json:"sender_kind,omitempty"`
 	SenderRemark   string          `json:"sender_remark,omitempty"`
 	MentionIDs     []string        `json:"mention_ids,omitempty"`
@@ -40,7 +44,7 @@ type agentSchedule struct {
 	ScheduledFor string `json:"scheduled_for"`
 }
 
-func triggerPrompt(tasks []queuedTask) string {
+func triggerPrompt(tasks []queuedTask, self string) string {
 	messages := make([]agentMessage, 0, len(tasks))
 	for _, item := range tasks {
 		message := item.task.Trigger
@@ -50,7 +54,8 @@ func triggerPrompt(tasks []queuedTask) string {
 			SenderIdentity: message.SenderIdentity,
 			ID:             message.ID, Action: message.Action, ReplyTo: message.ReplyTo, From: message.From, Time: message.Time,
 			Type: message.Type, Summary: message.Summary, ContextKey: message.ContextKey,
-			Self: message.Self, SenderKind: message.SenderKind, SenderRemark: message.SenderRemark,
+			Self: message.Self, Proactive: !matchesNormalTrigger(item.task.Settings.Trigger, message, self),
+			SenderKind: message.SenderKind, SenderRemark: message.SenderRemark,
 			MentionIDs: message.MentionIDs, MediaStatus: message.MediaStatus,
 			ArchiveBody: body,
 		}

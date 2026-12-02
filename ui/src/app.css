@@ -635,11 +635,15 @@ select.field {
   color: var(--bad);
 }
 .room-list-footer {
+  display: flex;
   flex: none;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
   border-top: 1px solid var(--line);
   color: var(--ink-3);
   font-size: var(--t11);
-  padding: 12px;
+  padding: 8px 12px;
 }
 .room-main {
   display: flex;
@@ -763,6 +767,101 @@ select.field {
 .room-empty-state {
   margin: auto;
   padding: 24px;
+  color: var(--ink-3);
+}
+.room-schedules-entry {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 4px 8px;
+  border: 0;
+  border-radius: 5px;
+  background: none;
+  color: var(--ink-2);
+  font-size: var(--t11);
+  cursor: pointer;
+}
+.room-schedules-entry:hover {
+  background: var(--hover);
+  color: var(--ink);
+}
+.room-schedules-entry[aria-current="true"] {
+  background: var(--mark-soft);
+  color: var(--ink);
+  font-weight: 500;
+}
+.room-schedules-count {
+  color: var(--ink-3);
+  font-variant-numeric: tabular-nums;
+}
+.room-schedule-list {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  max-width: 560px;
+  margin-top: 8px;
+}
+.room-panel-body > .room-schedule-list {
+  margin-top: 0;
+}
+.room-schedule-item {
+  padding: 10px 12px;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+}
+.room-schedule-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+.room-schedule-title {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 8px;
+  min-width: 0;
+}
+.room-schedule-title strong {
+  font-size: var(--t12);
+  font-weight: 500;
+}
+.room-schedule-room {
+  font-size: var(--t11);
+  color: var(--ink-3);
+}
+.room-schedule-actions {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 6px;
+}
+.room-schedule-meta {
+  margin-top: 4px;
+  font-size: var(--t11);
+  color: var(--ink-3);
+}
+.room-schedule-warn {
+  margin-top: 6px;
+  font-size: var(--t11);
+  color: var(--bad);
+}
+.room-schedule-detail {
+  margin-top: 6px;
+  font-size: var(--t12);
+}
+.room-schedule-detail summary {
+  color: var(--ink-2);
+  cursor: pointer;
+}
+.room-schedule-prompt {
+  margin-top: 6px;
+  white-space: pre-wrap;
+  line-height: 1.5;
+}
+.room-schedule-id {
+  margin-top: 6px;
+  font-size: var(--t11);
   color: var(--ink-3);
 }
 .side-title {

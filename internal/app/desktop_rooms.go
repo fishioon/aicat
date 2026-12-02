@@ -9,6 +9,7 @@ import (
 	"github.com/fishioon/aicat/internal/agent"
 	"github.com/fishioon/aicat/internal/config"
 	"github.com/fishioon/aicat/internal/messages"
+	"github.com/fishioon/aicat/internal/scheduler"
 )
 
 func (d *Desktop) ListRoomModels(ctx context.Context) ([]agent.Model, error) {
@@ -47,4 +48,26 @@ func (d *Desktop) UpdateRoomSettings(ctx context.Context, id string, settings co
 	}
 	d.app.notifyState()
 	return nil
+}
+
+func (d *Desktop) ListSchedules(ctx context.Context) ([]scheduler.View, error) {
+	if !d.app.ready.Load() || d.app.quitting.Load() {
+		return nil, errors.New("应用尚未就绪或正在退出")
+	}
+	return d.app.r.schedules.ListAll(ctx)
+}
+
+func (d *Desktop) SetScheduleEnabled(ctx context.Context, roomID, id string, enabled bool) (scheduler.View, error) {
+	if !d.app.ready.Load() || d.app.quitting.Load() {
+		return scheduler.View{}, errors.New("应用尚未就绪或正在退出")
+	}
+	return d.app.r.schedules.SetEnabled(ctx, roomID, id, enabled)
+}
+
+func (d *Desktop) DeleteSchedule(ctx context.Context, roomID, id string) error {
+	if !d.app.ready.Load() || d.app.quitting.Load() {
+		return errors.New("应用尚未就绪或正在退出")
+	}
+	_, err := d.app.r.schedules.Delete(ctx, scheduler.DeleteInput{RoomID: roomID, ID: id})
+	return err
 }

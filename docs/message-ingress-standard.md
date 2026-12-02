@@ -33,6 +33,8 @@
 
 渠道提交解析后的正文和平台消息字段。旧渠道提交的 `raw_content` 会在接入时忽略。读取或去重时也会忽略旧 Room 记录中的该字段。
 
+企微客户端转账使用本地扩展 `msgtype: "transfer"`，消息体 `transfer` 包含 `amount_fen`（金额，单位分）与 `status`（`pending` 待收款、`received` 平台显示已收款），由宿主原样保存并透传。红包使用 `redpacket` 消息体，只提交已核实字段，未提供金额或领取状态时 Agent 不推断；收到卡片不代表已执行收款或完成业务充值。
+
 `sender_remark` 是可选字符串，由渠道填写读取消息时的发送者备注。aicat 将它保存到 Room 日志，并在该消息触发 Agent 时交给 `trigger_messages[]`。
 
 `sender_identity` 是渠道解析的可选 `{authority, subject}` 身份，同样保存到 Room 日志并透传给 `trigger_messages[]`，供模型理解发送者。个人业务授权以宿主配置的 MCP 请求头为准，不接受模型从备注、正文或消息身份字段声明当前操作者。
@@ -59,7 +61,7 @@
 
 ## Room 配置与执行
 
-节点级默认配置是 `aicat.yaml` 的 `roomDefaults`，包含 automatic、prompt、model、context 与 trigger。每个 Room 在 `rooms/<稳定ID>/room.json` 中保存绑定，并按需保存名称、automatic、prompt、model、context、trigger 及持久 thread 状态。ID 来自渠道、绑定来源和平台会话的摘要，来源记录不能通过设置改写。新 Room 默认关闭自动处理并开启 Chat 模式；用户可在 `roomDefaults` 中把自动处理设为默认开启，渠道模板只能提供受限默认值，不能自行开启自动处理或外发。
+节点级默认配置是 `aicat.yaml` 的 `roomDefaults`，包含 automatic、prompt、model、context 与 trigger。每个 Room 在 `rooms/<稳定ID>/room.json` 中保存绑定，并按需保存名称、automatic、prompt、model、context、trigger 及持久 thread 状态。ID 来自渠道、绑定来源和平台会话的摘要，来源记录不能通过设置改写。新 Room 默认开启自动处理和 Chat 模式；用户可在 `roomDefaults` 或 Room 覆盖项中显式关闭自动处理，渠道模板只能提供受限默认值，不能自行开启自动处理或外发。
 
 触发条件由三项组成，各自独立开关，任一命中即触发：
 

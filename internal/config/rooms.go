@@ -33,18 +33,24 @@ type RoomTemplate struct {
 }
 
 type RoomTriggerTemplate struct {
-	Chat  *RoomChatTrigger    `json:"chat,omitempty"`
-	Regex *RoomPatternTrigger `json:"regex,omitempty"`
-	Self  *RoomPatternTrigger `json:"self,omitempty"`
+	Chat      *RoomChatTrigger      `json:"chat,omitempty"`
+	Proactive *RoomProactiveTrigger `json:"proactive,omitempty"`
+	Regex     *RoomPatternTrigger   `json:"regex,omitempty"`
+	Self      *RoomPatternTrigger   `json:"self,omitempty"`
 }
 
 type RoomTrigger struct {
-	Chat  RoomChatTrigger    `yaml:"chat" json:"chat"`
-	Regex RoomPatternTrigger `yaml:"regex" json:"regex"`
-	Self  RoomPatternTrigger `yaml:"self" json:"self"`
+	Chat      RoomChatTrigger      `yaml:"chat" json:"chat"`
+	Proactive RoomProactiveTrigger `yaml:"proactive" json:"proactive"`
+	Regex     RoomPatternTrigger   `yaml:"regex" json:"regex"`
+	Self      RoomPatternTrigger   `yaml:"self" json:"self"`
 }
 
 type RoomChatTrigger struct {
+	Enabled bool `yaml:"enabled" json:"enabled"`
+}
+
+type RoomProactiveTrigger struct {
 	Enabled bool `yaml:"enabled" json:"enabled"`
 }
 
@@ -63,7 +69,8 @@ func ValidRoomID(id string) bool {
 
 func DefaultRoomDefaults() RoomDefaults {
 	return RoomDefaults{
-		Context: map[string]string{},
+		Automatic: true,
+		Context:   map[string]string{},
 		Trigger: RoomTrigger{
 			Chat: RoomChatTrigger{Enabled: true},
 		},
@@ -103,6 +110,9 @@ func ApplyRoomTemplate(settings RoomSettings, template *RoomTemplate) RoomSettin
 	if template.Trigger != nil {
 		if template.Trigger.Chat != nil {
 			settings.Trigger.Chat = *template.Trigger.Chat
+		}
+		if template.Trigger.Proactive != nil {
+			settings.Trigger.Proactive = *template.Trigger.Proactive
 		}
 		if template.Trigger.Regex != nil {
 			settings.Trigger.Regex = *template.Trigger.Regex

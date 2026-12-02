@@ -79,6 +79,8 @@ function appName(key: string) {
 const crumbs = computed(() => {
   if (shell.route === "extensions" && shell.customInstallOpen)
     return [t("扩展"), t("自定义安装")];
+  if (shell.route === "messages" && shell.schedulesOpen)
+    return [t("消息"), t("定时规则")];
   if (shell.route === "messages") return [t("消息")];
   if (overview.value)
     return shell.route === "connect"

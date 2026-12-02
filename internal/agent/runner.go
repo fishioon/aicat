@@ -12,6 +12,8 @@ import (
 	"strings"
 	"sync"
 	"time"
+
+	"github.com/fishioon/aicat/internal/config"
 )
 
 var ErrTurnEnded = errors.New("Codex turn 已结束")
@@ -26,24 +28,27 @@ type Runner struct {
 	loaded           map[string]bool
 	mcpURL           string
 	mcpTokenFile     string
+	mcpServers       map[string]config.MCPServer
 	publishDirectory string
 }
 
 type turnSession struct {
 	events chan rpcMessage
+	done   chan struct{}
 	id     string
 }
 
 type Options struct {
 	MCPURL           string
 	MCPTokenFile     string
+	MCPServers       map[string]config.MCPServer
 	PublishDirectory string
 }
 
 func New() *Runner { return NewWithMCP(Options{}) }
 
 func NewWithMCP(options Options) *Runner {
-	return &Runner{sessions: make(map[string]*turnSession), loaded: map[string]bool{}, mcpURL: options.MCPURL, mcpTokenFile: options.MCPTokenFile, publishDirectory: options.PublishDirectory}
+	return &Runner{sessions: make(map[string]*turnSession), loaded: map[string]bool{}, mcpURL: options.MCPURL, mcpTokenFile: options.MCPTokenFile, mcpServers: options.MCPServers, publishDirectory: options.PublishDirectory}
 }
 
 func executable(binary string) (string, error) {
@@ -74,7 +79,7 @@ func (r *Runner) connect(binary, workspace string) (*codexClient, error) {
 	if err != nil {
 		return nil, err
 	}
-	client, err := startCodexClient(path, workspace, r.mcpURL, r.mcpTokenFile)
+	client, err := startCodexClient(path, workspace, r.mcpURL, r.mcpTokenFile, r.mcpServers)
 	if err != nil {
 		return nil, err
 	}
@@ -98,10 +103,22 @@ func (r *Runner) route(client *codexClient) {
 			session := r.sessions[p.ThreadID]
 			r.mu.Unlock()
 			if session != nil {
-				select {
-				case session.events <- event:
-				case <-client.done:
-					return
+				important := event.Method == "turn/completed" || event.Method == "model/rerouted" || len(event.ID) > 0
+				if important {
+					select {
+					case session.events <- event:
+					case <-session.done:
+					case <-client.done:
+						return
+					}
+				} else {
+					select {
+					case session.events <- event:
+					case <-session.done:
+					case <-client.done:
+						return
+					default:
+					}
 				}
 			} else if len(event.ID) > 0 {
 				_ = client.rejectServerRequest(event)
@@ -216,10 +233,10 @@ func (r *Runner) TurnWithModel(ctx context.Context, threadID, taskID, prompt, mo
 		return errors.New("Room 已有任务运行")
 	}
 	events := make(chan rpcMessage, 1024)
-	session := &turnSession{events: events}
+	session := &turnSession{events: events, done: make(chan struct{})}
 	r.sessions[threadID] = session
 	r.mu.Unlock()
-	defer func() { r.mu.Lock(); delete(r.sessions, threadID); r.mu.Unlock() }()
+	defer func() { close(session.done); r.mu.Lock(); delete(r.sessions, threadID); r.mu.Unlock() }()
 	callCtx, cancel := context.WithTimeout(ctx, 30*time.Second)
 	params := map[string]any{"threadId": threadID, "clientUserMessageId": taskID, "approvalPolicy": "never", "input": []any{map[string]any{"type": "text", "text": prompt}}}
 	if model != "" {

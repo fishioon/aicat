@@ -30,7 +30,7 @@ const receipt=r=>r.result?.structuredContent||JSON.parse(r.result.content[0].tex
  const p=await port();base='http://127.0.0.1:'+p;
  const fake=path.join(root,'codex-room-agent.cjs');fs.copyFileSync('e2e/fixtures/codex-room-agent.cjs',fake);
  const codex=path.join(root,'codex');const q=s=>"'"+s.replaceAll("'","'\\''")+"'";fs.writeFileSync(codex,'#!/bin/sh\nexec '+q(process.execPath)+' '+q(fake)+' "$@"\n',{mode:0o700});
- fs.writeFileSync(path.join(home,'aicat.yaml'),JSON.stringify({ui:{language:'zh-Hans',theme:'light'},gateway:{addr:'127.0.0.1:'+p},systemProxy:{enabled:false},extensions:{traffic:{enabled:false}},messageExecution:{codexBinary:codex,triggerMaxAge:'15m'},rooms:{[hash('legacy YAML Room')]:{prompt:'legacy YAML prompt'}}}));
+ fs.writeFileSync(path.join(home,'aicat.yaml'),JSON.stringify({ui:{language:'zh-Hans',theme:'light'},gateway:{addr:'127.0.0.1:'+p},systemProxy:{enabled:false},extensions:{traffic:{enabled:false}},messageExecution:{codexBinary:codex,triggerMaxAge:'15m'},roomDefaults:{automatic:false},rooms:{[hash('legacy YAML Room')]:{prompt:'legacy YAML prompt'}}}));
  fs.writeFileSync(path.join(root,'os-state.json'),JSON.stringify({services:[],trusted:true,recordProxyWrites:true}));
  const archives={};
  for(const [name,api] of [['room-channel',3],['bad-channel',1],['bad-entry',3],['bad-template',3],['bad-field',3],['bad-status',3]]){
@@ -93,7 +93,7 @@ const receipt=r=>r.result?.structuredContent||JSON.parse(r.result.content[0].tex
  check('turn/start receives normalized message content while platform metadata is available in Room history');
  const storedA=JSON.parse(fs.readFileSync(path.join(home,'rooms',a.id,'room.json'),'utf8'));check('Room binding, settings and thread state share room.json',storedA.version===2&&storedA.id===a.id&&storedA.settings.automatic===true&&storedA.runtime.threadId&&!fs.existsSync(path.join(home,'rooms',a.id,'settings.json'))&&!fs.existsSync(path.join(home,'rooms',a.id,'agent.json')));
  const configFile=path.join(home,'aicat.yaml'),globalConfig=JSON.parse(execFileSync(path.join(path.dirname(binary),'channel-host/bun'),['-e','console.log(JSON.stringify(Bun.YAML.parse(await Bun.file(process.argv.at(-1)).text())))',configFile],{encoding:'utf8'}));
- globalConfig.roomDefaults={prompt:'GLOBAL_PROFILE',context:{global:'profile'}};fs.writeFileSync(configFile,JSON.stringify(globalConfig));
+ globalConfig.roomDefaults={automatic:false,prompt:'GLOBAL_PROFILE',context:{global:'profile'}};fs.writeFileSync(configFile,JSON.stringify(globalConfig));
  await emit('profile-room','profile-seed');const profileRoom=await room('profile-room');
  await configure('profile-room',{automatic:true,model:'room-a'});
  assert.equal((await room('profile-room')).settings.prompt,'GLOBAL_PROFILE');
@@ -135,7 +135,7 @@ const receipt=r=>r.result?.structuredContent||JSON.parse(r.result.content[0].tex
  assert.equal((await room('profile-room')).settings.prompt,'PROFILE_RECOVERED_NEW');
  await defaults({});
  check('a new successful profile snapshot supersedes failed pending updates and cannot revert on retry');
- globalConfig.roomDefaults={};fs.writeFileSync(configFile,JSON.stringify(globalConfig));
+ globalConfig.roomDefaults={automatic:false};fs.writeFileSync(configFile,JSON.stringify(globalConfig));
  fs.writeFileSync(path.join(root,'codex-gates.json'),JSON.stringify(['config-held']));
  await emit('chat-a','config-held');await wait(()=>completed('chat-a','config-held','running'));
  await configure('chat-a',{model:'room-b',prompt:'ROOM_PROMPT_CHANGED'});await emit('chat-a','config-follow');await pause(150);
@@ -255,6 +255,44 @@ const receipt=r=>r.result?.structuredContent||JSON.parse(r.result.content[0].tex
  assert(taskLog.some(line => line.includes('message=group-me')));
  assert(taskLog.every(line => !line.includes(' reason=')));
  check('chat dispatches explicit mentions and direct images, ignores legacy @all, and omits trigger reasons from tasks, logs and model input');
+ assert.equal((await room('chat-a')).settings.trigger.proactive.enabled, false);
+ await configure('chat-a', { trigger: { chat: { enabled: true }, proactive: { enabled: true }, regex: { enabled: false, pattern: '' }, self: { enabled: false, pattern: '' } } });
+ await emit('chat-a', 'proactive-quiet', 'ordinary-only', group);
+ await wait(() => completed('chat-a', 'proactive-quiet'));
+ assert(!sent().some(x => x.data.text.content === 'MCP reply proactive-quiet'));
+ await emit('chat-a', 'proactive-reply', 'anyone know this?', group);
+ await wait(() => completed('chat-a', 'proactive-reply'));
+ assert(sent().some(x => x.data.text.content === 'MCP reply proactive-reply'));
+ await emit('chat-a', 'proactive-mention', '@account-a please check', { ...group, mention_ids: ['account-a'] });
+ await wait(() => completed('chat-a', 'proactive-mention'));
+ await emit('chat-a', 'proactive-hold', 'hold-agent', group);
+ await wait(() => completed('chat-a', 'proactive-hold', 'running'));
+ await rpc('ReadExtensionData', channel, { input: [
+  { msgid: 'proactive-steer-plain', from: 'alice', roomid: 'chat-a', msgtype: 'text', text: { content: 'side chatter' }, ...group },
+  { msgid: 'proactive-steer-mention', from: 'bob', roomid: 'chat-a', msgtype: 'text', text: { content: 'release-agent' }, ...group, mention_ids: ['account-a'] },
+ ] });
+ await wait(async () => await completed('chat-a', 'proactive-hold') && await completed('chat-a', 'proactive-steer-plain') && await completed('chat-a', 'proactive-steer-mention'));
+ const proactiveFrames = trace();
+ const proactiveTurn = proactiveFrames.find(frame => frame.method === 'turn/start' && frame.params.clientUserMessageId === 'proactive-quiet');
+ const proactiveDev = proactiveFrames.filter(frame => frame.method === 'thread/inject_items' && frame.params.threadId === proactiveTurn.params.threadId)
+  .flatMap(frame => frame.params.items).filter(item => item.role === 'developer');
+ assert(proactiveDev.at(-1).content[0].text.includes('proactive: true'));
+ const proactiveTurnMsgs = proactiveFrames.filter(frame => ['turn/start', 'turn/steer'].includes(frame.method)).flatMap(frame => turnInput(frame).trigger_messages);
+ assert.equal(proactiveTurnMsgs.find(m => m.msgid === 'proactive-quiet').proactive, true);
+ assert.equal(proactiveTurnMsgs.find(m => m.msgid === 'proactive-reply').proactive, true);
+ assert(!Object.hasOwn(proactiveTurnMsgs.find(m => m.msgid === 'proactive-mention'), 'proactive'));
+ const proactiveSteer = turnInput(proactiveFrames.find(frame => frame.method === 'turn/steer' && frame.params.input[0].text.includes('proactive-steer-mention')));
+ assert.deepEqual(proactiveSteer.trigger_messages.map(m => [m.msgid, Boolean(m.proactive)]), [['proactive-steer-plain', true], ['proactive-steer-mention', false]]);
+ const beforeProactiveFilter = (await tasks('chat-a')).length;
+ await emit('chat-a', 'proactive-self', 'my own message', { ...group, self: true });
+ await emit('chat-a', 'proactive-historical', 'old group message', { ...group, historical: true });
+ await pause(200);
+ assert.equal((await tasks('chat-a')).length, beforeProactiveFilter);
+ await configure('chat-a', { trigger: { chat: { enabled: true }, proactive: { enabled: false }, regex: { enabled: false, pattern: '' }, self: { enabled: false, pattern: '' } } });
+ await emit('chat-a', 'proactive-off', 'should not trigger', group);
+ await pause(200);
+ assert.equal((await tasks('chat-a')).length, beforeProactiveFilter);
+ check('proactive mode injects instructions, marks unaddressed group turns and steers as proactive, preserves @ mentions and filters, and stops after disabling');
  await configure('chat-a',{trigger:{chat:{enabled:true},regex:{enabled:true,pattern:'.*'},self:{enabled:false,pattern:''}}});
  await rpc('ReadExtensionData',channel,{message:{msgid:'stable-no-time',roomid:'chat-a',from:'peer',msgtype:'text',historical:true,text:{content:'same'}}});await rpc('ReadExtensionData',channel,{message:{msgid:'stable-no-time',roomid:'chat-a',from:'peer',msgtype:'text',historical:true,text:{content:'same'}}});check('two explicit publishes append two records',(await messages('chat-a')).filter(x=>x.msgid==='stable-no-time').length===2);
  const denied=await tool('messages_send',sendArgs('not-a-room','no'));check('unknown target Room is rejected before channel work',denied.result.isError);

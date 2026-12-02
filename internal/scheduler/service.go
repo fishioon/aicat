@@ -50,11 +50,27 @@ type Service struct {
 	check       func(context.Context, string) error
 	deliver     func(context.Context, string, Occurrence) error
 	mu          sync.Mutex
+	onChange    func()
 	engine      *cron.Cron
 	jobs        map[string]*registration
 	definitions map[string]config.Schedule
 	ctx         context.Context
 	closed      bool
+}
+
+func (s *Service) OnChange(fn func()) {
+	s.mu.Lock()
+	s.onChange = fn
+	s.mu.Unlock()
+}
+
+func (s *Service) notify() {
+	s.mu.Lock()
+	fn := s.onChange
+	s.mu.Unlock()
+	if fn != nil {
+		fn()
+	}
 }
 
 func Open(home string, check func(context.Context, string) error, deliver func(context.Context, string, Occurrence) error) (*Service, error) {
@@ -78,45 +94,99 @@ func key(room, id string) string { return room + "/" + id }
 
 func (s *Service) Set(ctx context.Context, in SetInput) (View, error) {
 	s.mu.Lock()
-	defer s.mu.Unlock()
-	if !config.ValidRoomID(in.RoomID) || !config.ValidScheduleID(in.ID) {
-		return View{}, errors.New("需要有效 room_id 和由小写字母、数字、下划线或连字符组成的 id（最多 64 字符）")
-	}
-	if err := ctx.Err(); err != nil {
+	view, changed, err := s.setLocked(ctx, in)
+	s.mu.Unlock()
+	if err != nil {
 		return View{}, err
 	}
+	if changed {
+		s.notify()
+	}
+	return view, nil
+}
+
+func (s *Service) SetEnabled(ctx context.Context, roomID, id string, enabled bool) (View, error) {
+	s.mu.Lock()
+	if !config.ValidRoomID(roomID) || !config.ValidScheduleID(id) {
+		s.mu.Unlock()
+		return View{}, errors.New("无效 room_id 或定时任务 id")
+	}
+	definition, exists := s.definitions[key(roomID, id)]
+	if !exists {
+		s.mu.Unlock()
+		return View{}, errors.New("定时任务不存在")
+	}
+	spec := definition.Spec
+	spec.Enabled = enabled
+	view, changed, err := s.setLocked(ctx, SetInput{RoomID: roomID, ID: id, Schedule: spec})
+	s.mu.Unlock()
+	if err != nil {
+		return View{}, err
+	}
+	if changed {
+		s.notify()
+	}
+	return view, nil
+}
+
+func (s *Service) setLocked(ctx context.Context, in SetInput) (View, bool, error) {
+	if !config.ValidRoomID(in.RoomID) || !config.ValidScheduleID(in.ID) {
+		return View{}, false, errors.New("需要有效 room_id 和由小写字母、数字、下划线或连字符组成的 id（最多 64 字符）")
+	}
+	if err := ctx.Err(); err != nil {
+		return View{}, false, err
+	}
 	if s.closed {
-		return View{}, errors.New("定时服务已停止")
+		return View{}, false, errors.New("定时服务已停止")
 	}
 	now := time.Now()
 	next, err := in.Schedule.Next(now)
 	if err != nil {
-		return View{}, err
+		return View{}, false, err
 	}
 	if in.Schedule.Enabled {
 		if in.Schedule.At != "" && !next.After(now) {
-			return View{}, errors.New("单次任务的 at 必须在未来")
+			return View{}, false, errors.New("单次任务的 at 必须在未来")
 		}
 		if err := s.check(ctx, in.RoomID); err != nil {
-			return View{}, err
+			return View{}, false, err
 		}
 	}
 	k := key(in.RoomID, in.ID)
 	definition := config.Schedule{RoomID: in.RoomID, Spec: in.Schedule}
 	if old, exists := s.definitions[k]; exists && old == definition {
-		return s.view(k), nil
+		return s.view(k), false, nil
 	}
 	if _, exists := s.definitions[k]; !exists && len(s.definitions) >= 1000 {
-		return View{}, errors.New("最多保存 1000 个定时任务")
+		return View{}, false, errors.New("最多保存 1000 个定时任务")
 	}
 	if err = config.SetSchedule(s.home, k, &definition); err != nil {
-		return View{}, err
+		return View{}, false, err
 	}
 	s.definitions[k] = definition
 	if err = s.install(k); err != nil {
-		return View{}, err
+		return View{}, false, err
 	}
-	return s.view(k), nil
+	return s.view(k), true, nil
+}
+
+func (s *Service) ListAll(ctx context.Context) ([]View, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
+	result := make([]View, 0, len(s.definitions))
+	for k := range s.definitions {
+		result = append(result, s.view(k))
+	}
+	sort.Slice(result, func(i, j int) bool {
+		if result[i].RoomID != result[j].RoomID {
+			return result[i].RoomID < result[j].RoomID
+		}
+		return result[i].ID < result[j].ID
+	})
+	return result, nil
 }
 
 func (s *Service) List(ctx context.Context, in RoomInput) ([]View, error) {
@@ -140,19 +210,26 @@ func (s *Service) List(ctx context.Context, in RoomInput) ([]View, error) {
 
 func (s *Service) Delete(ctx context.Context, in DeleteInput) (map[string]string, error) {
 	s.mu.Lock()
-	defer s.mu.Unlock()
 	if err := ctx.Err(); err != nil {
+		s.mu.Unlock()
 		return nil, err
 	}
 	if !config.ValidRoomID(in.RoomID) || !config.ValidScheduleID(in.ID) {
+		s.mu.Unlock()
 		return nil, errors.New("无效 room_id 或定时任务 id")
 	}
 	k := key(in.RoomID, in.ID)
 	if err := config.SetSchedule(s.home, k, nil); err != nil {
+		s.mu.Unlock()
 		return nil, err
 	}
 	s.remove(k)
+	_, existed := s.definitions[k]
 	delete(s.definitions, k)
+	s.mu.Unlock()
+	if existed {
+		s.notify()
+	}
 	return map[string]string{"id": in.ID, "status": "deleted"}, nil
 }
 
@@ -233,26 +310,34 @@ func (s *Service) Run(ctx context.Context) {
 
 func (s *Service) fire(k string, job *registration) {
 	s.mu.Lock()
-	defer s.mu.Unlock()
 	if s.closed || s.ctx.Err() != nil || s.jobs[k] != job {
+		s.mu.Unlock()
 		return
 	}
+	ctx := s.ctx
 	definition := s.definitions[k]
 	var scheduledFor time.Time
+	consumed := false
 	if definition.Spec.At != "" {
 		scheduledFor, _ = time.Parse(time.RFC3339Nano, definition.Spec.At)
 		s.remove(k)
 		definition.Spec.Enabled = false
 		if err := config.SetSchedule(s.home, k, &definition); err != nil {
+			s.mu.Unlock()
 			slog.Error("one-shot schedule consume failed", "schedule", k, "error", err)
 			return
 		}
 		s.definitions[k] = definition
+		consumed = true
 	} else {
 		scheduledFor = s.engine.Entry(job.cronID).Prev
 	}
+	s.mu.Unlock()
+	if consumed {
+		s.notify()
+	}
 	occurrence := Occurrence{ScheduleID: strings.TrimPrefix(k, definition.RoomID+"/"), Name: definition.Spec.Name, Prompt: definition.Spec.Prompt, ScheduledFor: scheduledFor.UTC().Format(time.RFC3339Nano)}
-	if err := s.deliver(s.ctx, definition.RoomID, occurrence); err != nil {
+	if err := s.deliver(ctx, definition.RoomID, occurrence); err != nil {
 		slog.Warn("scheduled message skipped", "schedule", k, "error", err)
 	}
 }

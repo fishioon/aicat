@@ -16,9 +16,10 @@ type roomOverrides struct {
 }
 
 type roomTriggerOverrides struct {
-	Chat  *bool                 `json:"chat,omitempty"`
-	Regex *roomPatternOverrides `json:"regex,omitempty"`
-	Self  *roomPatternOverrides `json:"self,omitempty"`
+	Chat      *bool                 `json:"chat,omitempty"`
+	Proactive *bool                 `json:"proactive,omitempty"`
+	Regex     *roomPatternOverrides `json:"regex,omitempty"`
+	Self      *roomPatternOverrides `json:"self,omitempty"`
 }
 
 type roomPatternOverrides struct {
@@ -84,6 +85,9 @@ func applyRoomOverrides(settings *config.RoomSettings, overrides roomOverrides) 
 		if overrides.Trigger.Chat != nil {
 			settings.Trigger.Chat.Enabled = *overrides.Trigger.Chat
 		}
+		if overrides.Trigger.Proactive != nil {
+			settings.Trigger.Proactive.Enabled = *overrides.Trigger.Proactive
+		}
 		applyPatternOverrides(&settings.Trigger.Regex, overrides.Trigger.Regex)
 		applyPatternOverrides(&settings.Trigger.Self, overrides.Trigger.Self)
 	}
@@ -109,9 +113,10 @@ func diffRoomOverrides(defaults, settings config.RoomSettings) *roomOverrides {
 func diffRoomTrigger(defaults, settings config.RoomTrigger) *roomTriggerOverrides {
 	result := roomTriggerOverrides{}
 	result.Chat = changedBool(defaults.Chat.Enabled, settings.Chat.Enabled)
+	result.Proactive = changedBool(defaults.Proactive.Enabled, settings.Proactive.Enabled)
 	result.Regex = diffPatternTrigger(defaults.Regex, settings.Regex)
 	result.Self = diffPatternTrigger(defaults.Self, settings.Self)
-	if result.Chat == nil && result.Regex == nil && result.Self == nil {
+	if result.Chat == nil && result.Proactive == nil && result.Regex == nil && result.Self == nil {
 		return nil
 	}
 	return &result

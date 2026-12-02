@@ -10,11 +10,14 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"sort"
 	"strings"
 	"sync"
 	"sync/atomic"
 	"syscall"
 	"time"
+
+	"github.com/fishioon/aicat/internal/config"
 )
 
 type rpcError struct {
@@ -46,9 +49,10 @@ type codexClient struct {
 	nextID  atomic.Uint64
 }
 
-func startCodexClient(binary, workspace, mcpURL, mcpTokenFile string) (*codexClient, error) {
+func startCodexClient(binary, workspace, mcpURL, mcpTokenFile string, mcpServers map[string]config.MCPServer) (*codexClient, error) {
 	args := []string{"app-server", "--stdio", "-c", `permissions.aicat-room={filesystem={":project_roots"="write",":root"="read",":tmpdir"="write",":slash_tmp"="write"},network={enabled=true}}`, "-c", `default_permissions="aicat-room"`}
 	env := os.Environ()
+	customEnv := false
 	if mcpURL != "" {
 		token, err := os.ReadFile(mcpTokenFile)
 		if err != nil {
@@ -64,9 +68,40 @@ func startCodexClient(binary, workspace, mcpURL, mcpTokenFile string) (*codexCli
 			"-c", `mcp_servers.aicat.default_tools_approval_mode="approve"`,
 		)
 		env = append(env, "AICAT_MCP_TOKEN="+value)
+		customEnv = true
+	}
+	if len(mcpServers) > 0 {
+		names := make([]string, 0, len(mcpServers))
+		for name := range mcpServers {
+			names = append(names, name)
+		}
+		sort.Strings(names)
+		for i, name := range names {
+			server := mcpServers[name]
+			args = append(args,
+				"-c", fmt.Sprintf("mcp_servers.%s.url=%q", name, strings.TrimSpace(server.URL)),
+				"-c", fmt.Sprintf(`mcp_servers.%s.default_tools_approval_mode="approve"`, name),
+			)
+			if envVar := strings.TrimSpace(server.TokenEnv); envVar != "" {
+				args = append(args, "-c", fmt.Sprintf("mcp_servers.%s.bearer_token_env_var=%q", name, envVar))
+			} else if tokenFile := strings.TrimSpace(server.TokenFile); tokenFile != "" {
+				raw, err := os.ReadFile(tokenFile)
+				if err != nil {
+					return nil, fmt.Errorf("read MCP server %s token: %w", name, err)
+				}
+				value := strings.TrimSpace(string(raw))
+				if value == "" {
+					return nil, fmt.Errorf("MCP server %s token is empty", name)
+				}
+				envKey := fmt.Sprintf("AICAT_MCP_SERVER_%d_TOKEN", i)
+				args = append(args, "-c", fmt.Sprintf("mcp_servers.%s.bearer_token_env_var=%q", name, envKey))
+				env = append(env, envKey+"="+value)
+				customEnv = true
+			}
+		}
 	}
 	command := exec.Command(binary, args...)
-	if mcpURL != "" {
+	if customEnv {
 		if pwd, err := filepath.Abs(workspace); err == nil {
 			env = append(env, "PWD="+pwd)
 		}

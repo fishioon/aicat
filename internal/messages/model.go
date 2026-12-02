@@ -43,6 +43,7 @@ type ArchiveBody struct {
 	Vote                json.RawMessage `json:"vote,omitempty"`
 	Collect             json.RawMessage `json:"collect,omitempty"`
 	RedPacket           json.RawMessage `json:"redpacket,omitempty"`
+	Transfer            json.RawMessage `json:"transfer,omitempty"`
 	Meeting             json.RawMessage `json:"meeting,omitempty"`
 	DocMsg              json.RawMessage `json:"docmsg,omitempty"`
 	Markdown            json.RawMessage `json:"markdown,omitempty"`

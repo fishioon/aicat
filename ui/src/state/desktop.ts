@@ -22,6 +22,7 @@ export interface Location {
   extensionQuery: string;
   selected: number;
   room: string;
+  schedulesOpen: boolean;
   extension: string;
   provider: string;
 }
@@ -34,6 +35,7 @@ export const shell = reactive({
   query: "",
   selected: 0,
   room: "",
+  schedulesOpen: false,
   extensionQuery: "",
   extension: "traffic",
   customInstallOpen: false,
@@ -76,6 +78,7 @@ function snapshot(): Location {
     extension,
     provider,
     room,
+    schedulesOpen,
   } = shell;
   return {
     route,
@@ -88,6 +91,7 @@ function snapshot(): Location {
     extension,
     provider,
     room,
+    schedulesOpen,
   };
 }
 export function navigate(
@@ -109,6 +113,7 @@ export function navigate(
       extensionQuery: shell.extensionQuery,
       selected: shell.selected,
       room: shell.room,
+      schedulesOpen: shell.schedulesOpen,
       extension: shell.extension,
       provider: shell.provider,
       ...filter,

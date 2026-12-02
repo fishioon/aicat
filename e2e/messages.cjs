@@ -24,6 +24,7 @@ const report = {
       binary,
       "ui/src/components/MessagesPage.vue",
       "ui/src/components/RoomSettings.vue",
+      "ui/src/components/ScheduleList.vue",
       "ui/index.html",
       "internal/messages/presentation.go",
       "internal/messages/catalog.go",
@@ -339,7 +340,12 @@ async function screenshot(name) {
     const item = page.locator('[data-room-id="' + orders.id + '"]');
     await wait(async () => (await item.innerText()).includes("订单协作群"));
     const itemText = await item.innerText();
-    assert(itemText.includes("验收渠道") && itemText.includes("未自动处理"));
+    assert(itemText.includes("验收渠道") && itemText.includes("自动处理") && !itemText.includes("未自动处理"));
+    assert.equal((await room("orders")).settings.automatic, true);
+    assert.equal((await room("notice")).settings.automatic, true);
+    await configure("notice", { automatic: false });
+    assert.equal((await room("notice")).settings.automatic, false);
+    check("new Rooms default to automatic processing and explicit opt-out remains available");
     await page.locator("#room-search").fill("订单");
     assert.equal(await page.locator(".room-item").count(), 1);
     await page.locator("#room-search").fill(notice.id.slice(0, 12));
@@ -432,6 +438,8 @@ async function screenshot(name) {
     );
     await page.locator("#room-self-pattern").fill("^#run");
     await page.locator("#room-regex-pattern").fill("订单");
+    assert.equal(await page.locator("#room-trigger-proactive").isChecked(), false);
+    await page.locator("#room-trigger-proactive").check();
     await page.locator("#room-automatic").check();
     await page.locator("#room-model").selectOption("room-b");
     await page.locator("#room-name").fill("订单处理");
@@ -443,6 +451,7 @@ async function screenshot(name) {
     const saved = (await rpc("ReadRoomByID", orders.id)).settings;
     assert.deepEqual(saved.trigger, {
       chat: { enabled: true },
+      proactive: { enabled: true },
       regex: { enabled: true, pattern: "订单" },
       self: { enabled: true, pattern: "^#run" },
     });
@@ -456,6 +465,7 @@ async function screenshot(name) {
       fs.readFileSync(path.join(home, "rooms", orders.id, "room.json"), "utf8"),
     );
     assert.deepEqual(stored.settings.trigger, {
+      proactive: true,
       self: { enabled: true, pattern: "^#run" },
       regex: { pattern: "订单" },
     });
@@ -469,11 +479,13 @@ async function screenshot(name) {
     );
     await screenshot("rooms-dark");
     await rpc("SetPreferences", { language: "en", theme: "light" });
-    await wait(async () =>
-      (await page.locator(".room-trigger").innerText()).includes(
-        "Messages sent by this account",
-      ),
-    );
+    await wait(async () => {
+      const triggerText = await page.locator(".room-trigger").innerText();
+      return (
+        triggerText.includes("Messages sent by this account") &&
+        triggerText.includes("Proactive mode")
+      );
+    });
     await screenshot("rooms-en-light");
     for (const width of [1180, 860]) {
       await page.setViewportSize({ width, height: 800 });
@@ -489,6 +501,109 @@ async function screenshot(name) {
     check(
       "English, light and dark themes and 1180/860 widths keep the Room page usable",
     );
+    await stop();
+    await start();
+    assert.equal((await room("notice")).settings.automatic, false);
+    assert.equal((await room("orders")).settings.automatic, true);
+    assert.equal((await room("orders")).settings.trigger.proactive.enabled, true);
+    assert.equal((await room("notice")).settings.trigger.proactive.enabled, false);
+    check("explicit Room opt-out and proactive trigger survive restart");
+    await stop();
+    const configFile = path.join(home, "aicat.yaml");
+    fs.writeFileSync(configFile, fs.readFileSync(configFile, "utf8").trimEnd().replace(/}$/, ", roomDefaults: {automatic: false}}\n"));
+    await start();
+    await wait(async () => (await rpc("State")).messageChannels[channel].phase === "connected");
+    await emit("opt-out", "opt-out-1", "遵循全局关闭设置");
+    assert.equal((await room("opt-out")).settings.automatic, false);
+    assert.equal((await room("orders")).settings.automatic, false);
+    await configure("orders", { automatic: true });
+    await stop();
+    await start();
+    assert.equal((await room("orders")).settings.automatic, true);
+    assert.equal((await room("opt-out")).settings.automatic, false);
+    check("explicit global opt-out applies to inherited settings while an explicit Room opt-in survives restart");
+    const gwAddr = (await rpc("State")).gateway.addr;
+    const mcpToken = fs.readFileSync(path.join(home, "mcp-token"), "utf8").trim();
+    const mcpCall = async (name, args) => {
+      const initRes = await fetch(`http://${gwAddr}/mcp`, {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          Accept: "application/json, text/event-stream",
+          Authorization: `Bearer ${mcpToken}`,
+        },
+        body: JSON.stringify({
+          jsonrpc: "2.0",
+          id: 1,
+          method: "initialize",
+          params: { protocolVersion: "2025-03-26", capabilities: {}, clientInfo: { name: "e2e", version: "1.0" } },
+        }),
+      });
+      const sid = initRes.headers.get("mcp-session-id");
+      const res = await fetch(`http://${gwAddr}/mcp`, {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          Accept: "application/json, text/event-stream",
+          Authorization: `Bearer ${mcpToken}`,
+          ...(sid ? { "Mcp-Session-Id": sid } : {}),
+        },
+        body: JSON.stringify({
+          jsonrpc: "2.0",
+          id: 2,
+          method: "tools/call",
+          params: { name, arguments: args },
+        }),
+      });
+      assert.equal(res.status, 200);
+    };
+    const ordersRoom = await room("orders");
+    const noticeRoom = await room("notice");
+    await mcpCall("schedules_set", {
+      room_id: ordersRoom.id,
+      id: "hourly-reminder",
+      schedule: {
+        name: "整点提醒",
+        prompt: "定时提醒（白天每 3 小时一次）：提醒大家活动一下。",
+        cron: "0 8,11,14,17,20 * * *",
+        timezone: "Asia/Shanghai",
+        enabled: true,
+      },
+    });
+    await mcpCall("schedules_set", {
+      room_id: noticeRoom.id,
+      id: "daily-report",
+      schedule: {
+        name: "日报提醒",
+        prompt: "提醒整理今日进展。",
+        cron: "0 18 * * *",
+        timezone: "Asia/Shanghai",
+        enabled: true,
+      },
+    });
+    await page.setViewportSize({ width: 1180, height: 800 });
+    await page.goto(preview, { waitUntil: "domcontentloaded" });
+    await page.locator("#nav-messages").click();
+    await wait(async () => (await page.locator("#room-schedules-entry").innerText()).includes("2"));
+    await page.locator(`.room-item[data-room-id="${ordersRoom.id}"]`).click();
+    await wait(async () => (await page.locator("#room-schedules").innerText()).includes("整点提醒"));
+    await page.locator("#room-schedules").scrollIntoViewIfNeeded();
+    await screenshot("room-schedules");
+    await page.locator("#room-schedules-entry").click();
+    await wait(async () => {
+      const text = await page.locator(".room-main").innerText();
+      return text.includes("整点提醒") && text.includes("日报提醒") && text.includes("Room 未开启自动处理，到点将跳过。");
+    });
+    await screenshot("schedules-overview");
+    await page.locator('.room-schedule-item[data-schedule-id="hourly-reminder"] input[type="checkbox"]').click();
+    await wait(async () => (await rpc("ListSchedules")).find((s) => s.id === "hourly-reminder")?.schedule.enabled === false);
+    await page.locator('.room-schedule-item[data-schedule-id="daily-report"] .room-schedule-room').click();
+    await wait(async () => (await page.locator(".room-header h1").innerText()).includes("notice"));
+    await page.locator("#room-schedules-entry").click();
+    await page.locator('.room-schedule-item[data-schedule-id="daily-report"] .icon-btn').click();
+    await page.locator("#dialog footer button").last().click();
+    await wait(async () => (await rpc("ListSchedules")).length === 1);
+    check("Room settings and Messages overview display, toggle, navigate and delete schedules");
     assert.deepEqual(report.pageErrors, []);
     report.passed = true;
   } catch (e) {

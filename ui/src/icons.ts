@@ -34,6 +34,8 @@ const paths: Record<string, string> = {
   pin: '<path d="M6 2.5h4l-.5 4 2 2.5h-7l2-2.5Z"/><path d="M8 9v4.5"/>',
   gear: '<g transform="scale(.6667)" stroke-width="1.5"><path d="M9.671 4.136a2.34 2.34 0 0 1 4.659 0 2.34 2.34 0 0 0 3.319 1.915 2.34 2.34 0 0 1 2.33 4.033 2.34 2.34 0 0 0 0 3.831 2.34 2.34 0 0 1-2.33 4.033 2.34 2.34 0 0 0-3.319 1.915 2.34 2.34 0 0 1-4.659 0 2.34 2.34 0 0 0-3.32-1.915 2.34 2.34 0 0 1-2.33-4.033 2.34 2.34 0 0 0 0-3.831A2.34 2.34 0 0 1 6.35 6.051a2.34 2.34 0 0 0 3.319-1.915"/><circle cx="12" cy="12" r="3"/></g>',
   info: '<circle cx="8" cy="8" r="5.5"/><path d="M8 7.5v3.5M8 5.2v.1"/>',
+  schedule:
+    '<path d="M13.2 8a5.2 5.2 0 1 1-1.4-3.55"/><path d="M13.2 2.8v2.1h-2.1"/><path d="M8 5.2V8l2 1.2"/>',
 };
 // svg draws 16px outline geometry, such as an extension's own icon.
 export const svg = (geometry: string) =>

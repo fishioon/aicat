@@ -9,6 +9,10 @@ import (
 )
 
 func shouldTrigger(trigger config.RoomTrigger, message Message, self string) bool {
+	return matchesNormalTrigger(trigger, message, self) || matchesProactiveTrigger(trigger, message)
+}
+
+func matchesNormalTrigger(trigger config.RoomTrigger, message Message, self string) bool {
 	if message.Schedule != nil {
 		return true
 	}
@@ -16,6 +20,10 @@ func shouldTrigger(trigger config.RoomTrigger, message Message, self string) boo
 		return matchesPattern(trigger.Self, message)
 	}
 	return (trigger.Chat.Enabled && chatAddressed(message, self)) || matchesPattern(trigger.Regex, message)
+}
+
+func matchesProactiveTrigger(trigger config.RoomTrigger, message Message) bool {
+	return trigger.Proactive.Enabled && !message.Self && message.RoomType == "group"
 }
 
 func chatAddressed(message Message, self string) bool {

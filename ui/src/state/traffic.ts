@@ -51,17 +51,25 @@ export const failed = (row: Summary) =>
   row.state === "failed" || row.state === "canceled" || row.statusCode >= 400;
 export const running = (row: Summary) =>
   row.state === "request" || row.state === "response";
+function parseURL(raw: string): URL | null {
+  try {
+    return new URL(raw);
+  } catch {
+    return null;
+  }
+}
 export const filtered = computed(() => {
   const started = performance.now();
   const result = [...records.value.values()]
     .sort((a, b) => a.id - b.id)
     .filter((row) => {
-      const url = new URL(row.url);
+      const url = parseURL(row.url);
       return (
-        (!shell.host || url.host === shell.host) &&
+        (!shell.host || url?.host === shell.host) &&
         (!shell.path ||
-          url.pathname === shell.path ||
-          url.pathname.startsWith(shell.path.replace(/\/$/, "") + "/")) &&
+          url?.pathname === shell.path ||
+          (url?.pathname.startsWith(shell.path.replace(/\/$/, "") + "/") ??
+            false)) &&
         (shell.app === null || appKey(row) === shell.app) &&
         matches(row.url, shell.query)
       );
@@ -189,7 +197,7 @@ export async function rowMenu(event: MouseEvent, row: Summary) {
     return;
   }
   if (shell.selected !== row.id || shell.route !== "traffic") return;
-  const domain = new URL(row.url).host;
+  const domain = parseURL(row.url)?.host ?? "";
   popup({ x: event.clientX, y: event.clientY }, [
     { label: "复制 URL", run: () => copy("row:" + row.id, row.url) },
     {
@@ -204,13 +212,17 @@ export async function rowMenu(event: MouseEvent, row: Summary) {
         }
       },
     },
-    {
-      label: state.value?.pinnedDomains.includes(domain)
-        ? "取消固定域名"
-        : "固定域名",
-      requiresIdle: true,
-      run: () => pinDomain(domain),
-    },
+    ...(domain
+      ? [
+          {
+            label: state.value?.pinnedDomains.includes(domain)
+              ? "取消固定域名"
+              : "固定域名",
+            requiresIdle: true,
+            run: () => pinDomain(domain),
+          },
+        ]
+      : []),
   ]);
 }
 
@@ -272,7 +284,8 @@ export function startTraffic() {
     } else connect();
   };
   const focus = () => {
-    if (!document.hidden) connect();
+    if (!document.hidden && (!controller || controller.signal.aborted))
+      connect();
   };
   document.addEventListener("visibilitychange", visibility);
   window.addEventListener("focus", focus);

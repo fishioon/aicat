@@ -5,9 +5,11 @@ import { confirmDestructive, navigate, shell, state } from "../state/desktop";
 import { locale, t } from "../i18n";
 import Icon from "./Icon.vue";
 import RoomSettings from "./RoomSettings.vue";
-import type { RoomSummary } from "../generated/mygo";
+import ScheduleList from "./ScheduleList.vue";
+import type { RoomSummary, View } from "../generated/mygo";
 
 const rooms = ref<RoomSummary[]>([]);
+const schedules = ref<View[]>([]);
 const query = ref("");
 const settings = ref<InstanceType<typeof RoomSettings>>();
 const error = ref("");
@@ -33,6 +35,14 @@ const filteredRooms = computed(() => {
   );
 });
 const room = computed(() => rooms.value.find((item) => item.id === shell.room));
+const roomSchedules = computed(() =>
+  room.value
+    ? schedules.value.filter((item) => item.room_id === room.value!.id)
+    : [],
+);
+const enabledScheduleCount = computed(
+  () => schedules.value.filter((item) => item.schedule.enabled).length,
+);
 
 function activity(value: string) {
   return new Date(value).toLocaleString(locale.value, {
@@ -54,8 +64,12 @@ function cleanThen(action: () => void) {
   else action();
 }
 function choose(id: string) {
-  if (shell.room === id) return;
-  cleanThen(() => navigate("messages", { room: id }));
+  if (!shell.schedulesOpen && shell.room === id) return;
+  cleanThen(() => navigate("messages", { room: id, schedulesOpen: false }));
+}
+function openSchedules() {
+  if (shell.schedulesOpen) return;
+  cleanThen(() => navigate("messages", { schedulesOpen: true }));
 }
 function addChannel() {
   cleanThen(() => {
@@ -80,12 +94,20 @@ async function reload() {
     while (pending && active) {
       pending = false;
       request = ++generation;
-      const list = await host.listRooms();
+      const [list, scheduleList] = await Promise.all([
+        host.listRooms(),
+        host.listSchedules(),
+      ]);
       if (!active || request !== generation) continue;
       rooms.value = list;
+      schedules.value = scheduleList;
       error.value = "";
-      if (!list.some((item) => item.id === shell.room) && list.length)
-        navigate("messages", { room: list[0].id }, false);
+      if (
+        !shell.schedulesOpen &&
+        !list.some((item) => item.id === shell.room) &&
+        list.length
+      )
+        navigate("messages", { room: list[0].id, schedulesOpen: false }, false);
     }
   } catch (e) {
     if (active && request === generation) error.value = String(e);
@@ -136,7 +158,9 @@ onBeforeUnmount(() => {
           :key="item.id"
           class="room-item"
           :data-room-id="item.id"
-          :aria-current="shell.room === item.id ? 'true' : undefined"
+          :aria-current="
+            !shell.schedulesOpen && shell.room === item.id ? 'true' : undefined
+          "
           :title="roomName(item)"
           @click="choose(item.id)"
         >
@@ -170,7 +194,18 @@ onBeforeUnmount(() => {
         </p>
       </div>
       <footer class="room-list-footer">
-        {{ t("{n} 个 Room", { n: filteredRooms.length }) }}
+        <span>{{ t("{n} 个 Room", { n: filteredRooms.length }) }}</span>
+        <button
+          class="room-schedules-entry"
+          id="room-schedules-entry"
+          type="button"
+          :aria-current="shell.schedulesOpen ? 'true' : undefined"
+          @click="openSchedules"
+        >
+          <Icon name="schedule" />
+          <span>{{ t("定时规则") }}</span>
+          <span class="room-schedules-count">{{ schedules.length }}</span>
+        </button>
       </footer>
     </aside>
     <section class="main room-main" :aria-label="t('Room 设置')">
@@ -178,7 +213,29 @@ onBeforeUnmount(() => {
         {{ error }}
         <button class="link" @click="reload">{{ t("重新加载") }}</button>
       </p>
-      <template v-if="room">
+      <template v-if="shell.schedulesOpen">
+        <header class="room-header">
+          <h1>{{ t("定时规则") }}</h1>
+          <p>
+            {{
+              t("{enabled} 条已启用，共 {total} 条", {
+                enabled: enabledScheduleCount,
+                total: schedules.length,
+              })
+            }}
+          </p>
+        </header>
+        <div class="room-panel-body">
+          <ScheduleList
+            :items="schedules"
+            :rooms="rooms"
+            show-room
+            @changed="reload"
+            @open-room="choose"
+          />
+        </div>
+      </template>
+      <template v-else-if="room">
         <header class="room-header">
           <h1 :title="roomName(room)">{{ roomName(room) }}</h1>
           <p>
@@ -190,7 +247,9 @@ onBeforeUnmount(() => {
           :key="room.id"
           ref="settings"
           :room="room"
+          :schedules="roomSchedules"
           @saved="reload"
+          @schedules-changed="reload"
         />
       </template>
       <p v-else class="room-empty-state">

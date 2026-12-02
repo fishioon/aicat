@@ -52,6 +52,7 @@ type runtime struct {
 	usage                 *usage.Store
 	extensions            *extension.Host
 	messageRunner         *agent.Runner
+	schedules             *scheduler.Service
 	schedulerDone         chan struct{}
 }
 
@@ -133,6 +134,7 @@ func start(ctx context.Context, o Options) (result *runtime, startErr error) {
 	messageRunner := agent.NewWithMCP(agent.Options{
 		MCPURL:           "http://" + listenaddr.ClientAddress(cfg.Gateway.Addr) + "/mcp",
 		MCPTokenFile:     filepath.Join(o.Home, "mcp-token"),
+		MCPServers:       cfg.MessageExecution.MCPServers,
 		PublishDirectory: publishDirectory,
 	})
 	extensions, err := extension.New(runCtx, extension.Env{Home: o.Home, AgentRunner: messageRunner, ChannelHost: channelhost.New(o.Home), Providers: providers, Forward: models, Recorder: service.Recorder(), Recording: addon.Recording}, builtins)
@@ -152,7 +154,7 @@ func start(ctx context.Context, o Options) (result *runtime, startErr error) {
 		calls.Close()
 		return nil, err
 	}
-	tools, toolsErr := mcpserver.New(o.Home, service, extensions, schedules)
+	tools, toolsErr := mcpserver.New(o.Home, service, extensions, schedules, cfg.WeComUploadConfig())
 	if toolsErr != nil {
 		slog.Warn("MCP unavailable", "err", toolsErr)
 		tools = http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
@@ -182,7 +184,7 @@ func start(ctx context.Context, o Options) (result *runtime, startErr error) {
 		calls.Close()
 		return nil, err
 	}
-	r := &runtime{closeLog: closeLog, traffic: service, gateway: gw, capture: addon, cancel: cancel, done: make(chan struct{}), home: o.Home, interception: policy, initialTrafficEnabled: cfg.ExtensionEnabled("traffic"), initialRecording: cfg.Traffic.Recording, providers: providers, usage: calls, extensions: extensions, messageRunner: messageRunner}
+	r := &runtime{closeLog: closeLog, traffic: service, gateway: gw, capture: addon, cancel: cancel, done: make(chan struct{}), home: o.Home, interception: policy, initialTrafficEnabled: cfg.ExtensionEnabled("traffic"), initialRecording: cfg.Traffic.Recording, providers: providers, usage: calls, extensions: extensions, messageRunner: messageRunner, schedules: schedules}
 	for id, section := range cfg.Extensions {
 		if known, _ := extensions.Known(id); known && section.Enabled {
 			_ = extensions.Set(id, true)

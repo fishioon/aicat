@@ -659,7 +659,7 @@ async function runRecovery() {
       path.join(home, "aicat.yaml"),
       "ui:\n  language: zh-Hans\n  theme: light\ngateway:\n  addr: 127.0.0.1:" +
         port +
-        "\nmessageExecution:\n  codexBinary: " + JSON.stringify(path.join(root,"codex-fixture")) + "\nextensions:\n  traffic:\n    enabled: false\n",
+        "\nroomDefaults:\n  automatic: false\nmessageExecution:\n  codexBinary: " + JSON.stringify(path.join(root,"codex-fixture")) + "\nextensions:\n  traffic:\n    enabled: false\n",
       { mode: 0o600 },
     );
     fs.writeFileSync(

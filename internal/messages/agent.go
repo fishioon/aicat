@@ -220,7 +220,7 @@ func (d *Dispatcher) process(dir string) {
 		started := make(chan struct{})
 		first := tasks[0].task
 		go func() {
-			done <- d.runner.TurnWithModel(ctx, thread, first.Trigger.ID, triggerPrompt(tasks), first.Settings.Model, started)
+			done <- d.runner.TurnWithModel(ctx, thread, first.Trigger.ID, triggerPrompt(tasks, d.options.SelfID), first.Settings.Model, started)
 		}()
 		ready := false
 		finished := false
@@ -250,7 +250,7 @@ func (d *Dispatcher) process(dir string) {
 					continue
 				}
 				d.saveTasks(next, "running", nil)
-				err = d.runner.Steer(ctx, thread, triggerPrompt(next))
+				err = d.runner.Steer(ctx, thread, triggerPrompt(next, d.options.SelfID))
 				if err == nil {
 					tasks = append(tasks, next...)
 					d.Signal()
@@ -278,6 +278,9 @@ func (d *Dispatcher) process(dir string) {
 func (d *Dispatcher) thread(dir string, task Task) (string, error) {
 	stableRoomID := filepath.Base(dir)
 	instructions := "roomid: " + stableRoomID + "\n" + agentInstructions
+	if task.Settings.Trigger.Proactive.Enabled {
+		instructions += "\n" + proactiveInstructions
+	}
 	if task.Settings.Prompt != "" {
 		instructions += "\nRoom prompt:\n" + task.Settings.Prompt
 	}
@@ -300,7 +303,7 @@ func (d *Dispatcher) thread(dir string, task Task) (string, error) {
 		}
 		state = roomRuntimeState{}
 	}
-	threadConfig := roomThreadConfig(d.rooms.home, stableRoomID, d.options.SelfID, record, cfg.MessageExecution.RoomHeaderServers, task.Trigger)
+	threadConfig := roomThreadConfig(d.rooms.home, stableRoomID, d.options.SelfID, record, cfg.RoomHeaderServerNames(), task.Trigger)
 	id, err := d.runner.Thread(d.ctx, binary, dir, state.ThreadID, agent.ThreadOptions{Instructions: instructions, Model: task.Settings.Model, Config: threadConfig})
 	if err != nil {
 		return "", err
@@ -358,11 +361,16 @@ func roomThreadConfig(home, stableRoomID, selfID string, record RoomRecord, serv
 		kind = "group"
 	}
 	result := map[string]any{}
+	seen := map[string]struct{}{}
 	for _, server := range servers {
 		server = strings.TrimSpace(server)
 		if server == "" {
 			continue
 		}
+		if _, ok := seen[server]; ok {
+			continue
+		}
+		seen[server] = struct{}{}
 		prefix := "mcp_servers." + server + ".http_headers."
 		result[prefix+"X-Aicat-Room"] = stableRoomID
 		result[prefix+"X-Aicat-Room-Kind"] = kind
