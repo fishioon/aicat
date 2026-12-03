@@ -75,8 +75,8 @@ func modelOf(body []byte) string {
 
 func withModel(body []byte, model string) ([]byte, error) {
 	var q map[string]json.RawMessage
-	if err := json.Unmarshal(body, &q); err != nil {
-		return nil, err
+	if err := json.Unmarshal(body, &q); err != nil || q == nil {
+		return nil, errors.New("invalid JSON object")
 	}
 	q["model"], _ = json.Marshal(model)
 	return marshal(q)

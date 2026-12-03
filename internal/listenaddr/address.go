@@ -68,6 +68,7 @@ func Parse(address string) (netip.Addr, int, error) {
 }
 
 func IsLocal(ip netip.Addr) bool {
+	ip = ip.Unmap()
 	if !ip.IsValid() || ip.IsUnspecified() || ip.IsMulticast() {
 		return false
 	}

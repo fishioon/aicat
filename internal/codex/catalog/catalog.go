@@ -229,7 +229,13 @@ func parse(b []byte) (map[string]Info, error) {
 	}
 	once := map[string]bool{}
 	for pid, p := range all {
-		for key, m := range p.Models {
+		keys := make([]string, 0, len(p.Models))
+		for key := range p.Models {
+			keys = append(keys, key)
+		}
+		slices.Sort(keys)
+		for _, key := range keys {
+			m := p.Models[key]
 			id := bareID(key)
 			if once[pid+"\x00"+id] {
 				continue
@@ -302,7 +308,7 @@ func bareID(id string) string {
 
 func cutAt(s string, sep byte) string {
 	if i := strings.IndexByte(s, sep); i > 0 {
-		return s[:i]
+		return strings.TrimSpace(s[:i])
 	}
 	return s
 }
