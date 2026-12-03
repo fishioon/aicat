@@ -35,8 +35,8 @@ const roomMode = (item: RoomSummary): "proactive" | "automatic" | "paused" => {
 const roomModeText = (item: RoomSummary) => {
   const mode = roomMode(item);
   if (mode === "proactive") return t("主动模式");
-  if (mode === "automatic") return t("自动处理");
-  return t("未自动处理");
+  if (mode === "paused") return t("未自动处理");
+  return "";
 };
 
 const filteredRooms = computed(() => {
@@ -316,9 +316,11 @@ onBeforeUnmount(() => {
           >
           <span class="room-source"
             ><span>{{ channelName(item.channel) }}</span
-            ><span :class="{ proactive: roomMode(item) === 'proactive' }">{{
-              roomModeText(item)
-            }}</span></span
+            ><span
+              v-if="roomModeText(item)"
+              :class="{ proactive: roomMode(item) === 'proactive' }"
+              >{{ roomModeText(item) }}</span
+            ></span
           >
         </button>
         <p v-if="!filteredRooms.length" class="room-empty-list">

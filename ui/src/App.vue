@@ -112,7 +112,6 @@ const showRoomToolbar = computed(
 );
 const roomModeLabel = computed(() => {
   if (shell.roomMode === "proactive") return t("主动模式");
-  if (shell.roomMode === "automatic") return t("自动处理");
   if (shell.roomMode === "paused") return t("未自动处理");
   return "";
 });
