@@ -17,7 +17,25 @@ func (s *Inbox) receiveAndDispatch(source, attachmentDirectory string, events []
 	records := make([]Record, len(events))
 	var rooms []string
 	groups := make(map[string][]*Record)
+	batchSeen := make(map[string]map[string]struct{})
 	for i, event := range events {
+		if batch != "" && event.Data.ID != "" && event.Data.RoomID != "" {
+			room := event.Data.RoomID
+			recent, err := s.rooms.recent(source, room)
+			if err != nil {
+				return nil, err
+			}
+			if recent.has(event.Data.ID) {
+				records[i] = Record{ID: event.ID, Event: event, Status: "duplicate"}
+				continue
+			}
+			if seen := batchSeen[room]; seen != nil {
+				if _, dup := seen[event.Data.ID]; dup {
+					records[i] = Record{ID: event.ID, Event: event, Status: "duplicate"}
+					continue
+				}
+			}
+		}
 		record, err := s.prepareRecord(source, attachmentDirectory, event, batch != "")
 		if err != nil {
 			return nil, err
@@ -27,6 +45,12 @@ func (s *Inbox) receiveAndDispatch(source, attachmentDirectory string, events []
 			continue
 		}
 		room := event.Data.RoomID
+		if event.Data.ID != "" {
+			if batchSeen[room] == nil {
+				batchSeen[room] = map[string]struct{}{}
+			}
+			batchSeen[room][event.Data.ID] = struct{}{}
+		}
 		if groups[room] == nil {
 			rooms = append(rooms, room)
 		}
@@ -36,6 +60,7 @@ func (s *Inbox) receiveAndDispatch(source, attachmentDirectory string, events []
 		if err := s.rooms.appendRoom(source, room, groups[room]); err != nil {
 			return nil, fmt.Errorf("Room %s, message %s: %w", room, groups[room][0].Event.Data.ID, err)
 		}
+		s.rooms.remember(source, room, groups[room])
 	}
 	if d != nil {
 		for _, room := range rooms {
