@@ -39,6 +39,13 @@ func (d *Desktop) ReadRoomByID(ctx context.Context, id string) (messages.RoomSum
 	return d.app.r.extensions.ReadRoomByID(ctx, id)
 }
 
+func (d *Desktop) ListRoomMessages(ctx context.Context, id string, limit int) ([]messages.Message, error) {
+	if !d.app.ready.Load() || d.app.quitting.Load() {
+		return nil, errors.New("应用尚未就绪或正在退出")
+	}
+	return messages.ReadRoomMessages(ctx, d.app.r.home, id, limit)
+}
+
 func (d *Desktop) UpdateRoomSettings(ctx context.Context, id string, settings config.RoomSettings) error {
 	if !d.app.ready.Load() || d.app.quitting.Load() {
 		return errors.New("应用尚未就绪或正在退出")

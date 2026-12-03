@@ -616,6 +616,9 @@ export const Desktop = {
   installExtensionSource(request: SourceRequest): Promise<string> {
     return call("Desktop.InstallExtensionSource", request);
   },
+  listRoomMessages(id: string, limit: number): Promise<Message[]> {
+    return call("Desktop.ListRoomMessages", id, limit);
+  },
   listRoomModels(): Promise<Model[]> {
     return call("Desktop.ListRoomModels");
   },

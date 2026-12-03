@@ -212,6 +212,18 @@ func summarizeRoom(home string, identity RoomIdentity, settings config.RoomSetti
 	return result, nil
 }
 
+func ReadRoomMessages(ctx context.Context, home, id string, limit int) ([]Message, error) {
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
+	identity, err := readRoomIdentity(home, id)
+	if err != nil {
+		return nil, err
+	}
+	store := newRoomStore(home, identity.Channel)
+	return (&Inbox{rooms: store}).Read(identity.Source, identity.Conversation, limit)
+}
+
 func UpdateRoomSettings(ctx context.Context, home, id string, settings config.RoomSettings) error {
 	if err := ctx.Err(); err != nil {
 		return err

@@ -2,7 +2,6 @@
 import { computed, onMounted, onUnmounted, ref, watch } from "vue";
 import {
   state,
-  busy,
   shell,
   navigate,
   travel,
@@ -10,9 +9,7 @@ import {
   refresh,
   run,
   menu,
-  proxyAddress,
   toggleSystemProxy,
-  theme,
 } from "./state/desktop";
 import { host } from "./host";
 import { t } from "./i18n";
@@ -78,52 +75,50 @@ function appName(key: string) {
 }
 const crumbs = computed(() => {
   if (shell.route === "extensions" && shell.customInstallOpen)
-    return [t("扩展"), t("自定义安装")];
-  if (shell.route === "messages" && shell.schedulesOpen)
-    return [t("消息"), t("定时规则")];
-  if (shell.route === "messages") return [t("消息")];
+    return [t("自定义安装")];
+  if (shell.route === "messages" && shell.schedulesOpen) return [t("定时规则")];
+  if (shell.route === "messages") return [];
   if (overview.value)
     return shell.route === "connect"
-      ? [t("主页"), t("接入 Agent")]
+      ? [t("接入 Agent")]
       : shell.route === "provider"
-        ? [t("主页"), t("接入供应商")]
-        : [t("主页")];
+        ? [t("接入供应商")]
+        : [];
   if (shell.route === "traffic") {
     const parts = [
       shell.app === null ? "" : appName(shell.app),
       shell.host,
       shell.path,
     ].filter(Boolean);
-    return [t("流量"), parts.length ? parts.join(" / ") : t("全部请求")];
+    return parts.length ? [parts.join(" / ")] : [];
   }
   if (shell.route === "extension-diagnostics") {
-    return [
-      t("扩展"),
-      t(extensionOf(shell.extension)?.name ?? "扩展"),
-      t("诊断"),
-    ];
+    return [t(extensionOf(shell.extension)?.name ?? "扩展"), t("诊断")];
   }
-  if (settings.value)
-    return [t("设置"), t(shell.route === "proxy" ? "代理" : "通用")];
-  return [t("扩展"), t(extensionOf(shell.extension)?.name ?? "流量")];
+  if (settings.value) return [t(shell.route === "proxy" ? "代理" : "通用")];
+  const extName = extensionOf(shell.extension)?.name;
+  return extName ? [t(extName)] : [];
 });
-const breadcrumb = computed(() => crumbs.value.join(" › "));
-
-const address = computed(() => state.value?.gateway.addr ?? "");
-const gatewayDot = computed(() => {
-  const status = state.value?.gateway.state;
-  return status === "ready" ? "" : status === "failed" ? "bad" : "warn";
-});
-const addressLabel = computed(() =>
-  state.value?.gateway.state === "ready"
-    ? t("网关正在监听 {addr}，点击复制代理地址", { addr: address.value })
-    : t("网关未就绪：{addr}", {
-        addr: state.value?.gateway.error || address.value,
-      }),
+const breadcrumb = computed(() =>
+  shell.route === "messages" && !shell.schedulesOpen
+    ? shell.roomTitle
+    : crumbs.value.join(" › "),
 );
-function copyProxy() {
-  const proxy = "http://" + proxyAddress();
-  void copy("proxy", proxy);
+const showRoomToolbar = computed(
+  () =>
+    shell.route === "messages" &&
+    !shell.schedulesOpen &&
+    Boolean(shell.roomTitle),
+);
+const roomModeLabel = computed(() => {
+  if (shell.roomMode === "proactive") return t("主动模式");
+  if (shell.roomMode === "automatic") return t("自动处理");
+  if (shell.roomMode === "paused") return t("未自动处理");
+  return "";
+});
+function copyRoomConversation() {
+  if (shell.roomConversation)
+    void copy("room-conversation", shell.roomConversation);
 }
 
 watch(
@@ -138,6 +133,10 @@ function keydown(event: KeyboardEvent) {
   if (event.key === "Escape") {
     if (menu.value) {
       menu.value = null;
+      return;
+    }
+    if (shell.route === "messages" && shell.roomDrawerOpen) {
+      shell.roomDrawerOpen = false;
       return;
     }
     if (
@@ -172,16 +171,6 @@ function keydown(event: KeyboardEvent) {
       search?.select();
     }
   }
-}
-const dark = computed(() => theme.value === "dark");
-function toggleTheme() {
-  if (state.value)
-    void run(() =>
-      host.setPreferences({
-        ...state.value!.preferences,
-        theme: dark.value ? "light" : "dark",
-      }),
-    );
 }
 function focused() {
   void run(() => host.recheckCertificate());
@@ -248,37 +237,65 @@ window.desktop = {
       </button>
     </div>
     <div
-      class="crumb"
+      v-if="showRoomToolbar"
+      class="crumb room-crumb"
       id="breadcrumb"
       :aria-label="t('当前位置') + ' ' + breadcrumb"
+    >
+      <span class="room-crumb-title" :title="shell.roomTitle">{{
+        shell.roomTitle
+      }}</span>
+      <button
+        v-if="shell.roomConversation"
+        id="room-conversation-copy"
+        type="button"
+        class="room-crumb-id"
+        :title="t('点击复制会话标识')"
+        @click="copyRoomConversation"
+      >
+        {{ shell.roomConversation }}
+      </button>
+      <span
+        v-if="roomModeLabel"
+        class="room-crumb-mode"
+        :class="shell.roomMode"
+        >{{ roomModeLabel }}</span
+      >
+    </div>
+    <div
+      v-else
+      class="crumb"
+      id="breadcrumb"
+      :aria-label="t('当前位置') + (breadcrumb ? ' ' + breadcrumb : '')"
     >
       <template v-for="(part, index) in crumbs" :key="index"
         ><Icon v-if="index" name="chev" /><span>{{ part }}</span></template
       >
     </div>
     <span class="grow"></span>
-    <button
-      v-if="state"
-      id="gateway-address"
-      class="addr"
-      :aria-label="addressLabel"
-      :title="addressLabel"
-      @click="copyProxy"
-    >
-      <i class="dot" :class="gatewayDot" aria-hidden="true"></i
-      ><span class="num">{{ address }}</span
-      ><Icon name="copy" />
-    </button>
-    <button
-      id="theme"
-      :disabled="busy"
-      class="icon-btn"
-      :aria-label="t(dark ? '切换到浅色' : '切换到深色')"
-      :title="t(dark ? '切换到浅色' : '切换到深色')"
-      @click="toggleTheme"
-    >
-      <Icon :name="dark ? 'sun' : 'moon'" />
-    </button>
+    <template v-if="showRoomToolbar">
+      <label class="search titlebar-search">
+        <Icon name="search" />
+        <input
+          id="room-stream-search"
+          class="field"
+          v-model="shell.roomSearch"
+          :placeholder="t('搜索发送者、ID 或内容')"
+          :aria-label="t('搜索发送者、ID 或内容')"
+        />
+      </label>
+      <button
+        id="room-drawer-toggle"
+        class="icon-btn"
+        :class="{ active: shell.roomDrawerOpen }"
+        :aria-label="t('会话设置')"
+        :title="t('会话设置')"
+        :aria-expanded="shell.roomDrawerOpen"
+        @click="shell.roomDrawerOpen = !shell.roomDrawerOpen"
+      >
+        <Icon name="inspector" />
+      </button>
+    </template>
   </header>
   <div class="shell" :style="layoutStyle">
     <nav class="rail" :aria-label="t('模块')" id="navigation">

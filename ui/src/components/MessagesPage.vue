@@ -1,36 +1,51 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, ref, watch } from "vue";
 import { host } from "../host";
-import { confirmDestructive, navigate, shell, state } from "../state/desktop";
+import { navigate, shell, state } from "../state/desktop";
 import { locale, t } from "../i18n";
 import Icon from "./Icon.vue";
 import RoomSettings from "./RoomSettings.vue";
 import ScheduleList from "./ScheduleList.vue";
-import type { RoomSummary, View } from "../generated/mygo";
+import type { Message, RoomSummary, View } from "../generated/mygo";
 
 const rooms = ref<RoomSummary[]>([]);
 const schedules = ref<View[]>([]);
+const messages = ref<Message[]>([]);
 const query = ref("");
-const settings = ref<InstanceType<typeof RoomSettings>>();
+const expanded = ref("");
 const error = ref("");
+const messagesError = ref("");
 const loading = ref(false);
+const messagesLoading = ref(false);
 let active = true;
 let generation = 0;
+let messagesGeneration = 0;
 let pending = false;
 let refreshing = false;
 
 const channelName = (id: string) =>
   state.value?.extensions.find((x) => x.id === id)?.name ?? id;
-const roomName = (room: RoomSummary) =>
-  room.settings.name || room.presentation.name || room.conversation;
+const roomName = (item: RoomSummary) =>
+  item.settings.name || item.presentation.name || item.conversation;
+const roomMode = (item: RoomSummary): "proactive" | "automatic" | "paused" => {
+  if (!item.settings.automatic) return "paused";
+  return item.settings.trigger.proactive.enabled ? "proactive" : "automatic";
+};
+const roomModeText = (item: RoomSummary) => {
+  const mode = roomMode(item);
+  if (mode === "proactive") return t("主动模式");
+  if (mode === "automatic") return t("自动处理");
+  return t("未自动处理");
+};
+
 const filteredRooms = computed(() => {
   const search = query.value.trim().toLocaleLowerCase();
-  return rooms.value.filter((room) =>
+  return rooms.value.filter((item) =>
     [
-      roomName(room),
-      room.conversation,
-      room.id,
-      channelName(room.channel),
+      roomName(item),
+      item.conversation,
+      item.id,
+      channelName(item.channel),
     ].some((text) => text.toLocaleLowerCase().includes(search)),
   );
 });
@@ -43,6 +58,63 @@ const roomSchedules = computed(() =>
 const enabledScheduleCount = computed(
   () => schedules.value.filter((item) => item.schedule.enabled).length,
 );
+const members = computed(() => room.value?.presentation.members ?? {});
+const memberCount = computed(() => Object.keys(members.value).length);
+const selfID = computed(
+  () => messages.value.find((item) => item.self && item.from)?.from ?? "",
+);
+
+const messageKey = (msg: Message, index: number) =>
+  msg.msgid || msg.local_id || `${msg.msgtime ?? 0}-${index}`;
+
+const senderDisplayName = (msg: Message) => {
+  const from = msg.from ?? "";
+  return members.value[from]?.name || msg.sender_remark || from || "—";
+};
+
+const messageText = (msg: Message) => {
+  const content = msg.text?.content;
+  if (content && content.trim()) return content;
+  if (msg.summary && msg.summary.trim()) return msg.summary;
+  const labels: Record<string, string> = {
+    image: t("[图片]"),
+    voice: t("[语音]"),
+    video: t("[视频]"),
+    file: t("[文件]"),
+    emotion: t("[表情]"),
+    link: t("[链接]"),
+    card: t("[名片]"),
+    location: t("[位置]"),
+    weapp: t("[小程序]"),
+    mixed: t("[混合消息]"),
+    revoke: t("[撤回消息]"),
+  };
+  return labels[msg.msgtype] ?? `[${msg.msgtype || "message"}]`;
+};
+
+const messageSummary = (msg: Message) =>
+  messageText(msg).replace(/\s+/g, " ").trim();
+
+const orderedMessages = computed(() => [...messages.value].reverse());
+
+const filteredMessages = computed(() => {
+  const search = shell.roomSearch.trim().toLocaleLowerCase();
+  if (!search) return orderedMessages.value;
+  return orderedMessages.value.filter((msg) => {
+    const hay = [
+      senderDisplayName(msg),
+      msg.from ?? "",
+      msg.sender_remark ?? "",
+      msg.sender_identity?.authority ?? "",
+      msg.sender_identity?.subject ?? "",
+      messageText(msg),
+      msg.msgid ?? "",
+    ]
+      .join(" ")
+      .toLocaleLowerCase();
+    return hay.includes(search);
+  });
+});
 
 function activity(value: string) {
   return new Date(value).toLocaleString(locale.value, {
@@ -53,37 +125,81 @@ function activity(value: string) {
     hour12: false,
   });
 }
-function cleanThen(action: () => void) {
-  if (settings.value?.saving) return;
-  if (settings.value?.dirty)
-    confirmDestructive(
-      t("放弃未保存的设置"),
-      t("此操作将放弃当前修改。"),
-      action,
-    );
-  else action();
+
+function pad2(n: number) {
+  return String(n).padStart(2, "0");
 }
+
+function formatMessageTime(ms?: number) {
+  if (!ms) return "—";
+  const d = new Date(ms);
+  return `${pad2(d.getMonth() + 1)}-${pad2(d.getDate())} ${pad2(d.getHours())}:${pad2(d.getMinutes())}:${pad2(d.getSeconds())}`;
+}
+
+function mentionsSelf(msg: Message) {
+  return Boolean(selfID.value && msg.mention_ids?.includes(selfID.value));
+}
+
+function mentionNames(msg: Message) {
+  return (msg.mention_ids ?? [])
+    .map((id) => `@${members.value[id]?.name || id} (${id})`)
+    .join(", ");
+}
+
+function syncToolbar() {
+  if (!room.value || shell.schedulesOpen) {
+    shell.roomTitle = "";
+    shell.roomConversation = "";
+    shell.roomMode = "";
+    shell.roomDrawerOpen = false;
+    return;
+  }
+  shell.roomTitle = roomName(room.value);
+  shell.roomConversation = room.value.conversation;
+  shell.roomMode = roomMode(room.value);
+}
+
 function choose(id: string) {
   if (!shell.schedulesOpen && shell.room === id) return;
-  cleanThen(() => navigate("messages", { room: id, schedulesOpen: false }));
+  shell.roomDrawerOpen = false;
+  shell.roomSearch = "";
+  expanded.value = "";
+  navigate("messages", { room: id, schedulesOpen: false });
 }
+
 function openSchedules() {
   if (shell.schedulesOpen) return;
-  cleanThen(() => navigate("messages", { schedulesOpen: true }));
+  shell.roomDrawerOpen = false;
+  navigate("messages", { schedulesOpen: true });
 }
+
 function addChannel() {
-  cleanThen(() => {
-    const channels =
-      state.value?.extensions.filter((item) =>
-        item.categories.includes("消息渠道"),
-      ) ?? [];
-    const target = channels.find((item) => !item.enabled) ?? channels[0];
-    navigate("extensions", {
-      extensionQuery: "tag:channel",
-      extension: target?.id ?? "",
-    });
+  const channels =
+    state.value?.extensions.filter((item) =>
+      item.categories.includes("消息渠道"),
+    ) ?? [];
+  const target = channels.find((item) => !item.enabled) ?? channels[0];
+  navigate("extensions", {
+    extensionQuery: "tag:channel",
+    extension: target?.id ?? "",
   });
 }
+
+async function loadMessages(roomID: string) {
+  const req = ++messagesGeneration;
+  if (!messages.value.length) messagesLoading.value = true;
+  try {
+    const list = await host.listRoomMessages(roomID, 200);
+    if (!active || req !== messagesGeneration) return;
+    messages.value = list;
+    messagesError.value = "";
+  } catch (e) {
+    if (active && req === messagesGeneration) messagesError.value = String(e);
+  } finally {
+    if (active && req === messagesGeneration) messagesLoading.value = false;
+  }
+}
+
 async function reload() {
   pending = true;
   if (refreshing) return;
@@ -108,6 +224,7 @@ async function reload() {
         list.length
       )
         navigate("messages", { room: list[0].id, schedulesOpen: false }, false);
+      if (!shell.schedulesOpen && shell.room) void loadMessages(shell.room);
     }
   } catch (e) {
     if (active && request === generation) error.value = String(e);
@@ -116,11 +233,27 @@ async function reload() {
     loading.value = false;
   }
 }
+
+watch([room, () => shell.schedulesOpen], () => {
+  syncToolbar();
+  if (room.value && !shell.schedulesOpen) {
+    void loadMessages(room.value.id);
+  } else {
+    messages.value = [];
+  }
+});
+
 watch(state, () => void reload());
 onMounted(() => void reload());
 onBeforeUnmount(() => {
   active = false;
   generation++;
+  messagesGeneration++;
+  shell.roomTitle = "";
+  shell.roomConversation = "";
+  shell.roomMode = "";
+  shell.roomSearch = "";
+  shell.roomDrawerOpen = false;
 });
 </script>
 
@@ -172,8 +305,8 @@ onBeforeUnmount(() => {
           >
           <span class="room-source"
             ><span>{{ channelName(item.channel) }}</span
-            ><span>{{
-              item.settings.automatic ? t("自动处理") : t("未自动处理")
+            ><span :class="{ proactive: roomMode(item) === 'proactive' }">{{
+              roomModeText(item)
             }}</span></span
           >
         </button>
@@ -208,11 +341,13 @@ onBeforeUnmount(() => {
         </button>
       </footer>
     </aside>
-    <section class="main room-main" :aria-label="t('Room 设置')">
+
+    <section class="main room-main" :aria-label="t('消息流水')">
       <p v-if="error" class="room-page-error" role="alert">
         {{ error }}
         <button class="link" @click="reload">{{ t("重新加载") }}</button>
       </p>
+
       <template v-if="shell.schedulesOpen">
         <header class="room-header">
           <h1>{{ t("定时规则") }}</h1>
@@ -235,26 +370,173 @@ onBeforeUnmount(() => {
           />
         </div>
       </template>
+
       <template v-else-if="room">
-        <header class="room-header">
-          <h1 :title="roomName(room)">{{ roomName(room) }}</h1>
-          <p>
-            {{ channelName(room.channel) }} ·
-            {{ t("最近活动 {time}", { time: activity(room.updatedAt) }) }}
+        <p v-if="messagesError" class="room-page-error" role="alert">
+          {{ messagesError }}
+          <button class="link" @click="loadMessages(room.id)">
+            {{ t("重新加载") }}
+          </button>
+        </p>
+
+        <div class="room-stream-list" id="room-stream-list">
+          <p v-if="messagesLoading && !messages.length" class="room-empty">
+            {{ t("正在加载消息") }}
           </p>
-        </header>
+          <p v-else-if="!filteredMessages.length" class="room-empty">
+            {{
+              messages.length ? t("没有匹配的消息") : t("这个会话还没有消息。")
+            }}
+          </p>
+          <div
+            v-for="(msg, index) in filteredMessages"
+            :key="messageKey(msg, index)"
+            class="room-stream-item"
+            :class="{
+              self: msg.self,
+              open: expanded === messageKey(msg, index),
+            }"
+          >
+            <button
+              type="button"
+              class="room-stream-row"
+              @click="
+                expanded =
+                  expanded === messageKey(msg, index)
+                    ? ''
+                    : messageKey(msg, index)
+              "
+            >
+              <time class="room-stream-time num">{{
+                formatMessageTime(msg.msgtime)
+              }}</time>
+              <span class="room-stream-sender">
+                <strong class="room-stream-name">{{
+                  senderDisplayName(msg)
+                }}</strong>
+                <span v-if="msg.self" class="room-pill primary">{{
+                  t("自己")
+                }}</span>
+                <span
+                  v-else-if="msg.sender_identity"
+                  class="room-pill verified code"
+                  :title="`${msg.sender_identity.authority}/${msg.sender_identity.subject}`"
+                  >✓ {{ msg.sender_identity.subject }}</span
+                >
+                <span v-else-if="msg.sender_remark" class="room-pill">{{
+                  t("备注")
+                }}</span>
+              </span>
+              <span
+                class="room-stream-text"
+                :class="{ muted: msg.msgtype !== 'text' }"
+                >{{ messageSummary(msg) }}</span
+              >
+              <span v-if="msg.msgtype !== 'text'" class="room-pill">{{
+                msg.msgtype
+              }}</span>
+              <span v-if="mentionsSelf(msg)" class="room-pill verified"
+                >@{{ members[selfID]?.name || t("自己") }}</span
+              >
+              <Icon
+                name="chev"
+                class="room-stream-chev"
+                :class="{ open: expanded === messageKey(msg, index) }"
+              />
+            </button>
+
+            <div
+              v-if="expanded === messageKey(msg, index)"
+              class="room-stream-detail"
+            >
+              <div class="room-stream-card">
+                <div class="room-stream-body">{{ messageText(msg) }}</div>
+                <dl class="room-stream-meta">
+                  <div>
+                    <dt>{{ t("发送者") }}</dt>
+                    <dd>{{ senderDisplayName(msg) }}</dd>
+                  </div>
+                  <div>
+                    <dt>from</dt>
+                    <dd class="code">{{ msg.from || "—" }}</dd>
+                  </div>
+                  <div>
+                    <dt>sender_remark</dt>
+                    <dd class="code">{{ msg.sender_remark || "—" }}</dd>
+                  </div>
+                  <div>
+                    <dt>sender_identity</dt>
+                    <dd class="code">
+                      {{
+                        msg.sender_identity
+                          ? `${msg.sender_identity.authority}/${msg.sender_identity.subject}`
+                          : t("未提供")
+                      }}
+                    </dd>
+                  </div>
+                  <div>
+                    <dt>msgtype</dt>
+                    <dd class="code">
+                      {{ msg.msgtype
+                      }}{{ msg.media_status ? ` (${msg.media_status})` : "" }}
+                    </dd>
+                  </div>
+                  <div>
+                    <dt>msgid</dt>
+                    <dd class="code">{{ msg.msgid || "—" }}</dd>
+                  </div>
+                  <div v-if="msg.mention_ids?.length" class="wide">
+                    <dt>mention_ids</dt>
+                    <dd class="code">{{ mentionNames(msg) }}</dd>
+                  </div>
+                  <div v-if="msg.reply_to" class="wide">
+                    <dt>reply_to</dt>
+                    <dd class="code">{{ msg.reply_to }}</dd>
+                  </div>
+                </dl>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <footer class="room-stream-footer">
+          <span>{{
+            shell.roomSearch.trim()
+              ? t("匹配 {n} / {total} 条消息", {
+                  n: filteredMessages.length,
+                  total: messages.length,
+                })
+              : t("共 {n} 条消息", { n: messages.length })
+          }}</span>
+          <span>
+            {{ channelName(room.channel)
+            }}<template v-if="memberCount">
+              · {{ t("{n} 位成员", { n: memberCount }) }}</template
+            >
+            · {{ t("最近活动 {time}", { time: activity(room.updatedAt) }) }}
+          </span>
+        </footer>
+
+        <div
+          v-if="shell.roomDrawerOpen"
+          class="room-drawer-backdrop"
+          @click="shell.roomDrawerOpen = false"
+        ></div>
         <RoomSettings
+          v-if="shell.roomDrawerOpen"
           :key="room.id"
-          ref="settings"
           :room="room"
           :schedules="roomSchedules"
+          :self-id="selfID"
           @saved="reload"
           @schedules-changed="reload"
         />
       </template>
-      <p v-else class="room-empty-state">
-        {{ loading ? t("正在加载 Room…") : t("选择一个 Room 编辑设置。") }}
-      </p>
+
+      <div v-else class="room-empty">
+        <p v-if="loading">{{ t("正在加载 Room") }}</p>
+        <p v-else>{{ t("还没有 Room") }}</p>
+      </div>
     </section>
   </div>
 </template>
