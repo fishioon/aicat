@@ -20,6 +20,7 @@ const messagesLoading = ref(false);
 let active = true;
 let generation = 0;
 let messagesGeneration = 0;
+let loadedRoom = "";
 let pending = false;
 let refreshing = false;
 
@@ -75,6 +76,10 @@ const senderDisplayName = (msg: Message) => {
 const messageText = (msg: Message) => {
   const content = msg.text?.content;
   if (content && content.trim()) return content;
+  const link = msg.link as { link_url?: string; title?: string } | undefined;
+  if (link?.link_url) {
+    return link.title ? `${link.title} ${link.link_url}` : link.link_url;
+  }
   if (msg.summary && msg.summary.trim()) return msg.summary;
   const labels: Record<string, string> = {
     image: t("[图片]"),
@@ -187,6 +192,11 @@ function addChannel() {
 
 async function loadMessages(roomID: string) {
   const req = ++messagesGeneration;
+  if (roomID !== loadedRoom) {
+    loadedRoom = roomID;
+    messages.value = [];
+    messagesError.value = "";
+  }
   if (!messages.value.length) messagesLoading.value = true;
   try {
     const list = await host.listRoomMessages(roomID, 200);
@@ -239,6 +249,7 @@ watch([room, () => shell.schedulesOpen], () => {
   if (room.value && !shell.schedulesOpen) {
     void loadMessages(room.value.id);
   } else {
+    loadedRoom = "";
     messages.value = [];
   }
 });

@@ -745,11 +745,8 @@ select.field {
 .room-stream-item {
   border-bottom: 1px solid var(--line);
 }
-.room-stream-item.self {
-  background: color-mix(in srgb, var(--mark) 5%, transparent);
-}
 .room-stream-item.open {
-  background: color-mix(in srgb, var(--mark) 8%, transparent);
+  background: color-mix(in srgb, var(--ink) 4%, transparent);
 }
 .room-stream-row {
   display: flex;
@@ -826,13 +823,13 @@ select.field {
   color: var(--ok);
 }
 .room-stream-detail {
-  padding: 2px 18px 14px 132px;
+  padding: 4px 18px 14px;
 }
 .room-stream-card {
   padding: 12px 14px;
   border: 1px solid var(--line);
   border-radius: var(--r2);
-  background: var(--surface);
+  background: var(--sunken);
   font-size: var(--t12);
 }
 .room-stream-body {
