@@ -118,6 +118,10 @@ func (s *Store) Summary(period string, now time.Time) (Report, error) {
 		at := r.At.In(now.Location())
 		var i int
 		if hourly {
+			ry, rm, rd := at.Date()
+			if ry != y || rm != m || rd != d {
+				continue
+			}
 			i = at.Hour()
 		} else {
 			// count calendar days, which a DST change makes 23 or 25 hours

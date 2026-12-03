@@ -19,11 +19,12 @@ type Meter struct {
 	rec   Record
 	start time.Time
 
-	once   sync.Once
-	stream bool
-	line   []byte
-	body   []byte
-	whole  bool
+	once     sync.Once
+	stream   bool
+	line     []byte
+	dropLine bool
+	body     []byte
+	whole    bool
 }
 
 const (
@@ -100,12 +101,19 @@ func (m *Meter) write(p []byte) {
 	for len(p) > 0 {
 		i := bytes.IndexByte(p, '\n')
 		if i < 0 {
-			if len(m.line)+len(p) <= maxEvent {
-				m.line = append(m.line, p...)
-			} else {
+			if m.dropLine || len(m.line)+len(p) > maxEvent {
+				m.dropLine = true
 				m.line = m.line[:0:0]
+			} else {
+				m.line = append(m.line, p...)
 			}
 			return
+		}
+		if m.dropLine || len(m.line)+i > maxEvent {
+			m.dropLine = false
+			m.line = m.line[:0:0]
+			p = p[i+1:]
+			continue
 		}
 		m.line = append(m.line, p[:i]...)
 		m.event(m.line)
@@ -137,7 +145,7 @@ func (m *Meter) event(line []byte) {
 
 func (m *Meter) finish() {
 	m.once.Do(func() {
-		if m.stream && len(m.line) > 0 {
+		if m.stream && !m.dropLine && len(m.line) > 0 {
 			m.event(m.line)
 		}
 		if !m.stream && m.whole && len(m.body) > 0 {
@@ -234,7 +242,9 @@ func (m *Meter) read(e event) {
 		if u.InputDetails != nil {
 			cached = u.InputDetails.Cached
 		}
-		set(&m.rec.Input, u.InputTokens-cached)
+		if u.InputTokens > 0 {
+			m.rec.Input = max(int64(0), u.InputTokens-cached)
+		}
 		set(&m.rec.CacheRead, cached)
 		set(&m.rec.Output, u.OutputTokens)
 	default:
@@ -242,7 +252,9 @@ func (m *Meter) read(e event) {
 		if u.PromptDetails != nil && u.PromptDetails.Cached > 0 {
 			cached = u.PromptDetails.Cached
 		}
-		set(&m.rec.Input, u.PromptTokens-cached)
+		if u.PromptTokens > 0 {
+			m.rec.Input = max(int64(0), u.PromptTokens-cached)
+		}
 		set(&m.rec.CacheRead, cached)
 		set(&m.rec.Output, u.CompletionTokens)
 	}

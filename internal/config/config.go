@@ -250,8 +250,14 @@ func (c Config) TrafficOptions() traffic.Options {
 
 // Host canonicalizes one exact hostname/IP, removing the CONNECT port.
 func Host(authority string) string {
+	authority = strings.TrimSpace(authority)
 	if host, _, err := net.SplitHostPort(authority); err == nil {
 		authority = host
+	} else if strings.HasPrefix(authority, "[") && strings.HasSuffix(authority, "]") {
+		authority = authority[1 : len(authority)-1]
 	}
-	return strings.TrimSuffix(strings.ToLower(strings.TrimSpace(authority)), ".")
+	if ip := net.ParseIP(authority); ip != nil {
+		return ip.String()
+	}
+	return strings.TrimSuffix(strings.ToLower(authority), ".")
 }

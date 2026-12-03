@@ -158,10 +158,7 @@ func (r *Recorder) AppendBody(id BodyID, p []byte, done bool, readErr error) (Bo
 	room := min(s.opts.MaxBodyBytes-int64(len(b.data)), s.opts.MaxTotalBodyBytes-s.bodyBytes)
 	n := min(int64(len(p)), max(int64(0), room))
 	if n > 0 {
-		data := make([]byte, len(b.data)+int(n))
-		copy(data, b.data)
-		copy(data[len(b.data):], p[:n])
-		b.data = data
+		b.data = append(b.data, p[:n]...)
 		s.bodyBytes += n
 	}
 	b.info.Captured = int64(len(b.data))

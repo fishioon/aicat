@@ -20,7 +20,11 @@ func EnableIntercept(home, host string) error {
 // example.com at any depth but not example.com itself.
 func InterceptHost(host string) (string, error) {
 	host = strings.TrimSpace(host)
-	if ip := net.ParseIP(strings.Trim(host, "[]")); ip != nil {
+	rawIP := host
+	if strings.HasPrefix(rawIP, "[") && strings.HasSuffix(rawIP, "]") {
+		rawIP = rawIP[1 : len(rawIP)-1]
+	}
+	if ip := net.ParseIP(rawIP); ip != nil {
 		return ip.String(), nil
 	}
 	prefix := ""
