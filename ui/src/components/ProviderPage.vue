@@ -200,161 +200,171 @@ function tickShown(on: boolean) {
 }
 </script>
 <template>
-  <div class="main" id="provider">
-    <div class="ov">
-      <button class="btn back" id="provider-back" @click="navigate('overview')">
-        <Icon name="back" />{{ t("返回主页") }}
-      </button>
-      <div class="ov-head">
-        <h1 class="provider-heading">
+  <div class="main main-col" id="provider">
+    <header class="main-header">
+      <div class="mh-left" id="breadcrumb">
+        <h1 class="mh-title provider-heading">
           <ProviderIcon v-if="saved" :image="saved.icon" />
           {{ saved ? saved.name : t("添加供应商") }}
         </h1>
       </div>
-      <div class="provider-content">
-        <form @submit.prevent="!incomplete && save()">
-          <div class="form provider-form">
-            <label for="provider-name">{{ t("名称", {}, "provider") }}</label>
-            <input
-              id="provider-name"
-              v-model="name"
-              :disabled="saving"
-              class="field"
-              maxlength="40"
-              autocomplete="off"
-              spellcheck="false"
-              required
-            />
-            <label for="provider-url">{{ t("接口地址") }}</label>
-            <input
-              id="provider-url"
-              v-model="baseUrl"
-              :disabled="saving"
-              class="field code"
-              placeholder="https://"
-              autocomplete="off"
-              spellcheck="false"
-              required
-            />
-            <label for="provider-key">API Key</label>
-            <input
-              id="provider-key"
-              v-model="key"
-              :disabled="saving"
-              class="field code"
-              type="password"
-              :placeholder="
-                saved
-                  ? t('已保存 ····{hint}，留空保持不变', {
-                      hint: saved.keyHint,
-                    })
-                  : 'API Key'
-              "
-              autocomplete="off"
-            />
-          </div>
-          <p class="provider-key-note">{{ t("密钥仅保存在本机。") }}</p>
-          <div class="acts">
-            <button
-              id="provider-save"
-              type="submit"
-              class="btn"
-              :class="{ primary: highlightSave }"
-              :disabled="incomplete || modelBusy"
-            >
-              {{ t(saving ? "正在保存…" : saved ? "保存" : "添加") }}
-            </button>
-            <button
-              v-if="saved"
-              id="provider-delete"
-              :disabled="modelBusy"
-              type="button"
-              class="btn danger"
-              @click="remove"
-            >
-              {{ t("移除") }}
-            </button>
-          </div>
-        </form>
-        <p v-if="status" id="provider-status" class="note" :class="status.kind">
-          {{ status.text }}
-        </p>
-        <section
-          v-if="saved"
-          class="model-list"
-          id="provider-models"
-          :aria-busy="modelBusy"
-        >
-          <header>
-            <strong>{{ t("模型列表") }}</strong>
-            <span id="provider-models-status">{{ modelStatus }}</span>
-            <button
-              id="provider-sync"
-              class="btn"
-              :disabled="modelBusy"
-              @click="sync"
-            >
-              {{ t("重新同步") }}
-            </button>
-          </header>
-          <details v-if="saved.models.error" id="provider-models-error">
-            <summary>{{ t("供应商的回答") }}</summary>
-            {{ saved.models.error }}
-          </details>
-          <template v-if="saved.models.models.length">
-            <div class="model-tools">
-              <span id="provider-models-enabled">{{
-                t("已启用 {n} / {total}", {
-                  n: saved.enabled.length,
-                  total: saved.models.models.length,
-                })
-              }}</span>
+    </header>
+    <div class="main-scroll">
+      <div class="ov">
+        <div class="provider-content">
+          <form @submit.prevent="!incomplete && save()">
+            <div class="form provider-form">
+              <label for="provider-name">{{ t("名称", {}, "provider") }}</label>
               <input
-                id="provider-models-filter"
-                v-model="modelQuery"
+                id="provider-name"
+                v-model="name"
+                :disabled="saving"
                 class="field"
-                :placeholder="t('筛选模型')"
+                maxlength="40"
                 autocomplete="off"
                 spellcheck="false"
+                required
               />
+              <label for="provider-url">{{ t("接口地址") }}</label>
+              <input
+                id="provider-url"
+                v-model="baseUrl"
+                :disabled="saving"
+                class="field code"
+                placeholder="https://"
+                autocomplete="off"
+                spellcheck="false"
+                required
+              />
+              <label for="provider-key">API Key</label>
+              <input
+                id="provider-key"
+                v-model="key"
+                :disabled="saving"
+                class="field code"
+                type="password"
+                :placeholder="
+                  saved
+                    ? t('已保存 ····{hint}，留空保持不变', {
+                        hint: saved.keyHint,
+                      })
+                    : 'API Key'
+                "
+                autocomplete="off"
+              />
+            </div>
+            <p class="provider-key-note">{{ t("密钥仅保存在本机。") }}</p>
+            <div class="acts">
               <button
-                id="provider-models-all"
+                id="provider-save"
+                type="submit"
                 class="btn"
-                :disabled="modelBusy || shownEnabled === shownModels.length"
-                @click="tickShown(true)"
+                :class="{ primary: highlightSave }"
+                :disabled="incomplete || modelBusy"
               >
-                {{ t("全选") }}
+                {{ t(saving ? "正在保存…" : saved ? "保存" : "添加") }}
               </button>
               <button
-                id="provider-models-none"
-                class="btn"
-                :disabled="modelBusy || !shownEnabled"
-                @click="tickShown(false)"
+                v-if="saved"
+                id="provider-delete"
+                :disabled="modelBusy"
+                type="button"
+                class="btn danger"
+                @click="remove"
               >
-                {{ t("全不选") }}
+                {{ t("移除") }}
               </button>
             </div>
-            <ul>
-              <li v-for="m in shownModels" :key="m.id" :title="m.name || m.id">
-                <label class="code">
-                  <input
-                    type="checkbox"
-                    :value="m.id"
-                    :checked="saved.enabled.includes(m.id)"
-                    :disabled="modelBusy"
-                    @change="toggleModel(m.id, $event)"
-                  />{{ m.id }}
-                </label>
-              </li>
-            </ul>
-            <p v-if="!shownModels.length" class="dim">
-              {{ t("没有匹配的模型") }}
-            </p>
-            <p v-if="saved.picked">
-              {{ t("供应商新增的模型不会自动启用。") }}
-            </p>
-          </template>
-        </section>
+          </form>
+          <p
+            v-if="status"
+            id="provider-status"
+            class="note"
+            :class="status.kind"
+          >
+            {{ status.text }}
+          </p>
+          <section
+            v-if="saved"
+            class="model-list"
+            id="provider-models"
+            :aria-busy="modelBusy"
+          >
+            <header>
+              <strong>{{ t("模型列表") }}</strong>
+              <span id="provider-models-status">{{ modelStatus }}</span>
+              <button
+                id="provider-sync"
+                class="btn"
+                :disabled="modelBusy"
+                @click="sync"
+              >
+                {{ t("重新同步") }}
+              </button>
+            </header>
+            <details v-if="saved.models.error" id="provider-models-error">
+              <summary>{{ t("供应商的回答") }}</summary>
+              {{ saved.models.error }}
+            </details>
+            <template v-if="saved.models.models.length">
+              <div class="model-tools">
+                <span id="provider-models-enabled">{{
+                  t("已启用 {n} / {total}", {
+                    n: saved.enabled.length,
+                    total: saved.models.models.length,
+                  })
+                }}</span>
+                <input
+                  id="provider-models-filter"
+                  v-model="modelQuery"
+                  class="field"
+                  :placeholder="t('筛选模型')"
+                  autocomplete="off"
+                  spellcheck="false"
+                />
+                <button
+                  id="provider-models-all"
+                  class="btn"
+                  :disabled="modelBusy || shownEnabled === shownModels.length"
+                  @click="tickShown(true)"
+                >
+                  {{ t("全选") }}
+                </button>
+                <button
+                  id="provider-models-none"
+                  class="btn"
+                  :disabled="modelBusy || !shownEnabled"
+                  @click="tickShown(false)"
+                >
+                  {{ t("全不选") }}
+                </button>
+              </div>
+              <ul>
+                <li
+                  v-for="m in shownModels"
+                  :key="m.id"
+                  :title="m.name || m.id"
+                >
+                  <label class="code">
+                    <input
+                      type="checkbox"
+                      :value="m.id"
+                      :checked="saved.enabled.includes(m.id)"
+                      :disabled="modelBusy"
+                      @change="toggleModel(m.id, $event)"
+                    />{{ m.id }}
+                  </label>
+                </li>
+              </ul>
+              <p v-if="!shownModels.length" class="dim">
+                {{ t("没有匹配的模型") }}
+              </p>
+              <p v-if="saved.picked">
+                {{ t("供应商新增的模型不会自动启用。") }}
+              </p>
+            </template>
+          </section>
+        </div>
       </div>
     </div>
   </div>

@@ -273,7 +273,11 @@ watch(
 </script>
 
 <template>
-  <aside id="room-settings" class="room-drawer" :aria-label="t('会话设置')">
+  <aside
+    id="room-settings"
+    class="room-drawer inspector-card"
+    :aria-label="t('会话设置')"
+  >
     <div class="room-drawer-body">
       <section v-if="memberEntries.length" class="room-drawer-section">
         <div class="room-member-grid">
@@ -344,13 +348,11 @@ watch(
             id="room-automatic"
             type="button"
             role="switch"
-            class="room-switch"
+            class="switch"
             :aria-checked="settings.automatic"
             :disabled="saving"
             @click="toggleAutomatic"
-          >
-            <span class="room-switch-thumb"></span>
-          </button>
+          ></button>
         </div>
         <div class="room-switch-row" :class="{ muted: !settings.automatic }">
           <span>{{ t("Chat 模式") }}</span>
@@ -358,13 +360,11 @@ watch(
             id="room-trigger-chat"
             type="button"
             role="switch"
-            class="room-switch"
+            class="switch"
             :aria-checked="settings.trigger.chat.enabled"
             :disabled="saving"
             @click="toggleChat"
-          >
-            <span class="room-switch-thumb"></span>
-          </button>
+          ></button>
         </div>
         <div class="room-switch-row" :class="{ muted: !settings.automatic }">
           <div class="room-switch-label">
@@ -377,13 +377,11 @@ watch(
             id="room-trigger-proactive"
             type="button"
             role="switch"
-            class="room-switch"
+            class="switch"
             :aria-checked="settings.trigger.proactive.enabled"
             :disabled="saving"
             @click="toggleProactive"
-          >
-            <span class="room-switch-thumb"></span>
-          </button>
+          ></button>
         </div>
         <button
           type="button"
@@ -423,13 +421,11 @@ watch(
             <button
               type="button"
               role="switch"
-              class="room-switch"
+              class="switch"
               :aria-checked="item.schedule.enabled"
               :disabled="saving"
               @click="toggleSchedule(item)"
-            >
-              <span class="room-switch-thumb"></span>
-            </button>
+            ></button>
           </div>
         </div>
         <p v-else class="room-drawer-empty">{{ t("暂无定时规则。") }}</p>

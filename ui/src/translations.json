@@ -328,6 +328,7 @@
   "图片": "Image",
   "在 Agent 里试一下": "Try it in the Agent",
   "在扩展中搜索": "Search extensions",
+  "关闭搜索": "Close search",
   "在终端运行": "Run in a terminal",
   "地址": "URL",
   "复制命令": "Copy command",
@@ -985,5 +986,14 @@
   "未设置": "Not set",
   "{n} 项": "{n} items",
   "空": "Empty",
-  "删除": "Delete"
+  "删除": "Delete",
+  "概览与用量": "Overview and usage",
+  "搜索 Room 或渠道": "Search Rooms or channels",
+  "已验证身份": "Verified identity",
+  "消息 ID": "Message ID",
+  "复制正文": "Copy text",
+  "回复对象": "Reply to",
+  "提及": "Mentions",
+  "时间": "Time",
+  "操作": "Actions"
 }

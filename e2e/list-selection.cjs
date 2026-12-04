@@ -179,13 +179,16 @@ module.exports = async function verifyListSelection({
   assert(!(await page.locator("#traffic-follow-latest").isChecked()));
   await page.locator("#search").fill("");
   const domain = page
-    .locator('[data-group="domains"] .tree-item[data-path=""]')
+    .locator('[data-group="domains"] [data-host]')
     .first();
   await domain.click();
   await page.locator("#rows-viewport").hover();
   await page.mouse.wheel(0, 1200);
   await page.waitForFunction(() => window.trafficView.state().scrollTop > 600);
+  const positionBeforeCollapse = (await snapshot()).domScrollTop;
   await page.locator('[data-group="domains"] .group-title').click();
+  await expectPosition(positionBeforeCollapse);
+  await page.locator("#all-domains").click();
   await expectPosition(0);
   assert.deepEqual(
     evaluate

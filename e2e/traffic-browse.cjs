@@ -47,7 +47,7 @@ async function verify(context) {
   await page.locator("#nav-traffic").click();
   await wait(
     async () =>
-      (await page.locator('[data-group="pins"] .tree-item').count()) ===
+      (await page.locator('[data-group="pins"] .side-item').count()) ===
       pins.length,
   );
   for (const source of [
@@ -55,7 +55,7 @@ async function verify(context) {
     "e2e/app-tree.cjs",
     "ui/src/state/traffic.ts",
     "ui/src/state/sidebar.ts",
-    "ui/src/components/TreeRow.vue",
+    "ui/src/components/TrafficSidebar.vue",
   ]) {
     const target = path.join(root, "sources", source);
     fs.mkdirSync(path.dirname(target), { recursive: true });
@@ -67,7 +67,7 @@ async function verify(context) {
     tree,
     checks: [
       "滚动、首次单击、右键、键盘与历史选择通过复用场景验证",
-      "真实两个进程的应用/域名/路径筛选、搜索叠加、双击与折叠通过",
+      "真实两个进程的应用与域名平铺筛选、搜索叠加、历史与折叠通过",
       "固定域名在清空和重启后仍保留",
     ],
     nativeCoverage: "not run",

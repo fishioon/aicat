@@ -1,3 +1,4 @@
+const { setTheme } = require("./fixtures/appearance.cjs");
 const fs = require("node:fs"),
   path = require("node:path"),
   crypto = require("node:crypto");
@@ -82,11 +83,7 @@ module.exports = async function verifyDesign(page, browser, output) {
       }, TOKENS);
     for (const theme of ["light", "dark"]) {
       if ((await page.locator("html").getAttribute("data-theme")) !== theme) {
-        await page.locator("#theme").click();
-        await page.waitForFunction(
-          (theme) => document.documentElement.dataset.theme === theme,
-          theme,
-        );
+        await setTheme(page, theme, { returnToPage: true });
       }
       await open(theme);
       await reference.reload();
@@ -118,10 +115,7 @@ module.exports = async function verifyDesign(page, browser, output) {
         path: path.join(output, "design-reference-" + theme + ".png"),
       });
     }
-    await page.locator("#theme").click();
-    await page.waitForFunction(
-      () => document.documentElement.dataset.theme === "light",
-    );
+    await setTheme(page, "light", { returnToPage: true });
     report.passed = true;
   } finally {
     await reference.close();

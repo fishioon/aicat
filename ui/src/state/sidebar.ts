@@ -1,144 +1,49 @@
-import { computed, reactive } from "vue";
+import { computed } from "vue";
 import { records, appKey, failed } from "./traffic";
-import { state } from "./desktop";
+import { state, type TrafficFilter } from "./desktop";
 import { t } from "../i18n";
-import type { Summary } from "../generated/mygo";
-export interface TreeNode {
+
+interface FilterItem {
   key: string;
   label: string;
   count: number;
-  // Requests under this node that failed or returned 4xx/5xx.
   errors: number;
-  host?: string;
-  path?: string;
-  app?: string;
-  children: TreeNode[];
 }
-export const expanded = reactive(new Set(["apps", "pins", "domains"]));
-interface Branch {
-  path: string;
-  count: number;
-  errors: number;
-  children: Map<string, Branch>;
+interface FilterGroup {
+  key: NonNullable<TrafficFilter>["group"];
+  title: string;
+  items: FilterItem[];
 }
-function tree(
-  domain: string,
-  rows: Summary[],
-  source: string,
-  app?: string,
-): TreeNode {
-  const root: Branch = {
-    path: "",
-    count: rows.length,
-    errors: 0,
-    children: new Map(),
-  };
-  for (const row of rows) {
-    const bad = failed(row) ? 1 : 0;
-    root.errors += bad;
-    let current = root,
-      path = "";
-    for (const part of new URL(row.url).pathname.split("/").filter(Boolean)) {
-      path += "/" + part;
-      if (!current.children.has(part))
-        current.children.set(part, {
-          path,
-          count: 0,
-          errors: 0,
-          children: new Map(),
-        });
-      current = current.children.get(part)!;
-      current.count++;
-      current.errors += bad;
-    }
-  }
-  const children = (branch: Branch): TreeNode[] =>
-    [...branch.children]
-      .sort(([a], [b]) => a.localeCompare(b))
-      .map(([part, node]) => ({
-        key: source + domain + node.path,
-        label: part,
-        count: node.count,
-        errors: node.errors,
-        host: domain,
-        path: node.path,
-        app,
-        children: children(node),
-      }));
-  return {
-    key: source + domain,
-    label: domain,
-    count: rows.length,
-    errors: root.errors,
-    host: domain,
-    path: "",
-    app,
-    children: children(root),
-  };
+function tally(
+  items: Map<string, FilterItem>,
+  key: string,
+  label: string,
+  error: boolean,
+) {
+  const item = items.get(key);
+  if (item) {
+    item.count++;
+    if (error) item.errors++;
+  } else items.set(key, { key, label, count: 1, errors: Number(error) });
 }
-export const groups = computed(() => {
-  const hosts = new Map<string, Summary[]>();
-  const apps = new Map<
-    string,
-    {
-      name: string;
-      count: number;
-      errors: number;
-      hosts: Map<string, Summary[]>;
-    }
-  >();
+const sorted = (items: Map<string, FilterItem>) =>
+  [...items.values()].sort((a, b) => a.label.localeCompare(b.label));
+
+export const groups = computed<FilterGroup[]>(() => {
+  const hosts = new Map<string, FilterItem>();
+  const apps = new Map<string, FilterItem>();
   for (const row of records.value.values()) {
     const host = new URL(row.url).host;
-    if (!hosts.has(host)) hosts.set(host, []);
-    hosts.get(host)!.push(row);
-    const key = appKey(row);
-    if (!apps.has(key))
-      apps.set(key, {
-        name: row.clientApp?.name ?? t("未知应用"),
-        count: 0,
-        errors: 0,
-        hosts: new Map(),
-      });
-    const app = apps.get(key)!;
-    app.count++;
-    if (failed(row)) app.errors++;
-    if (!app.hosts.has(host)) app.hosts.set(host, []);
-    app.hosts.get(host)!.push(row);
+    const error = failed(row);
+    tally(hosts, host, host, error);
+    tally(apps, appKey(row), row.clientApp?.name ?? t("未知应用"), error);
   }
-  const pins = state.value?.pinnedDomains ?? [];
+  const pins = (state.value?.pinnedDomains ?? []).map(
+    (key) => hosts.get(key) ?? { key, label: key, count: 0, errors: 0 },
+  );
   return [
-    {
-      title: "固定",
-      key: "pins",
-      count: pins.length,
-      nodes: pins.map((host) => tree(host, hosts.get(host) ?? [], "pins:")),
-    },
-    {
-      title: "域名",
-      key: "domains",
-      count: hosts.size,
-      nodes: [...hosts]
-        .sort(([a], [b]) => a.localeCompare(b))
-        .map(([host, rows]) => tree(host, rows, "domains:")),
-    },
-    {
-      title: "应用",
-      key: "apps",
-      count: apps.size,
-      nodes: [...apps]
-        .sort(([, a], [, b]) => a.name.localeCompare(b.name))
-        .map(([key, app]): TreeNode => ({
-          key: "app:" + key,
-          app: key,
-          label: app.name,
-          count: app.count,
-          errors: app.errors,
-          children: [...app.hosts]
-            .sort(([a], [b]) => a.localeCompare(b))
-            .map(([host, rows]) =>
-              tree(host, rows, "app:" + JSON.stringify(key) + ":", key),
-            ),
-        })),
-    },
+    { key: "pins", title: "固定", items: pins },
+    { key: "domains", title: "域名", items: sorted(hosts) },
+    { key: "apps", title: "应用", items: sorted(apps) },
   ];
 });

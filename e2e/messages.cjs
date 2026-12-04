@@ -138,6 +138,7 @@ const sent = () => {
 };
 async function openRoom(id) {
   await page.locator('[data-room-id="' + id + '"]').click();
+  await page.locator("#room-drawer-toggle[aria-expanded=false]").click();
   await wait(
     async () =>
       (await page
@@ -339,13 +340,16 @@ async function screenshot(name) {
     await wait(async () => (await page.locator(".room-item").count()) === 2);
     const item = page.locator('[data-room-id="' + orders.id + '"]');
     await wait(async () => (await item.innerText()).includes("订单协作群"));
-    const itemText = await item.innerText();
-    assert(itemText.includes("验收渠道") && itemText.includes("自动处理") && !itemText.includes("未自动处理"));
+    const group = page.locator(`[data-channel="${channel}"]`);
+    assert.equal(await group.locator(".side-group-btn").getAttribute("aria-expanded"), "true");
+    assert.match(await group.locator(".side-group-btn").innerText(), /验收渠道/);
+    assert.equal(await item.locator(".side-dot").count(), 0);
     assert.equal((await room("orders")).settings.automatic, true);
     assert.equal((await room("notice")).settings.automatic, true);
     await configure("notice", { automatic: false });
     assert.equal((await room("notice")).settings.automatic, false);
     check("new Rooms default to automatic processing and explicit opt-out remains available");
+    await page.locator("#room-search-toggle").click();
     await page.locator("#room-search").fill("订单");
     assert.equal(await page.locator(".room-item").count(), 1);
     await page.locator("#room-search").fill(notice.id.slice(0, 12));
@@ -361,11 +365,11 @@ async function screenshot(name) {
     );
     await page.locator("#room-search").fill("");
     check(
-      "Room list shows name, channel and automatic state and searches by name, channel and ID",
+      "Room sidebar groups conversations by channel, omits default mode badges, and searches by name, channel and ID",
     );
     await openRoom(orders.id);
     assert.equal(
-      await page.locator(".room-header h1").innerText(),
+      await page.locator(".room-crumb h1").innerText(),
       "订单协作群",
     );
     assert.equal(
@@ -377,77 +381,60 @@ async function screenshot(name) {
       0,
     );
     check(
-      "Room management page shows settings without chat history, tasks or send records",
+      "Room workspace opens the settings drawer without task or send records",
     );
-    assert.equal(await page.locator("#room-model").isVisible(), false);
-    assert.equal(await page.locator("#room-prompt").isVisible(), false);
-    assert.equal(await page.locator("#room-trigger-self").isVisible(), false);
+    const model = page.locator("#room-model");
+    await model.waitFor();
     assert(!calls.includes("Desktop.ListRoomModels"));
-    await page.locator("#room-advanced > summary").click();
-    await wait(
-      async () => (await page.locator("#room-model option").count()) === 3,
-    );
+    await model.focus();
+    await wait(async () => (await model.locator("option").count()) === 3);
     assert(calls.includes("Desktop.ListRoomModels"));
-    check(
-      "advanced settings stay collapsed and load the model list only when opened",
-    );
-    await page.locator("#room-prompt").fill("UNSAVED_ROOM_PROMPT");
+    check("the model list loads when the Room model selector receives focus");
+
+    const drawer = page.locator("#room-settings");
+    const settingsDialog = drawer.locator("dialog[open]");
+    const save = settingsDialog.getByRole("button", { name: "保存", exact: true });
+    const prompt = page.locator("#room-prompt");
+    const openPrompt = drawer.getByRole("button", { name: /Room prompt/ });
+    await openPrompt.click();
+    await prompt.fill("CANCELLED_ROOM_PROMPT");
+    await settingsDialog.getByRole("button", { name: "取消", exact: true }).click();
+    await openPrompt.click();
+    assert.notEqual(await prompt.inputValue(), "CANCELLED_ROOM_PROMPT");
+    await prompt.fill("UNSAVED_ROOM_PROMPT");
     await rpc("SetPreferences", { language: "zh-Hans", theme: "dark" });
-    await pause(300);
-    assert.equal(
-      await page.locator("#room-prompt").inputValue(),
-      "UNSAVED_ROOM_PROMPT",
-    );
-    await page.locator('[data-room-id="' + notice.id + '"]').click();
-    await page
-      .locator("#dialog-title")
-      .filter({ hasText: "放弃未保存的设置" })
-      .waitFor();
-    await page.locator("#dialog footer button").first().click();
-    await page.locator("#dialog-title").waitFor({ state: "hidden" });
-    assert.equal(await item.getAttribute("aria-current"), "true");
-    assert.equal(
-      await page.locator("#room-prompt").inputValue(),
-      "UNSAVED_ROOM_PROMPT",
-    );
-    check(
-      "drafts survive state refresh and switching Room asks before discarding them",
-    );
+    await page.waitForFunction(() => document.documentElement.dataset.theme === "dark");
+    assert.equal(await prompt.inputValue(), "UNSAVED_ROOM_PROMPT");
+    await save.click();
+    await settingsDialog.waitFor({ state: "hidden" });
+    check("the prompt dialog preserves drafts through refresh and cancels without saving");
+
+    await drawer.getByRole("button", { name: /会话上下文/ }).click();
     await page.locator("#room-context").fill("[]");
-    await page.locator("#room-settings-save").click();
-    await wait(async () =>
-      (await page.locator("#room-settings [role=alert]").innerText()).includes(
-        "上下文必须是键值均为文本的 JSON 对象",
-      ),
-    );
+    await save.click();
+    await settingsDialog.getByRole("alert").filter({ hasText: "上下文必须是键值均为文本的 JSON 对象" }).waitFor();
     await page.locator("#room-context").fill('{"scope":"message-e2e"}');
-    await page.locator(".room-trigger > summary").click();
+    await save.click();
+    await settingsDialog.waitFor({ state: "hidden" });
+
+    await drawer.getByRole("button", { name: /正则匹配/ }).click();
     await page.locator("#room-trigger-self").check();
-    await page.locator("#room-settings-save").click();
-    await wait(async () =>
-      (await page.locator("#room-settings [role=alert]").innerText()).includes(
-        "启用自己发送的消息时必须填写正则表达式",
-      ),
-    );
-    assert.equal(
-      (await rpc("ReadRoomByID", orders.id)).settings.trigger.self.enabled,
-      false,
-    );
-    check(
-      "invalid context and an empty self pattern are rejected without saving",
-    );
+    await save.click();
+    await page.locator("#notice").filter({ hasText: "启用自己发送的消息时必须填写正则表达式" }).waitFor();
+    assert.equal((await rpc("ReadRoomByID", orders.id)).settings.trigger.self.enabled, false);
+    check("invalid context and an empty self pattern are rejected without saving");
     await page.locator("#room-self-pattern").fill("^#run");
+    await page.locator("#room-trigger-regex").check();
     await page.locator("#room-regex-pattern").fill("订单");
-    assert.equal(await page.locator("#room-trigger-proactive").isChecked(), false);
-    await page.locator("#room-trigger-proactive").check();
-    await page.locator("#room-automatic").check();
-    await page.locator("#room-model").selectOption("room-b");
-    await page.locator("#room-name").fill("订单处理");
-    await page.locator("#room-settings-save").click();
-    await wait(
-      async () =>
-        (await rpc("ReadRoomByID", orders.id)).settings.name === "订单处理",
-    );
+    await save.click();
+    await settingsDialog.waitFor({ state: "hidden" });
+
+    const proactive = page.locator("#room-trigger-proactive");
+    assert.equal(await proactive.getAttribute("aria-checked"), "false");
+    await proactive.click();
+    await page.locator('#room-trigger-proactive[aria-checked="true"]').waitFor();
+    await model.selectOption("room-b");
+    await wait(async () => (await rpc("ReadRoomByID", orders.id)).settings.model === "room-b");
     const saved = (await rpc("ReadRoomByID", orders.id)).settings;
     assert.deepEqual(saved.trigger, {
       chat: { enabled: true },
@@ -469,23 +456,14 @@ async function screenshot(name) {
       self: { enabled: true, pattern: "^#run" },
       regex: { pattern: "订单" },
     });
-    await wait(
-      async () =>
-        (await item.innerText()).includes("自动处理") &&
-        !(await item.innerText()).includes("未自动处理"),
-    );
-    check(
-      "settings save chat, regex and self triggers as room.json overrides and update the list",
-    );
+    await item.locator(".side-dot.proactive").waitFor();
+    check("settings save chat, regex and self triggers as room.json overrides and update the sidebar mode indicator");
     await screenshot("rooms-dark");
     await rpc("SetPreferences", { language: "en", theme: "light" });
-    await wait(async () => {
-      const triggerText = await page.locator(".room-trigger").innerText();
-      return (
-        triggerText.includes("Messages sent by this account") &&
-        triggerText.includes("Proactive mode")
-      );
-    });
+    await drawer.getByText("Proactive mode", { exact: true }).waitFor();
+    await drawer.getByRole("button", { name: /Regex matching/ }).click();
+    await settingsDialog.getByText("Messages sent by this account", { exact: true }).waitFor();
+    await settingsDialog.getByRole("button", { name: "Cancel", exact: true }).click();
     await screenshot("rooms-en-light");
     for (const width of [1180, 860]) {
       await page.setViewportSize({ width, height: 800 });
@@ -583,9 +561,10 @@ async function screenshot(name) {
     });
     await page.setViewportSize({ width: 1180, height: 800 });
     await page.goto(preview, { waitUntil: "domcontentloaded" });
+    await page.locator("#overview").waitFor();
     await page.locator("#nav-messages").click();
     await wait(async () => (await page.locator("#room-schedules-entry").innerText()).includes("2"));
-    await page.locator(`.room-item[data-room-id="${ordersRoom.id}"]`).click();
+    await openRoom(ordersRoom.id);
     await wait(async () => (await page.locator("#room-schedules").innerText()).includes("整点提醒"));
     await page.locator("#room-schedules").scrollIntoViewIfNeeded();
     await screenshot("room-schedules");
@@ -598,7 +577,7 @@ async function screenshot(name) {
     await page.locator('.room-schedule-item[data-schedule-id="hourly-reminder"] input[type="checkbox"]').click();
     await wait(async () => (await rpc("ListSchedules")).find((s) => s.id === "hourly-reminder")?.schedule.enabled === false);
     await page.locator('.room-schedule-item[data-schedule-id="daily-report"] .room-schedule-room').click();
-    await wait(async () => (await page.locator(".room-header h1").innerText()).includes("notice"));
+    await wait(async () => (await page.locator(".room-crumb h1").innerText()).includes("notice"));
     await page.locator("#room-schedules-entry").click();
     await page.locator('.room-schedule-item[data-schedule-id="daily-report"] .icon-btn').click();
     await page.locator("#dialog footer button").last().click();

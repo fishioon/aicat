@@ -1,63 +1,98 @@
 <script setup lang="ts">
-import { shell, navigate } from "../state/desktop";
-import { groups, expanded } from "../state/sidebar";
-import { records } from "../state/traffic";
+import { reactive } from "vue";
+import {
+  shell,
+  navigate,
+  popup,
+  state,
+  type TrafficFilter,
+} from "../state/desktop";
+import { groups } from "../state/sidebar";
+import { records, pinDomain } from "../state/traffic";
 import { t } from "../i18n";
 import Icon from "./Icon.vue";
-import TreeRow from "./TreeRow.vue";
+import SidebarPanel from "./SidebarPanel.vue";
+import SidebarItem from "./SidebarItem.vue";
+import SidebarGroup from "./SidebarGroup.vue";
+const expanded = reactive(new Set(["pins", "domains", "apps"]));
 function toggle(key: string) {
-  if (expanded.has(key)) {
-    expanded.delete(key);
-    if (
-      (key === "apps" && shell.app !== null) ||
-      (key === "domains" && shell.app === null && shell.host)
-    )
-      navigate("traffic");
-  } else expanded.add(key);
+  if (expanded.has(key)) expanded.delete(key);
+  else expanded.add(key);
+}
+function choose(filter: TrafficFilter) {
+  if (
+    shell.trafficFilter?.group !== filter?.group ||
+    shell.trafficFilter?.key !== filter?.key
+  )
+    navigate("traffic", { trafficFilter: filter });
+}
+function domainMenu(event: MouseEvent, domain: string) {
+  event.preventDefault();
+  popup({ x: event.clientX, y: event.clientY }, [
+    {
+      label: state.value?.pinnedDomains.includes(domain) ? "取消固定" : "固定",
+      requiresIdle: true,
+      run: () => pinDomain(domain),
+    },
+  ]);
 }
 </script>
+
 <template>
-  <aside id="traffic-sidebar" class="side" :aria-label="t('筛选')">
-    <button
+  <SidebarPanel
+    id="traffic-sidebar"
+    :heading="t('流量')"
+    :aria-label="t('筛选')"
+  >
+    <SidebarItem
       id="all-domains"
-      class="side-item all-requests"
-      :aria-current="!shell.host && shell.app === null ? 'true' : undefined"
-      @click="navigate('traffic')"
+      class="all-requests"
+      :label="t('全部请求')"
+      :current="!shell.trafficFilter"
+      @click="choose(null)"
     >
-      <span class="label">{{ t("全部请求") }}</span
-      ><span class="count num">{{ records.size }}</span>
-    </button>
+      <template #icon><Icon name="requests" /></template>
+      <span class="count num">{{ records.size }}</span>
+    </SidebarItem>
     <div id="domains">
-      <section
+      <SidebarGroup
         v-for="group in groups"
         :key="group.key"
         :data-group="group.key"
-        class="sidebar-group"
+        :label="t(group.title, {}, 'traffic-sidebar')"
+        :expanded="expanded.has(group.key)"
+        :count="group.items.length"
+        :count-id="group.key === 'domains' ? 'domain-count' : undefined"
+        @toggle="$event.detail < 2 && toggle(group.key)"
       >
-        <button
-          class="side-title group-title"
-          :aria-expanded="expanded.has(group.key)"
-          @click="$event.detail < 2 && toggle(group.key)"
-        >
-          <span
-            ><Icon name="chev" />{{
-              t(group.title, {}, "traffic-sidebar")
-            }}</span
-          ><span
-            class="count num"
-            :id="group.key === 'domains' ? 'domain-count' : undefined"
-            >{{ group.count }}</span
-          >
-        </button>
-        <ul v-if="expanded.has(group.key)">
-          <TreeRow
-            v-for="node in group.nodes"
-            :key="node.key"
-            :node="node"
-            :depth="0"
-          />
+        <ul class="side-group-list">
+          <li v-for="item in group.items" :key="item.key">
+            <SidebarItem
+              :label="item.label"
+              :current="
+                shell.trafficFilter?.group === group.key &&
+                shell.trafficFilter.key === item.key
+              "
+              :data-app="group.key === 'apps' ? item.key : undefined"
+              :data-host="group.key !== 'apps' ? item.key : undefined"
+              @click="choose({ group: group.key, key: item.key })"
+              @contextmenu="
+                group.key !== 'apps' && domainMenu($event, item.key)
+              "
+            >
+              <template #icon>
+                <Icon :name="group.key === 'apps' ? 'application' : 'domain'" />
+              </template>
+              <i
+                v-if="item.errors"
+                class="sd bad"
+                :title="t('{n} 个出错', { n: item.errors })"
+              ></i>
+              <span class="count num">{{ item.count }}</span>
+            </SidebarItem>
+          </li>
         </ul>
-      </section>
+      </SidebarGroup>
     </div>
-  </aside>
+  </SidebarPanel>
 </template>

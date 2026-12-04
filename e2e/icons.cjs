@@ -103,9 +103,7 @@ module.exports = async function verifyIcons({
     const domains = page.locator('[data-group="domains"] .group-title');
     if ((await domains.getAttribute("aria-expanded")) === "false")
       await domains.click();
-    await page.locator('[data-group="domains"] .tree-toggle').first().click();
-    await page.locator('[data-group="domains"] .tree-toggle').nth(1).click();
-    await sample("expanded-domain-tree");
+    await sample("expanded-domains");
     for (const theme of ["light", "dark"]) {
       if ((await page.locator("html").getAttribute("data-theme")) !== theme) {
         await click("theme");
@@ -145,7 +143,7 @@ module.exports = async function verifyIcons({
       async () => await evaluate("window.trafficView.state().detailRevision>0"),
     );
     await evaluate(
-      `(document.querySelector('[data-group="domains"] .tree-toggle').click(),true)`,
+      `(document.querySelector('[data-group="domains"] [data-host]').click(),true)`,
     );
     report.nativeTitlebar = await evaluate(`(() => {
       const header = document.querySelector('#titlebar').getBoundingClientRect();

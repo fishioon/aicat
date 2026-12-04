@@ -1,4 +1,8 @@
 const paths: Record<string, string> = {
+  usage: '<path d="M2 2.5v11h12M5 10V7m3.5 3V4m3.5 6V6"/>',
+  plug: '<path d="M6 2v3m4-3v3M4.5 5.5h7v2a3.5 3.5 0 0 1-7 0zM8 11v3"/>',
+  requests: '<path d="M2 4h1m3 0h8M2 8h1m3 0h8M2 12h1m3 0h8"/>',
+  proxy: '<path d="M2 5h11m-3-3 3 3-3 3m4 3H3m3-3-3 3 3 3"/>',
   person:
     '<circle cx="8" cy="5" r="2.5"/><path d="M3.5 14v-2a4.5 4.5 0 0 1 9 0v2"/>',
   people:
@@ -26,6 +30,12 @@ const paths: Record<string, string> = {
   home: '<path d="M2.5 7.5 8 3l5.5 4.5v5a1 1 0 0 1-1 1h-9a1 1 0 0 1-1-1Z"/><path d="M6.5 13.5v-4h3v4"/>',
   traffic:
     '<circle cx="8" cy="8" r="5.5"/><path d="M4.5 8h1.3l.9-2.2 2.2 4.4.9-2.2h1.5"/>',
+  domain:
+    '<circle cx="8" cy="8" r="5.5"/><ellipse cx="8" cy="8" rx="2.5" ry="5.5"/><path d="M2.5 8h11"/>',
+  application:
+    '<rect x="2.5" y="3" width="11" height="10" rx="1.5"/><path d="M2.5 6.5h11"/>',
+  server:
+    '<rect x="2.5" y="3" width="11" height="4" rx="1"/><rect x="2.5" y="9" width="11" height="4" rx="1"/><path d="M5 5h.5M5 11h.5"/>',
   provider:
     '<path d="m8 1.5 6 3.25v6.5L8 14.5l-6-3.25v-6.5Z"/><path d="m2 4.75 6 3.5 6-3.5M8 8.25v6.25"/>',
   extensions:

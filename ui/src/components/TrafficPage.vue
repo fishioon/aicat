@@ -74,10 +74,7 @@ function resetScroll() {
   follow.resetPosition();
   traffic.scrollTop = 0;
 }
-watch(
-  () => [shell.route, shell.query, shell.host, shell.path, shell.app],
-  resetScroll,
-);
+watch(() => [shell.route, shell.query, shell.trafficFilter], resetScroll);
 let stop: () => void;
 onMounted(() => {
   stop = startTraffic();
@@ -101,9 +98,7 @@ function urlParts(url: string) {
     return { host: url, path: "" };
   return { host: parsed.host, path: url.slice(origin.length) };
 }
-const filteredOut = computed(
-  () => !!(shell.query || shell.host || shell.app !== null),
-);
+const filteredOut = computed(() => !!(shell.query || shell.trafficFilter));
 function resetFilters() {
   navigate("traffic", { query: "" });
 }
@@ -143,8 +138,8 @@ async function key(event: KeyboardEvent) {
   <div class="split">
     <TrafficSidebar />
     <section id="traffic-page" class="main tr" :class="{ open }">
-      <div class="tools toolbar">
-        <label class="search"
+      <header class="main-header tools toolbar">
+        <label class="search traffic-header-search"
           ><span class="sr">{{ t("搜索 URL") }}</span
           ><Icon name="search" /><input
             id="search"
@@ -155,37 +150,42 @@ async function key(event: KeyboardEvent) {
             spellcheck="false"
           /><kbd>⌘K</kbd></label
         >
-        <button
-          id="recording"
-          class="btn"
-          :disabled="busy || !state?.trafficEnabled"
-          @click="run(() => host.setRecording(!state?.recording))"
-        >
-          <Icon :name="state?.recording ? 'pause' : 'play'" /><span
-            id="recording-label"
-            >{{ t(recordingAction) }}</span
+        <span class="grow"></span>
+        <div class="mh-right">
+          <button
+            id="recording"
+            class="btn"
+            :disabled="busy || !state?.trafficEnabled"
+            @click="run(() => host.setRecording(!state?.recording))"
           >
-        </button>
-        <button
-          id="clear"
-          class="btn"
-          :disabled="clearing || (!records.size && !filteredOut)"
-          :aria-busy="clearing"
-          @click="clearTraffic"
-        >
-          {{ t("清空") }}
-        </button>
-        <button
-          id="export"
-          :disabled="busy || !filtered.length"
-          class="icon-btn"
-          :aria-label="t('导出为 JSON')"
-          :title="t('导出为 JSON')"
-          @click="run(() => host.exportTraffic(filtered.map((row) => row.id)))"
-        >
-          <Icon name="down" />
-        </button>
-      </div>
+            <Icon :name="state?.recording ? 'pause' : 'play'" /><span
+              id="recording-label"
+              >{{ t(recordingAction) }}</span
+            >
+          </button>
+          <button
+            id="clear"
+            class="btn"
+            :disabled="clearing || (!records.size && !filteredOut)"
+            :aria-busy="clearing"
+            @click="clearTraffic"
+          >
+            {{ t("清空") }}
+          </button>
+          <button
+            id="export"
+            :disabled="busy || !filtered.length"
+            class="icon-btn"
+            :aria-label="t('导出为 JSON')"
+            :title="t('导出为 JSON')"
+            @click="
+              run(() => host.exportTraffic(filtered.map((row) => row.id)))
+            "
+          >
+            <Icon name="down" />
+          </button>
+        </div>
+      </header>
       <div class="tr-body">
         <section
           class="listwrap table-area"

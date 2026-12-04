@@ -1,3 +1,4 @@
+const { setTheme } = require("./fixtures/appearance.cjs");
 const fs = require("node:fs"),
   path = require("node:path"),
   http = require("node:http"),
@@ -131,7 +132,7 @@ function tunnel(port, authority) {
       "page",
     );
     assert.match(
-      await page.locator("#gateway-address").innerText(),
+      await page.locator("#module-sidebar .home-address").innerText(),
       new RegExp(`127.0.0.1:${proxyPort}`),
     );
     for (const id of [
@@ -155,14 +156,6 @@ function tunnel(port, authority) {
     const extensionsIcon = page.locator("#nav-extensions svg");
     assert.equal(await extensionsIcon.locator("rect").count(), 3);
     assert.equal(await extensionsIcon.locator("path").count(), 1);
-    const firstTwo = await page.locator("#navigation > button").evaluateAll(
-      (buttons) =>
-        buttons
-          .slice(0, 2)
-          .map((button) => button.getBoundingClientRect().top),
-    );
-    assert.equal(firstTwo[0], 54);
-    assert.equal(firstTwo[1] - firstTwo[0], 44);
     check("navigation icon standard");
 
     const base = `http://127.0.0.1:${fixture}`;
@@ -221,22 +214,10 @@ function tunnel(port, authority) {
     assert.equal(await page.locator(".events li").count(), 3);
     await page.locator('[data-side="request"] [data-view="body"]').click();
     await page.locator('[data-side="request"] pre.body').waitFor();
-    await page.locator('[data-group="domains"] .tree-toggle').nth(1).click();
-    await page.locator('[data-group="apps"] .tree-toggle').first().click();
-    await page
-      .locator('[data-group="domains"] .tree-item[data-path="/v1"]')
-      .click();
-    assert.equal(
-      await page.locator('#domains .tree-row[data-selected="true"]').count(),
-      1,
-    );
-    assert(
-      await page
-        .locator('[data-group="domains"] .tree-row', { hasText: "denied" })
-        .locator(".sd.bad")
-        .count(),
-    );
-    await shot("sidebar-tree-light");
+    await page.locator('[data-group="domains"] [data-host]').first().click();
+    assert.equal(await page.locator('#domains [aria-current="true"]').count(),1);
+    assert(await page.locator('[data-group="domains"] .sd.bad').count());
+    await shot("sidebar-flat-light");
     await page.locator("#all-domains").click();
     await page.locator(".traffic-row", { hasText: "/v1/messages" }).click();
     await shot("traffic-sse-light");
@@ -285,15 +266,9 @@ function tunnel(port, authority) {
     check("context menu");
 
     await page.locator(".traffic-row", { hasText: "/denied" }).click();
-    await page.locator("#theme").click();
-    await page.waitForFunction(
-      () => document.documentElement.dataset.theme === "dark",
-    );
+    await setTheme(page, "dark", { returnToPage: true });
     await shot("traffic-dark");
-    await page.locator("#theme").click();
-    await page.waitForFunction(
-      () => document.documentElement.dataset.theme === "light",
-    );
+    await setTheme(page, "light", { returnToPage: true });
 
     assert.equal(await page.locator("#nav-more, #more-pop").count(), 0);
     await page.locator("#nav-traffic").click();
@@ -353,6 +328,7 @@ function tunnel(port, authority) {
     );
     await browser.close();
     proc.kill("SIGTERM");
+    upstream.closeAllConnections();
     upstream.close();
     console.log(JSON.stringify(report, null, 2));
     process.exitCode = report.passed ? 0 : 1;

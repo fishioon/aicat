@@ -2,7 +2,7 @@
 import { ref, watch } from "vue";
 import Icon from "./Icon.vue";
 
-const props = defineProps<{ image?: string }>();
+const props = defineProps<{ image?: string; fallback?: string }>();
 const failed = ref(false);
 watch(
   () => props.image,
@@ -17,6 +17,6 @@ watch(
       alt=""
       @error="failed = true"
     />
-    <Icon v-else name="provider" />
+    <Icon v-else :name="fallback ?? 'provider'" />
   </span>
 </template>

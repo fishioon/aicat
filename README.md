@@ -17,7 +17,7 @@ Currently available for macOS. The Go process runs the gateway, and messaging ex
 | Capability | Description |
 | --- | --- |
 | HTTP/HTTPS proxy | Use an explicit proxy or take over the system proxy. HTTPS passes through by default, with decryption enabled per domain. |
-| Traffic inspection | Browse live requests, filter by domain, path, or app, inspect requests and responses, copy cURL commands, and export JSON. |
+| Traffic inspection | Browse live requests, filter by domain or app and search URLs, inspect requests and responses, copy cURL commands, and export JSON. |
 | Model providers | Add a provider with a name, endpoint, and API key. Keep its model list and transparently forward requests, returning upstream errors directly. |
 | Codex extension | Use provider models in Codex's model list while keeping ChatGPT sign-in. |
 | WeCom desktop client | An NPM channel that checks sign-in and prepares database access and keys when enabled. Reads the local database and WAL with stock SQLite3MC, saves incremental messages to Rooms, resumes after restart, triggers agents per conversation, and requests text sends through MCP. |

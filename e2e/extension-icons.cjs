@@ -115,8 +115,8 @@ async function rpc(method, args = []) {
         assert(source.includes(id === "codex" ? "codex-" + theme : "wecom"));
         assert.equal(await small.locator("img").getAttribute("src"), source);
         for (const [icon, size] of [
-          [small, 36],
-          [detail, 64],
+          [small, 16],
+          [detail, 48],
         ]) {
           const box = await icon.boundingBox();
           assert.equal(box.width, size);
@@ -124,7 +124,7 @@ async function rpc(method, args = []) {
         }
         await page.screenshot({ path: path.join(root, `${id}-${theme}.png`) });
         report.checks.push(
-          `${id} ${theme}: official bundled image loads in list and detail, 36/64px layout preserved`,
+          `${id} ${theme}: official bundled image loads in list and detail, 16/48px layout preserved`,
         );
         if (id === "wecom") {
           if (

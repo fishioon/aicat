@@ -120,10 +120,10 @@ onUnmounted(() => clearInterval(timer));
 watch(period, () => void loadUsage());
 </script>
 <template>
-  <div class="main" id="overview">
-    <div class="ov">
-      <div class="ov-head">
-        <h1 id="gateway-state" :class="'ov-state ' + gateway.state">
+  <div class="main main-col" id="overview">
+    <header class="main-header">
+      <div class="mh-left" id="breadcrumb">
+        <h1 id="gateway-state" :class="'mh-title ov-state ' + gateway.state">
           {{
             t(
               gateway.state === "ready"
@@ -134,7 +134,9 @@ watch(period, () => void loadUsage());
             )
           }}
         </h1>
-        <span class="grow"></span>
+      </div>
+      <span class="grow"></span>
+      <div class="mh-right">
         <button id="connect-provider" class="btn" @click="openProvider()">
           <Icon name="plus" />{{ t("接入供应商") }}
         </button>
@@ -142,263 +144,233 @@ watch(period, () => void loadUsage());
           <Icon name="plus" />{{ t("接入 Agent") }}
         </button>
       </div>
-      <ul v-if="todos.length" class="ov-todos" id="overview-todos">
-        <li v-for="todo in todos" :key="todo.id" :class="todo.kind">
-          <div>
-            <strong>{{ todo.title }}</strong>
-            <span>{{ todo.detail }}</span>
-          </div>
-          <button class="btn" @click="todo.action.run">
-            {{ t(todo.action.label) }}
-          </button>
-        </li>
-      </ul>
-      <section
-        v-if="state!.providers.length"
-        class="ov-providers"
-        id="connected-providers"
-      >
-        <h2>{{ t("已接入供应商") }}</h2>
-        <ul class="ov-list">
-          <li v-for="p in state!.providers" :key="p.id">
-            <button
-              class="ov-row"
-              :data-provider-id="p.id"
-              @click="openProvider(p.id)"
-            >
-              <strong class="provider-heading"
-                ><ProviderIcon :image="p.icon" />{{ p.name }}</strong
-              >
-              <span>{{ t("管理模型") }} →</span>
-              <span class="who">
-                {{ providerHost.get(p.id) }} ·
-                {{
-                  t("已启用 {n} / {total}", {
-                    n: p.enabled.length,
-                    total: p.models.models.length,
-                  })
-                }}
-                ·
-                {{
-                  p.syncing
-                    ? t("正在同步…")
-                    : p.models.error
-                      ? t("需要处理")
-                      : p.models.syncedAt
-                        ? t("已连通")
-                        : t("尚未同步")
-                }}
-              </span>
+    </header>
+    <div class="main-scroll">
+      <div class="ov">
+        <ul v-if="todos.length" class="ov-todos" id="overview-todos">
+          <li v-for="todo in todos" :key="todo.id" :class="todo.kind">
+            <div>
+              <strong>{{ todo.title }}</strong>
+              <span>{{ todo.detail }}</span>
+            </div>
+            <button class="btn" @click="todo.action.run">
+              {{ t(todo.action.label) }}
             </button>
           </li>
         </ul>
-      </section>
-      <div class="ov-bar">
-        <Seg
-          v-model="period"
-          :options="periods"
-          label="时间范围"
-          id-prefix="usage-period-"
-        />
-        <span class="muted">{{
-          t("统计经过 aicat 供应商入口的模型调用")
-        }}</span>
-      </div>
-      <ul v-if="usageError" class="ov-todos" id="usage-error" role="alert">
-        <li class="warn">
-          <div>
-            <strong>{{ t("无法读取用量") }}</strong>
-            <span v-if="usage">{{ t("当前显示上次成功读取的数据") }}</span>
-            <details>
-              <summary>{{ t("错误详情") }}</summary>
-              {{ usageError }}
-            </details>
-          </div>
-          <button
-            class="btn"
-            id="usage-retry"
-            :disabled="usageLoading"
-            @click="loadUsage"
-          >
-            {{ t("重试") }}
-          </button>
-        </li>
-      </ul>
-      <section
-        v-else-if="!usage"
-        class="ov-card ov-empty"
-        id="usage-loading"
-        role="status"
-      >
-        {{ t("正在读取用量…") }}
-      </section>
-      <section
-        class="ov-tiles"
-        :aria-label="t('用量摘要')"
-        v-if="total && !empty"
-      >
-        <div class="tile">
-          <h2>Token</h2>
-          <div class="v num" id="usage-tokens">{{ count(tokens(total)) }}</div>
-          <div class="s">
-            {{ t("输入") }} <span class="num">{{ count(total.input) }}</span> ·
-            {{ t("输出") }} <span class="num">{{ count(total.output) }}</span> ·
-            {{ t("缓存") }}
-            <span class="num">{{
-              count(total.cacheRead + total.cacheWrite)
-            }}</span>
-          </div>
-        </div>
-        <div class="tile">
-          <h2>{{ t("请求") }}</h2>
-          <div class="v num" id="usage-requests">{{ total.requests }}</div>
-          <div class="s">
-            <b v-if="total.failures" class="bad"
-              ><span class="num">{{ total.failures }}</span>
-              {{ t("次失败") }}</b
-            ><template v-else>{{ t("没有失败") }}</template>
-          </div>
-        </div>
-        <div class="tile">
-          <h2>{{ t("缓存命中率") }}</h2>
-          <div class="v num">{{ (hitRate(total) * 100).toFixed(1) }}%</div>
-          <div class="meter" aria-hidden="true">
-            <i :style="{ width: hitRate(total) * 100 + '%' }"></i>
-          </div>
-        </div>
-        <div class="tile">
-          <h2>{{ t("响应") }}</h2>
-          <div class="v num">
-            {{ seconds(total.avgMs) }}<small>{{ t("平均耗时") }}</small>
-          </div>
-          <div class="s">
-            {{ t("首字") }} <span class="num">{{ seconds(total.ttftMs) }}</span>
-            <template v-if="total.speed">
-              · {{ t("输出") }}
-              <span class="num">{{ Math.round(total.speed) }}</span>
-              token/s</template
-            >
-          </div>
-        </div>
-      </section>
-      <section v-if="usage && !empty" class="ov-card ov-usage">
-        <div class="ov-chart">
-          <h2>{{ t("Token 用量") }}</h2>
-          <UsageChart
-            :buckets="usage.buckets"
-            :series="series"
-            :hourly="usage.period === 'today'"
+        <div class="ov-bar">
+          <Seg
+            v-model="period"
+            :options="periods"
+            label="时间范围"
+            id-prefix="usage-period-"
           />
+          <span class="muted">{{
+            t("统计经过 aicat 供应商入口的模型调用")
+          }}</span>
         </div>
-        <div class="ov-models">
-          <h2>{{ t("按模型") }}</h2>
-          <ul>
-            <li v-for="m in usage.models.slice(0, 6)" :key="m.key">
-              <div class="head">
-                <i :class="'s' + slotOf(m.key)"></i>
-                <strong>{{ m.name }}</strong>
-                <b class="num">{{ count(tokens(m)) }}</b>
-              </div>
-              <div class="share">
-                <i
-                  :class="'s' + slotOf(m.key)"
-                  :style="{ width: (tokens(m) / modelTop) * 100 + '%' }"
-                ></i>
-              </div>
-              <span class="who"
-                ><span class="num">{{ m.requests }}</span> {{ t("次请求") }} ·
-                {{ t("命中率") }}
-                <span class="num">{{ Math.round(hitRate(m) * 100) }}%</span>
-                <template v-if="m.failures">
-                  ·
-                  <b class="bad"
-                    ><span class="num">{{ m.failures }}</span>
-                    {{ t("次失败") }}</b
-                  ></template
-                ></span
-              >
-            </li>
-          </ul>
-        </div>
-      </section>
-      <section v-else-if="usage" class="ov-card ov-empty">
-        <strong>{{
-          state!.providers.length
-            ? t("这段时间还没有模型调用")
-            : t("还没有接入供应商")
-        }}</strong>
-        <span>{{
-          state!.providers.length
-            ? t(
-                "让 Agent 使用 aicat 的模型入口后，这里会显示 Token 与请求统计。",
-              )
-            : t(
-                "接入供应商并让 Agent 使用 aicat 的模型入口后，这里会显示用量。",
-              )
-        }}</span>
-        <button
-          class="btn primary"
-          @click="
-            state!.providers.length ? navigate('connect') : openProvider()
-          "
+        <ul v-if="usageError" class="ov-todos" id="usage-error" role="alert">
+          <li class="warn">
+            <div>
+              <strong>{{ t("无法读取用量") }}</strong>
+              <span v-if="usage">{{ t("当前显示上次成功读取的数据") }}</span>
+              <details>
+                <summary>{{ t("错误详情") }}</summary>
+                {{ usageError }}
+              </details>
+            </div>
+            <button
+              class="btn"
+              id="usage-retry"
+              :disabled="usageLoading"
+              @click="loadUsage"
+            >
+              {{ t("重试") }}
+            </button>
+          </li>
+        </ul>
+        <section
+          v-else-if="!usage"
+          class="ov-card ov-empty"
+          id="usage-loading"
+          role="status"
         >
-          {{ state!.providers.length ? t("接入 Agent") : t("接入供应商") }}
-        </button>
-      </section>
-      <div class="ov-cols" v-if="usage && !empty">
-        <section>
-          <h2>{{ t("按供应商") }}</h2>
-          <ul class="ov-list" id="overview-providers">
-            <li v-for="p in usage.providers" :key="p.key">
-              <component
-                :is="providerHost.has(p.key) ? 'button' : 'div'"
-                class="ov-row provider"
-                @click="providerHost.has(p.key) && openProvider(p.key)"
+          {{ t("正在读取用量…") }}
+        </section>
+        <section
+          class="ov-tiles"
+          :aria-label="t('用量摘要')"
+          v-if="total && !empty"
+        >
+          <div class="tile">
+            <h2>Token</h2>
+            <div class="v num" id="usage-tokens">
+              {{ count(tokens(total)) }}
+            </div>
+            <div class="s">
+              {{ t("输入") }}
+              <span class="num">{{ count(total.input) }}</span> ·
+              {{ t("输出") }}
+              <span class="num">{{ count(total.output) }}</span> ·
+              {{ t("缓存") }}
+              <span class="num">{{
+                count(total.cacheRead + total.cacheWrite)
+              }}</span>
+            </div>
+          </div>
+          <div class="tile">
+            <h2>{{ t("请求") }}</h2>
+            <div class="v num" id="usage-requests">{{ total.requests }}</div>
+            <div class="s">
+              <b v-if="total.failures" class="bad"
+                ><span class="num">{{ total.failures }}</span>
+                {{ t("次失败") }}</b
+              ><template v-else>{{ t("没有失败") }}</template>
+            </div>
+          </div>
+          <div class="tile">
+            <h2>{{ t("缓存命中率") }}</h2>
+            <div class="v num">{{ (hitRate(total) * 100).toFixed(1) }}%</div>
+            <div class="meter" aria-hidden="true">
+              <i :style="{ width: hitRate(total) * 100 + '%' }"></i>
+            </div>
+          </div>
+          <div class="tile">
+            <h2>{{ t("响应") }}</h2>
+            <div class="v num">
+              {{ seconds(total.avgMs) }}<small>{{ t("平均耗时") }}</small>
+            </div>
+            <div class="s">
+              {{ t("首字") }}
+              <span class="num">{{ seconds(total.ttftMs) }}</span>
+              <template v-if="total.speed">
+                · {{ t("输出") }}
+                <span class="num">{{ Math.round(total.speed) }}</span>
+                token/s</template
               >
-                <strong class="provider-heading"
-                  ><ProviderIcon
-                    :image="
-                      state!.providers.find((item) => item.id === p.key)?.icon
-                    "
-                  />{{ p.name || p.key || t("未关联供应商") }}</strong
-                >
-                <b class="num">{{ count(tokens(p)) }}</b>
+            </div>
+          </div>
+        </section>
+        <section v-if="usage && !empty" class="ov-card ov-usage">
+          <div class="ov-chart">
+            <h2>{{ t("Token 用量") }}</h2>
+            <UsageChart
+              :buckets="usage.buckets"
+              :series="series"
+              :hourly="usage.period === 'today'"
+            />
+          </div>
+          <div class="ov-models">
+            <h2>{{ t("按模型") }}</h2>
+            <ul>
+              <li v-for="m in usage.models.slice(0, 6)" :key="m.key">
+                <div class="head">
+                  <i :class="'s' + slotOf(m.key)"></i>
+                  <strong>{{ m.name }}</strong>
+                  <b class="num">{{ count(tokens(m)) }}</b>
+                </div>
+                <div class="share">
+                  <i
+                    :class="'s' + slotOf(m.key)"
+                    :style="{ width: (tokens(m) / modelTop) * 100 + '%' }"
+                  ></i>
+                </div>
                 <span class="who"
-                  ><template v-if="providerHost.has(p.key)"
-                    >{{ providerHost.get(p.key) }} · </template
-                  ><span class="num">{{ p.requests }}</span> {{ t("次请求") }}
-                  <template v-if="p.failures">
+                  ><span class="num">{{ m.requests }}</span> {{ t("次请求") }} ·
+                  {{ t("命中率") }}
+                  <span class="num">{{ Math.round(hitRate(m) * 100) }}%</span>
+                  <template v-if="m.failures">
                     ·
                     <b class="bad"
-                      ><span class="num">{{ p.failures }}</span>
+                      ><span class="num">{{ m.failures }}</span>
                       {{ t("次失败") }}</b
                     ></template
-                  >
-                  · {{ t("平均") }}
-                  <span class="num">{{ seconds(p.avgMs) }}</span></span
-                >
-              </component>
-            </li>
-          </ul>
-        </section>
-        <section>
-          <h2>{{ t("按 Agent") }}</h2>
-          <ul class="ov-list" id="overview-agents">
-            <li v-for="a in usage.agents" :key="a.key">
-              <div class="ov-row">
-                <strong>{{ a.name }}</strong>
-                <b class="num">{{ count(tokens(a)) }}</b>
-                <span class="who"
-                  ><span class="num">{{ a.requests }}</span> {{ t("次请求") }} ·
-                  {{ t("命中率") }}
-                  <span class="num"
-                    >{{ Math.round(hitRate(a) * 100) }}%</span
                   ></span
                 >
-              </div>
-            </li>
-          </ul>
+              </li>
+            </ul>
+          </div>
         </section>
+        <section v-else-if="usage" class="ov-card ov-empty">
+          <strong>{{
+            state!.providers.length
+              ? t("这段时间还没有模型调用")
+              : t("还没有接入供应商")
+          }}</strong>
+          <span>{{
+            state!.providers.length
+              ? t(
+                  "让 Agent 使用 aicat 的模型入口后，这里会显示 Token 与请求统计。",
+                )
+              : t(
+                  "接入供应商并让 Agent 使用 aicat 的模型入口后，这里会显示用量。",
+                )
+          }}</span>
+          <button
+            class="btn primary"
+            @click="
+              state!.providers.length ? navigate('connect') : openProvider()
+            "
+          >
+            {{ state!.providers.length ? t("接入 Agent") : t("接入供应商") }}
+          </button>
+        </section>
+        <div class="ov-cols" v-if="usage && !empty">
+          <section>
+            <h2>{{ t("按供应商") }}</h2>
+            <ul class="ov-list" id="overview-providers">
+              <li v-for="p in usage.providers" :key="p.key">
+                <component
+                  :is="providerHost.has(p.key) ? 'button' : 'div'"
+                  class="ov-row provider"
+                  @click="providerHost.has(p.key) && openProvider(p.key)"
+                >
+                  <strong class="provider-heading"
+                    ><ProviderIcon
+                      :image="
+                        state!.providers.find((item) => item.id === p.key)?.icon
+                      "
+                    />{{ p.name || p.key || t("未关联供应商") }}</strong
+                  >
+                  <b class="num">{{ count(tokens(p)) }}</b>
+                  <span class="who"
+                    ><template v-if="providerHost.has(p.key)"
+                      >{{ providerHost.get(p.key) }} · </template
+                    ><span class="num">{{ p.requests }}</span> {{ t("次请求") }}
+                    <template v-if="p.failures">
+                      ·
+                      <b class="bad"
+                        ><span class="num">{{ p.failures }}</span>
+                        {{ t("次失败") }}</b
+                      ></template
+                    >
+                    · {{ t("平均") }}
+                    <span class="num">{{ seconds(p.avgMs) }}</span></span
+                  >
+                </component>
+              </li>
+            </ul>
+          </section>
+          <section>
+            <h2>{{ t("按 Agent") }}</h2>
+            <ul class="ov-list" id="overview-agents">
+              <li v-for="a in usage.agents" :key="a.key">
+                <div class="ov-row">
+                  <strong>{{ a.name }}</strong>
+                  <b class="num">{{ count(tokens(a)) }}</b>
+                  <span class="who"
+                    ><span class="num">{{ a.requests }}</span>
+                    {{ t("次请求") }} ·
+                    {{ t("命中率") }}
+                    <span class="num"
+                      >{{ Math.round(hitRate(a) * 100) }}%</span
+                    ></span
+                  >
+                </div>
+              </li>
+            </ul>
+          </section>
+        </div>
       </div>
     </div>
   </div>

@@ -70,6 +70,8 @@ make e2e
 
 Playwright 使用锁定版本和已安装的 Chrome，不下载浏览器。macOS 默认浏览器路径为 `/Applications/Google Chrome.app/Contents/MacOS/Google Chrome`；可用 `AICAT_CHROMIUM` 改写，`AICAT_PLAYWRIGHT` 可指定已有 playwright 包路径。
 
+UI v2 验收使用 `e2e/titlebar-navigation.cjs`、`e2e/settings-navigation.cjs` 与 `e2e/ui-v2-messages.cjs`，参数为验收二进制和全新输出目录。先依次运行 `npm --prefix ui run format`、`make frontend-check`、`make check-fast`、`make frontend-e2e e2e-fast`，再执行三个脚本。消息场景通过本地协议夹具和真实扩展宿主写入 Room，验证分组、搜索、复制内容、供应商侧栏，并保存中英文、浅深色及展开/折叠截图。各脚本输出 `report.json`、日志与截图，不显示原生窗口。
+
 定向入口：
 
 ```sh
@@ -93,7 +95,7 @@ node e2e/traffic-default.cjs bin/aicat-e2e build/traffic-default-e2e
 node e2e/tunnel.cjs bin/aicat-e2e build/tunnel-e2e
 # 仅验证流量侧边栏的顺序、中英文标签与 Domain 计数
 node e2e/desktop.cjs bin/aicat-e2e build/sidebar-e2e sidebar
-# 仅验证 App → 域名 → 路径树及跨应用隔离、搜索、折叠与历史
+# 验证应用与域名平铺筛选、URL 搜索、分组折叠与历史
 node e2e/desktop.cjs bin/aicat-e2e build/app-tree-e2e app-tree
 # 仅验证滚动后首次选中、右键、历史及筛选重置滚动
 node e2e/desktop.cjs bin/aicat-e2e build/list-selection-e2e list-selection
@@ -132,7 +134,7 @@ NPM 扩展的专属验收在各自仓库执行：企业微信客户端见 [aicat
 
 | 组 | 实际验证 |
 | --- | --- |
-| desktop | 真实 MyGo WKWebView/Channel 与原生生命周期；同一前端在 Chromium 中的键盘/点击/滚轮；有界列表、搜索、Header/Raw/复制、cURL、域名树、历史、扩展/默认导航、偏好、监听与配置失败、证书与系统代理、隐藏/恢复/退出/重启 |
+| desktop | 真实 MyGo WKWebView/Channel 与原生生命周期；同一前端在 Chromium 中的键盘/点击/滚轮；有界列表、搜索、Header/Raw/复制、cURL、域名与应用筛选、历史、扩展/默认导航、偏好、监听与配置失败、证书与系统代理、隐藏/恢复/退出/重启 |
 | design（desktop 内） | 与 `aicat-redesign.html` 比较标题栏、导航栏、侧栏、表格行、详情摘要、窗格标题、复制按钮和状态栏尺寸；比较浅深色色板变量与导航当前项颜色，保存稿件和实际截图 |
 | transport | loopback、通配、IPv6 HTTP/TLS MITM 与 CA 跨进程重启保留 |
 | mcp | MCP 认证与 schema、已停用脚本工具不可用、正文透明转发与有界采集、SSE、旧改写配置显式报错 |

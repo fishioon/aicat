@@ -2,7 +2,11 @@
 import { computed, onBeforeUnmount, onMounted, ref, watch } from "vue";
 import { host } from "../host";
 import { navigate, shell, state } from "../state/desktop";
+import { copy } from "../state/traffic";
 import { locale, t } from "../i18n";
+import SidebarPanel from "./SidebarPanel.vue";
+import SidebarItem from "./SidebarItem.vue";
+import SidebarGroup from "./SidebarGroup.vue";
 import Icon from "./Icon.vue";
 import RoomSettings from "./RoomSettings.vue";
 import ScheduleList from "./ScheduleList.vue";
@@ -50,6 +54,25 @@ const filteredRooms = computed(() => {
     ].some((text) => text.toLocaleLowerCase().includes(search)),
   );
 });
+const collapsedChannels = ref(new Set<string>());
+const roomGroups = computed(() => {
+  const groups = new Map<string, RoomSummary[]>();
+  for (const item of [...filteredRooms.value].sort(
+    (a, b) => Date.parse(b.updatedAt) - Date.parse(a.updatedAt),
+  )) {
+    const group = groups.get(item.channel);
+    if (group) group.push(item);
+    else groups.set(item.channel, [item]);
+  }
+  return Array.from(groups, ([channel, items]) => ({ channel, items }));
+});
+const channelOpen = (channel: string) =>
+  Boolean(query.value.trim()) || !collapsedChannels.value.has(channel);
+function toggleChannel(channel: string) {
+  if (collapsedChannels.value.has(channel))
+    collapsedChannels.value.delete(channel);
+  else collapsedChannels.value.add(channel);
+}
 const room = computed(() => rooms.value.find((item) => item.id === shell.room));
 const roomSchedules = computed(() =>
   room.value
@@ -164,6 +187,11 @@ function syncToolbar() {
   shell.roomMode = roomMode(room.value);
 }
 
+function copyRoomConversation() {
+  if (room.value?.conversation)
+    void copy("room-conversation", room.value.conversation);
+}
+
 function choose(id: string) {
   if (!shell.schedulesOpen && shell.room === id) return;
   shell.roomDrawerOpen = false;
@@ -270,79 +298,80 @@ onBeforeUnmount(() => {
 
 <template>
   <div class="split" id="messages-page">
-    <aside
-      class="side room-sidebar"
+    <SidebarPanel
+      v-model:query="query"
+      :search="{ id: 'room-search', label: t('搜索 Room 或渠道') }"
+      :heading="t('消息')"
+      class="room-sidebar"
       id="module-sidebar"
       :aria-label="t('Room 列表')"
     >
-      <div class="room-list-tools">
-        <div class="room-search-row">
-          <label class="search"
-            ><Icon name="search" /><input
-              id="room-search"
-              class="field"
-              v-model="query"
-              :placeholder="t('搜索 Room')"
-              :aria-label="t('搜索 Room')"
-          /></label>
-          <button
-            class="icon-btn"
-            id="room-add-channel"
-            :aria-label="t('添加消息渠道')"
-            :title="t('添加消息渠道')"
-            @click="addChannel"
-          >
-            <Icon name="plus" />
-          </button>
-        </div>
-      </div>
-      <div class="room-list">
+      <template #actions>
         <button
-          v-for="item in filteredRooms"
-          :key="item.id"
-          class="room-item"
-          :data-room-id="item.id"
-          :aria-current="
-            !shell.schedulesOpen && shell.room === item.id ? 'true' : undefined
-          "
-          :title="roomName(item)"
-          @click="choose(item.id)"
+          class="icon-btn"
+          id="room-add-channel"
+          :aria-label="t('添加消息渠道')"
+          :title="t('添加消息渠道')"
+          @click="addChannel"
         >
-          <span class="room-item-heading"
-            ><strong>{{ roomName(item) }}</strong
-            ><time :datetime="item.updatedAt">{{
-              activity(item.updatedAt)
-            }}</time></span
-          >
-          <span class="room-source"
-            ><span>{{ channelName(item.channel) }}</span
-            ><span
-              v-if="roomModeText(item)"
-              :class="{ proactive: roomMode(item) === 'proactive' }"
-              >{{ roomModeText(item) }}</span
-            ></span
-          >
+          <Icon name="plus" />
         </button>
-        <p v-if="!filteredRooms.length" class="room-empty-list">
-          {{
-            rooms.length
-              ? t("没有匹配的 Room")
-              : t("渠道收到消息后，Room 会显示在这里。")
-          }}
-          <button
-            v-if="!rooms.length"
-            class="btn primary"
-            id="room-empty-add-channel"
-            @click="addChannel"
+      </template>
+
+      <SidebarGroup
+        v-for="group in roomGroups"
+        :key="group.channel"
+        :data-channel="group.channel"
+        :label="channelName(group.channel)"
+        :expanded="channelOpen(group.channel)"
+        :count="group.items.length"
+        @toggle="toggleChannel(group.channel)"
+      >
+        <div class="side-group-list">
+          <SidebarItem
+            v-for="item in group.items"
+            :key="item.id"
+            class="room-item"
+            :data-room-id="item.id"
+            :current="!shell.schedulesOpen && shell.room === item.id"
+            @click="choose(item.id)"
+            :label="roomName(item)"
           >
-            {{ t("添加消息渠道") }}
-          </button>
-        </p>
-      </div>
-      <footer class="room-list-footer">
+            <template #icon>
+              <Icon name="messages" />
+            </template>
+            <i
+              v-if="roomMode(item) !== 'automatic'"
+              class="side-dot"
+              :class="{ proactive: roomMode(item) === 'proactive' }"
+              :title="roomModeText(item)"
+            ></i>
+            <time class="count num" :datetime="item.updatedAt">{{
+              activity(item.updatedAt)
+            }}</time>
+          </SidebarItem>
+        </div>
+      </SidebarGroup>
+      <p v-if="!filteredRooms.length" class="room-empty-list">
+        {{
+          rooms.length
+            ? t("没有匹配的 Room")
+            : t("渠道收到消息后，Room 会显示在这里。")
+        }}
+        <button
+          v-if="!rooms.length"
+          class="btn primary"
+          id="room-empty-add-channel"
+          @click="addChannel"
+        >
+          {{ t("添加消息渠道") }}
+        </button>
+      </p>
+
+      <template #footer>
         <span>{{ t("{n} 个 Room", { n: filteredRooms.length }) }}</span>
         <button
-          class="room-schedules-entry"
+          class="btn ghost"
           id="room-schedules-entry"
           type="button"
           :aria-current="shell.schedulesOpen ? 'true' : undefined"
@@ -352,27 +381,91 @@ onBeforeUnmount(() => {
           <span>{{ t("定时规则") }}</span>
           <span class="room-schedules-count">{{ schedules.length }}</span>
         </button>
-      </footer>
-    </aside>
+      </template>
+    </SidebarPanel>
 
     <section class="main room-main" :aria-label="t('消息流水')">
+      <header class="main-header">
+        <template v-if="shell.schedulesOpen">
+          <div
+            class="mh-left"
+            id="breadcrumb"
+            :aria-label="t('当前位置') + ' ' + t('定时规则')"
+          >
+            <h1 class="mh-title">{{ t("定时规则") }}</h1>
+            <span class="mh-sub">
+              {{
+                t("{enabled} 条已启用，共 {total} 条", {
+                  enabled: enabledScheduleCount,
+                  total: schedules.length,
+                })
+              }}
+            </span>
+          </div>
+        </template>
+        <template v-else-if="room">
+          <div
+            class="mh-left room-crumb"
+            id="breadcrumb"
+            :aria-label="t('当前位置') + ' ' + roomName(room)"
+          >
+            <h1 class="mh-title" :title="roomName(room)">
+              {{ roomName(room) }}
+            </h1>
+            <span class="mh-sub">{{ channelName(room.channel) }}</span>
+            <button
+              v-if="room.conversation"
+              id="room-conversation-copy"
+              type="button"
+              class="room-crumb-id"
+              :title="t('点击复制会话标识')"
+              @click="copyRoomConversation"
+            >
+              {{ room.conversation }}
+            </button>
+            <span
+              v-if="roomModeText(room)"
+              class="room-crumb-mode"
+              :class="roomMode(room)"
+              >{{ roomModeText(room) }}</span
+            >
+          </div>
+          <span class="grow"></span>
+          <div class="mh-right">
+            <label class="search titlebar-search">
+              <Icon name="search" />
+              <input
+                id="room-stream-search"
+                class="field"
+                v-model="shell.roomSearch"
+                :placeholder="t('搜索发送者、ID 或内容')"
+                :aria-label="t('搜索发送者、ID 或内容')"
+              />
+            </label>
+            <button
+              id="room-drawer-toggle"
+              class="icon-btn"
+              :class="{ active: shell.roomDrawerOpen }"
+              :aria-label="t('会话设置')"
+              :title="t('会话设置')"
+              :aria-expanded="shell.roomDrawerOpen"
+              @click="shell.roomDrawerOpen = !shell.roomDrawerOpen"
+            >
+              <Icon name="inspector" />
+            </button>
+          </div>
+        </template>
+        <div v-else class="mh-left" id="breadcrumb">
+          <h1 class="mh-title">{{ t("消息") }}</h1>
+        </div>
+      </header>
+
       <p v-if="error" class="room-page-error" role="alert">
         {{ error }}
         <button class="link" @click="reload">{{ t("重新加载") }}</button>
       </p>
 
       <template v-if="shell.schedulesOpen">
-        <header class="room-header">
-          <h1>{{ t("定时规则") }}</h1>
-          <p>
-            {{
-              t("{enabled} 条已启用，共 {total} 条", {
-                enabled: enabledScheduleCount,
-                total: schedules.length,
-              })
-            }}
-          </p>
-        </header>
         <div class="room-panel-body">
           <ScheduleList
             :items="schedules"
@@ -385,165 +478,219 @@ onBeforeUnmount(() => {
       </template>
 
       <template v-else-if="room">
-        <p v-if="messagesError" class="room-page-error" role="alert">
-          {{ messagesError }}
-          <button class="link" @click="loadMessages(room.id)">
-            {{ t("重新加载") }}
-          </button>
-        </p>
+        <div class="room-workspace-body">
+          <div class="room-stream-column">
+            <p v-if="messagesError" class="room-page-error" role="alert">
+              {{ messagesError }}
+              <button class="link" @click="loadMessages(room.id)">
+                {{ t("重新加载") }}
+              </button>
+            </p>
 
-        <div class="room-stream-list" id="room-stream-list">
-          <p v-if="messagesLoading && !messages.length" class="room-empty">
-            {{ t("正在加载消息") }}
-          </p>
-          <p v-else-if="!filteredMessages.length" class="room-empty">
-            {{
-              messages.length ? t("没有匹配的消息") : t("这个会话还没有消息。")
-            }}
-          </p>
-          <div
-            v-for="(msg, index) in filteredMessages"
-            :key="messageKey(msg, index)"
-            class="room-stream-item"
-            :class="{
-              self: msg.self,
-              open: expanded === messageKey(msg, index),
-            }"
-          >
-            <button
-              type="button"
-              class="room-stream-row"
-              @click="
-                expanded =
-                  expanded === messageKey(msg, index)
-                    ? ''
-                    : messageKey(msg, index)
-              "
-            >
-              <time class="room-stream-time num">{{
-                formatMessageTime(msg.msgtime)
-              }}</time>
-              <span class="room-stream-sender">
-                <strong class="room-stream-name">{{
-                  senderDisplayName(msg)
-                }}</strong>
-                <span v-if="msg.self" class="room-pill primary">{{
-                  t("自己")
-                }}</span>
-                <span
-                  v-else-if="msg.sender_identity"
-                  class="room-pill verified code"
-                  :title="`${msg.sender_identity.authority}/${msg.sender_identity.subject}`"
-                  >✓ {{ msg.sender_identity.subject }}</span
+            <div class="room-stream-list" id="room-stream-list">
+              <p v-if="messagesLoading && !messages.length" class="room-empty">
+                {{ t("正在加载消息") }}
+              </p>
+              <p v-else-if="!filteredMessages.length" class="room-empty">
+                {{
+                  messages.length
+                    ? t("没有匹配的消息")
+                    : t("这个会话还没有消息。")
+                }}
+              </p>
+              <div v-if="filteredMessages.length" class="msg-group-card">
+                <div
+                  v-for="(msg, index) in filteredMessages"
+                  :key="messageKey(msg, index)"
+                  class="msg-item"
+                  :class="{ open: expanded === messageKey(msg, index) }"
                 >
-                <span v-else-if="msg.sender_remark" class="room-pill">{{
-                  t("备注")
-                }}</span>
-              </span>
-              <span
-                class="room-stream-text"
-                :class="{ muted: msg.msgtype !== 'text' }"
-                >{{ messageSummary(msg) }}</span
-              >
-              <span v-if="msg.msgtype !== 'text'" class="room-pill">{{
-                msg.msgtype
-              }}</span>
-              <span v-if="mentionsSelf(msg)" class="room-pill verified"
-                >@{{ members[selfID]?.name || t("自己") }}</span
-              >
-              <Icon
-                name="chev"
-                class="room-stream-chev"
-                :class="{ open: expanded === messageKey(msg, index) }"
-              />
-            </button>
-
-            <div
-              v-if="expanded === messageKey(msg, index)"
-              class="room-stream-detail"
-            >
-              <div class="room-stream-card">
-                <div class="room-stream-body">{{ messageText(msg) }}</div>
-                <dl class="room-stream-meta">
-                  <div>
-                    <dt>{{ t("发送者") }}</dt>
-                    <dd>{{ senderDisplayName(msg) }}</dd>
+                  <button
+                    type="button"
+                    class="msg-row"
+                    :aria-expanded="expanded === messageKey(msg, index)"
+                    @click="
+                      expanded =
+                        expanded === messageKey(msg, index)
+                          ? ''
+                          : messageKey(msg, index)
+                    "
+                  >
+                    <span class="msg-main">
+                      <span
+                        class="msg-summary"
+                        :class="{ muted: msg.msgtype !== 'text' }"
+                        >{{ messageSummary(msg) }}</span
+                      >
+                      <span class="msg-sub"
+                        ><span class="sender">{{ senderDisplayName(msg) }}</span
+                        ><span v-if="msg.self" class="room-pill primary">{{
+                          t("自己")
+                        }}</span
+                        ><span
+                          v-if="msg.sender_identity?.subject"
+                          class="room-pill verified"
+                          :title="msg.sender_identity.authority"
+                          >✓ {{ msg.sender_identity.subject }}</span
+                        ><span>· {{ msg.msgtype }}</span
+                        ><span class="code"
+                          >·
+                          {{
+                            (msg.msgid || msg.local_id || "").slice(0, 10)
+                          }}</span
+                        ></span
+                      >
+                    </span>
+                    <span class="msg-right"
+                      ><span v-if="mentionsSelf(msg)" class="room-pill verified"
+                        >@{{ t("自己") }}</span
+                      ><span v-if="msg.msgtype !== 'text'" class="room-pill">{{
+                        msg.msgtype
+                      }}</span
+                      ><time class="msg-time num">{{
+                        formatMessageTime(msg.msgtime)
+                      }}</time
+                      ><Icon name="chev" class="msg-chev"
+                    /></span>
+                  </button>
+                  <div
+                    v-if="expanded === messageKey(msg, index)"
+                    class="msg-detail"
+                  >
+                    <div class="msg-body">{{ messageText(msg) }}</div>
+                    <dl class="kv-lines">
+                      <div class="kv-line">
+                        <dt>{{ t("时间") }}</dt>
+                        <dd class="num">
+                          {{ formatMessageTime(msg.msgtime) }}
+                        </dd>
+                      </div>
+                      <div class="kv-line">
+                        <dt>{{ t("发送者") }}</dt>
+                        <dd>{{ senderDisplayName(msg) }}</dd>
+                      </div>
+                      <div class="kv-line">
+                        <dt>from</dt>
+                        <dd class="code">
+                          {{ msg.from
+                          }}<button
+                            v-if="msg.from"
+                            class="icon-btn"
+                            :aria-label="t('复制') + ' from'"
+                            @click="copy('message-from', msg.from)"
+                          >
+                            <Icon name="copy" />
+                          </button>
+                        </dd>
+                      </div>
+                      <div v-if="msg.sender_remark?.trim()" class="kv-line">
+                        <dt>{{ t("备注") }}</dt>
+                        <dd>{{ msg.sender_remark }}</dd>
+                      </div>
+                      <div v-if="msg.sender_identity?.subject" class="kv-line">
+                        <dt>{{ t("已验证身份") }}</dt>
+                        <dd class="code">
+                          {{ msg.sender_identity.authority }}/{{
+                            msg.sender_identity.subject
+                          }}
+                        </dd>
+                      </div>
+                      <div class="kv-line">
+                        <dt>{{ t("类型") }}</dt>
+                        <dd class="code">
+                          {{ msg.msgtype
+                          }}{{
+                            msg.media_status ? ` (${msg.media_status})` : ""
+                          }}
+                        </dd>
+                      </div>
+                      <div class="kv-line">
+                        <dt>{{ t("消息 ID") }}</dt>
+                        <dd class="code">
+                          {{ msg.msgid || msg.local_id
+                          }}<button
+                            v-if="msg.msgid || msg.local_id"
+                            class="icon-btn"
+                            :aria-label="t('复制') + ' ' + t('消息 ID')"
+                            @click="
+                              copy(
+                                'message-id',
+                                msg.msgid || msg.local_id || '',
+                              )
+                            "
+                          >
+                            <Icon name="copy" />
+                          </button>
+                        </dd>
+                      </div>
+                      <div v-if="msg.mention_ids?.length" class="kv-line">
+                        <dt>{{ t("提及") }}</dt>
+                        <dd>{{ mentionNames(msg) }}</dd>
+                      </div>
+                      <div v-if="msg.reply_to?.trim()" class="kv-line">
+                        <dt>{{ t("回复对象") }}</dt>
+                        <dd class="code">
+                          {{ msg.reply_to
+                          }}<button
+                            class="icon-btn"
+                            :aria-label="t('复制') + ' ' + t('回复对象')"
+                            @click="copy('message-reply', msg.reply_to)"
+                          >
+                            <Icon name="copy" />
+                          </button>
+                        </dd>
+                      </div>
+                      <div class="kv-line">
+                        <dt>{{ t("操作") }}</dt>
+                        <dd>
+                          <button
+                            class="btn ghost"
+                            @click="copy('message-body', messageText(msg))"
+                          >
+                            {{ t("复制正文") }}
+                          </button>
+                        </dd>
+                      </div>
+                    </dl>
                   </div>
-                  <div>
-                    <dt>from</dt>
-                    <dd class="code">{{ msg.from || "—" }}</dd>
-                  </div>
-                  <div>
-                    <dt>sender_remark</dt>
-                    <dd class="code">{{ msg.sender_remark || "—" }}</dd>
-                  </div>
-                  <div>
-                    <dt>sender_identity</dt>
-                    <dd class="code">
-                      {{
-                        msg.sender_identity
-                          ? `${msg.sender_identity.authority}/${msg.sender_identity.subject}`
-                          : t("未提供")
-                      }}
-                    </dd>
-                  </div>
-                  <div>
-                    <dt>msgtype</dt>
-                    <dd class="code">
-                      {{ msg.msgtype
-                      }}{{ msg.media_status ? ` (${msg.media_status})` : "" }}
-                    </dd>
-                  </div>
-                  <div>
-                    <dt>msgid</dt>
-                    <dd class="code">{{ msg.msgid || "—" }}</dd>
-                  </div>
-                  <div v-if="msg.mention_ids?.length" class="wide">
-                    <dt>mention_ids</dt>
-                    <dd class="code">{{ mentionNames(msg) }}</dd>
-                  </div>
-                  <div v-if="msg.reply_to" class="wide">
-                    <dt>reply_to</dt>
-                    <dd class="code">{{ msg.reply_to }}</dd>
-                  </div>
-                </dl>
+                </div>
               </div>
             </div>
+
+            <footer class="room-stream-footer">
+              <span>{{
+                shell.roomSearch.trim()
+                  ? t("匹配 {n} / {total} 条消息", {
+                      n: filteredMessages.length,
+                      total: messages.length,
+                    })
+                  : t("共 {n} 条消息", { n: messages.length })
+              }}</span>
+              <span>
+                {{ channelName(room.channel)
+                }}<template v-if="memberCount">
+                  · {{ t("{n} 位成员", { n: memberCount }) }}</template
+                >
+                · {{ t("最近活动 {time}", { time: activity(room.updatedAt) }) }}
+              </span>
+            </footer>
           </div>
+
+          <div
+            v-if="shell.roomDrawerOpen"
+            class="room-drawer-backdrop"
+            @click="shell.roomDrawerOpen = false"
+          ></div>
+          <RoomSettings
+            v-if="shell.roomDrawerOpen"
+            :key="room.id"
+            :room="room"
+            :schedules="roomSchedules"
+            :self-id="selfID"
+            @saved="reload"
+            @schedules-changed="reload"
+          />
         </div>
-
-        <footer class="room-stream-footer">
-          <span>{{
-            shell.roomSearch.trim()
-              ? t("匹配 {n} / {total} 条消息", {
-                  n: filteredMessages.length,
-                  total: messages.length,
-                })
-              : t("共 {n} 条消息", { n: messages.length })
-          }}</span>
-          <span>
-            {{ channelName(room.channel)
-            }}<template v-if="memberCount">
-              · {{ t("{n} 位成员", { n: memberCount }) }}</template
-            >
-            · {{ t("最近活动 {time}", { time: activity(room.updatedAt) }) }}
-          </span>
-        </footer>
-
-        <div
-          v-if="shell.roomDrawerOpen"
-          class="room-drawer-backdrop"
-          @click="shell.roomDrawerOpen = false"
-        ></div>
-        <RoomSettings
-          v-if="shell.roomDrawerOpen"
-          :key="room.id"
-          :room="room"
-          :schedules="roomSchedules"
-          :self-id="selfID"
-          @saved="reload"
-          @schedules-changed="reload"
-        />
       </template>
 
       <div v-else class="room-empty">

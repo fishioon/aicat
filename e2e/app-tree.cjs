@@ -86,14 +86,8 @@ c.close()
     await page.waitForFunction(() => window.trafficView.state().total === 7);
 
     const apps = page.locator('[data-group="apps"]');
-    const item = (host, pathname) =>
-      apps.locator(
-        `button.tree-item[data-app=${JSON.stringify(key)}]` +
-          (host === undefined
-            ? ":not([data-host])"
-            : `[data-host=${JSON.stringify(host)}][data-path=${JSON.stringify(pathname)}]`),
-      );
-    const toggle = async (host, pathname) => item(host, pathname).dblclick();
+    const app = apps.locator(`[data-app=${JSON.stringify(key)}]`);
+    const domainItem = page.locator(`[data-group="domains"] [data-host=${JSON.stringify(domain)}]`);
     const visibleIDs = () =>
       page.evaluate(() => window.trafficView.state().ids);
     const expectRows = async (expected) => {
@@ -102,229 +96,43 @@ c.close()
         async () => JSON.stringify(await visibleIDs()) === JSON.stringify(ids),
       );
     };
-    await item().click();
+    await app.click();
     await expectRows(appRows);
-    assert.equal(await item().locator(".count").textContent(), "5");
-    await toggle();
-    assert.equal(
-      await apps
-        .locator(
-          `button[data-app=${JSON.stringify(key)}][data-host][data-path=""]`,
-        )
-        .count(),
-      2,
-    );
-    await item(domain, "").click();
-    await expectRows(appRows.filter((row) => new URL(row.url).host === domain));
-    assert.equal(await item(domain, "").locator(".count").textContent(), "4");
-    await toggle(domain, "");
-    await toggle(domain, "/app-tree");
-    await toggle(domain, "/app-tree/v1");
-    await item(domain, "/app-tree/v1/a").click();
-    assert.equal(
-      await item(domain, "/app-tree/v1/a").locator(".count").textContent(),
-      "2",
-    );
-    await expectRows(
-      appRows.filter((row) =>
-        /\/app-tree\/v1\/a(?:\/|$)/.test(new URL(row.url).pathname),
-      ),
-    );
-    assert.equal(
-      await apps.locator('.tree-row[data-selected="true"]').count(),
-      1,
-    );
-    await toggle(domain, "/app-tree/v1");
-    await expectRows(
-      appRows.filter((row) =>
-        new URL(row.url).pathname.startsWith("/app-tree/v1/"),
-      ),
-    );
+    assert.equal(await app.locator(".count").innerText(), "5");
+    assert.equal(await app.getAttribute("aria-expanded"), null);
+    await apps.locator(".group-title").click();
+    await expectRows(appRows);
+    await apps.locator(".group-title").click();
+    assert.equal(await app.getAttribute("aria-current"), "true");
+    const hostRows = rows.filter(row => new URL(row.url).host === domain);
+    await domainItem.click();
+    await expectRows(hostRows);
     await page.locator("#history-back").click();
-    await expectRows(
-      appRows.filter((row) =>
-        /\/app-tree\/v1\/a(?:\/|$)/.test(new URL(row.url).pathname),
-      ),
-    );
+    await expectRows(appRows);
     await page.locator("#history-forward").click();
-    await expectRows(
-      appRows.filter((row) =>
-        new URL(row.url).pathname.startsWith("/app-tree/v1/"),
-      ),
-    );
-    await toggle(domain, "");
-    await expectRows(appRows.filter((row) => new URL(row.url).host === domain));
-    await toggle();
-    await expectRows(appRows);
-    await toggle();
-    await toggle(domain, "");
-    await toggle(domain, "/app-tree/v1");
-    await item(domain, "/app-tree/v1/a").click();
-    const before = await visibleIDs();
-    await page.locator('[data-group="domains"] .group-title').click();
-    assert.deepEqual(await visibleIDs(), before);
-    await page.locator('[data-group="domains"] .group-title').click();
-    const global = page.locator(
-      `[data-group="domains"] button[data-host=${JSON.stringify(domain)}][data-path=""]`,
-    );
-    assert.equal(
-      await global
-        .locator("..")
-        .locator(".tree-toggle")
-        .getAttribute("aria-expanded"),
-      "false",
-    );
-    await global.click();
-    await expectRows(rows.filter((row) => new URL(row.url).host === domain));
-
-    const search = page.locator("#search");
-    const child = (row) => new URL(row.url).pathname.endsWith("/child");
-    const inDomain = (row) => new URL(row.url).host === domain;
-    await search.fill("child");
-    await expectRows(rows.filter((row) => inDomain(row) && child(row)));
-    await item(domain, "").click();
-    await expectRows(appRows.filter((row) => inDomain(row) && child(row)));
-    await global.dblclick();
-    await global.dblclick();
-    assert.equal(await search.inputValue(), "child");
-    await expectRows(rows.filter((row) => inDomain(row) && child(row)));
-    await search.fill("");
-    await expectRows(rows.filter(inDomain));
-
-    const globalToggle = global.locator("..").locator(".tree-toggle");
-    await global.dblclick();
-    assert.equal(await globalToggle.getAttribute("aria-expanded"), "true");
-    await global.dblclick();
-    assert.equal(await globalToggle.getAttribute("aria-expanded"), "false");
-    await globalToggle.click();
-    assert.equal(await globalToggle.getAttribute("aria-expanded"), "true");
-    await globalToggle.dblclick();
-    assert.equal(await globalToggle.getAttribute("aria-expanded"), "false");
-
-    await item(domain, "/app-tree/v1/ab").dblclick();
-    assert.equal(
-      await item(domain, "/app-tree/v1/ab")
-        .locator("..")
-        .locator(".twist.none")
-        .count(),
-      1,
-    );
-    await expectRows(
-      appRows.filter((row) => row.url.endsWith("/app-tree/v1/ab")),
-    );
-    await page.locator("#history-back").click();
-    await expectRows(rows.filter((row) => new URL(row.url).host === domain));
-
-    await global.click({ button: "right" });
-    await page
-      .locator("#popup")
-      .getByRole("menuitem", { name: "固定", exact: true })
-      .click();
-    await settled();
-    const pinned = page.locator(
-      `[data-group="pins"] button[data-host=${JSON.stringify(domain)}][data-path=""]`,
-    );
-    for (const open of ["true", "false"]) {
-      await pinned.dblclick();
-      assert.equal(
-        await pinned
-          .locator("..")
-          .locator(".tree-toggle")
-          .getAttribute("aria-expanded"),
-        open,
-      );
-    }
-    for (const group of ["pins", "domains", "apps"]) {
-      const title = page.locator(`[data-group="${group}"] .group-title`);
-      for (const open of ["false", "true"]) {
-        await title.dblclick();
-        assert.equal(await title.getAttribute("aria-expanded"), open);
-      }
-    }
-
-    assert.equal(await page.locator("#traffic-sidebar input").count(), 0);
-    assert.equal(
-      await page.locator("#traffic-sidebar > :first-child").getAttribute("id"),
-      "all-domains",
-    );
-    assert.equal(
-      await apps.locator("button[data-app]:not([data-host])").count(),
-      2,
-    );
-    await item(domain, "/app-tree/v1/a").click();
-    await page.screenshot({ path: path.join(root, "app-tree-light.png") });
-    await page.locator("#theme").click();
-    await settled();
-    await page.screenshot({ path: path.join(root, "app-tree-dark.png") });
-
-    let nativeErrors = null;
-    if (evaluate && auto) {
-      const nativeClick = async (selector, toggle = false) => {
-        await evaluate(
-          `(() => { const node = document.querySelector(${JSON.stringify(selector)}); ${toggle ? '["click", "click", "dblclick"].forEach((type, i) => node.dispatchEvent(new MouseEvent(type, { bubbles: true, detail: i === 0 ? 1 : 2 })))' : "node.click()"}; return true; })()`,
-        );
-      };
-      const nativeRoot = `[data-group="apps"] button[data-app=${JSON.stringify(key)}]:not([data-host])`;
-      await wait(
-        async () =>
-          await evaluate(
-            `!!document.querySelector(${JSON.stringify(nativeRoot)})`,
-          ),
-      );
-      assert.equal(
-        await evaluate(
-          'document.querySelectorAll("#traffic-sidebar input").length',
-        ),
-        0,
-      );
-      await nativeClick(nativeRoot, true);
-      assert.equal(
-        await evaluate(
-          `document.querySelector(${JSON.stringify(nativeRoot)}).parentElement.querySelector('.tree-toggle').getAttribute('aria-expanded')`,
-        ),
-        "true",
-      );
-      const nativeBranch = (pathname) =>
-        `[data-group="apps"] button[data-app=${JSON.stringify(key)}][data-host=${JSON.stringify(domain)}][data-path=${JSON.stringify(pathname)}]`;
-      for (const pathname of ["", "/app-tree", "/app-tree/v1"])
-        await nativeClick(nativeBranch(pathname), true);
-      await nativeClick(nativeBranch("/app-tree/v1/a"));
-      await wait(
-        async () =>
-          (await evaluate("window.trafficView.state().visible")) === 2,
-      );
-      assert.equal(
-        await evaluate(
-          'document.querySelectorAll(\'[data-group="apps"] .tree-row[data-selected="true"]\').length',
-        ),
-        1,
-      );
-      nativeErrors = await evaluate("window.trafficView.metrics.errors");
-      assert.deepEqual(nativeErrors, []);
-      const capture = await auto.call("capture");
-      fs.writeFileSync(
-        path.join(root, "app-tree-wkwebview.png"),
-        Buffer.from(capture.png, "base64"),
-      );
-    }
-    await page.locator("#theme").click();
-    await settled();
+    await expectRows(hostRows);
+    await page.locator("#search").fill("python-only");
+    await expectRows(hostRows.filter(row => row.url.endsWith("/python-only")));
+    await app.click();
+    await expectRows([]);
+    await page.locator("#all-domains").click();
+    await expectRows(rows.filter(row => row.url.endsWith("/python-only")));
+    await page.locator("#search").fill("");
+    await expectRows(rows);
+    await domainItem.click({button:"right"});
+    await page.locator("#popup").getByRole("menuitem",{name:"固定",exact:true}).click();
+    const pinned = page.locator(`[data-group="pins"] [data-host=${JSON.stringify(domain)}]`);
+    await pinned.click();
+    await expectRows(hostRows);
+    assert.equal(await page.locator('#domains [aria-current="true"]').count(),1);
+    assert.equal(await page.locator("#domains .side-group-list [aria-expanded]").count(),0);
+    await page.screenshot({path:path.join(root,"traffic-flat-domains.png")});
+    await app.click();
+    await page.screenshot({path:path.join(root,"traffic-flat-apps.png")});
     await page.locator("#clear").click();
     await page.waitForFunction(() => window.trafficView.state().total === 0);
-    assert.equal(await apps.locator(".tree-item").count(), 0);
-    return {
-      passed: true,
-      requestCount: rows.length,
-      appCount: 2,
-      includesUnknownApp: rows.some((row) => !appKey(row)),
-      doubleClick: {
-        chromium:
-          "pointer: groups, app/domain/path/pinned rows, arrows, leaf and history",
-        wkwebview:
-          evaluate && auto ? "DOM events: app/domain/path rows" : "not run",
-      },
-      nativeErrors,
-    };
+    assert.equal(await pinned.locator(".count").innerText(),"0");
+    return {passed:true,requestCount:rows.length,appCount:2};
   } finally {
     python.stdin.end();
     if (python.exitCode === null) python.kill();

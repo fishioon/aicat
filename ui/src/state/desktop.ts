@@ -13,11 +13,14 @@ export type Route =
   | "general"
   | "extension-diagnostics"
   | "extensions";
+export type TrafficFilter = {
+  group: "pins" | "domains" | "apps";
+  key: string;
+} | null;
+
 export interface Location {
   route: Route;
-  host: string;
-  path: string;
-  app: string | null;
+  trafficFilter: TrafficFilter;
   query: string;
   extensionQuery: string;
   selected: number;
@@ -27,11 +30,11 @@ export interface Location {
   provider: string;
 }
 export const state = shallowRef<DesktopState | null>(null);
+export const railWidth = 52;
+export const sidebarMinWidth = 290 - railWidth;
 export const shell = reactive({
   route: "overview" as Route,
-  host: "",
-  path: "",
-  app: null as string | null,
+  trafficFilter: null as TrafficFilter,
   query: "",
   selected: 0,
   room: "",
@@ -48,7 +51,7 @@ export const shell = reactive({
   customInstallVersion: "",
   provider: "",
   sidebarHidden: false,
-  sidebarWidth: 224,
+  sidebarWidth: sidebarMinWidth,
   historyAt: -1,
   history: [] as Location[],
 });
@@ -74,9 +77,7 @@ export function say(text: string) {
 function snapshot(): Location {
   const {
     route,
-    host,
-    path,
-    app,
+    trafficFilter,
     query,
     extensionQuery,
     selected,
@@ -87,9 +88,7 @@ function snapshot(): Location {
   } = shell;
   return {
     route,
-    host,
-    path,
-    app,
+    trafficFilter,
     query,
     extensionQuery,
     selected,
@@ -111,9 +110,7 @@ export function navigate(
     shell.history.splice(shell.historyAt + 1);
     shell.history.push({
       route,
-      host: "",
-      path: "",
-      app: null,
+      trafficFilter: null,
       query: shell.query,
       extensionQuery: shell.extensionQuery,
       selected: shell.selected,

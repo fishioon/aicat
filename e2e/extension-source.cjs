@@ -330,7 +330,9 @@ async function main() {
     await page.locator("#nav-extensions").click();
     const side = await page.locator("#module-sidebar").boundingBox();
     const entry = await page.locator("#channel-package-add").boundingBox();
-    assert.equal(entry.width, side.width - 17);
+    const footer = await page.locator("#module-sidebar .side-foot").boundingBox();
+    assert.equal(entry.width, footer.width - 4);
+    assert.equal(entry.x, footer.x + 2);
     assert(entry.y > side.y + side.height - 65);
     assert.equal(
       await page

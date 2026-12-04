@@ -1,4 +1,5 @@
 // Usage: node e2e/tunnel.cjs bin/aicat-e2e build/tunnel-<run>
+const { setTheme } = require("./fixtures/appearance.cjs");
 const assert = require("node:assert/strict");
 const net = require("node:net");
 const fs = require("node:fs");
@@ -53,10 +54,7 @@ async function verifyTunnel({
     "CONNECT keeps request headers/Raw and side-by-side response prompt; cancel preserves entry",
   );
 
-  await page.locator("#theme").click();
-  await page.waitForFunction(
-    () => document.documentElement.dataset.theme === "dark",
-  );
+  await setTheme(page, "dark", { returnToPage: true });
   await page.screenshot({ path: path.join(root, "tunnel-dark.png") });
   await page.locator("#nav-settings").click();
   await page.locator("#settings-general").click();

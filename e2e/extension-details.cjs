@@ -20,7 +20,7 @@ async function verify({ page, root, current, wait, proxyPort }) {
     const panel = page.locator(".extension-detail");
     assert.equal(await panel.locator("[role=tablist]").count(), 0);
     const text = (await panel.innerText()).trim();
-    assert(text.includes(extension.name));
+    assert.equal(await page.locator("#breadcrumb h1").innerText(), extension.name);
     panels.push({ extension: extension.id, text });
     if (!extension.installed) {
       assert.equal(await page.locator("#extension-install").count(), 1);
@@ -36,6 +36,7 @@ async function verify({ page, root, current, wait, proxyPort }) {
   checks.push(
     "逐项点击当前登记扩展，保持无重复页签的详情结构，未安装条目只提供安装，启用入口符合实际就绪状态",
   );
+  await page.locator("#extension-search-toggle").click();
   await page.locator("#extension-search").fill("codex");
   assert.equal(await page.locator(".xitem").count(), 1);
   await page.locator("#extension-search").fill("no-such-extension-20261113");

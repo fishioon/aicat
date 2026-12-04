@@ -5,7 +5,7 @@ const { execFileSync } = require("node:child_process");
 
 async function verify({ page, root, current, wait }) {
   const clipboard = execFileSync("/usr/bin/pbpaste");
-  const copiedAddress = "http://" + (await current()).gateway.addr;
+  const copiedAddress = (await current()).gateway.addr;
   for (const file of ["ui/src/state/desktop.ts", "ui/src/state/traffic.ts", "ui/src/app.css", "ui/src/components/SettingsPage.vue", "ui/src/components/Overlays.vue", "ui/src/components/Seg.vue"]) {
     const target = path.join(root, "sources", file);
     fs.mkdirSync(path.dirname(target), { recursive: true });
@@ -31,20 +31,21 @@ async function verify({ page, root, current, wait }) {
     await page.locator("#preference-theme-dark").click();
     await wait(() => !!release);
     await page.waitForFunction(() => document.body.classList.contains("busy"));
-    await page.locator("#gateway-address").click();
+    await page.locator("#nav-overview").click();
+    await page.locator("#module-sidebar .home-address").click();
     await wait(() => execFileSync("/usr/bin/pbpaste", { encoding: "utf8" }) === copiedAddress);
     await page.locator("#notice").filter({ hasText: /^Copied$/ }).waitFor();
-    assert.equal(await page.locator("#theme").isDisabled(), true);
     await page.screenshot({ path: path.join(root, "pending.png") });
     await page.locator("#nav-extensions").click({ timeout: 1500 });
     assert.equal(await page.locator("#extension-search").isEnabled(), true);
+    await page.locator("#extension-search-toggle").click();
     await page.locator("#extension-search").fill("traffic");
     assert.equal(await page.locator("#feature-traffic").isDisabled(), true);
     await page.locator("#nav-settings").click();
     assert.equal(await page.locator("#preference-language-en").isDisabled(), true);
     await page.locator("#preference-theme-dark").press("ArrowLeft");
     assert.equal(calls, 1);
-    assert.equal(await page.locator("#theme").isDisabled(), true);
+    assert.equal(await page.locator("#preference-theme-dark").isDisabled(), true);
     await page.locator("#settings-proxy").click();
     assert.equal(await page.locator("#system-proxy-toggle").isDisabled(), true);
     assert.equal(await page.locator("#certificate-install").isDisabled(), true);
@@ -67,6 +68,8 @@ async function verify({ page, root, current, wait }) {
     await page.locator("#preference-theme-light").click();
     await wait(() => !!release);
     await page.locator("#nav-extensions").click();
+    if (!(await page.locator("#extension-search").isVisible()))
+      await page.locator("#extension-search-toggle").click();
     await page.locator("#extension-search").fill("");
     release();
     await page.waitForFunction(() => !document.body.classList.contains("busy"));

@@ -1,3 +1,4 @@
+const { setTheme } = require("./fixtures/appearance.cjs");
 const fs = require("node:fs");
 const path = require("node:path");
 const net = require("node:net");
@@ -102,7 +103,7 @@ async function main() {
       );
       for (const theme of ["light", "dark"]) {
         if ((await page.locator("html").getAttribute("data-theme")) !== theme)
-          await page.locator("#theme").click();
+          await setTheme(page, theme);
         await page.waitForFunction(
           (value) => document.documentElement.dataset.theme === value,
           theme,

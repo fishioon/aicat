@@ -9,18 +9,20 @@ import {
   refresh,
   run,
   menu,
+  railWidth,
+  sidebarMinWidth,
   toggleSystemProxy,
 } from "./state/desktop";
 import { host } from "./host";
 import { t } from "./i18n";
-import { extensionOf } from "./extensions";
-import { records, appKey, clearSelection, copy } from "./state/traffic";
+import { clearSelection } from "./state/traffic";
 import Icon from "./components/Icon.vue";
 import NavIcon from "./components/NavIcon.vue";
 import Overlays from "./components/Overlays.vue";
 import TrafficPage from "./components/TrafficPage.vue";
 import SettingsPage from "./components/SettingsPage.vue";
 import ExtensionsPage from "./components/ExtensionsPage.vue";
+import HomeSidebar from "./components/HomeSidebar.vue";
 import OverviewPage from "./components/OverviewPage.vue";
 import ConnectPage from "./components/ConnectPage.vue";
 import MessagesPage from "./components/MessagesPage.vue";
@@ -29,12 +31,16 @@ import Splitter from "./components/Splitter.vue";
 
 const viewportWidth = ref(window.innerWidth);
 const sidebarMax = computed(() =>
-  Math.max(224, Math.min(480, viewportWidth.value - 52 - 320)),
+  Math.max(
+    sidebarMinWidth,
+    Math.min(520, viewportWidth.value - railWidth - 320),
+  ),
 );
 const sidebarWidth = computed(() =>
   Math.min(shell.sidebarWidth, sidebarMax.value),
 );
 const layoutStyle = computed(() => ({
+  "--rail-width": railWidth + "px",
   "--sidebar-width": sidebarWidth.value + "px",
 }));
 function resized() {
@@ -44,13 +50,9 @@ function resized() {
 const settings = computed(
   () => shell.route === "proxy" || shell.route === "general",
 );
-const hasSidebar = computed(
-  () =>
-    settings.value ||
-    shell.route === "messages" ||
-    shell.route === "traffic" ||
-    shell.route === "extensions" ||
-    shell.route === "extension-diagnostics",
+const hasSidebar = computed(() => true);
+const sidebarExpanded = computed(
+  () => hasSidebar.value && !shell.sidebarHidden,
 );
 const sidebarLabel = computed(() =>
   t(shell.sidebarHidden ? "展开侧边栏" : "收起侧边栏"),
@@ -68,57 +70,6 @@ const overview = computed(
     shell.route === "connect" ||
     shell.route === "provider",
 );
-function appName(key: string) {
-  for (const row of records.value.values())
-    if (appKey(row) === key) return row.clientApp?.name ?? t("未知应用");
-  return key ? key.replace(/^\w+:/, "") : t("未知应用");
-}
-const crumbs = computed(() => {
-  if (shell.route === "extensions" && shell.customInstallOpen)
-    return [t("自定义安装")];
-  if (shell.route === "messages" && shell.schedulesOpen) return [t("定时规则")];
-  if (shell.route === "messages") return [];
-  if (overview.value)
-    return shell.route === "connect"
-      ? [t("接入 Agent")]
-      : shell.route === "provider"
-        ? [t("接入供应商")]
-        : [];
-  if (shell.route === "traffic") {
-    const parts = [
-      shell.app === null ? "" : appName(shell.app),
-      shell.host,
-      shell.path,
-    ].filter(Boolean);
-    return parts.length ? [parts.join(" / ")] : [];
-  }
-  if (shell.route === "extension-diagnostics") {
-    return [t(extensionOf(shell.extension)?.name ?? "扩展"), t("诊断")];
-  }
-  if (settings.value) return [t(shell.route === "proxy" ? "代理" : "通用")];
-  const extName = extensionOf(shell.extension)?.name;
-  return extName ? [t(extName)] : [];
-});
-const breadcrumb = computed(() =>
-  shell.route === "messages" && !shell.schedulesOpen
-    ? shell.roomTitle
-    : crumbs.value.join(" › "),
-);
-const showRoomToolbar = computed(
-  () =>
-    shell.route === "messages" &&
-    !shell.schedulesOpen &&
-    Boolean(shell.roomTitle),
-);
-const roomModeLabel = computed(() => {
-  if (shell.roomMode === "proactive") return t("主动模式");
-  if (shell.roomMode === "paused") return t("未自动处理");
-  return "";
-});
-function copyRoomConversation() {
-  if (shell.roomConversation)
-    void copy("room-conversation", shell.roomConversation);
-}
 
 watch(
   () => shell.route,
@@ -193,111 +144,55 @@ window.desktop = {
 };
 </script>
 <template>
-  <header
-    class="titlebar"
-    :class="{ 'sidebar-expanded': hasSidebar && !shell.sidebarHidden }"
+  <div
+    class="window-controls"
+    :class="{ 'sidebar-expanded': sidebarExpanded }"
     :style="layoutStyle"
     id="titlebar"
   >
-    <div class="titlebar-controls">
-      <span class="hist">
-        <button
-          id="history-back"
-          class="icon-btn"
-          :aria-label="t('后退')"
-          :title="t('后退')"
-          :disabled="shell.historyAt <= 0"
-          @click="travel(-1)"
-        >
-          <Icon name="back" />
-        </button>
-        <button
-          id="history-forward"
-          class="icon-btn"
-          :aria-label="t('前进')"
-          :title="t('前进')"
-          :disabled="shell.historyAt >= shell.history.length - 1"
-          @click="travel(1)"
-        >
-          <Icon name="chev" />
-        </button>
-      </span>
-      <button
-        id="sidebar-toggle"
-        class="icon-btn"
-        :disabled="!hasSidebar"
-        :aria-label="sidebarLabel"
-        :title="sidebarLabel"
-        :aria-expanded="hasSidebar ? !shell.sidebarHidden : undefined"
-        :aria-controls="sidebarId"
-        @click="shell.sidebarHidden = !shell.sidebarHidden"
-      >
-        <Icon name="sidebar" />
-      </button>
-    </div>
-    <div
-      v-if="showRoomToolbar"
-      class="crumb room-crumb"
-      id="breadcrumb"
-      :aria-label="t('当前位置') + ' ' + breadcrumb"
+    <button
+      id="sidebar-toggle"
+      class="icon-btn"
+      :disabled="!hasSidebar"
+      :aria-label="sidebarLabel"
+      :title="sidebarLabel"
+      :aria-expanded="hasSidebar ? !shell.sidebarHidden : undefined"
+      :aria-controls="sidebarId"
+      @click="shell.sidebarHidden = !shell.sidebarHidden"
     >
-      <span class="room-crumb-title" :title="shell.roomTitle">{{
-        shell.roomTitle
-      }}</span>
-      <button
-        v-if="shell.roomConversation"
-        id="room-conversation-copy"
-        type="button"
-        class="room-crumb-id"
-        :title="t('点击复制会话标识')"
-        @click="copyRoomConversation"
-      >
-        {{ shell.roomConversation }}
-      </button>
-      <span
-        v-if="roomModeLabel"
-        class="room-crumb-mode"
-        :class="shell.roomMode"
-        >{{ roomModeLabel }}</span
-      >
-    </div>
-    <div
-      v-else
-      class="crumb"
-      id="breadcrumb"
-      :aria-label="t('当前位置') + (breadcrumb ? ' ' + breadcrumb : '')"
-    >
-      <template v-for="(part, index) in crumbs" :key="index"
-        ><Icon v-if="index" name="chev" /><span>{{ part }}</span></template
-      >
-    </div>
+      <Icon name="sidebar" />
+    </button>
     <span class="grow"></span>
-    <template v-if="showRoomToolbar">
-      <label class="search titlebar-search">
-        <Icon name="search" />
-        <input
-          id="room-stream-search"
-          class="field"
-          v-model="shell.roomSearch"
-          :placeholder="t('搜索发送者、ID 或内容')"
-          :aria-label="t('搜索发送者、ID 或内容')"
-        />
-      </label>
+    <span class="hist">
       <button
-        id="room-drawer-toggle"
+        id="history-back"
         class="icon-btn"
-        :class="{ active: shell.roomDrawerOpen }"
-        :aria-label="t('会话设置')"
-        :title="t('会话设置')"
-        :aria-expanded="shell.roomDrawerOpen"
-        @click="shell.roomDrawerOpen = !shell.roomDrawerOpen"
+        :aria-label="t('后退')"
+        :title="t('后退')"
+        :disabled="shell.historyAt <= 0"
+        @click="travel(-1)"
       >
-        <Icon name="inspector" />
+        <Icon name="back" />
       </button>
-    </template>
-  </header>
+      <button
+        id="history-forward"
+        class="icon-btn"
+        :aria-label="t('前进')"
+        :title="t('前进')"
+        :disabled="shell.historyAt >= shell.history.length - 1"
+        @click="travel(1)"
+      >
+        <Icon name="chev" />
+      </button>
+    </span>
+  </div>
   <div class="shell" :style="layoutStyle">
-    <nav class="rail" :aria-label="t('模块')" id="navigation">
+    <nav
+      class="rail"
+      :class="{ merged: !sidebarExpanded }"
+      :aria-label="t('模块')"
+      id="navigation"
+    >
       <button
         id="nav-overview"
         :title="t('主页')"
@@ -353,27 +248,30 @@ window.desktop = {
     </nav>
     <main
       class="page"
-      :class="{ 'sidebar-hidden': shell.sidebarHidden }"
+      :class="{ 'sidebar-hidden': !sidebarExpanded }"
       id="module-page"
       v-if="state"
     >
       <Splitter
-        v-if="hasSidebar && !shell.sidebarHidden"
+        v-if="sidebarExpanded"
         id="sidebar-split"
         class="sidebar-splitter"
         axis="x"
         unit="px"
         container="#module-page"
         :model-value="sidebarWidth"
-        :min="224"
+        :min="sidebarMinWidth"
         :max="sidebarMax"
         :label="t('调整侧边栏宽度')"
         @update:model-value="shell.sidebarWidth = $event"
       />
       <MessagesPage v-if="shell.route === 'messages'" />
-      <OverviewPage v-if="shell.route === 'overview'" />
-      <ConnectPage v-else-if="shell.route === 'connect'" />
-      <ProviderPage v-else-if="shell.route === 'provider'" />
+      <div v-if="overview" class="split">
+        <HomeSidebar />
+        <OverviewPage v-if="shell.route === 'overview'" />
+        <ConnectPage v-else-if="shell.route === 'connect'" />
+        <ProviderPage v-else-if="shell.route === 'provider'" />
+      </div>
       <TrafficPage v-show="shell.route === 'traffic'" />
       <SettingsPage v-if="settings" />
       <ExtensionsPage

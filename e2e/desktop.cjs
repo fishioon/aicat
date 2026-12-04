@@ -579,23 +579,11 @@ async function verifyListSelection() {
       await send(target);
     await navigate("traffic");
     const domain = "127.0.0.1:" + fixturePort;
-    const branch = (pathValue) =>
-      page
-        .locator(
-          '#domains button[data-host="' +
-            domain +
-            '"][data-path="' +
-            pathValue +
-            '"]',
-        )
-        .first();
-    const expandBranch = async (pathValue) =>
-      branch(pathValue).locator("..").locator(".tree-toggle").click();
-    await expandBranch("");
-    await expandBranch("/tree");
-    await expandBranch("/tree/v1");
-    await branch("/tree/v1/a").click();
-    await page.waitForFunction(() => window.trafficView.state().visible === 2);
+    await page.locator(`[data-group="domains"] [data-host=${JSON.stringify(domain)}]`).click();
+    await search.fill("/tree/v1/a/child");
+    await page.waitForFunction(() => window.trafficView.state().visible === 1);
+    await search.fill("/tree/");
+    await page.waitForFunction(() => window.trafficView.state().visible === 4);
     const treeRows = await page.locator(".traffic-row").all();
     await treeRows[0].click();
     const parentSelection = await page.evaluate(
@@ -616,7 +604,7 @@ async function verifyListSelection() {
       await page.evaluate(() => window.trafficView.state().selected),
       childSelection,
     );
-    await expandBranch("/tree");
+    await search.fill("/tree/");
     await page.waitForFunction(() => window.trafficView.state().visible === 4);
     assert.equal(await page.locator("#traffic-sidebar input").count(), 0);
     await page
@@ -626,7 +614,7 @@ async function verifyListSelection() {
     assert((await page.evaluate(() => window.trafficView.state().visible)) > 0);
     await navigate("traffic");
     check(
-      "domain/path segment boundaries, ancestor collapse, search-free sidebar, application filter and request history",
+      "flat domain and URL filters, search-free sidebar, application filter and request history",
     );
     await search.fill("");
     await page.locator("#rows-viewport").hover();
@@ -745,6 +733,7 @@ async function verifyListSelection() {
     assert.equal(await page.locator("#extension-wecom").count(), 1);
     assert.equal(await page.locator("#extension-wecom .st").count(), 0);
     assert.equal(await page.locator("#module-sidebar .tag").count(), 0);
+    await page.locator("#extension-search-toggle").click();
     await page.locator("#extension-search").fill("no-match");
     assert.equal(await page.locator("#extension-traffic").count(), 0);
     check(

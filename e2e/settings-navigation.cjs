@@ -144,7 +144,7 @@ async function main() {
     );
     assert.equal(
       await page.locator("#breadcrumb").innerText(),
-      "扩展\n验收渠道",
+      "验收渠道",
     );
     assert.equal(
       await page.locator('#module-sidebar [aria-current="true"]').count(),
@@ -210,7 +210,11 @@ async function main() {
       "Diagnostics button/menu, return to config, extension switching and global settings history preserve module, extension, and breadcrumbs",
     );
     for (const theme of ["light", "dark"]) {
-      if (theme === "dark") await page.locator("#theme").click();
+      if (theme === "dark") {
+        await page.locator("#nav-settings").click();
+        await page.locator("#preference-theme-dark").click();
+        await page.locator("#history-back").click();
+      }
       await page.waitForFunction(
         (value) => document.documentElement.dataset.theme === value,
         theme,
@@ -235,7 +239,7 @@ async function main() {
       const side = page.locator(selector);
       await side.waitFor({ state: "visible" });
       const box = await side.boundingBox();
-      assert.equal(box.width, 224, selector);
+      assert.equal(box.width, 238, selector);
       assert.equal(
         await page.locator("#sidebar-toggle").getAttribute("aria-controls"),
         selector.slice(1),
@@ -247,7 +251,10 @@ async function main() {
     }
     for (const theme of ["light", "dark"]) {
       const actual = await page.locator("html").getAttribute("data-theme");
-      if (actual !== theme) await page.locator("#theme").click();
+      if (actual !== theme) {
+        await page.locator("#nav-settings").click();
+        await page.locator("#preference-theme-" + theme).click();
+      }
       await page.waitForFunction(
         (value) => document.documentElement.dataset.theme === value,
         theme,
@@ -265,7 +272,7 @@ async function main() {
         );
         const after = await page.locator("#traffic-page").boundingBox();
         assert.equal(after.x, 52);
-        assert.equal(after.width - before.width, 224);
+        assert.equal(after.width - before.width, 238);
         await page.screenshot({
           path: path.join(root, `traffic-collapsed-${theme}-${width}.png`),
         });
@@ -321,14 +328,14 @@ async function main() {
       }
     }
     await page.locator("#nav-overview").click();
-    assert(await page.locator("#sidebar-toggle").isDisabled());
+    await sidebarWidth("#module-sidebar");
     await page.locator("#connect-agent").click();
     await page.locator("#connect").waitFor();
-    assert(await page.locator("#sidebar-toggle").isDisabled());
+    await sidebarWidth("#module-sidebar");
     await page.locator("#nav-overview").click();
     await page.locator("#connect-provider").click();
     await page.locator("#provider").waitFor();
-    assert(await page.locator("#sidebar-toggle").isDisabled());
+    await sidebarWidth("#module-sidebar");
     await page.locator("#nav-settings").click();
     await page.locator("#preference-language-en").click();
     await page.waitForFunction(() => document.documentElement.lang === "en");
@@ -347,7 +354,7 @@ async function main() {
     await page.locator("#sidebar-toggle").click();
     await sidebarWidth("#module-sidebar");
     report.checks.push(
-      "Traffic, extensions, diagnostics and General/Proxy sidebars share 224px width; titlebar button and keyboard hide/restore without losing drafts; hidden sidebars release all width; visibility survives navigation and back/forward; button is disabled on Overview, Connect and Provider; light/dark and 1180/860 screenshots saved",
+      "Traffic, extensions, diagnostics and General/Proxy sidebars share the 238px default width; titlebar button and keyboard hide/restore without losing drafts; hidden sidebars release all width; visibility survives navigation and back/forward; sidebar is available on Overview, Connect and Provider; light/dark and 1180/860 screenshots saved",
     );
     assert.deepEqual(report.errors, []);
     report.passed = true;

@@ -238,10 +238,10 @@ async function main() {
     );
     await page.locator("#extension-information summary").click();
     assert(await page.locator("#extension-package-source").isVisible());
-    const headingBox = await page.locator(".xd-head h1").boundingBox();
+    const introBox = await page.locator(".extension-detail .xd-head .lede").boundingBox();
     for (const selector of ["#extension-install-status"]) {
       const box = await page.locator(selector).boundingBox();
-      assert(Math.abs(box.x - headingBox.x) < 2 && box.width > 300, selector);
+      assert(Math.abs(box.x - introBox.x) < 2 && box.width > 300, selector);
     }
     await page.screenshot({ path: path.join(root, "install-downloading.png") });
     await rpc("SetPreferences", [{ language: "en", theme: "dark" }]);

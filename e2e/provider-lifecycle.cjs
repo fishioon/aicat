@@ -45,7 +45,7 @@ async function verify({ page, root, wait, current }) {
     await fill("First provider");
     await page.locator("#provider-save").click();
     await wait(() => entered);
-    await page.locator("#provider-back").click();
+    await page.locator("#home-overview").click();
     await page.locator("#connect-provider").click();
     await fill("My next draft");
     release();
@@ -81,7 +81,7 @@ async function verify({ page, root, wait, current }) {
     entered = false;
     await page.locator("#provider-save").click();
     await wait(() => entered);
-    await page.locator("#provider-back").click();
+    await page.locator("#home-overview").click();
     release();
     await page.locator("#notice.bad").waitFor();
     assert.equal((await current()).providers.length, 1);

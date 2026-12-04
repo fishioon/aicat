@@ -1,3 +1,4 @@
+const { setTheme } = require("./fixtures/appearance.cjs");
 const fs = require("node:fs"),
   path = require("node:path"),
   http = require("node:http"),
@@ -256,11 +257,11 @@ function call(port, url, { method = "GET", body = "", headers = {} } = {}) {
 
     if (process.argv.includes("--appearance")) {
       const row = page.locator(
-        '#connected-providers [data-provider-id="openai"]',
+        '#module-sidebar [data-provider-id="openai"]',
       );
       await row.waitFor();
-      assert.equal(await row.locator(".provider-icon svg rect").count(), 0);
-      assert.equal(await row.locator(".provider-icon svg path").count(), 2);
+      assert.equal(await row.locator(".provider-icon svg rect").count(), 2);
+      assert.equal(await row.locator(".provider-icon svg").count(), 1);
       await shot("provider-default-icon-list-light");
       await row.click();
       assert.equal(
@@ -268,7 +269,7 @@ function call(port, url, { method = "GET", body = "", headers = {} } = {}) {
         2,
       );
       await shot("provider-default-icon-detail-light");
-      await page.locator("#provider-back").click();
+      await page.locator("#home-overview").click();
       await page.locator("#connect-provider").click();
       assert.equal(await page.locator("#provider .provider-icon").count(), 0);
       const boxes = await Promise.all(
@@ -280,10 +281,7 @@ function call(port, url, { method = "GET", body = "", headers = {} } = {}) {
         boxes.every((b) => b.x === boxes[0].x && b.width === boxes[0].width),
       );
       await shot("provider-add-no-icon-light");
-      await page.locator("#theme").click();
-      await page.waitForFunction(
-        () => document.documentElement.dataset.theme === "dark",
-      );
+      await setTheme(page, "dark", { returnToPage: true });
       assert.equal(await page.locator("#provider .provider-icon").count(), 0);
       await shot("provider-add-no-icon-dark");
       assert.equal(seen.length, 0, "viewing must not fetch models or icons");
@@ -310,8 +308,7 @@ function call(port, url, { method = "GET", body = "", headers = {} } = {}) {
       }
       check("unlinked and removed provider statistics have labels and cannot navigate to the add form");
       await shot("overview-provider-statistics-light");
-      await page.locator("#theme").click();
-      await page.waitForFunction(() => document.documentElement.dataset.theme === "dark");
+      await setTheme(page, "dark", { returnToPage: true });
       await shot("overview-provider-statistics-dark");
       const linked = rows.filter({ hasText: "OpenAI" });
       assert.equal(await linked.evaluate((el) => el.tagName), "BUTTON");
@@ -385,16 +382,16 @@ function call(port, url, { method = "GET", body = "", headers = {} } = {}) {
     check("unsaved provider is not routed");
 
     await page
-      .locator('#connected-providers [data-provider-id="openai"]')
+      .locator('#module-sidebar [data-provider-id="openai"]')
       .waitFor();
     await page.waitForTimeout(650);
     assert.equal(seen.length, 0);
     await page
-      .locator('#connected-providers [data-provider-id="openai"]')
+      .locator('#module-sidebar [data-provider-id="openai"]')
       .click();
     await page.locator("#provider-sync").click();
     await page.locator("#provider-status.ok").waitFor();
-    await page.locator("#provider-back").click();
+    await page.locator("#home-overview").click();
     check(
       "startup and opening a provider are read-only; explicit sync loads models and icon",
     );
@@ -413,28 +410,22 @@ function call(port, url, { method = "GET", body = "", headers = {} } = {}) {
     );
     await page.reload();
     await page
-      .locator('#connected-providers [data-provider-id="openai"]')
+      .locator('#module-sidebar [data-provider-id="openai"]')
       .waitFor();
     assert.equal(await page.locator("#usage-tokens").count(), 0);
     await shot("provider-no-calls-light");
-    await page.locator("#theme").click();
-    await page.waitForFunction(
-      () => document.documentElement.dataset.theme === "dark",
-    );
+    await setTheme(page, "dark", { returnToPage: true });
     await shot("provider-no-calls-dark");
-    await page.locator("#theme").click();
-    await page.waitForFunction(
-      () => document.documentElement.dataset.theme === "light",
-    );
+    await setTheme(page, "light", { returnToPage: true });
     await page
-      .locator('#connected-providers [data-provider-id="openai"]')
+      .locator('#module-sidebar [data-provider-id="openai"]')
       .click();
     assert.equal(await page.locator("#provider-name").inputValue(), "OpenAI");
     assert.equal(
       await page.locator("#provider-models input[type=checkbox]").count(),
       2,
     );
-    await page.locator("#provider-back").click();
+    await page.locator("#home-overview").click();
     check(
       "saved provider without calls survives reload and opens its model picker",
     );
@@ -555,12 +546,12 @@ function call(port, url, { method = "GET", body = "", headers = {} } = {}) {
     assert.equal(await page.locator("#provider-key").inputValue(), "");
     await page.locator(".provider-heading .provider-icon img").waitFor();
     assert.match(
-      await page.locator(".provider-icon img").getAttribute("src"),
+      await page.locator(".provider-heading .provider-icon img").getAttribute("src"),
       /^data:image\/png;base64,/,
     );
     assert(
       await page
-        .locator(".provider-icon img")
+        .locator(".provider-heading .provider-icon img")
         .evaluate((img) => img.complete && img.naturalWidth > 0),
     );
     const publicIcons = seen.filter((s) => s.url === "/favicon.ico");
@@ -574,12 +565,12 @@ function call(port, url, { method = "GET", body = "", headers = {} } = {}) {
       "icon discovered automatically without provider or agent credentials",
     );
     await shot("provider-saved-light");
-    await page.locator("#provider-back").click();
+    await page.locator("#home-overview").click();
     const connected = page.locator(
-      '#connected-providers [data-provider-id="anthropic"]',
+      '#module-sidebar [data-provider-id="anthropic"]',
     );
     await connected.waitFor();
-    assert.match(await connected.innerText(), /已启用 2 \/ 2/);
+    assert.match(await connected.innerText(), /2\/2/);
     await page.locator("#usage-period-7d").click();
     await connected.waitFor();
     await page.locator("#usage-period-today").click();
@@ -591,10 +582,10 @@ function call(port, url, { method = "GET", body = "", headers = {} } = {}) {
     await page.locator("#provider-models-enabled").waitFor();
     check("new provider opens its models without calls across usage periods");
 
-    await page.locator("#provider-back").click();
-    await page.locator('#connected-providers [data-provider-id="openai"]').click();
-    await page.locator("#provider-back").click();
-    await page.locator('#connected-providers [data-provider-id="anthropic"]').click();
+    await page.locator("#home-overview").click();
+    await page.locator('#module-sidebar [data-provider-id="openai"]').click();
+    await page.locator("#home-overview").click();
+    await page.locator('#module-sidebar [data-provider-id="anthropic"]').click();
     await page.locator("#history-back").click();
     await page.locator("#overview").waitFor();
     await page.locator("#history-back").click();
@@ -822,12 +813,12 @@ function call(port, url, { method = "GET", body = "", headers = {} } = {}) {
     await page.locator("#overview").waitFor();
     assert.equal(
       await page
-        .locator('#connected-providers [data-provider-id="anthropic"]')
+        .locator('#module-sidebar [data-provider-id="anthropic"]')
         .count(),
       0,
     );
     await page
-      .locator('#connected-providers [data-provider-id="openai"]')
+      .locator('#module-sidebar [data-provider-id="openai"]')
       .waitFor();
     assert(!fs.readFileSync(secrets, "utf8").includes(KEY));
     const before = messages().length;
@@ -856,7 +847,7 @@ function call(port, url, { method = "GET", body = "", headers = {} } = {}) {
           (p) => p.id === expected && p.name === "改名后的中转站",
         ),
       );
-      await page.locator("#provider-back").click();
+      await page.locator("#home-overview").click();
     }
     assert.equal((await message("claude-test")).status, 400);
     check(
@@ -890,20 +881,20 @@ function call(port, url, { method = "GET", body = "", headers = {} } = {}) {
     ).icon;
     assert.equal(diskIcon, timing.icon);
     const afterSave = iconSeen.length;
-    await page.locator("#provider-back").click();
+    await page.locator("#home-overview").click();
     await page
       .locator(
-        '#connected-providers [data-provider-id="icon-timing"] .provider-icon img',
+        '#module-sidebar [data-provider-id="icon-timing"] .provider-icon img',
       )
       .waitFor();
     await page.reload();
     await page
       .locator(
-        '#connected-providers [data-provider-id="icon-timing"] .provider-icon img',
+        '#module-sidebar [data-provider-id="icon-timing"] .provider-icon img',
       )
       .waitFor();
     await page
-      .locator('#connected-providers [data-provider-id="icon-timing"]')
+      .locator('#module-sidebar [data-provider-id="icon-timing"]')
       .click();
     await page.waitForTimeout(650);
     assert.equal(
@@ -977,7 +968,7 @@ function call(port, url, { method = "GET", body = "", headers = {} } = {}) {
         0,
       );
       await nextPage
-        .locator('#connected-providers [data-provider-id="old-claude"]')
+        .locator('#module-sidebar [data-provider-id="old-claude"]')
         .click();
       await nextPage.locator("#provider-sync").click();
       await nextPage.locator("#provider-status.ok").waitFor();

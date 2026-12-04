@@ -20,6 +20,9 @@ import { host } from "../host";
 import { t } from "../i18n";
 import { extensionList, uiOf } from "../extensions";
 import type { ExtensionState, Source } from "../generated/mygo";
+import SidebarPanel from "./SidebarPanel.vue";
+import SidebarItem from "./SidebarItem.vue";
+import SidebarGroup from "./SidebarGroup.vue";
 import Icon from "./Icon.vue";
 import ExtensionIcon from "./ExtensionIcon.vue";
 
@@ -396,396 +399,398 @@ function gear(event: MouseEvent) {
 </script>
 <template>
   <div class="split" v-if="state">
-    <aside class="side" id="module-sidebar" :aria-label="t('扩展列表')">
-      <label class="search"
-        ><span class="sr">{{ t("在扩展中搜索") }}</span
-        ><Icon name="search" /><input
-          id="extension-search"
-          v-model="shell.extensionQuery"
-          class="field"
-          :placeholder="t('在扩展中搜索')"
-          autocomplete="off"
-          spellcheck="false"
-      /></label>
-      <section>
-        <button
-          class="xsec"
-          id="extensions-enabled"
-          :aria-expanded="sections.enabled"
-          @click="sections.enabled = !sections.enabled"
-        >
-          <Icon name="chev" /><span class="label">{{ t("已启用") }}</span
-          ><span class="num">{{ enabledExtensions.length }}</span>
-        </button>
-        <template v-if="sections.enabled">
-          <ul v-if="enabledExtensions.length">
-            <li v-for="x in enabledExtensions" :key="x.id">
-              <button
-                :id="'extension-' + x.id"
-                class="xitem"
-                :aria-current="
-                  !packageForm && current?.id === x.id ? 'true' : undefined
-                "
-                @click="choose(x.id)"
-              >
-                <ExtensionIcon :name="x.id" /><span class="top"
-                  ><strong>{{ t(x.name) }}</strong></span
-                ><span class="desc">{{ t(x.summary) }}</span>
-              </button>
-            </li>
-          </ul>
-          <p v-else class="xnote">{{ t("没有匹配的扩展。") }}</p>
-        </template>
-      </section>
-      <section>
-        <button
-          class="xsec"
-          id="extensions-recommended"
-          :aria-expanded="sections.recommended"
-          @click="sections.recommended = !sections.recommended"
-        >
-          <Icon name="chev" /><span class="label">{{ t("推荐") }}</span
-          ><span class="num">{{ recommended.length }}</span>
-        </button>
-        <ul v-if="sections.recommended && recommended.length">
-          <li v-for="x in recommended" :key="x.id">
-            <button
+    <SidebarPanel
+      v-model:query="shell.extensionQuery"
+      :search="{ id: 'extension-search', label: t('在扩展中搜索') }"
+      :heading="t('扩展')"
+      id="module-sidebar"
+      :aria-label="t('扩展列表')"
+    >
+      <SidebarGroup
+        button-id="extensions-enabled"
+        :label="t('已启用')"
+        :expanded="sections.enabled"
+        :count="enabledExtensions.length"
+        @toggle="sections.enabled = !sections.enabled"
+      >
+        <ul class="side-group-list" v-if="enabledExtensions.length">
+          <li v-for="x in enabledExtensions" :key="x.id">
+            <SidebarItem
               :id="'extension-' + x.id"
               class="xitem"
-              :aria-current="
-                !packageForm && current?.id === x.id ? 'true' : undefined
-              "
+              :current="!packageForm && current?.id === x.id"
               @click="choose(x.id)"
+              :label="t(x.name)"
             >
-              <ExtensionIcon :name="x.id" /><span class="top"
-                ><strong>{{ t(x.name) }}</strong></span
-              ><span class="desc">{{ t(x.summary) }}</span>
-            </button>
+              <template #icon> <ExtensionIcon :name="x.id" /></template>
+            </SidebarItem>
           </li>
         </ul>
-      </section>
-      <footer class="extension-install-entry">
-        <button
-          class="side-item"
+        <p v-else class="xnote">{{ t("没有匹配的扩展。") }}</p>
+      </SidebarGroup>
+      <SidebarGroup
+        button-id="extensions-recommended"
+        :label="t('推荐')"
+        :expanded="sections.recommended"
+        :count="recommended.length"
+        @toggle="sections.recommended = !sections.recommended"
+      >
+        <ul class="side-group-list" v-if="recommended.length">
+          <li v-for="x in recommended" :key="x.id">
+            <SidebarItem
+              :id="'extension-' + x.id"
+              class="xitem"
+              :current="!packageForm && current?.id === x.id"
+              @click="choose(x.id)"
+              :label="t(x.name)"
+            >
+              <template #icon> <ExtensionIcon :name="x.id" /></template>
+            </SidebarItem>
+          </li>
+        </ul>
+      </SidebarGroup>
+
+      <template #footer>
+        <SidebarItem
           id="channel-package-add"
-          :aria-current="packageForm ? 'true' : undefined"
+          :current="packageForm"
           @click="packageForm = true"
+          :label="t('自定义安装')"
         >
-          <Icon name="plus" /><span class="label">{{ t("自定义安装") }}</span>
-        </button>
-      </footer>
-    </aside>
-    <section class="main">
-      <div v-if="packageForm" class="xd">
-        <h1>{{ t("自定义安装") }}</h1>
-        <p>{{ t("填写 NPM 包名、公开 GitHub 仓库或安装包地址。") }}</p>
-        <section class="extension-panel">
-          <form
-            class="form custom-install-form"
-            id="channel-package-form"
-            @submit.prevent="addSource"
+          <template #icon> <Icon name="plus" /></template>
+        </SidebarItem>
+      </template>
+    </SidebarPanel>
+    <section class="main main-col">
+      <header class="main-header">
+        <div class="mh-left" id="breadcrumb">
+          <template v-if="packageForm">
+            <h1 class="mh-title">{{ t("自定义安装") }}</h1>
+          </template>
+          <template v-else-if="current">
+            <h1 class="mh-title">{{ t(current.name) }}</h1>
+            <template v-if="diagnostics">
+              <Icon name="chev" class="mh-chev" />
+              <span class="mh-sub-title">{{ t("诊断") }}</span>
+            </template>
+          </template>
+        </div>
+        <span class="grow"></span>
+        <div v-if="!packageForm && current" class="mh-right">
+          <button
+            v-if="!current.installed"
+            id="extension-install"
+            class="btn primary"
+            :disabled="busy || installing"
+            @click="install"
           >
-            <label for="custom-source">{{ t("安装来源") }}</label>
-            <div class="acts">
-              <input
-                id="custom-source"
-                class="field grow"
-                v-model="shell.customInstallSource"
-                :placeholder="t('NPM 包名、GitHub 仓库或安装包地址')"
-                :disabled="installingSource"
-                autocomplete="off"
-                spellcheck="false"
-                :aria-invalid="!!sourceParseError"
-                aria-describedby="custom-source-hint"
-              />
-              <button
-                class="btn primary"
-                id="custom-install"
-                :disabled="!sourceInfo || installingSource"
-              >
-                {{ t(installingSource ? "安装中…" : "安装") }}
-              </button>
-            </div>
-            <p
-              class="wide custom-source-hint"
-              id="custom-source-hint"
-              aria-live="polite"
+            {{
+              installing
+                ? t("安装中…")
+                : operation?.status === "failed" ||
+                    operation?.status === "cancelled"
+                  ? t("重新安装")
+                  : t("安装")
+            }}
+          </button>
+          <button
+            v-else
+            :id="'feature-' + current.id"
+            class="btn"
+            :disabled="
+              busy ||
+              installing ||
+              (!enabled && !current.ready && !current.canPrepare)
+            "
+            @click="toggle"
+          >
+            {{
+              t(
+                enabling === current.id
+                  ? "正在启用…"
+                  : enabled
+                    ? "停用"
+                    : "启用",
+              )
+            }}
+          </button>
+          <button
+            v-if="current.updateAvailable"
+            id="extension-update"
+            class="btn"
+            :disabled="enabled || busy || installing"
+            @click="update"
+          >
+            {{
+              installing
+                ? t("更新中…")
+                : current.packageSource !== "registry"
+                  ? t("检查更新")
+                  : t("更新至 {version}", { version: current.version })
+            }}
+          </button>
+          <button
+            v-if="diagnostics"
+            id="extension-diagnostics-configure"
+            class="btn"
+            @click="navigate('extensions', { extension: current.id })"
+          >
+            {{ t("配置") }}
+          </button>
+          <button
+            v-if="!diagnostics && ui.Diagnostics && current.installed"
+            id="extension-diagnostics"
+            class="btn"
+            @click="
+              navigate('extension-diagnostics', { extension: current.id })
+            "
+          >
+            {{ t("诊断") }}
+          </button>
+          <button
+            id="extension-menu"
+            class="icon-btn"
+            aria-haspopup="menu"
+            :aria-label="t('更多操作')"
+            :title="t('更多操作')"
+            @click="gear"
+          >
+            <Icon name="gear" />
+          </button>
+        </div>
+      </header>
+      <div class="main-scroll">
+        <div v-if="packageForm" class="xd">
+          <p class="lede">
+            {{ t("填写 NPM 包名、公开 GitHub 仓库或安装包地址。") }}
+          </p>
+          <section class="extension-panel">
+            <form
+              class="form custom-install-form"
+              id="channel-package-form"
+              @submit.prevent="addSource"
             >
-              {{ sourceParseError ? t(sourceParseError) : sourceHint }}
-            </p>
-            <details
-              v-if="sourceInfo?.kind !== 'archive'"
-              class="wide"
-              id="custom-more-options"
-            >
-              <summary>{{ t("更多选项") }}</summary>
-              <div class="form">
-                <label for="custom-version">{{ t("版本") }}</label>
+              <label for="custom-source">{{ t("安装来源") }}</label>
+              <div class="acts">
                 <input
-                  id="custom-version"
-                  class="field"
-                  v-model="shell.customInstallVersion"
+                  id="custom-source"
+                  class="field grow"
+                  v-model="shell.customInstallSource"
+                  :placeholder="t('NPM 包名、GitHub 仓库或安装包地址')"
                   :disabled="installingSource"
-                  :placeholder="
-                    t(
-                      sourceInfo?.kind === 'github'
-                        ? '分支、标签或 commit；留空使用默认分支'
-                        : '固定版本或标签；留空使用 latest',
-                    )
-                  "
                   autocomplete="off"
                   spellcheck="false"
+                  :aria-invalid="!!sourceParseError"
+                  aria-describedby="custom-source-hint"
                 />
-              </div>
-            </details>
-            <section
-              v-if="
-                installingSource ||
-                sourceOperation?.status === 'cancelled' ||
-                sourceFailure
-              "
-              class="wide extension-install-status"
-              id="custom-install-status"
-              :aria-busy="installingSource"
-              aria-live="polite"
-            >
-              <template v-if="installingSource">
-                <p>{{ installationPhase(sourceOperation?.stage) }}</p>
-                <progress
-                  :aria-label="installationPhase(sourceOperation?.stage)"
-                ></progress>
-                <p>{{ t("已用 {seconds} 秒", { seconds: sourceElapsed }) }}</p>
                 <button
-                  v-if="sourceOperation?.cancellable"
+                  class="btn primary"
+                  id="custom-install"
+                  :disabled="!sourceInfo || installingSource"
+                >
+                  {{ t(installingSource ? "安装中…" : "安装") }}
+                </button>
+              </div>
+              <p
+                class="wide custom-source-hint"
+                id="custom-source-hint"
+                aria-live="polite"
+              >
+                {{ sourceParseError ? t(sourceParseError) : sourceHint }}
+              </p>
+              <details
+                v-if="sourceInfo?.kind !== 'archive'"
+                class="wide"
+                id="custom-more-options"
+              >
+                <summary>{{ t("更多选项") }}</summary>
+                <div class="form">
+                  <label for="custom-version">{{ t("版本") }}</label>
+                  <input
+                    id="custom-version"
+                    class="field"
+                    v-model="shell.customInstallVersion"
+                    :disabled="installingSource"
+                    :placeholder="
+                      t(
+                        sourceInfo?.kind === 'github'
+                          ? '分支、标签或 commit；留空使用默认分支'
+                          : '固定版本或标签；留空使用 latest',
+                      )
+                    "
+                    autocomplete="off"
+                    spellcheck="false"
+                  />
+                </div>
+              </details>
+              <section
+                v-if="
+                  installingSource ||
+                  sourceOperation?.status === 'cancelled' ||
+                  sourceFailure
+                "
+                class="wide extension-install-status"
+                id="custom-install-status"
+                :aria-busy="installingSource"
+                aria-live="polite"
+              >
+                <template v-if="installingSource">
+                  <p>{{ installationPhase(sourceOperation?.stage) }}</p>
+                  <progress
+                    :aria-label="installationPhase(sourceOperation?.stage)"
+                  ></progress>
+                  <p>
+                    {{ t("已用 {seconds} 秒", { seconds: sourceElapsed }) }}
+                  </p>
+                  <button
+                    v-if="sourceOperation?.cancellable"
+                    class="btn"
+                    id="custom-install-cancel"
+                    type="button"
+                    @click="cancelSource"
+                  >
+                    {{ t("取消安装") }}
+                  </button>
+                </template>
+                <p
+                  v-else-if="
+                    sourceOperation?.status === 'cancelled' && !sourceFailure
+                  "
+                >
+                  {{ t("安装已取消。") }}
+                </p>
+                <p v-if="sourceFailure" role="alert" id="custom-install-error">
+                  {{ sourceFailureText }}
+                </p>
+              </section>
+              <div class="acts wide">
+                <button class="btn" type="button" @click="packageForm = false">
+                  {{ t("返回扩展") }}
+                </button>
+              </div>
+            </form>
+          </section>
+        </div>
+        <div
+          v-else-if="current"
+          class="xd extension-detail"
+          :data-extension="current.id"
+        >
+          <header class="xd-head">
+            <ExtensionIcon class="extension-emblem" :name="current.id" />
+            <p class="lede">{{ t(current.lede) }}</p>
+            <section
+              v-if="installing || result"
+              id="extension-install-status"
+              class="extension-install-status"
+              :aria-busy="installing"
+            >
+              <p role="status" aria-live="polite">
+                {{ installing ? phase : result }}
+              </p>
+              <template v-if="installing">
+                <progress :aria-label="phase"></progress>
+                <p class="muted">
+                  {{ t("已用 {seconds} 秒", { seconds: elapsed }) }}
+                  <template v-if="operation?.stage === 'downloading'">
+                    · {{ t("下载受网络影响，最长等待 3 分钟。") }}</template
+                  >
+                </p>
+                <button
+                  v-if="operation?.cancellable"
+                  id="extension-install-cancel"
                   class="btn"
-                  id="custom-install-cancel"
-                  type="button"
-                  @click="cancelSource"
+                  @click="cancelInstall"
                 >
                   {{ t("取消安装") }}
                 </button>
               </template>
-              <p
-                v-else-if="
-                  sourceOperation?.status === 'cancelled' && !sourceFailure
-                "
-              >
-                {{ t("安装已取消。") }}
-              </p>
-              <p v-if="sourceFailure" role="alert" id="custom-install-error">
-                {{ sourceFailureText }}
-              </p>
+              <details v-if="operation?.status === 'failed'">
+                <summary>{{ t("错误详情") }}</summary>
+                <pre>{{ operation.error }}</pre>
+              </details>
             </section>
-            <div class="acts wide">
-              <button class="btn" type="button" @click="packageForm = false">
-                {{ t("返回扩展") }}
-              </button>
-            </div>
-          </form>
-        </section>
-      </div>
-      <div
-        v-else-if="current"
-        class="xd extension-detail"
-        :data-extension="current.id"
-      >
-        <header class="xd-head">
-          <ExtensionIcon class="extension-emblem" :name="current.id" />
-          <h1>{{ t(current.name) }}</h1>
-          <p class="lede">{{ t(current.lede) }}</p>
-          <div class="xd-acts">
-            <button
-              v-if="!current.installed"
-              id="extension-install"
-              class="xbtn primary"
-              :disabled="busy || installing"
-              @click="install"
+            <p
+              v-if="enableErrors[current.id]"
+              id="extension-enable-error"
+              role="alert"
+              class="xd-status"
             >
-              {{
-                installing
-                  ? t("安装中…")
-                  : operation?.status === "failed" ||
-                      operation?.status === "cancelled"
-                    ? t("重新安装")
-                    : t("安装")
-              }}
-            </button>
-            <button
-              v-else
-              :id="'feature-' + current.id"
-              class="xbtn"
-              :disabled="
-                busy ||
-                installing ||
-                (!enabled && !current.ready && !current.canPrepare)
-              "
-              @click="toggle"
-            >
-              {{
-                t(
-                  enabling === current.id
-                    ? "正在启用…"
-                    : enabled
-                      ? "停用"
-                      : "启用",
-                )
-              }}
-            </button>
-            <button
-              v-if="current.updateAvailable"
-              id="extension-update"
-              class="xbtn"
-              :disabled="enabled || busy || installing"
-              @click="update"
-            >
-              {{
-                installing
-                  ? t("更新中…")
-                  : current.packageSource !== "registry"
-                    ? t("检查更新")
-                    : t("更新至 {version}", { version: current.version })
-              }}
-            </button>
-            <button
-              v-if="diagnostics"
-              id="extension-diagnostics-configure"
-              class="xbtn"
-              @click="navigate('extensions', { extension: current.id })"
-            >
-              {{ t("配置") }}
-            </button>
-            <button
-              v-if="!diagnostics && ui.Diagnostics && current.installed"
-              id="extension-diagnostics"
-              class="xbtn"
-              @click="
-                navigate('extension-diagnostics', { extension: current.id })
-              "
-            >
-              {{ t("诊断") }}
-            </button>
-            <button
-              id="extension-menu"
-              class="icon-btn"
-              aria-haspopup="menu"
-              :aria-label="t('更多操作')"
-              :title="t('更多操作')"
-              @click="gear"
-            >
-              <Icon name="gear" />
-            </button>
-          </div>
-          <section
-            v-if="installing || result"
-            id="extension-install-status"
-            class="extension-install-status"
-            :aria-busy="installing"
-          >
-            <p role="status" aria-live="polite">
-              {{ installing ? phase : result }}
+              {{ enableErrors[current.id] }}
             </p>
-            <template v-if="installing">
-              <progress :aria-label="phase"></progress>
-              <p class="muted">
-                {{ t("已用 {seconds} 秒", { seconds: elapsed }) }}
-                <template v-if="operation?.stage === 'downloading'">
-                  · {{ t("下载受网络影响，最长等待 3 分钟。") }}</template
-                >
-              </p>
-              <button
-                v-if="operation?.cancellable"
-                id="extension-install-cancel"
-                class="xbtn"
-                @click="cancelInstall"
-              >
-                {{ t("取消安装") }}
-              </button>
-            </template>
-            <details v-if="operation?.status === 'failed'">
-              <summary>{{ t("错误详情") }}</summary>
-              <pre>{{ operation.error }}</pre>
-            </details>
+            <p v-if="status && !installing" class="xd-status" :id="status.id">
+              <Icon name="info" />{{ status.text }}
+            </p>
+          </header>
+          <section
+            v-if="
+              current.installed && (diagnostics ? ui.Diagnostics : ui.Settings)
+            "
+            class="extension-panel"
+            :id="
+              diagnostics
+                ? 'extension-diagnostics-page'
+                : 'extension-settings-page'
+            "
+            :data-extension="current.id"
+          >
+            <component
+              :is="diagnostics ? ui.Diagnostics : ui.Settings"
+              :key="current.id + shell.route"
+            />
           </section>
-          <p
-            v-if="enableErrors[current.id]"
-            id="extension-enable-error"
-            role="alert"
-            class="xd-status"
+          <section v-if="!diagnostics && ui.Body" class="extension-panel">
+            <component :is="ui.Body" :key="current.id" />
+          </section>
+          <details
+            v-if="!diagnostics"
+            :key="current.id"
+            id="extension-information"
+            class="extension-information"
           >
-            {{ enableErrors[current.id] }}
-          </p>
-          <p v-if="status && !installing" class="xd-status" :id="status.id">
-            <Icon name="info" />{{ status.text }}
-          </p>
-        </header>
-        <section
-          v-if="
-            current.installed && (diagnostics ? ui.Diagnostics : ui.Settings)
-          "
-          class="extension-panel"
-          :id="
-            diagnostics
-              ? 'extension-diagnostics-page'
-              : 'extension-settings-page'
-          "
-          :data-extension="current.id"
-        >
-          <component
-            :is="diagnostics ? ui.Diagnostics : ui.Settings"
-            :key="current.id + shell.route"
-          />
-        </section>
-        <section v-if="!diagnostics && ui.Body" class="extension-panel">
-          <component :is="ui.Body" :key="current.id" />
-        </section>
-        <details
-          v-if="!diagnostics"
-          :key="current.id"
-          id="extension-information"
-          class="extension-information"
-        >
-          <summary>{{ t("扩展信息") }}</summary>
-          <dl>
-            <dt>{{ t("标识符") }}</dt>
-            <dd>
-              <code>{{ current.id }}</code>
-            </dd>
-            <dt>{{ t("发布者") }}</dt>
-            <dd>{{ current.publisher || "aicat" }}</dd>
-            <dt>{{ t("来源") }}</dt>
-            <dd>
-              {{
-                current.builtin
-                  ? t("内置")
-                  : current.packageFormat === "aicat"
-                    ? "NPM"
-                    : "OpenClaw"
-              }}
-            </dd>
-            <dt>{{ t("版本") }}</dt>
-            <dd>
-              {{
-                current.installedVersion ||
-                current.version ||
-                t("随 aicat 发布")
-              }}
-            </dd>
-          </dl>
-          <p
-            v-if="current.package"
-            id="extension-package-source"
-            class="xd-meta"
-          >
-            <span
-              >{{ t("下载来源") }}：{{
-                current.packageOrigin || current.registry
-              }}</span
+            <summary>{{ t("扩展信息") }}</summary>
+            <dl>
+              <dt>{{ t("标识符") }}</dt>
+              <dd>
+                <code>{{ current.id }}</code>
+              </dd>
+              <dt>{{ t("发布者") }}</dt>
+              <dd>{{ current.publisher || "aicat" }}</dd>
+              <dt>{{ t("来源") }}</dt>
+              <dd>
+                {{
+                  current.builtin
+                    ? t("内置")
+                    : current.packageFormat === "aicat"
+                      ? "NPM"
+                      : "OpenClaw"
+                }}
+              </dd>
+              <dt>{{ t("版本") }}</dt>
+              <dd>
+                {{
+                  current.installedVersion ||
+                  current.version ||
+                  t("随 aicat 发布")
+                }}
+              </dd>
+            </dl>
+            <p
+              v-if="current.package"
+              id="extension-package-source"
+              class="xd-meta"
             >
-            <span
-              ><code>{{ current.package }}@{{ current.version }}</code></span
-            >
-          </p>
-        </details>
+              <span
+                >{{ t("下载来源") }}：{{
+                  current.packageOrigin || current.registry
+                }}</span
+              >
+              <span
+                ><code>{{ current.package }}@{{ current.version }}</code></span
+              >
+            </p>
+          </details>
+        </div>
       </div>
     </section>
   </div>

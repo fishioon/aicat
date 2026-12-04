@@ -63,16 +63,14 @@ export const filtered = computed(() => {
   const result = [...records.value.values()]
     .sort((a, b) => a.id - b.id)
     .filter((row) => {
-      const url = parseURL(row.url);
-      return (
-        (!shell.host || url?.host === shell.host) &&
-        (!shell.path ||
-          url?.pathname === shell.path ||
-          (url?.pathname.startsWith(shell.path.replace(/\/$/, "") + "/") ??
-            false)) &&
-        (shell.app === null || appKey(row) === shell.app) &&
-        matches(row.url, shell.query)
-      );
+      const filter = shell.trafficFilter;
+      if (
+        filter &&
+        (filter.group === "apps" ? appKey(row) : parseURL(row.url)?.host) !==
+          filter.key
+      )
+        return false;
+      return matches(row.url, shell.query);
     });
   remember(metrics.filterMs, performance.now() - started);
   return result;
@@ -134,28 +132,19 @@ watch(
 );
 export function choose(id: number) {
   navigate("traffic", {
-    host: shell.host,
-    path: shell.path,
-    app: shell.app,
+    trafficFilter: shell.trafficFilter,
     selected: id,
   });
 }
 export const clearing = shallowRef(false);
 export async function clearTraffic() {
   if (clearing.value) return;
-  const { host: hostname, path, app, query, selected } = shell;
+  const { trafficFilter, query, selected } = shell;
   clearing.value = true;
   try {
     await host.clearTraffic();
-    if (
-      shell.host === hostname &&
-      shell.path === path &&
-      shell.app === app &&
-      shell.query === query
-    ) {
-      shell.host = "";
-      shell.path = "";
-      shell.app = null;
+    if (shell.trafficFilter === trafficFilter && shell.query === query) {
+      shell.trafficFilter = null;
       shell.query = "";
     }
     if (shell.selected === selected) clearSelection();

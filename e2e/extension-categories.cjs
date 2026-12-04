@@ -106,13 +106,14 @@ async function rpc(method, args = []) {
     await page.waitForFunction(() => !!window.desktop?.state());
     await page.locator("#nav-extensions").click();
     const search = page.locator("#extension-search");
+    await page.locator("#extension-search-toggle").click();
     const ids = ["wecom-local", "wechat-linux", "wecom"];
     const totalExtensions = ids.length + 2;
-    const enabledSection = page.locator("#module-sidebar > section").filter({
+    const enabledSection = page.locator("#module-sidebar .side-group").filter({
       has: page.locator("#extensions-enabled"),
     });
     const recommendedSection = page
-      .locator("#module-sidebar > section")
+      .locator("#module-sidebar .side-group")
       .filter({
         has: page.locator("#extensions-recommended"),
       });
@@ -173,7 +174,7 @@ async function rpc(method, args = []) {
         for (const id of ids) {
           const item = page.locator("#extension-" + id);
           assert.equal(await item.locator(".tag, .tags").count(), 0);
-          assert(await item.locator(".desc").isVisible());
+          assert.equal(await item.locator(".desc").count(), 0);
           assert.equal(await item.locator(".st").count(), 0);
           await item.click();
           await page
@@ -200,7 +201,7 @@ async function rpc(method, args = []) {
           await info.locator("summary").click();
           for (const width of [1180, 860]) {
             await page.setViewportSize({ width, height: 1000 });
-            const nameBox = await item.locator("strong").boundingBox();
+            const nameBox = await item.locator(".label").boundingBox();
             const itemBox = await item.boundingBox();
             assert(
               nameBox.width > 0 &&
@@ -226,7 +227,7 @@ async function rpc(method, args = []) {
           path: path.join(root, `extensions-${language}-${theme}.png`),
         });
         report.checks.push(
-          `${language} ${theme}: category search finds all recommended message channels; list and title contain no tags; name and summary remain; repeated status and tabs are absent; technical information is collapsed and can be opened; 1180/860px screenshots saved`,
+          `${language} ${theme}: category search finds all recommended message channels; list and title contain no tags; name remains in the list, description stays in the detail; repeated status and tabs are absent; technical information is collapsed and can be opened; 1180/860px screenshots saved`,
         );
       }
       await search.fill(
@@ -252,7 +253,7 @@ async function rpc(method, args = []) {
       await search.fill("");
       await checkGroups(["traffic"]);
       assert.equal(
-        await enabledSection.locator(".label").innerText(),
+        await enabledSection.locator(".side-group-btn .label").innerText(),
         language === "en" ? "Enabled" : "已启用",
       );
       assert.equal(await recommendedSection.locator(".st").count(), 0);
@@ -274,13 +275,13 @@ async function rpc(method, args = []) {
         true,
       );
       for (const section of [enabledSection, recommendedSection]) {
-        await section.locator(".xsec").click();
+        await section.locator(".side-group-btn").click();
         assert.equal(await section.locator(".xitem").count(), 0);
         assert.equal(
-          await section.locator(".xsec").getAttribute("aria-expanded"),
+          await section.locator(".side-group-btn").getAttribute("aria-expanded"),
           "false",
         );
-        await section.locator(".xsec").click();
+        await section.locator(".side-group-btn").click();
       }
       await page.locator("#extension-traffic").click();
       await page.locator("#feature-traffic").click();
@@ -310,6 +311,7 @@ async function rpc(method, args = []) {
       await page.reload();
       await page.waitForFunction(() => !!window.desktop?.state());
       await page.locator("#nav-extensions").click();
+      if (!(await search.isVisible())) await page.locator("#extension-search-toggle").click();
       await checkGroups([]);
       await page.locator("#extension-traffic").click();
       await page.locator("#feature-traffic").click();
