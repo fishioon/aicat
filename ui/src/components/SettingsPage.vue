@@ -1,4 +1,6 @@
 <script setup lang="ts">
+import ToggleSwitch from "./ToggleSwitch.vue";
+import MainHeader from "./MainHeader.vue";
 import { computed, onBeforeUnmount, ref, watch } from "vue";
 import {
   state,
@@ -171,13 +173,7 @@ async function removeDomain(domain: string) {
       </SidebarItem>
     </SidebarPanel>
     <section class="main main-col">
-      <header class="main-header">
-        <div class="mh-left" id="breadcrumb">
-          <h1 class="mh-title">
-            {{ t(shell.route === "general" ? "通用" : "代理") }}
-          </h1>
-        </div>
-      </header>
+      <MainHeader :title="t(shell.route === 'general' ? '通用' : '代理')" />
       <div class="main-scroll">
         <div class="doc" v-if="shell.route === 'general'">
           <div class="rows">
@@ -417,17 +413,16 @@ async function removeDomain(domain: string) {
                 </p>
               </div>
               <div class="ctl">
-                <button
+                <ToggleSwitch
+                  :label="t('系统代理')"
                   id="system-proxy-toggle"
-                  class="switch"
-                  role="switch"
-                  :aria-checked="state.proxy.enabled"
+                  :checked="state.proxy.enabled"
                   aria-labelledby="system-proxy-title"
                   :disabled="
                     busy || !state.proxy.supported || state.proxy.ownedElsewhere
                   "
-                  @click="toggleSystemProxy"
-                ></button>
+                  @change="toggleSystemProxy"
+                />
               </div>
               <div v-if="state.proxy.recovery" class="wide">
                 <button

@@ -559,9 +559,6 @@ select.field {
   gap: 8px;
   flex: none;
 }
-.room-crumb {
-  gap: 8px;
-}
 .room-crumb-id {
   min-width: 0;
   white-space: nowrap;

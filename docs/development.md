@@ -58,6 +58,8 @@ Go 的 `Desktop` 是前后端接口的唯一声明：具体方法和 DTO 经 `my
 
 ## 验证流程
 
+`npm --prefix ui run check` 包含类型检查和公共 UI 结构检查；`make frontend-check` 另检查翻译、格式和验收脚本语法。
+
 日常验证按变更范围分层：纯逻辑、配置与触发规则优先用 `go test` 和 `make check-fast` 秒级验证；仅在触及跨进程边界、持久化/重启或核心 UI 流程时用 `make e2e-fast` 跑受影响的定向后台 E2E；整轮开发结束、准备统一验收时运行：
 
 ```sh

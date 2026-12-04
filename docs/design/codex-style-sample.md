@@ -1,5 +1,7 @@
 # Codex 源码样板
 
+本文保存 UI v2 采用的来源声明与对照方法，不要求后续界面持续匹配 Codex。日常维护见 [界面设计语言](design-language.md)，当前取值以公共组件和 `ui/src/app.css` 为准。
+
 ## 基线与范围
 
 参考本机 ChatGPT.app 中的 Codex 26.1123.101703（33106），`webview.asar` SHA-256 为 `5609ffc31be92c3fea3193bec625386595bdb74b84c48916c096d6ebe191c578`。主样式是 `webview/assets/async/c3db79ed303e.css`。本样板以 electron / 非 extension 默认分支为声明基线，不代表运行中的 Codex 当前启用了所有这些声明。

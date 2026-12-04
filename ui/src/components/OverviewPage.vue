@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import MainHeader from "./MainHeader.vue";
 import { computed, onMounted, onUnmounted, watch } from "vue";
 import { state, navigate } from "../state/desktop";
 import {
@@ -121,30 +122,28 @@ watch(period, () => void loadUsage());
 </script>
 <template>
   <div class="main main-col" id="overview">
-    <header class="main-header">
-      <div class="mh-left" id="breadcrumb">
-        <h1 id="gateway-state" :class="'mh-title ov-state ' + gateway.state">
-          {{
-            t(
-              gateway.state === "ready"
-                ? "网关运行中"
-                : gateway.state === "failed"
-                  ? "网关没有在监听"
-                  : "网关正在启动",
-            )
-          }}
-        </h1>
-      </div>
-      <span class="grow"></span>
-      <div class="mh-right">
+    <MainHeader
+      title-id="gateway-state"
+      :title-class="'ov-state ' + gateway.state"
+      :title="
+        t(
+          gateway.state === 'ready'
+            ? '网关运行中'
+            : gateway.state === 'failed'
+              ? '网关没有在监听'
+              : '网关正在启动',
+        )
+      "
+    >
+      <template #actions>
         <button id="connect-provider" class="btn" @click="openProvider()">
           <Icon name="plus" />{{ t("接入供应商") }}
         </button>
         <button id="connect-agent" class="btn" @click="navigate('connect')">
           <Icon name="plus" />{{ t("接入 Agent") }}
         </button>
-      </div>
-    </header>
+      </template>
+    </MainHeader>
     <div class="main-scroll">
       <div class="ov">
         <ul v-if="todos.length" class="ov-todos" id="overview-todos">

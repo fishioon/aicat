@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import ToggleSwitch from "./ToggleSwitch.vue";
 import { computed, ref, watch } from "vue";
 import { host } from "../host";
 import { confirmDestructive, problem, say } from "../state/desktop";
@@ -344,27 +345,23 @@ watch(
         <h2 class="room-drawer-heading">{{ t("触发设置") }}</h2>
         <div class="room-switch-row">
           <span>{{ t("Agent 自动处理") }}</span>
-          <button
+          <ToggleSwitch
+            :label="t('Agent 自动处理')"
             id="room-automatic"
-            type="button"
-            role="switch"
-            class="switch"
-            :aria-checked="settings.automatic"
+            :checked="settings.automatic"
             :disabled="saving"
-            @click="toggleAutomatic"
-          ></button>
+            @change="toggleAutomatic"
+          />
         </div>
         <div class="room-switch-row" :class="{ muted: !settings.automatic }">
           <span>{{ t("Chat 模式") }}</span>
-          <button
+          <ToggleSwitch
+            :label="t('Chat 模式')"
             id="room-trigger-chat"
-            type="button"
-            role="switch"
-            class="switch"
-            :aria-checked="settings.trigger.chat.enabled"
+            :checked="settings.trigger.chat.enabled"
             :disabled="saving"
-            @click="toggleChat"
-          ></button>
+            @change="toggleChat"
+          />
         </div>
         <div class="room-switch-row" :class="{ muted: !settings.automatic }">
           <div class="room-switch-label">
@@ -373,15 +370,13 @@ watch(
               {{ t("将群成员的新消息交给 Agent，由它判断是否回复。") }}
             </p>
           </div>
-          <button
+          <ToggleSwitch
+            :label="t('主动模式')"
             id="room-trigger-proactive"
-            type="button"
-            role="switch"
-            class="switch"
-            :aria-checked="settings.trigger.proactive.enabled"
+            :checked="settings.trigger.proactive.enabled"
             :disabled="saving"
-            @click="toggleProactive"
-          ></button>
+            @change="toggleProactive"
+          />
         </div>
         <button
           type="button"
@@ -418,14 +413,12 @@ watch(
               <strong>{{ item.schedule.name }}</strong>
               <span class="code">{{ scheduleSpec(item) }}</span>
             </button>
-            <button
-              type="button"
-              role="switch"
-              class="switch"
-              :aria-checked="item.schedule.enabled"
+            <ToggleSwitch
+              :label="item.schedule.name"
+              :checked="item.schedule.enabled"
               :disabled="saving"
-              @click="toggleSchedule(item)"
-            ></button>
+              @change="toggleSchedule(item)"
+            />
           </div>
         </div>
         <p v-else class="room-drawer-empty">{{ t("暂无定时规则。") }}</p>

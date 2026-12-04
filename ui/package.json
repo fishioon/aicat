@@ -4,12 +4,13 @@
   "type": "module",
   "scripts": {
     "dev": "vite --host 127.0.0.1 --port 5173 --strictPort",
-    "check": "vue-tsc --noEmit",
+    "check": "vue-tsc --noEmit && npm run lint:ui",
     "lint:translations": "node scripts/check-translations.mjs",
     "build": "npm run check && vite build",
     "build:e2e": "vite build --mode e2e --outDir dist-e2e",
     "format": "prettier --write src --ignore-path .prettierignore",
-    "format:check": "prettier --check src --ignore-path .prettierignore"
+    "format:check": "prettier --check src --ignore-path .prettierignore",
+    "lint:ui": "node scripts/check-ui-primitives.mjs"
   },
   "dependencies": {
     "mygo-runtime": "0.8.3",

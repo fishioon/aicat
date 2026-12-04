@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import MainHeader from "./MainHeader.vue";
 import { computed, onBeforeUnmount, ref, watch } from "vue";
 import {
   state,
@@ -201,14 +202,16 @@ function tickShown(on: boolean) {
 </script>
 <template>
   <div class="main main-col" id="provider">
-    <header class="main-header">
-      <div class="mh-left" id="breadcrumb">
-        <h1 class="mh-title provider-heading">
-          <ProviderIcon v-if="saved" :image="saved.icon" />
-          {{ saved ? saved.name : t("添加供应商") }}
-        </h1>
-      </div>
-    </header>
+    <MainHeader
+      :title="saved ? saved.name : t('添加供应商')"
+      title-class="provider-heading"
+    >
+      <template #title
+        ><ProviderIcon v-if="saved" :image="saved.icon" />{{
+          saved ? saved.name : t("添加供应商")
+        }}</template
+      >
+    </MainHeader>
     <div class="main-scroll">
       <div class="ov">
         <div class="provider-content">

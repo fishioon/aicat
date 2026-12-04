@@ -369,7 +369,7 @@ async function screenshot(name) {
     );
     await openRoom(orders.id);
     assert.equal(
-      await page.locator(".room-crumb h1").innerText(),
+      await page.locator("#messages-page").getByRole("heading", { level: 1 }).innerText(),
       "订单协作群",
     );
     assert.equal(
@@ -577,7 +577,7 @@ async function screenshot(name) {
     await page.locator('.room-schedule-item[data-schedule-id="hourly-reminder"] input[type="checkbox"]').click();
     await wait(async () => (await rpc("ListSchedules")).find((s) => s.id === "hourly-reminder")?.schedule.enabled === false);
     await page.locator('.room-schedule-item[data-schedule-id="daily-report"] .room-schedule-room').click();
-    await wait(async () => (await page.locator(".room-crumb h1").innerText()).includes("notice"));
+    await wait(async () => (await page.locator("#messages-page").getByRole("heading", { level: 1 }).innerText()).includes("notice"));
     await page.locator("#room-schedules-entry").click();
     await page.locator('.room-schedule-item[data-schedule-id="daily-report"] .icon-btn').click();
     await page.locator("#dialog footer button").last().click();

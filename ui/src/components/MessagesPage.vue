@@ -1,4 +1,6 @@
 <script setup lang="ts">
+import SearchField from "./SearchField.vue";
+import MainHeader from "./MainHeader.vue";
 import { computed, onBeforeUnmount, onMounted, ref, watch } from "vue";
 import { host } from "../host";
 import { navigate, shell, state } from "../state/desktop";
@@ -385,33 +387,23 @@ onBeforeUnmount(() => {
     </SidebarPanel>
 
     <section class="main room-main" :aria-label="t('消息流水')">
-      <header class="main-header">
-        <template v-if="shell.schedulesOpen">
-          <div
-            class="mh-left"
-            id="breadcrumb"
-            :aria-label="t('当前位置') + ' ' + t('定时规则')"
-          >
-            <h1 class="mh-title">{{ t("定时规则") }}</h1>
-            <span class="mh-sub">
-              {{
-                t("{enabled} 条已启用，共 {total} 条", {
-                  enabled: enabledScheduleCount,
-                  total: schedules.length,
-                })
-              }}
-            </span>
-          </div>
-        </template>
-        <template v-else-if="room">
-          <div
-            class="mh-left room-crumb"
-            id="breadcrumb"
-            :aria-label="t('当前位置') + ' ' + roomName(room)"
-          >
-            <h1 class="mh-title" :title="roomName(room)">
-              {{ roomName(room) }}
-            </h1>
+      <MainHeader
+        :title="
+          shell.schedulesOpen
+            ? t('定时规则')
+            : room
+              ? roomName(room)
+              : t('消息')
+        "
+      >
+        <template #context>
+          <span v-if="shell.schedulesOpen" class="mh-sub">{{
+            t("{enabled} 条已启用，共 {total} 条", {
+              enabled: enabledScheduleCount,
+              total: schedules.length,
+            })
+          }}</span>
+          <template v-else-if="room">
             <span class="mh-sub">{{ channelName(room.channel) }}</span>
             <button
               v-if="room.conversation"
@@ -429,36 +421,28 @@ onBeforeUnmount(() => {
               :class="roomMode(room)"
               >{{ roomModeText(room) }}</span
             >
-          </div>
-          <span class="grow"></span>
-          <div class="mh-right">
-            <label class="search titlebar-search">
-              <Icon name="search" />
-              <input
-                id="room-stream-search"
-                class="field"
-                v-model="shell.roomSearch"
-                :placeholder="t('搜索发送者、ID 或内容')"
-                :aria-label="t('搜索发送者、ID 或内容')"
-              />
-            </label>
-            <button
-              id="room-drawer-toggle"
-              class="icon-btn"
-              :class="{ active: shell.roomDrawerOpen }"
-              :aria-label="t('会话设置')"
-              :title="t('会话设置')"
-              :aria-expanded="shell.roomDrawerOpen"
-              @click="shell.roomDrawerOpen = !shell.roomDrawerOpen"
-            >
-              <Icon name="inspector" />
-            </button>
-          </div>
+          </template>
         </template>
-        <div v-else class="mh-left" id="breadcrumb">
-          <h1 class="mh-title">{{ t("消息") }}</h1>
-        </div>
-      </header>
+        <template v-if="!shell.schedulesOpen && room" #actions>
+          <SearchField
+            id="room-stream-search"
+            v-model="shell.roomSearch"
+            class="titlebar-search"
+            :label="t('搜索发送者、ID 或内容')"
+          />
+          <button
+            id="room-drawer-toggle"
+            class="icon-btn"
+            :class="{ active: shell.roomDrawerOpen }"
+            :aria-label="t('会话设置')"
+            :title="t('会话设置')"
+            :aria-expanded="shell.roomDrawerOpen"
+            @click="shell.roomDrawerOpen = !shell.roomDrawerOpen"
+          >
+            <Icon name="inspector" />
+          </button>
+        </template>
+      </MainHeader>
 
       <p v-if="error" class="room-page-error" role="alert">
         {{ error }}

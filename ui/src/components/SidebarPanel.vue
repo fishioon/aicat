@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import SearchField from "./SearchField.vue";
 import { computed, nextTick, ref } from "vue";
 import { t } from "../i18n";
 import Icon from "./Icon.vue";
@@ -9,7 +10,7 @@ const props = defineProps<{
 }>();
 const query = defineModel<string>("query", { default: "" });
 const searchOpen = ref(false);
-const searchInput = ref<HTMLInputElement | null>(null);
+const searchInput = ref<InstanceType<typeof SearchField> | null>(null);
 const searchButton = ref<HTMLButtonElement | null>(null);
 const searching = computed(() => searchOpen.value || !!query.value);
 const searchLabel = computed(() =>
@@ -56,21 +57,14 @@ function closeSearch() {
       </div>
     </div>
     <div v-if="search" v-show="searching" class="side-search">
-      <label class="search">
-        <Icon name="search" />
-        <input
-          :id="search.id"
-          ref="searchInput"
-          v-model="query"
-          class="field"
-          :aria-label="search.label"
-          :placeholder="search.label"
-          autocomplete="off"
-          spellcheck="false"
-          @focus="searchOpen = true"
-          @keydown.esc.stop.prevent="closeSearch"
-        />
-      </label>
+      <SearchField
+        :id="search.id"
+        ref="searchInput"
+        v-model="query"
+        :label="search.label"
+        @focus="searchOpen = true"
+        @escape.stop.prevent="closeSearch"
+      />
     </div>
     <div class="side-scroll">
       <slot />

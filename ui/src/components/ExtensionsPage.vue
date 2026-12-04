@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import MainHeader from "./MainHeader.vue";
 import { computed, onUnmounted, reactive, ref, watch } from "vue";
 import {
   state,
@@ -462,21 +463,15 @@ function gear(event: MouseEvent) {
       </template>
     </SidebarPanel>
     <section class="main main-col">
-      <header class="main-header">
-        <div class="mh-left" id="breadcrumb">
-          <template v-if="packageForm">
-            <h1 class="mh-title">{{ t("自定义安装") }}</h1>
-          </template>
-          <template v-else-if="current">
-            <h1 class="mh-title">{{ t(current.name) }}</h1>
-            <template v-if="diagnostics">
-              <Icon name="chev" class="mh-chev" />
-              <span class="mh-sub-title">{{ t("诊断") }}</span>
-            </template>
-          </template>
-        </div>
-        <span class="grow"></span>
-        <div v-if="!packageForm && current" class="mh-right">
+      <MainHeader
+        :title="packageForm ? t('自定义安装') : current ? t(current.name) : ''"
+      >
+        <template v-if="!packageForm && current && diagnostics" #context
+          ><Icon name="chev" class="mh-chev" /><span class="mh-sub-title">{{
+            t("诊断")
+          }}</span></template
+        >
+        <template v-if="!packageForm && current" #actions>
           <button
             v-if="!current.installed"
             id="extension-install"
@@ -557,8 +552,8 @@ function gear(event: MouseEvent) {
           >
             <Icon name="gear" />
           </button>
-        </div>
-      </header>
+        </template>
+      </MainHeader>
       <div class="main-scroll">
         <div v-if="packageForm" class="xd">
           <p class="lede">

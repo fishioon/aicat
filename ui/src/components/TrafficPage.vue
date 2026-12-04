@@ -1,4 +1,6 @@
 <script setup lang="ts">
+import SearchField from "./SearchField.vue";
+import MainHeader from "./MainHeader.vue";
 import {
   computed,
   ref,
@@ -138,20 +140,16 @@ async function key(event: KeyboardEvent) {
   <div class="split">
     <TrafficSidebar />
     <section id="traffic-page" class="main tr" :class="{ open }">
-      <header class="main-header tools toolbar">
-        <label class="search traffic-header-search"
-          ><span class="sr">{{ t("搜索 URL") }}</span
-          ><Icon name="search" /><input
+      <MainHeader class="tools toolbar">
+        <template #leading
+          ><SearchField
             id="search"
             v-model="shell.query"
-            class="field"
-            :placeholder="t('搜索 URL')"
-            autocomplete="off"
-            spellcheck="false"
-          /><kbd>⌘K</kbd></label
-        >
-        <span class="grow"></span>
-        <div class="mh-right">
+            class="traffic-header-search"
+            :label="t('搜索 URL')"
+            shortcut="⌘K"
+        /></template>
+        <template #actions>
           <button
             id="recording"
             class="btn"
@@ -184,8 +182,8 @@ async function key(event: KeyboardEvent) {
           >
             <Icon name="down" />
           </button>
-        </div>
-      </header>
+        </template>
+      </MainHeader>
       <div class="tr-body">
         <section
           class="listwrap table-area"

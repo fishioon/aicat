@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import MainHeader from "./MainHeader.vue";
 import { computed, ref } from "vue";
 import { state, proxyAddress } from "../state/desktop";
 import { copy } from "../state/traffic";
@@ -70,11 +71,7 @@ const endpoints = computed(() => [
 </script>
 <template>
   <div class="main main-col" id="connect">
-    <header class="main-header">
-      <div class="mh-left" id="breadcrumb">
-        <h1 class="mh-title">{{ t("接入 Agent") }}</h1>
-      </div>
-    </header>
+    <MainHeader :title="t('接入 Agent')" />
     <div class="main-scroll">
       <div class="ov">
         <p class="lede">
