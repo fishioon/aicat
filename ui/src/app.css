@@ -3,24 +3,28 @@
   --top-h: 44px;
   --side-top-inset: 7px;
   --rail-button-size: 36px;
-  --chrome: #f9f9f9;
+  --chrome: #f6f8fa;
   --surface: #ffffff;
-  --panel: #f9f9f9;
-  --sunken: #f0f0f0;
-  --ink: #1a1c1f;
+  --panel: #f8fafb;
+  --sunken: #eef2f5;
+  --ink: #16202a;
   --ink-2: color-mix(in oklab, var(--ink) 70%, transparent);
   --ink-3: color-mix(in oklab, var(--ink) 50%, transparent);
-  --line: color-mix(in oklab, var(--ink) 8%, transparent);
-  --line-strong: color-mix(in oklab, var(--ink) 12%, transparent);
-  --hover: color-mix(in oklab, var(--ink) 5%, transparent);
-  --active: color-mix(in oklab, var(--ink) 12%, transparent);
-  --rail-active: #eeefef;
-  --action: var(--ink);
-  --action-hover: #303030;
-  --action-line: var(--ink);
-  --action-soft: var(--hover);
-  --on-action: var(--surface);
-  --focus-ring: #0169cc;
+  --line: rgba(22, 50, 92, 0.085);
+  --line-strong: rgba(22, 50, 92, 0.15);
+  --hover: rgba(22, 50, 92, 0.045);
+  --brand: #00bba7;
+  --brand-ink: #077a6e;
+  --brand-soft: rgba(0, 187, 167, 0.12);
+  --brand-navy: #16325c;
+  --active: rgba(0, 187, 167, 0.11);
+  --rail-active: rgba(0, 187, 167, 0.13);
+  --action: #00a896;
+  --action-hover: #009282;
+  --action-line: var(--brand-ink);
+  --action-soft: var(--brand-soft);
+  --on-action: #ffffff;
+  --focus-ring: #00bba7;
   --hairline: 1px;
   --control-xs: 24px;
   --control-sm: 28px;
@@ -29,7 +33,7 @@
   --control-gutter-sm: 10px;
   --control-gutter-md: 12px;
   --ui-weight: 430;
-  --seg-track: #ededed;
+  --seg-track: #ebf0f3;
   --menu-radius: 16px;
   --menu-item-radius: 12px;
   --dialog-radius: 24px;
@@ -70,21 +74,29 @@
 }
 :root[data-theme="dark"] {
   color-scheme: dark;
-  --chrome: #000000;
-  --surface: #181818;
-  --panel: #212121;
-  --sunken: #2a2a2a;
-  --ink: #dfdfdf;
+  --chrome: #13171b;
+  --surface: #171b1f;
+  --panel: #1d2227;
+  --sunken: #242a30;
+  --ink: #e5ecf2;
   --ink-2: color-mix(in oklab, #ffffff 70%, transparent);
   --ink-3: color-mix(in oklab, #ffffff 50%, transparent);
-  --line: color-mix(in oklab, #ffffff 8%, transparent);
-  --line-strong: color-mix(in oklab, #ffffff 16%, transparent);
-  --hover: color-mix(in oklab, #ffffff 8%, transparent);
-  --active: color-mix(in oklab, var(--ink) 16%, transparent);
-  --rail-active: #313131;
-  --action-hover: #ededed;
-  --focus-ring: #0285ff;
-  --seg-track: #0d0d0d;
+  --line: rgba(210, 228, 246, 0.08);
+  --line-strong: rgba(210, 228, 246, 0.15);
+  --hover: rgba(210, 228, 246, 0.06);
+  --brand: #14cbb7;
+  --brand-ink: #38dfd0;
+  --brand-soft: rgba(20, 203, 183, 0.14);
+  --brand-navy: #dce7f5;
+  --active: rgba(20, 203, 183, 0.14);
+  --rail-active: rgba(20, 203, 183, 0.16);
+  --action: #14cbb7;
+  --action-hover: #2cd8c5;
+  --action-line: #38dfd0;
+  --action-soft: var(--brand-soft);
+  --on-action: #061816;
+  --focus-ring: #14cbb7;
+  --seg-track: #0e1216;
   --dialog-scrim: #00000080;
   --overlay: #282828;
   --float: #2c2c31;
@@ -342,6 +354,9 @@ select.field {
 .switch[aria-checked="true"] {
   background: var(--action);
 }
+.switch[aria-checked="true"]:enabled:hover {
+  background: var(--action-hover);
+}
 .switch[aria-checked="true"]::after {
   inset-inline-start: 14px;
   background: var(--on-action);
@@ -585,11 +600,11 @@ select.field {
   color: var(--ink-3);
 }
 .room-crumb-mode.proactive {
-  background: var(--action-soft);
-  color: var(--action-line);
+  background: var(--brand-soft);
+  color: var(--brand-ink);
 }
 .room-crumb-mode.automatic {
-  background: var(--action-soft);
+  background: var(--hover);
   color: var(--ok);
 }
 .titlebar-search {
@@ -649,8 +664,18 @@ select.field {
   color: var(--ink);
 }
 .rail button[aria-current="page"] {
+  position: relative;
   background: var(--rail-active);
-  color: var(--ink);
+  color: var(--brand-ink);
+}
+.rail button[aria-current="page"]::before {
+  content: "";
+  position: absolute;
+  inset: 9px auto 9px calc((var(--rail-button-size) - var(--rail-width)) / 2);
+  width: 3px;
+  border-radius: 0 3px 3px 0;
+  background: var(--brand);
+  pointer-events: none;
 }
 .page {
   position: relative;
@@ -878,8 +903,8 @@ select.field {
   line-height: 1.4;
 }
 .room-pill.primary {
-  background: var(--action-soft);
-  color: var(--action-line);
+  background: var(--brand-soft);
+  color: var(--brand-ink);
 }
 .room-pill.verified {
   background: color-mix(in srgb, var(--ok) 14%, transparent);
@@ -942,6 +967,13 @@ select.field {
   text-align: center;
   color: var(--ink-3);
   font-size: var(--t12);
+}
+.brand-mark {
+  display: block;
+  color: var(--brand-navy);
+}
+.room-empty .brand-mark {
+  margin: 0 auto 4px;
 }
 .room-drawer-backdrop {
   position: absolute;
@@ -1457,7 +1489,7 @@ select.field {
   font-weight: 500;
   text-align: left;
 }
-.side-group-btn:hover {
+button.side-group-btn:hover {
   background: var(--hover);
 }
 .side-group-btn > .icon {
@@ -1465,10 +1497,8 @@ select.field {
   height: 14px;
   flex: none;
 }
-@media (hover: hover) {
-  .side-group-btn[aria-expanded="true"]:not(:hover, :focus-visible) > .icon {
-    opacity: 0;
-  }
+.side-group-btn:not([aria-expanded]) > .icon {
+  visibility: hidden;
 }
 .side-group-btn[aria-expanded="true"] > .icon {
   transform: rotate(90deg);
@@ -1501,6 +1531,9 @@ select.field {
   width: 16px;
   height: 16px;
 }
+.side-item[aria-current="true"] .side-item-icon {
+  color: var(--brand-ink);
+}
 .side-item > .side-item-icon > *,
 .side-item .side-item-icon :is(img, .icon) {
   width: 16px;
@@ -1514,8 +1547,8 @@ select.field {
   border: 1px solid var(--ink-3);
 }
 .side-dot.proactive {
-  background: var(--action);
-  border-color: var(--action);
+  background: var(--brand);
+  border-color: var(--brand);
 }
 .side-dot.healthy {
   background: var(--ok);
@@ -1728,15 +1761,15 @@ select.field {
 }
 .ov {
   --s0: #a3a3ad;
-  --s1: #2a78d6;
-  --s2: #eb6834;
+  --s1: #00bba7;
+  --s2: #16325c;
   --s3: #1baf7a;
   --s4: #eda100;
 }
 :root[data-theme="dark"] .ov {
   --s0: #6b6b75;
-  --s1: #3987e5;
-  --s2: #d95926;
+  --s1: #14cbb7;
+  --s2: #5b8fd9;
   --s3: #199e70;
   --s4: #c98500;
 }
@@ -1816,7 +1849,7 @@ select.field {
   display: block;
   height: 100%;
   border-radius: 2px;
-  background: var(--ok);
+  background: var(--brand);
 }
 .ov-usage {
   display: grid;

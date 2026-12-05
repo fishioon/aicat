@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import BrandMark from "./BrandMark.vue";
 import MainHeader from "./MainHeader.vue";
 import { computed, onMounted, onUnmounted, watch } from "vue";
 import { state, navigate } from "../state/desktop";
@@ -291,6 +292,7 @@ watch(period, () => void loadUsage());
           </div>
         </section>
         <section v-else-if="usage" class="ov-card ov-empty">
+          <BrandMark />
           <strong>{{
             state!.providers.length
               ? t("这段时间还没有模型调用")

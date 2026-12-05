@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import BrandMark from "./BrandMark.vue";
 import SearchField from "./SearchField.vue";
 import MainHeader from "./MainHeader.vue";
 import {
@@ -254,6 +255,7 @@ async function key(event: KeyboardEvent) {
               </div>
             </div>
             <div id="list-empty" class="empty" v-if="!filtered.length">
+              <BrandMark v-if="!records.size" />
               <template v-if="records.size"
                 ><h2>{{ t("没有符合条件的请求") }}</h2>
                 <p>

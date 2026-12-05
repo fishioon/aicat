@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import BrandMark from "./BrandMark.vue";
 import SearchField from "./SearchField.vue";
 import MainHeader from "./MainHeader.vue";
 import { computed, onBeforeUnmount, onMounted, ref, watch } from "vue";
@@ -476,6 +477,7 @@ onBeforeUnmount(() => {
                 {{ t("正在加载消息") }}
               </p>
               <p v-else-if="!filteredMessages.length" class="room-empty">
+                <BrandMark v-if="!messages.length" />
                 {{
                   messages.length
                     ? t("没有匹配的消息")
@@ -678,6 +680,7 @@ onBeforeUnmount(() => {
       </template>
 
       <div v-else class="room-empty">
+        <BrandMark v-if="!loading" />
         <p v-if="loading">{{ t("正在加载 Room") }}</p>
         <p v-else>{{ t("还没有 Room") }}</p>
       </div>

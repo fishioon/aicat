@@ -407,6 +407,20 @@ function gear(event: MouseEvent) {
       id="module-sidebar"
       :aria-label="t('扩展列表')"
     >
+      <template #actions>
+        <button
+          id="channel-package-add"
+          type="button"
+          class="icon-btn"
+          :class="{ active: packageForm }"
+          :aria-current="packageForm ? 'true' : undefined"
+          :aria-label="t('自定义安装')"
+          :title="t('自定义安装')"
+          @click="packageForm = true"
+        >
+          <Icon name="plus" />
+        </button>
+      </template>
       <SidebarGroup
         button-id="extensions-enabled"
         :label="t('已启用')"
@@ -414,7 +428,7 @@ function gear(event: MouseEvent) {
         :count="enabledExtensions.length"
         @toggle="sections.enabled = !sections.enabled"
       >
-        <ul class="side-group-list" v-if="enabledExtensions.length">
+        <ul class="side-group-list">
           <li v-for="x in enabledExtensions" :key="x.id">
             <SidebarItem
               :id="'extension-' + x.id"
@@ -427,7 +441,6 @@ function gear(event: MouseEvent) {
             </SidebarItem>
           </li>
         </ul>
-        <p v-else class="xnote">{{ t("没有匹配的扩展。") }}</p>
       </SidebarGroup>
       <SidebarGroup
         button-id="extensions-recommended"
@@ -436,7 +449,7 @@ function gear(event: MouseEvent) {
         :count="recommended.length"
         @toggle="sections.recommended = !sections.recommended"
       >
-        <ul class="side-group-list" v-if="recommended.length">
+        <ul class="side-group-list">
           <li v-for="x in recommended" :key="x.id">
             <SidebarItem
               :id="'extension-' + x.id"
@@ -451,16 +464,7 @@ function gear(event: MouseEvent) {
         </ul>
       </SidebarGroup>
 
-      <template #footer>
-        <SidebarItem
-          id="channel-package-add"
-          :current="packageForm"
-          @click="packageForm = true"
-          :label="t('自定义安装')"
-        >
-          <template #icon> <Icon name="plus" /></template>
-        </SidebarItem>
-      </template>
+      <p v-if="!matches.length" class="xnote">{{ t("没有匹配的扩展。") }}</p>
     </SidebarPanel>
     <section class="main main-col">
       <MainHeader

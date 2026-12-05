@@ -236,6 +236,16 @@ async function rpc(method, args = []) {
       await wait(async () => (await page.locator(".xitem").count()) === ids.length);
       await search.fill("no-such-extension-category");
       await wait(async () => (await page.locator(".xitem").count()) === 0);
+      for (const section of [enabledSection, recommendedSection]) {
+        const heading = section.locator(".side-group-btn");
+        assert.equal(await heading.locator(".count").innerText(), "0");
+        assert.equal(await heading.getAttribute("aria-expanded"), null);
+        assert.equal(await heading.locator(".icon").isVisible(), false);
+      }
+      assert(await page.locator("#module-sidebar .xnote").isVisible());
+      await page.screenshot({
+        path: path.join(root, `extensions-no-matches-${language}.png`),
+      });
       await search.fill("");
       await wait(async () => (await page.locator(".xitem").count()) === totalExtensions);
       await search.fill("wecom-local");
@@ -286,7 +296,12 @@ async function rpc(method, args = []) {
       await page.locator("#extension-traffic").click();
       await page.locator("#feature-traffic").click();
       await checkGroups([]);
-      assert(await enabledSection.locator(".xnote").isVisible());
+      const emptyEnabled = enabledSection.locator(".side-group-btn");
+      assert.equal(await emptyEnabled.getAttribute("aria-expanded"), null);
+      const recommendedPosition = await recommendedSection.boundingBox();
+      await emptyEnabled.click();
+      assert.deepEqual(await recommendedSection.boundingBox(), recommendedPosition);
+      assert.equal(await page.locator("#module-sidebar .xnote").count(), 0);
       assert(
         await page
           .locator('.extension-detail[data-extension="traffic"]')

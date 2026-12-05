@@ -86,6 +86,11 @@ c.close()
     await page.waitForFunction(() => window.trafficView.state().total === 7);
 
     const apps = page.locator('[data-group="apps"]');
+    for (const key of ["apps", "domains"]) {
+      const title = page.locator(`[data-group="${key}"] > .group-title`);
+      if ((await title.getAttribute("aria-expanded")) === "false")
+        await title.click();
+    }
     const app = apps.locator(`[data-app=${JSON.stringify(key)}]`);
     const domainItem = page.locator(`[data-group="domains"] [data-host=${JSON.stringify(domain)}]`);
     const visibleIDs = () =>

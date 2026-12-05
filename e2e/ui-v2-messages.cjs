@@ -156,8 +156,6 @@ async function main() {
     await checkIndent(groupToggle, 8);
     await page.mouse.move(0, 0);
     const arrow = groupToggle.locator(".icon");
-    assert.equal(await arrow.evaluate(el => getComputedStyle(el).opacity), "0");
-    await groupToggle.hover();
     assert.equal(await arrow.evaluate(el => getComputedStyle(el).opacity), "1");
     assert.equal(await groupToggle.evaluate(el => {
       const label = el.querySelector(".label").getBoundingClientRect();
@@ -233,9 +231,16 @@ async function main() {
     assert((await detailRow.locator(".kv-lines").innerText()).includes("Verified identity"));
     await page.screenshot({ path: path.join(root, "messages-en.png") });
     await page.locator("#nav-overview").click();
+    const providersHeading = page.locator("#module-sidebar .side-group-btn");
+    assert.equal(await providersHeading.locator(".count").innerText(), "0");
+    assert.equal(await providersHeading.getAttribute("aria-expanded"), null);
+    assert.equal(await providersHeading.locator(".icon").isVisible(), false);
+    await providersHeading.click();
     await page.locator("#home-connect").click();
     await page.locator("#connect").waitFor();
-    await page.locator("#home-add-provider").click();
+    const providerAdd = page.locator("#module-sidebar .side-head").getByRole("button", { name: "Add provider", exact: true });
+    assert.equal(await page.locator("#module-sidebar footer button").count(), 1);
+    await providerAdd.click();
     await page.locator("#provider-name").waitFor();
     const upstream = require("node:http").createServer((req, res) => {
       res.setHeader("Content-Type", "application/json");
@@ -247,6 +252,8 @@ async function main() {
     await page.locator("#provider-url").fill(`http://127.0.0.1:${upstream.address().port}/v1`);
     await page.locator("#provider-save").click();
     await page.locator("#provider-models input[type=checkbox]").first().waitFor();
+    assert.equal(await providersHeading.getAttribute("aria-expanded"), "true");
+    assert.equal(await providersHeading.locator(".icon").isVisible(), true);
     await page.locator("#provider-models input[type=checkbox]").first().uncheck();
     await page.locator("#provider-models-all").click();
     await waitFor(async () => (await page.locator("#module-sidebar [data-provider-id] .count").innerText()) === "2/2");
@@ -255,7 +262,7 @@ async function main() {
     assert.equal(await page.locator("#connected-providers").count(), 0);
     await page.locator("#module-sidebar [data-provider-id]").click();
     assert.equal(await page.locator("#provider-name").inputValue(), "UI fixture");
-    await page.locator("#home-add-provider").click();
+    await providerAdd.click();
     assert.equal(await page.locator("#provider-name").inputValue(), "");
     await page.locator("#history-back").click();
     assert.equal(await page.locator("#provider-name").inputValue(), "UI fixture");
@@ -273,7 +280,6 @@ async function main() {
     await checkIndent(page.locator(".xitem:visible").first(), 32);
     await checkSidebarIcon(page.locator("#extension-codex"));
     await checkSidebarIcon(page.locator(".xitem:visible").filter({ has: page.locator(".xicon:not(.branded)") }).first());
-    await checkSidebarIcon(page.locator("#channel-package-add"));
     await page.locator("#module-sidebar").screenshot({ path: path.join(root, "extension-sidebar.png") });
     await checkIndent(page.locator("#extensions-recommended"), 8);
     const extensionSearch = page.locator("#extension-search");

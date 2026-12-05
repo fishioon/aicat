@@ -1,30 +1,33 @@
 <script setup lang="ts">
+import { computed } from "vue";
 import Icon from "./Icon.vue";
 
-defineProps<{
+const props = defineProps<{
   label: string;
   count: number;
   expanded: boolean;
   buttonId?: string;
   countId?: string;
 }>();
+const expandable = computed(() => props.count > 0);
 defineEmits<{ toggle: [event: MouseEvent] }>();
 </script>
 
 <template>
   <section class="side-group">
-    <button
+    <component
+      :is="expandable ? 'button' : 'div'"
       :id="buttonId"
-      type="button"
+      :type="expandable ? 'button' : undefined"
       class="side-group-btn group-title"
-      :aria-expanded="expanded"
+      :aria-expanded="expandable ? expanded : undefined"
       :title="label"
-      @click="$emit('toggle', $event)"
+      @click="expandable && $emit('toggle', $event)"
     >
       <span class="label">{{ label }}</span>
       <Icon name="chev" />
       <span :id="countId" class="count num">{{ count }}</span>
-    </button>
-    <slot v-if="expanded" />
+    </component>
+    <slot v-if="expandable && expanded" />
   </section>
 </template>

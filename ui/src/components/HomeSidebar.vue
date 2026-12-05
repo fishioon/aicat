@@ -16,6 +16,18 @@ const providersOpen = ref(true);
     id="module-sidebar"
     :aria-label="t('主页')"
   >
+    <template #actions>
+      <button
+        id="home-add-provider"
+        type="button"
+        class="icon-btn"
+        :aria-label="t('添加供应商')"
+        :title="t('添加供应商')"
+        @click="navigate('provider', { provider: '' })"
+      >
+        <Icon name="plus" />
+      </button>
+    </template>
     <SidebarItem
       id="home-overview"
       :current="shell.route === 'overview'"
@@ -79,13 +91,6 @@ const providersOpen = ref(true);
         @click="copy('home-address', proxyAddress())"
       >
         {{ proxyAddress() }}
-      </button>
-      <button
-        class="btn ghost"
-        id="home-add-provider"
-        @click="navigate('provider', { provider: '' })"
-      >
-        <Icon name="plus" />{{ t("添加供应商") }}
       </button>
     </template>
   </SidebarPanel>
