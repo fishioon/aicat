@@ -1,11 +1,9 @@
+const { freePort, launchBrowser, startDesktop, waitForPreview } = require("./preview.cjs");
 const fs = require("node:fs");
 const path = require("node:path");
-const net = require("node:net");
 const crypto = require("node:crypto");
 const assert = require("node:assert/strict");
-const { spawn } = require("node:child_process");
 const { createRegistry } = require("./fixtures/channel-registry.cjs");
-const { chromium } = require(process.env.AICAT_PLAYWRIGHT || "playwright");
 
 const binary = path.resolve(process.argv[2] || "bin/aicat-e2e");
 const root = path.resolve(
@@ -18,25 +16,14 @@ const pause = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
 async function main() {
   fs.mkdirSync(home, { recursive: true, mode: 0o700 });
-  const listener = net.createServer();
-  await new Promise((resolve) => listener.listen(0, "127.0.0.1", resolve));
-  const port = listener.address().port;
-  await new Promise((resolve) => listener.close(resolve));
+  const port = await freePort();
   fs.writeFileSync(
     path.join(home, "aicat.yaml"),
     `gateway:\n  addr: 127.0.0.1:${port}\nui:\n  language: zh-Hans\n  theme: light\n`,
   );
   fs.writeFileSync(osState, JSON.stringify({ services: [], trusted: false }));
   const log = fs.openSync(path.join(root, "app.log"), "w");
-  const proc = spawn(binary, ["--home", home], {
-    env: {
-      ...process.env,
-      AICAT_E2E_BACKGROUND: "1",
-      AICAT_E2E_PREVIEW: previewFile,
-      AICAT_E2E_OS_STATE: osState,
-    },
-    stdio: ["ignore", log, log],
-  });
+  const proc = startDesktop(binary, { home, previewFile, osState, log });
   fs.closeSync(log);
   const report = {
     passed: false,
@@ -52,12 +39,7 @@ async function main() {
   };
   let browser, registry;
   try {
-    const deadline = Date.now() + 25000;
-    while (!fs.existsSync(previewFile)) {
-      if (proc.exitCode !== null || Date.now() > deadline)
-        throw Error("Preview unavailable");
-      await pause(100);
-    }
+    await waitForPreview(proc, previewFile, 25000);
     registry = await createRegistry(root, {
       name: "@fixture/navigation", version: "1.0.0", type: "module",
       aicat: {
@@ -100,12 +82,7 @@ async function main() {
       }] }),
     });
     assert(configured.ok, await configured.text());
-    browser = await chromium.launch({
-      headless: true,
-      executablePath:
-        process.env.AICAT_CHROMIUM ||
-        "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome",
-    });
+    browser = await launchBrowser();
     const page = await browser.newPage({
       viewport: { width: 1180, height: 820 },
     });

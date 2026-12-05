@@ -1,6 +1,6 @@
+const { freePort } = require("./preview.cjs");
 const fs = require("node:fs");
 const path = require("node:path");
-const net = require("node:net");
 const http = require("node:http");
 const assert = require("node:assert/strict");
 const { spawn } = require("node:child_process");
@@ -11,10 +11,7 @@ const pause = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 async function main() {
   const home = path.join(root, "home");
   fs.mkdirSync(home, { recursive: true });
-  const listener = net.createServer();
-  await new Promise((resolve) => listener.listen(0, "127.0.0.1", resolve));
-  const port = listener.address().port;
-  await new Promise((resolve) => listener.close(resolve));
+  const port = await freePort();
   fs.writeFileSync(path.join(home, "aicat.yaml"), `gateway:\n  addr: 127.0.0.1:${port}\nui:\n  theme: light\n  language: zh-Hans\n`);
   const preview = path.join(root, "preview-url");
   const osState = path.join(root, "os-state.json");

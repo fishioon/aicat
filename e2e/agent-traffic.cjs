@@ -1,8 +1,8 @@
+const { freePort } = require("./preview.cjs");
 const assert = require("node:assert/strict");
 const fs = require("node:fs");
 const path = require("node:path");
 const http = require("node:http");
-const net = require("node:net");
 const crypto = require("node:crypto");
 
 async function verify({
@@ -65,10 +65,7 @@ async function verify({
   );
   await new Promise((resolve) => ipv6.listen(0, "::1", resolve));
   const ipv6Authority = `[::1]:${ipv6.address().port}`;
-  const reserved = net.createServer();
-  await new Promise((resolve) => reserved.listen(0, "127.0.0.1", resolve));
-  const closedPort = reserved.address().port;
-  await new Promise((resolve) => reserved.close(resolve));
+  const closedPort = await freePort();
   const request = (method, target, body, headers = {}) =>
     new Promise((resolve, reject) => {
       const req = http.request(

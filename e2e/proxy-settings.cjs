@@ -1,3 +1,4 @@
+const { freePort } = require("./preview.cjs");
 const fs = require("node:fs");
 const path = require("node:path");
 const net = require("node:net");
@@ -173,10 +174,7 @@ async function verify({ page, root, home, current, wait, stop, launch }) {
   } finally {
     await new Promise((resolve) => occupied.close(resolve));
   }
-  const reserve = net.createServer();
-  await new Promise((resolve) => reserve.listen(0, "127.0.0.1", resolve));
-  const nextPort = reserve.address().port;
-  await new Promise((resolve) => reserve.close(resolve));
+  const nextPort = await freePort();
   const fingerprint = (await current()).certificate.fingerprint;
   await page.locator("#listener-address").selectOption("0.0.0.0");
   await port.fill(String(nextPort));

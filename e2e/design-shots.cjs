@@ -1,7 +1,7 @@
 // Usage: node e2e/design-shots.cjs [output-dir] [scene...]
+const { launchBrowser } = require("./preview.cjs");
 const fs = require("node:fs"),
   path = require("node:path");
-const { chromium } = require(process.env.AICAT_PLAYWRIGHT || "playwright");
 
 const SOURCE = path.resolve("docs/design/aicat-redesign.html");
 const scenes = {
@@ -22,12 +22,7 @@ async function main() {
   const stamp = new Date().toISOString().replace(/\D/g, "").slice(0, 14);
   const output = path.resolve(outArg || `build/design-shots-${stamp}`);
   fs.mkdirSync(output, { recursive: true });
-  const browser = await chromium.launch({
-    headless: true,
-    executablePath:
-      process.env.AICAT_CHROMIUM ||
-      "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome",
-  });
+  const browser = await launchBrowser();
   const failures = [];
   try {
     for (const name of picked.length ? picked : Object.keys(scenes)) {

@@ -1,13 +1,12 @@
-const fs=require('node:fs'),path=require('node:path'),net=require('node:net'),http=require('node:http'),crypto=require('node:crypto');
+const { freePort: port, launchBrowser } = require("./preview.cjs");
+const fs=require('node:fs'),path=require('node:path'),http=require('node:http'),crypto=require('node:crypto');
 const {spawn,execFileSync}=require('node:child_process'),assert=require('node:assert/strict');
-const {chromium}=require(process.env.AICAT_PLAYWRIGHT||'playwright');
 const binary=path.resolve(process.argv[2]||'bin/aicat-e2e'),root=path.resolve(process.argv[3]||'build/rooms-'+Date.now());
 if(fs.existsSync(root))throw Error('Use a fresh output directory');
 fs.mkdirSync(root,{recursive:true,mode:0o700});const home=path.join(root,'home');fs.mkdirSync(home,{mode:0o700});
 const report={passed:false,checks:[],command:process.argv,binarySHA256:crypto.createHash('sha256').update(fs.readFileSync(binary)).digest('hex'),coverage:'Real Bun NPM installation, stdio channel protocol, Room storage/dispatch, authenticated HTTP MCP and headless UI. Platform and Codex app-server are protocol fixtures; no native UI or live delivery.'};
 const pause=ms=>new Promise(r=>setTimeout(r,ms));
 async function wait(fn,timeout=25000){let last;for(const end=Date.now()+timeout;Date.now()<end;){try{const value=await fn();if(value)return value;}catch(e){last=e;}await pause(70);}throw Error('timeout '+(last?.stack||fn));}
-async function port(){const s=net.createServer();await new Promise(r=>s.listen(0,'127.0.0.1',r));const p=s.address().port;await new Promise(r=>s.close(r));return p;}
 const check=(name,condition=true)=>{assert(condition,name);report.checks.push(name);console.log('PASS',name);};
 const rows=file=>fs.existsSync(file)?fs.readFileSync(file,'utf8').split('\n').filter(Boolean).map(JSON.parse):[];
 const hash=s=>crypto.createHash('sha256').update(s).digest('hex');
@@ -304,7 +303,7 @@ const receipt=r=>r.result?.structuredContent||JSON.parse(r.result.content[0].tex
  await configure('chat-b',{model:'bad-model'});await emit('chat-b','model-error');await wait(()=>completed('chat-b','model-error','failed'));await configure('chat-b',{model:'rerouted'});await emit('chat-b','rerouted');await wait(()=>completed('chat-b','rerouted'));check('an unavailable model fails visibly while a Codex model reroute still completes the turn',!sent().some(x=>x.data.text.content==='MCP reply model-error')&&sent().some(x=>x.data.text.content==='MCP reply rerouted'));
  await configure('chat-b',{model:'room-b',context:{seat:'B'}});await emit('chat-b','snap-1','first hand state',{context_key:'hand-one',summary:'第一局状态'});await wait(()=>completed('chat-b','snap-1'));await emit('chat-b','snap-new-hand','updated hand state',{context_key:'hand-one',summary:'第一局新状态'});await wait(()=>completed('chat-b','snap-new-hand'));
   check('replies to business messages reach the channel without internal context keys',sent().some(x=>x.data.text.content==='MCP reply snap-1')&&sent().some(x=>x.data.text.content==='MCP reply snap-new-hand')&&sent().every(x=>!x.data.context_key));
- browser = await chromium.launch({ headless: true, executablePath: process.env.AICAT_CHROMIUM || '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome' });
+ browser = await launchBrowser();
  page = await browser.newPage({ viewport: { width: 1280, height: 1000 } });
  const errors = [];
  report.pageErrors = errors;

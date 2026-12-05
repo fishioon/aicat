@@ -1,6 +1,6 @@
-const fs=require('node:fs'),path=require('node:path'),net=require('node:net'),http=require('node:http'),crypto=require('node:crypto');
+const { freePort: port } = require("./preview.cjs");
+const fs=require('node:fs'),path=require('node:path'),http=require('node:http'),crypto=require('node:crypto');
 const {spawn,execFileSync}=require('node:child_process'),assert=require('node:assert/strict');
-const {chromium}=require(process.env.AICAT_PLAYWRIGHT||'playwright');
 const realAgent=process.argv[4]==='real-agent';
 const binary=path.resolve(process.argv[2]||'bin/aicat-e2e'),root=path.resolve(process.argv[3]||'build/schedules-'+Date.now());
 if(fs.existsSync(root))throw Error('Use a fresh output directory');
@@ -8,7 +8,6 @@ fs.mkdirSync(root,{recursive:true,mode:0o700});const home=path.join(root,'home')
 const report={passed:false,checks:[],command:process.argv,binarySHA256:crypto.createHash('sha256').update(fs.readFileSync(binary)).digest('hex'),coverage:'Real Bun NPM installation, stdio channel protocol, Room storage/dispatch, authenticated HTTP MCP and headless UI. Actual minute boundaries verify cron triggering and offline skips; no clock or cursor fixtures. Platform and Codex app-server are protocol fixtures; no native UI or live delivery.'};
 const pause=ms=>new Promise(r=>setTimeout(r,ms));
 async function wait(fn,timeout=25000){let last;for(const end=Date.now()+timeout;Date.now()<end;){try{const value=await fn();if(value)return value;}catch(e){last=e;}await pause(70);}throw Error('timeout '+(last?.stack||fn));}
-async function port(){const s=net.createServer();await new Promise(r=>s.listen(0,'127.0.0.1',r));const p=s.address().port;await new Promise(r=>s.close(r));return p;}
 const check=(name,condition=true)=>{assert(condition,name);report.checks.push(name);console.log('PASS',name);};
 const rows=file=>fs.existsSync(file)?fs.readFileSync(file,'utf8').split('\n').filter(Boolean).map(JSON.parse):[];
 let proc,browser,server,preview,token,base,log,registry,page;

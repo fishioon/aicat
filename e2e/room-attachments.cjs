@@ -1,3 +1,4 @@
+const { launchBrowser } = require("./preview.cjs");
 const assert = require("node:assert/strict");
 const { execFileSync, spawn } = require("node:child_process");
 const crypto = require("node:crypto");
@@ -5,7 +6,6 @@ const fs = require("node:fs");
 const http = require("node:http");
 const path = require("node:path");
 const { once } = require("node:events");
-const { chromium } = require(process.env.AICAT_PLAYWRIGHT || "playwright");
 
 const binary = path.resolve(process.argv[2] || "bin/aicat-e2e");
 const root = path.resolve(process.argv[3] || "build/room-attachments-" + Date.now());
@@ -376,8 +376,7 @@ async function main() {
   await rpc("UpdateRoomSettings", room.id, { ...room.settings, automatic: true,
     prompt: "这是合成图验收。根据当前消息提问，通过 messages_send 向当前 Room 回复结果。数字题只回复被问到的数字。对于要求回复 TEXT_OK 的纯文本，只回复 TEXT_OK。" });
 
-  browser = await chromium.launch({ headless: true, executablePath: process.env.AICAT_CHROMIUM ||
-    "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome" });
+  browser = await launchBrowser();
   const page = await browser.newPage({ viewport: { width: 1280, height: 900 } });
   visionCode = String(crypto.randomInt(100000, 1000000));
   detailCode = String(crypto.randomInt(1000, 10000));

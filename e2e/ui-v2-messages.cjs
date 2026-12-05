@@ -1,10 +1,9 @@
+const { freePort, launchBrowser, startDesktop, waitForPreview } = require("./preview.cjs");
 const fs = require("node:fs");
 const path = require("node:path");
-const net = require("node:net");
 const crypto = require("node:crypto");
 const assert = require("node:assert/strict");
-const { spawn, execFileSync } = require("node:child_process");
-const { chromium } = require(process.env.AICAT_PLAYWRIGHT || "playwright");
+const { execFileSync } = require("node:child_process");
 
 const { createRegistry } = require("./fixtures/channel-registry.cjs");
 const binary = path.resolve(process.argv[2] || "bin/aicat-e2e");
@@ -20,10 +19,7 @@ async function main() {
   fs.mkdirSync(home, { recursive: true, mode: 0o700 });
   const previewFile = path.join(root, "preview-url");
   const osState = path.join(root, "os-state.json");
-  const listener = net.createServer();
-  await new Promise((resolve) => listener.listen(0, "127.0.0.1", resolve));
-  const port = listener.address().port;
-  await new Promise((resolve) => listener.close(resolve));
+  const port = await freePort();
   fs.writeFileSync(
     path.join(home, "aicat.yaml"),
     `gateway:\n  addr: 127.0.0.1:${port}\nextensions:\n  traffic:\n    enabled: true\nui:\n  language: zh-Hans\n  theme: light\n`,
@@ -46,31 +42,13 @@ async function main() {
     errors: [],
   };
   const log = fs.openSync(path.join(root, "app.log"), "w");
-  const proc = spawn(binary, ["--home", home], {
-    env: {
-      ...process.env,
-      AICAT_E2E_BACKGROUND: "1",
-      AICAT_E2E_PREVIEW: previewFile,
-      AICAT_E2E_OS_STATE: osState,
-    },
-    stdio: ["ignore", log, log],
-  });
+  const proc = startDesktop(binary, { home, previewFile, osState, log });
   fs.closeSync(log);
   let browser;
   const registries = [];
   try {
-    const deadline = Date.now() + 30000;
-    while (!fs.existsSync(previewFile)) {
-      if (proc.exitCode !== null || Date.now() > deadline)
-        throw Error("Preview unavailable");
-      await pause(100);
-    }
-    browser = await chromium.launch({
-      headless: true,
-      executablePath:
-        process.env.AICAT_CHROMIUM ||
-        "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome",
-    });
+    await waitForPreview(proc, previewFile, 30000);
+    browser = await launchBrowser();
     const page = await browser.newPage({
       viewport: { width: 1180, height: 820 },
     });

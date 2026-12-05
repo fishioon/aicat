@@ -1,11 +1,10 @@
+const { freePort, launchBrowser } = require("./preview.cjs");
 const fs = require("node:fs");
 const path = require("node:path");
-const net = require("node:net");
 const http = require("node:http");
 const crypto = require("node:crypto");
 const assert = require("node:assert/strict");
 const { spawn, execFileSync } = require("node:child_process");
-const { chromium } = require(process.env.AICAT_PLAYWRIGHT || "playwright");
 
 const binary = path.resolve(process.argv[2] || "bin/aicat-e2e");
 const root = path.resolve(process.argv[3] || "build/messages-" + Date.now());
@@ -156,10 +155,7 @@ async function screenshot(name) {
 
 (async () => {
   try {
-    const listener = net.createServer();
-    await new Promise((resolve) => listener.listen(0, "127.0.0.1", resolve));
-    const port = listener.address().port;
-    await new Promise((resolve) => listener.close(resolve));
+    const port = await freePort();
     base = "http://127.0.0.1:" + port;
     const quote = (s) => "'" + s.replaceAll("'", "'\\''") + "'";
     const codex = path.join(root, "codex");
@@ -246,12 +242,7 @@ async function screenshot(name) {
     });
     await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
     await start();
-    browser = await chromium.launch({
-      headless: true,
-      executablePath:
-        process.env.AICAT_CHROMIUM ||
-        "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome",
-    });
+    browser = await launchBrowser();
     page = await browser.newPage({ viewport: { width: 1280, height: 900 } });
     page.on("pageerror", (e) => report.pageErrors.push(e.message));
     const calls = [];

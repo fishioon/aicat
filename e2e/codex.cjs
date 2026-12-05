@@ -1,3 +1,4 @@
+const { launchBrowser } = require("./preview.cjs");
 const fs = require("node:fs"),
   path = require("node:path"),
   http = require("node:http"),
@@ -7,7 +8,6 @@ const fs = require("node:fs"),
   zlib = require("node:zlib"),
   crypto = require("node:crypto");
 const { spawn, execFileSync } = require("node:child_process");
-const { chromium } = require(process.env.AICAT_PLAYWRIGHT || "playwright");
 const assert = require("node:assert/strict");
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 async function wait(fn, ms = 15000) {
@@ -330,12 +330,7 @@ function collect(resolve) {
     },
     stdio: ["ignore", log, log],
   });
-  const browser = await chromium.launch({
-    headless: true,
-    executablePath:
-      process.env.AICAT_CHROMIUM ||
-      "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome",
-  });
+  const browser = await launchBrowser();
   const errors = [];
   const config = () => fs.readFileSync(path.join(home, "aicat.yaml"), "utf8");
   function viaGateway(

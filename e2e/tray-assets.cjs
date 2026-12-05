@@ -1,10 +1,10 @@
+const { launchBrowser } = require("./preview.cjs");
 const assert = require("node:assert/strict");
 const fs = require("node:fs");
 const path = require("node:path");
 const crypto = require("node:crypto");
 const { execFileSync } = require("node:child_process");
 const { pathToFileURL } = require("node:url");
-const { chromium } = require(process.env.AICAT_PLAYWRIGHT || "playwright");
 
 const paths = (svg) =>
   Array.from(svg.matchAll(/<path\b[^>]*\bd="([^"]+)"/g), (match) => match[1]);
@@ -63,12 +63,7 @@ const hash = (file) =>
     fs.readFileSync("docs/design/tray-tail-selected.svg", "utf8"),
   );
   assert.equal(selected[0], canonical[0]);
-  const browser = await chromium.launch({
-    headless: true,
-    executablePath:
-      process.env.AICAT_CHROMIUM ||
-      "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome",
-  });
+  const browser = await launchBrowser();
   const report = {
     passed: false,
     mode: "headless Chromium and real SVG/PNG generator",

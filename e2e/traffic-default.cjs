@@ -1,4 +1,5 @@
 // Usage: node e2e/traffic-default.cjs bin/aicat-e2e build/traffic-default-e2e
+const { launchBrowser } = require("./preview.cjs");
 const assert = require("node:assert/strict");
 const fs = require("node:fs");
 const path = require("node:path");
@@ -177,7 +178,6 @@ async function run({
   const http = require("node:http");
   const crypto = require("node:crypto");
   const { spawn, execFileSync } = require("node:child_process");
-  const { chromium } = require(process.env.AICAT_PLAYWRIGHT || "playwright");
   const binary = path.resolve(process.argv[2] || "bin/aicat-e2e");
   const root = path.resolve(
     process.argv[3] || fs.mkdtempSync(`build/${scenario}-headless-`),
@@ -349,12 +349,7 @@ async function run({
     proxyPort = reserve.address().port;
     await new Promise((resolve) => reserve.close(resolve));
     log = fs.openSync(path.join(root, "app.log"), "a");
-    browser = await chromium.launch({
-      headless: true,
-      executablePath:
-        process.env.AICAT_CHROMIUM ||
-        "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome",
-    });
+    browser = await launchBrowser();
     page = await browser.newPage({ viewport: { width: 1180, height: 900 } });
     page.on("pageerror", (error) => errors.push(error.message));
     await launch();

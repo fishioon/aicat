@@ -1,13 +1,12 @@
+const { freePort, launchBrowser } = require("./preview.cjs");
 const fs = require("node:fs");
 const path = require("node:path");
 const http = require("node:http");
-const net = require("node:net");
 const crypto = require("node:crypto");
 const { spawn, execFileSync } = require("node:child_process");
 const assert = require("node:assert/strict");
 const { WebSocketServer } = require("ws");
 
-const { chromium } = require(process.env.AICAT_PLAYWRIGHT || "playwright");
 const pause = (ms) => new Promise((r) => setTimeout(r, ms));
 async function wait(fn, ms = 20000) {
   const deadline = Date.now() + ms;
@@ -651,10 +650,7 @@ async function runRecovery() {
 (async () => {
   try {
     await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
-    const portServer = net.createServer();
-    await new Promise((resolve) => portServer.listen(0, "127.0.0.1", resolve));
-    const port = portServer.address().port;
-    await new Promise((resolve) => portServer.close(resolve));
+    const port = await freePort();
     fs.writeFileSync(
       path.join(home, "aicat.yaml"),
       "ui:\n  language: zh-Hans\n  theme: light\ngateway:\n  addr: 127.0.0.1:" +
@@ -669,12 +665,7 @@ async function runRecovery() {
         proxy: { http: { enabled: false }, https: { enabled: false } },
       }),
     );
-    browser = await chromium.launch({
-      headless: true,
-      executablePath:
-        process.env.AICAT_CHROMIUM ||
-        "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome",
-    });
+    browser = await launchBrowser();
     await start();
     assert.equal((await state()).pid, 0);
     assert.equal(sockets.size, 0);

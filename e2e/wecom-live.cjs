@@ -1,7 +1,7 @@
+const { freePort } = require("./preview.cjs");
 const fs = require("node:fs");
 const path = require("node:path");
 const os = require("node:os");
-const net = require("node:net");
 const crypto = require("node:crypto");
 const { spawn, execFileSync } = require("node:child_process");
 const root = path.resolve(
@@ -132,10 +132,7 @@ process.on("SIGINT", async () => {
       JSON.stringify(credentials),
       { mode: 0o600 },
     );
-    const listener = net.createServer();
-    await new Promise((resolve) => listener.listen(0, "127.0.0.1", resolve));
-    const port = listener.address().port;
-    await new Promise((resolve) => listener.close(resolve));
+    const port = await freePort();
     fs.writeFileSync(
       path.join(home, "aicat.yaml"),
       `gateway:\n  addr: 127.0.0.1:${port}\nsystemProxy:\n  enabled: false\nextensions:\n  traffic:\n    enabled: false\n  codex:\n    enabled: false\n  wecom:\n    enabled: false\n    agent:\n      enabled: true\n`,

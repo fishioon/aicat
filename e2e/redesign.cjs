@@ -1,10 +1,9 @@
+const { freePort, launchBrowser, startDesktop } = require("./preview.cjs");
 const { setTheme } = require("./fixtures/appearance.cjs");
 const fs = require("node:fs"),
   path = require("node:path"),
   http = require("node:http"),
   net = require("node:net");
-const { spawn } = require("node:child_process");
-const { chromium } = require(process.env.AICAT_PLAYWRIGHT || "playwright");
 const assert = require("node:assert/strict");
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 async function wait(fn, ms = 15000) {
@@ -85,10 +84,7 @@ function tunnel(port, authority) {
   });
   await new Promise((r) => upstream.listen(0, "127.0.0.1", r));
   const fixture = upstream.address().port;
-  const temp = net.createServer();
-  await new Promise((r) => temp.listen(0, "127.0.0.1", r));
-  const proxyPort = temp.address().port;
-  await new Promise((r) => temp.close(r));
+  const proxyPort = await freePort();
   fs.writeFileSync(
     path.join(home, "aicat.yaml"),
     `traffic:\n  recording: true\nextensions:\n  traffic:\n    enabled: true\ngateway:\n  addr: 127.0.0.1:${proxyPort}\nui:\n  language: zh-Hans\n  theme: light\n`,
@@ -99,21 +95,8 @@ function tunnel(port, authority) {
     { mode: 0o600 },
   );
   const log = fs.openSync(path.join(root, "app.log"), "a");
-  const proc = spawn(binary, ["--home", home], {
-    env: {
-      ...process.env,
-      AICAT_E2E_OS_STATE: stateFile,
-      AICAT_E2E_PREVIEW: previewFile,
-      AICAT_E2E_BACKGROUND: "1",
-    },
-    stdio: ["ignore", log, log],
-  });
-  const browser = await chromium.launch({
-    headless: true,
-    executablePath:
-      process.env.AICAT_CHROMIUM ||
-      "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome",
-  });
+  const proc = startDesktop(binary, { home, previewFile, osState: stateFile, log });
+  const browser = await launchBrowser();
   const errors = [];
   try {
     await wait(() => fs.existsSync(previewFile));

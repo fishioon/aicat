@@ -1,11 +1,10 @@
+const { freePort, launchBrowser } = require("./preview.cjs");
 const fs = require("node:fs");
 const path = require("node:path");
 const http = require("node:http");
-const net = require("node:net");
 const crypto = require("node:crypto");
 const assert = require("node:assert/strict");
 const { spawn, execFileSync } = require("node:child_process");
-const { chromium } = require(process.env.AICAT_PLAYWRIGHT || "playwright");
 const binary = path.resolve(process.argv[2] || "bin/aicat-e2e");
 const root = path.resolve(
   process.argv[3] || "build/extension-lifecycle-" + Date.now(),
@@ -178,10 +177,7 @@ const installedFile = path.join(home, "extensions/wecom/current.json");
 async function main() {
   try {
     await new Promise((r) => server.listen(0, "127.0.0.1", r));
-    const listener = net.createServer();
-    await new Promise((r) => listener.listen(0, "127.0.0.1", r));
-    const port = listener.address().port;
-    await new Promise((r) => listener.close(r));
+    const port = await freePort();
     fs.writeFileSync(
       path.join(home, "aicat.yaml"),
       `gateway:\n  addr: 127.0.0.1:${port}\nui:\n  language: zh-Hans\n  theme: light\nextensions:\n  wecom:\n    enabled: false\n    retained: keep-me\n  codex:\n    enabled: false\n`,
@@ -190,12 +186,7 @@ async function main() {
       path.join(root, "os-state.json"),
       JSON.stringify({ services: [], trusted: false }),
     );
-    browser = await chromium.launch({
-      headless: true,
-      executablePath:
-        process.env.AICAT_CHROMIUM ||
-        "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome",
-    });
+    browser = await launchBrowser();
     page = await browser.newPage({ viewport: { width: 1180, height: 900 } });
     page.setDefaultTimeout(20000);
     page.on("pageerror", (e) => report.errors.push(e.message));

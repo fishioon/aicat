@@ -1,11 +1,9 @@
+const { freePort, launchBrowser, startDesktop } = require("./preview.cjs");
 const { setTheme } = require("./fixtures/appearance.cjs");
 const fs = require("node:fs"),
   path = require("node:path"),
   http = require("node:http"),
-  net = require("node:net"),
   crypto = require("node:crypto");
-const { spawn } = require("node:child_process");
-const { chromium } = require(process.env.AICAT_PLAYWRIGHT || "playwright");
 const assert = require("node:assert/strict");
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 async function wait(fn, ms = 15000) {
@@ -182,10 +180,7 @@ function call(port, url, { method = "GET", body = "", headers = {} } = {}) {
   });
   await new Promise((r) => iconSite.listen(0, "127.0.0.1", r));
   const iconPort = iconSite.address().port;
-  const temp = net.createServer();
-  await new Promise((r) => temp.listen(0, "127.0.0.1", r));
-  const port = temp.address().port;
-  await new Promise((r) => temp.close(r));
+  const port = await freePort();
   fs.writeFileSync(
     path.join(home, "aicat.yaml"),
     `traffic:\n  recording: true\nextensions:\n  traffic:\n    enabled: true\ngateway:\n  addr: 127.0.0.1:${port}\nui:\n  language: zh-Hans\n  theme: light\n`,
@@ -214,21 +209,8 @@ function call(port, url, { method = "GET", body = "", headers = {} } = {}) {
     { mode: 0o600 },
   );
   const log = fs.openSync(path.join(root, "app.log"), "a");
-  const proc = spawn(binary, ["--home", home], {
-    env: {
-      ...process.env,
-      AICAT_E2E_OS_STATE: stateFile,
-      AICAT_E2E_PREVIEW: previewFile,
-      AICAT_E2E_BACKGROUND: "1",
-    },
-    stdio: ["ignore", log, log],
-  });
-  const browser = await chromium.launch({
-    headless: true,
-    executablePath:
-      process.env.AICAT_CHROMIUM ||
-      "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome",
-  });
+  const proc = startDesktop(binary, { home, previewFile, osState: stateFile, log });
+  const browser = await launchBrowser();
   const errors = [];
   const secrets = path.join(home, "providers.json");
   const message = (model = "anthropic/claude-test") =>
@@ -922,10 +904,7 @@ function call(port, url, { method = "GET", body = "", headers = {} } = {}) {
 
     const migratedHome = path.join(root, "legacy-anthropic-home");
     fs.mkdirSync(migratedHome, { recursive: true, mode: 0o700 });
-    const spare = net.createServer();
-    await new Promise((r) => spare.listen(0, "127.0.0.1", r));
-    const migratedPort = spare.address().port;
-    await new Promise((r) => spare.close(r));
+    const migratedPort = await freePort();
     fs.writeFileSync(
       path.join(migratedHome, "aicat.yaml"),
       `gateway:\n  addr: 127.0.0.1:${migratedPort}\nui:\n  language: zh-Hans\n`,
@@ -947,15 +926,7 @@ function call(port, url, { method = "GET", body = "", headers = {} } = {}) {
       { mode: 0o600 },
     );
     const migratedPreview = path.join(root, "legacy-preview-url");
-    const migrated = spawn(binary, ["--home", migratedHome], {
-      env: {
-        ...process.env,
-        AICAT_E2E_BACKGROUND: "1",
-        AICAT_E2E_OS_STATE: stateFile,
-        AICAT_E2E_PREVIEW: migratedPreview,
-      },
-      stdio: ["ignore", log, log],
-    });
+    const migrated = startDesktop(binary, { home: migratedHome, previewFile: migratedPreview, osState: stateFile, log });
     try {
       await wait(() => fs.existsSync(migratedPreview));
       const nextPage = await browser.newPage();

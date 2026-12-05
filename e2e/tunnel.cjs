@@ -1,4 +1,5 @@
 // Usage: node e2e/tunnel.cjs bin/aicat-e2e build/tunnel-<run>
+const { freePort, launchBrowser } = require("./preview.cjs");
 const { setTheme } = require("./fixtures/appearance.cjs");
 const assert = require("node:assert/strict");
 const net = require("node:net");
@@ -101,7 +102,6 @@ async function verifyTunnel({
 const http = require("node:http");
 const crypto = require("node:crypto");
 const { spawn } = require("node:child_process");
-const { chromium } = require(process.env.AICAT_PLAYWRIGHT || "playwright");
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 async function wait(fn, ms = 15000) {
   const until = Date.now() + ms;
@@ -172,10 +172,7 @@ async function main() {
   try {
     await new Promise((resolve) => upstream.listen(0, "127.0.0.1", resolve));
     const fixturePort = upstream.address().port;
-    const temp = net.createServer();
-    await new Promise((resolve) => temp.listen(0, "127.0.0.1", resolve));
-    const proxyPort = temp.address().port;
-    await new Promise((resolve) => temp.close(resolve));
+    const proxyPort = await freePort();
     fs.writeFileSync(
       path.join(home, "aicat.yaml"),
       `traffic:\n  recording: true\nextensions:\n  traffic:\n    enabled: true\ngateway:\n  addr: 127.0.0.1:${proxyPort}\nui:\n  language: zh-Hans\n  theme: light\n`,
@@ -207,12 +204,7 @@ async function main() {
         throw new Error(`app exited: ${proc.exitCode}`);
       return fs.existsSync(previewFile);
     });
-    browser = await chromium.launch({
-      headless: true,
-      executablePath:
-        process.env.AICAT_CHROMIUM ||
-        "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome",
-    });
+    browser = await launchBrowser();
     report.browserVersion = browser.version();
     page = await browser.newPage({ viewport: { width: 1180, height: 900 } });
     page.on("pageerror", (error) => report.errors.push(error.message));

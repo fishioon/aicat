@@ -1,3 +1,4 @@
+const { freePort, launchBrowser } = require("./preview.cjs");
 if (process.argv[4] === "traffic-default") {
   require("./traffic-default.cjs")
     .run()
@@ -15,7 +16,6 @@ const fs = require("node:fs"),
   crypto = require("node:crypto");
 const { spawn, execFileSync, execFile } = require("node:child_process");
 const execAsync = require("node:util").promisify(execFile);
-const { chromium } = require(process.env.AICAT_PLAYWRIGHT || "playwright");
 const assert = require("node:assert/strict");
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 async function wait(fn, ms = 15000) {
@@ -329,10 +329,7 @@ async function verifyListSelection() {
     });
     await new Promise((r) => upstream.listen(0, "127.0.0.1", r));
     fixturePort = upstream.address().port;
-    const temp = net.createServer();
-    await new Promise((r) => temp.listen(0, "127.0.0.1", r));
-    proxyPort = temp.address().port;
-    await new Promise((r) => temp.close(r));
+    proxyPort = await freePort();
     fs.writeFileSync(
       path.join(home, "aicat.yaml"),
       `# keep-comment\nfutureSetting: keep\nextensions:\n  traffic:\n    enabled: true\ngateway:\n  addr: 127.0.0.1:${proxyPort}\nui:\n  language: zh-Hans\n  theme: light\ntraffic:\n  recording: true\n  maxRecords: 2000\n  maxBodyBytes: 65536\n  maxTotalBodyBytes: 67108864\n`,
@@ -363,12 +360,7 @@ async function verifyListSelection() {
       { mode: 0o600 },
     );
     log = fs.openSync(path.join(root, "app.log"), "a");
-    browser = await chromium.launch({
-      headless: true,
-      executablePath:
-        process.env.AICAT_CHROMIUM ||
-        "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome",
-    });
+    browser = await launchBrowser();
     page = await browser.newPage({ viewport: { width: 1180, height: 900 } });
     page.on("pageerror", (e) => errors.push(e.message));
     page.on("request", (request) => {
