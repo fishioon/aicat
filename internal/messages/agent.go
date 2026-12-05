@@ -6,6 +6,7 @@ import (
 	"errors"
 	"log/slog"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -55,6 +56,9 @@ func (d *Dispatcher) Enqueue(source string, record Record) {
 }
 
 func (d *Dispatcher) enqueueRoom(source string, records []*Record, batch string) {
+	if !slices.ContainsFunc(records, func(record *Record) bool { return !record.Event.Data.Historical }) {
+		return
+	}
 	room := records[0].Event.Data.RoomID
 	dir := d.rooms.directory(source, room)
 	settings, settingsErr := d.rooms.readSettings(filepath.Base(dir))

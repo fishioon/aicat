@@ -1,13 +1,13 @@
 package messages
 
 import (
-	"bufio"
+	"bytes"
 	"encoding/json"
 	"errors"
 	"fmt"
-	"io"
 	"os"
 	"path/filepath"
+	"slices"
 	"time"
 )
 
@@ -166,32 +166,46 @@ func (s *Inbox) Read(source, room string, limit int) ([]Message, error) {
 	if err != nil {
 		return nil, err
 	}
-	offset := max(int64(0), info.Size()-(2<<20))
-	if _, err = f.Seek(offset, io.SeekStart); err != nil {
-		return nil, err
-	}
-	scan := bufio.NewScanner(f)
-	scan.Buffer(make([]byte, 4096), 2<<20)
-	if offset > 0 {
-		scan.Scan()
-		offset += int64(len(scan.Bytes()) + 1)
-	}
-	result := []Message{}
-	for scan.Scan() {
-		offset += int64(len(scan.Bytes()) + 1)
-		if offset > info.Size() {
-			continue
-		}
-		var m Message
-		if json.Unmarshal(scan.Bytes(), &m) != nil {
-			continue
-		}
-		result = append(result, m)
-		if len(result) > limit {
-			result = result[1:]
+	position := info.Size()
+	lower := max(int64(0), position-(2<<20))
+	blockSize := int64(4096)
+	var pending []byte
+	result := make([]Message, 0, limit)
+	skipTail := true
+	decode := func(line []byte) {
+		var message Message
+		if json.Unmarshal(line, &message) == nil {
+			result = append(result, message)
 		}
 	}
-	return result, scan.Err()
+	for position > lower && len(result) < limit {
+		size := min(blockSize, position-lower)
+		block := make([]byte, int(size)+len(pending))
+		copy(block[size:], pending)
+		position -= size
+		if _, err = f.ReadAt(block[:size], position); err != nil {
+			return nil, err
+		}
+		blockSize *= 2
+		end := len(block)
+		for end > 0 && len(result) < limit {
+			index := bytes.LastIndexByte(block[:end], '\n')
+			if index < 0 {
+				break
+			}
+			if !skipTail {
+				decode(block[index+1 : end])
+			}
+			skipTail = false
+			end = index
+		}
+		if position == 0 && !skipTail && len(result) < limit {
+			decode(block[:end])
+		}
+		pending = block[:end]
+	}
+	slices.Reverse(result)
+	return result, nil
 }
 
 func (s *Inbox) Room(source, room string) (map[string]any, error) {

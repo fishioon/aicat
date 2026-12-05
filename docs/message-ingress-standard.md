@@ -57,7 +57,9 @@
 
 原生渠道可调用 `api.updateRoom({roomid,name,avatar,kind,members})`，其中 `members` 按平台成员 ID 提供 `{name,avatar}`；`kind` 为 direct/group/system。插件负责解析联系人备注、群名、群昵称和头像地址，aicat 不解析平台数据库。名称与头像属于展示数据，不作为寻址、授权或 Agent 指令。
 
-宿主将更新作为 `org.aicat.room.presentation.updated.v1` 事件经同一绑定来源、持久待确认队列及 fsync 确认，保存在 `rooms/<稳定ID>/presentation.json`。更新不写消息日志、不推进聊天活动时间、不触发 Agent，也不会单独创建可见会话；Room 管理页直接使用最新名称。成员数量受单事件 256 KiB 上限约束，名称和头像地址有大小限制，头像只接受 HTTPS；加载失败使用默认头像。自定义 Room 名称优先于平台名称，元数据不覆盖 Room 设置。
+原生渠道也可用 `api.updateRooms(rooms)` 提交 1 至 64 个不同 Room 的完整展示资料，整批事件上限为 256 KiB。宿主将整批写入待确认队列，校验全部资料后按 Room 并发同步写盘，全部成功后返回一次确认并通知界面。写入失败时保留待确认批次，已经写入的资料可以安全重放。没有等待确认的旧快照可由覆盖全部相同 Room 的新快照替换，单条与批量更新遵循同一规则。Linux 微信收到资料确认后才发布消息，收到消息确认后再推进游标。连接旧宿主时使用 `updateRoom`。
+
+宿主将单条更新作为 `org.aicat.room.presentation.updated.v1` 事件经同一绑定来源、持久待确认队列及 fsync 确认，保存在 `rooms/<稳定ID>/presentation.json`。更新不写消息日志、不推进聊天活动时间、不触发 Agent，也不会单独创建可见会话；Room 管理页直接使用最新名称。成员数量受单事件 256 KiB 上限约束，名称和头像地址有大小限制，头像只接受 HTTPS；加载失败使用默认头像。自定义 Room 名称优先于平台名称，元数据不覆盖 Room 设置。
 
 ## Room 配置与执行
 

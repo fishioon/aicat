@@ -6,11 +6,14 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
+	"sync"
 	"unicode/utf8"
 )
 
 const PresentationUpdated = "org.aicat.room.presentation.updated.v1"
+const presentationsUpdated = "org.aicat.room.presentations.updated.v1"
 
 type PersonPresentation struct {
 	Name   string `json:"name"`
@@ -37,15 +40,7 @@ func validAvatar(value string) bool {
 	return err == nil && len(value) <= 4096 && parsed.Scheme == "https" && parsed.Hostname() != "" && parsed.User == nil
 }
 
-func (s *Inbox) updatePresentation(source string, raw json.RawMessage) error {
-	var event struct {
-		Event
-		Data RoomPresentation `json:"data"`
-	}
-	if json.Unmarshal(raw, &event) != nil || event.SpecVersion != "1.0" || event.Type != PresentationUpdated || event.Source != source || event.ContentType != "application/json" || event.ID == "" {
-		return errors.New("无效会话展示信息")
-	}
-	value := event.Data
+func (value RoomPresentation) validate() error {
 	if value.RoomID == "" || !validDisplayText(value.RoomID, 256) || !validDisplayText(value.Name, 1024) || !validAvatar(value.Avatar) || (value.Kind != "" && value.Kind != "direct" && value.Kind != "group" && value.Kind != "system") {
 		return errors.New("无效会话展示信息")
 	}
@@ -54,9 +49,81 @@ func (s *Inbox) updatePresentation(source string, raw json.RawMessage) error {
 			return errors.New("无效会话成员信息")
 		}
 	}
+	return nil
+}
+
+func (s *Inbox) updatePresentations(source string, raw json.RawMessage) error {
+	var event struct {
+		Event
+		Data json.RawMessage `json:"data"`
+	}
+	if json.Unmarshal(raw, &event) != nil || event.SpecVersion != "1.0" || event.Source != source || event.ContentType != "application/json" || event.ID == "" {
+		return errors.New("无效会话展示信息")
+	}
+	var rooms []RoomPresentation
+	switch event.Type {
+	case PresentationUpdated:
+		rooms = make([]RoomPresentation, 1)
+		if json.Unmarshal(event.Data, &rooms[0]) != nil {
+			return errors.New("无效会话展示信息")
+		}
+	case presentationsUpdated:
+		var batch struct {
+			Rooms []RoomPresentation `json:"rooms"`
+		}
+		if json.Unmarshal(event.Data, &batch) != nil || len(batch.Rooms) == 0 || len(batch.Rooms) > 64 {
+			return errors.New("无效会话资料批次")
+		}
+		rooms = batch.Rooms
+	default:
+		return errors.New("无效会话展示信息")
+	}
+	seen := make(map[string]bool, len(rooms))
+	for _, room := range rooms {
+		if err := room.validate(); err != nil {
+			return err
+		}
+		if seen[room.RoomID] {
+			return errors.New("批次中会话资料重复")
+		}
+		seen[room.RoomID] = true
+	}
+
 	s.rooms.logMu.Lock()
 	defer s.rooms.logMu.Unlock()
-	return writeJSON(filepath.Join(s.rooms.directory(source, value.RoomID), "presentation.json"), value)
+	write := func(room RoomPresentation) error {
+		return writeJSON(filepath.Join(s.rooms.directory(source, room.RoomID), "presentation.json"), room)
+	}
+	if len(rooms) == 1 {
+		return write(rooms[0])
+	}
+	parent := filepath.Join(s.rooms.home, "rooms")
+	if err := prepareDir(parent); err != nil {
+		return err
+	}
+	var mkdirErr error
+	for _, room := range rooms {
+		dir := s.rooms.directory(source, room.RoomID)
+		if err := os.Mkdir(dir, 0700); err != nil && !os.IsExist(err) {
+			mkdirErr = err
+			break
+		}
+	}
+	if err := errors.Join(mkdirErr, syncDir(parent)); err != nil {
+		return err
+	}
+	for chunk := range slices.Chunk(rooms, 8) {
+		var group sync.WaitGroup
+		errs := make([]error, len(chunk))
+		for i, room := range chunk {
+			group.Go(func() { errs[i] = write(room) })
+		}
+		group.Wait()
+		if err := errors.Join(errs...); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 func readPresentation(home, id string) (RoomPresentation, error) {

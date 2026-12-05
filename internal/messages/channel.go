@@ -280,8 +280,8 @@ func (c *Channel) receive(source, attachmentDirectory string, raw json.RawMessag
 	if len(raw) > MaxEventBytes || json.Unmarshal(raw, &event) != nil || event.Source != source {
 		return nil, errors.New("无效渠道消息")
 	}
-	if event.Type == PresentationUpdated {
-		if err := c.inbox.updatePresentation(source, raw); err != nil {
+	if event.Type == PresentationUpdated || event.Type == presentationsUpdated {
+		if err := c.inbox.updatePresentations(source, raw); err != nil {
 			return nil, err
 		}
 		c.changed()

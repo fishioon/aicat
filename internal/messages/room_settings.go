@@ -36,10 +36,14 @@ func (s *roomStore) readSettings(id string) (config.RoomSettings, error) {
 	if err != nil {
 		return config.RoomSettings{}, err
 	}
-	if record.Settings != nil {
-		applyRoomOverrides(&settings, *record.Settings)
+	return effectiveRoomSettings(settings, record.Settings)
+}
+
+func effectiveRoomSettings(settings config.RoomSettings, overrides *roomOverrides) (config.RoomSettings, error) {
+	if overrides != nil {
+		applyRoomOverrides(&settings, *overrides)
 	}
-	if err = settings.Validate(); err != nil {
+	if err := settings.Validate(); err != nil {
 		return config.RoomSettings{}, err
 	}
 	return settings, nil

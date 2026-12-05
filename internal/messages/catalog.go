@@ -61,7 +61,11 @@ func readRoomIdentity(home, id string) (RoomIdentity, error) {
 	if err != nil {
 		return RoomIdentity{}, err
 	}
-	return RoomIdentity{ID: record.ID, Channel: record.Channel, Source: record.Source, Conversation: record.Conversation, CreatedAt: record.CreatedAt}, nil
+	return record.identity(), nil
+}
+
+func (record RoomRecord) identity() RoomIdentity {
+	return RoomIdentity{ID: record.ID, Channel: record.Channel, Source: record.Source, Conversation: record.Conversation, CreatedAt: record.CreatedAt}
 }
 
 func readRoomRecord(home, id string) (RoomRecord, error) {
@@ -98,7 +102,20 @@ func (s *roomStore) register(source, conversation, timestamp string) error {
 	if !os.IsNotExist(err) {
 		return err
 	}
-	return s.writeRecord(RoomRecord{Version: roomRecordVersion, ID: id, Channel: s.channel, Source: source, Conversation: conversation, CreatedAt: timestamp})
+	dir := filepath.Join(s.home, "rooms", id)
+	if err := prepareDir(dir); err != nil {
+		return err
+	}
+	contextDir := filepath.Join(dir, "context")
+	mkdirErr := os.Mkdir(contextDir, 0700)
+	if mkdirErr != nil && !os.IsExist(mkdirErr) {
+		return mkdirErr
+	}
+	err = s.writeRecord(RoomRecord{Version: roomRecordVersion, ID: id, Channel: s.channel, Source: source, Conversation: conversation, CreatedAt: timestamp})
+	if err != nil && mkdirErr == nil {
+		return errors.Join(err, os.Remove(contextDir))
+	}
+	return err
 }
 
 func ListRooms(ctx context.Context, home string) ([]RoomSummary, error) {
@@ -111,6 +128,7 @@ func ListRooms(ctx context.Context, home string) ([]RoomSummary, error) {
 	}
 	result := []RoomSummary{}
 	stores := map[string]*roomStore{}
+	defaults := map[[2]string]config.RoomSettings{}
 	for _, entry := range entries {
 		if err = ctx.Err(); err != nil {
 			return nil, err
@@ -118,13 +136,14 @@ func ListRooms(ctx context.Context, home string) ([]RoomSummary, error) {
 		if !entry.IsDir() || !config.ValidRoomID(entry.Name()) {
 			continue
 		}
-		identity, err := readRoomIdentity(home, entry.Name())
+		record, err := readRoomRecord(home, entry.Name())
 		if os.IsNotExist(err) {
 			continue
 		}
 		if err != nil {
 			return nil, fmt.Errorf("Room %s: %w", entry.Name(), err)
 		}
+		identity := record.identity()
 		info, err := os.Stat(filepath.Join(home, "rooms", identity.ID, "context", "messages.log"))
 		if os.IsNotExist(err) {
 			info, err = os.Stat(filepath.Join(home, "rooms", identity.ID, "room.json"))
@@ -137,7 +156,16 @@ func ListRooms(ctx context.Context, home string) ([]RoomSummary, error) {
 			store = newRoomStore(home, identity.Channel)
 			stores[identity.Channel] = store
 		}
-		settings, err := store.readSettings(identity.ID)
+		binding := [2]string{identity.Channel, identity.Source}
+		base, ok := defaults[binding]
+		if !ok {
+			base, err = store.defaultSettings(identity.Source)
+			if err != nil {
+				return nil, err
+			}
+			defaults[binding] = base
+		}
+		settings, err := effectiveRoomSettings(base, record.Settings)
 		if err != nil {
 			return nil, fmt.Errorf("Room %s: %w", identity.ID, err)
 		}

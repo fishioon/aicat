@@ -23,6 +23,8 @@ const pendingFile = path.join(root, "unconfirmed.json");
 const pending = fs.existsSync(pendingFile)
   ? JSON.parse(fs.readFileSync(pendingFile, "utf8")) : {};
 const messageReceived = "org.aicat.message.received.v1";
+const presentationUpdated = "org.aicat.room.presentation.updated.v1";
+const presentationsUpdated = "org.aicat.room.presentations.updated.v1";
 const defaultsUpdated = "org.aicat.channel.defaults.updated.v1";
 for (const { event } of Object.values(pending)) {
   if (event.type === messageReceived) delete event.data.raw_content;
@@ -95,11 +97,14 @@ async function open(binding) {
       accountId: binding.accountId, session: binding.session, phase, error,
     } });
   };
-  function enqueue(event) {
-    const wait = () => new Promise((resolve, reject) => {
-      const list = waiters.get(event.id) ?? [];
-      list.push({resolve, reject}); waiters.set(event.id, list);
+  function waitForAck(id) {
+    return new Promise((resolve, reject) => {
+      const list = waiters.get(id) ?? [];
+      list.push({ resolve, reject });
+      waiters.set(id, list);
     });
+  }
+  function enqueue(event, superseded = []) {
         const key = crypto.createHash("sha256").update(binding.source + "\0" + event.id).digest("hex");
         const record = { accountId: binding.accountId, event };
         if (Buffer.byteLength(JSON.stringify(event)) > 256 * 1024) throw Error("CHANNEL_MESSAGE_TOO_LARGE");
@@ -108,29 +113,48 @@ async function open(binding) {
           const retry = { ...event.data, sender_remark: undefined };
           if (JSON.stringify(stored) !== JSON.stringify(retry))
             throw Error("MESSAGE_ID_CONFLICT");
-          const acknowledged = wait();
+          const acknowledged = waitForAck(event.id);
           pushStored(pending[key]);
           return acknowledged;
         }
-        if (Buffer.byteLength(JSON.stringify(pending)) + Buffer.byteLength(JSON.stringify(record)) > 32 * 1024 * 1024)
-          throw Error("UNCONFIRMED_QUEUE_FULL");
-        const superseded = event.type === defaultsUpdated ? Object.entries(pending).filter(([, old]) =>
-          old.event.source === event.source && old.event.type === defaultsUpdated) : [];
+        if (event.type === defaultsUpdated) superseded = Object.entries(pending).filter(([, old]) =>
+          old.event.source === event.source && old.event.type === defaultsUpdated);
         for (const [oldKey] of superseded) delete pending[oldKey];
         pending[key] = record;
-        try { savePending(); }
-        catch (error) {
+        try {
+          if (Buffer.byteLength(JSON.stringify(pending)) > 32 * 1024 * 1024) throw Error("UNCONFIRMED_QUEUE_FULL");
+          savePending();
+        } catch (error) {
           delete pending[key];
           for (const [oldKey, old] of superseded) pending[oldKey] = old;
           throw error;
         }
         for (const [, old] of superseded) {
-          for (const waiter of waiters.get(old.event.id) ?? []) waiter.reject(Error("CHANNEL_DEFAULTS_SUPERSEDED"));
+          for (const waiter of waiters.get(old.event.id) ?? []) waiter.reject(Error(event.type === defaultsUpdated ? "CHANNEL_DEFAULTS_SUPERSEDED" : "ROOM_PRESENTATION_SUPERSEDED"));
           waiters.delete(old.event.id);
         }
-        const acknowledged = wait();
+        const acknowledged = waitForAck(event.id);
         pushStored(record);
         return acknowledged;
+  }
+  function enqueueRooms(event) {
+    if (account.closing || closing) throw Error("ACCOUNT_SESSION_CLOSED");
+    const rooms = new Set((event.type === presentationUpdated ? [event.data] : event.data.rooms).map(room => room.roomid));
+    const replaced = [];
+    for (const entry of Object.entries(pending)) {
+      const previous = entry[1].event;
+      if (previous.source !== binding.source || previous.id === event.id) continue;
+      if (previous.type !== presentationUpdated && previous.type !== presentationsUpdated) continue;
+      const oldRooms = previous.type === presentationUpdated ? [previous.data] : previous.data.rooms;
+      if (!oldRooms.some(room => rooms.has(room.roomid))) continue;
+      if (!waiters.has(previous.id) && oldRooms.every(room => rooms.has(room.roomid))) {
+        replaced.push(entry);
+        continue;
+      }
+      const acknowledged = waiters.has(previous.id) ? waitForAck(previous.id) : enqueue(previous);
+      return acknowledged.then(() => enqueueRooms(event));
+    }
+    return enqueue(event, replaced);
   }
   function messageEvent(message) {
     if (account.closing || closing || !message?.msgid || !message?.roomid)
@@ -176,8 +200,18 @@ async function open(binding) {
           throw Error("INVALID_ROOM_PRESENTATION");
         const data = JSON.parse(JSON.stringify(presentation));
         const id = crypto.createHash("sha256").update(binding.source + "\0presentation\0" + JSON.stringify(data)).digest("hex");
-        return enqueue({ specversion: "1.0", id, source: binding.source,
-          type: "org.aicat.room.presentation.updated.v1", datacontenttype: "application/json", data });
+        return enqueueRooms({ specversion: "1.0", id, source: binding.source,
+          type: presentationUpdated, datacontenttype: "application/json", data });
+      },
+      updateRooms(rooms) {
+        if (account.closing || closing || !Array.isArray(rooms) || !rooms.length || rooms.length > 64 ||
+            rooms.some(room => typeof room?.roomid !== "string" || !room.roomid) ||
+            new Set(rooms.map(room => room.roomid)).size !== rooms.length)
+          throw Error("INVALID_ROOM_PRESENTATION");
+        const data = JSON.parse(JSON.stringify({ rooms }));
+        const id = crypto.createHash("sha256").update(binding.source + "\0presentations\0" + JSON.stringify(data)).digest("hex");
+        return enqueueRooms({ specversion: "1.0", id, source: binding.source,
+          type: presentationsUpdated, datacontenttype: "application/json", data });
       },
       publish(messages) {
         if (!Array.isArray(messages) || !messages.length || messages.length > 500) throw Error("INVALID_CHANNEL_BATCH");

@@ -35,7 +35,7 @@ const receipt=r=>r.result?.structuredContent||JSON.parse(r.result.content[0].tex
  for(const [name,api] of [['room-channel',3],['bad-channel',1],['bad-entry',3],['bad-template',3],['bad-field',3],['bad-status',3]]){
   const dir=path.join(root,name,'package');fs.mkdirSync(dir,{recursive:true});
   fs.writeFileSync(path.join(dir,'package.json'),JSON.stringify({name:'@fixture/'+name,version:'1.0.0',type:'module',scripts:{postinstall:"touch INSTALL_SCRIPT_RAN"},aicat:{api,id:'fixture.'+name,entry:name==='bad-entry'?'../index.mjs':'index.mjs',identityFields:['account'],selfField:'account',fields:[{key:'account',type:'string',required:true,label:'账号'},...(name==='bad-field'?[{key:'a.b',type:'string'}]:[])],statusMessages:name==='bad-status'?{en:{INVALID:'x'.repeat(1025)}}:undefined,capabilities:{send:true},room:{automatic:name==='bad-template',trigger:{chat:{enabled:true},regex:{enabled:true,pattern:'.*'}}}}}));
-  fs.writeFileSync(path.join(dir,'index.mjs'),`import fs from 'node:fs';import path from 'node:path';export function createChannel(api){return {open(){return {opened:true}},close(){},async observe(event){if(event.query?.defaults)await api.updateDefaults(event.query.defaults);if(event.query?.input)await api.publish(event.query.input);if(event.query?.message)await api.publish([event.query.message]);return {account:api.configuration.account}},send(event){fs.appendFileSync(path.join(api.stateDirectory,'sent.jsonl'),JSON.stringify(event)+'\\n');if(event.data.text.content.includes('uncertain'))throw Error('PLATFORM_UNCERTAIN');return {confirmation:'fixture_platform',chatId:event.data.roomid}}}}`);
+  fs.writeFileSync(path.join(dir,'index.mjs'),`import fs from 'node:fs';import path from 'node:path';export function createChannel(api){return {open(){return {opened:true}},close(){},async observe(event){if(event.query?.defaults)await api.updateDefaults(event.query.defaults);if(event.query?.presentation)await api.updateRoom(event.query.presentation);if(event.query?.presentations)await api.updateRooms(event.query.presentations);if(event.query?.input)await api.publish(event.query.input);if(event.query?.message)await api.publish([event.query.message]);return {account:api.configuration.account}},send(event){fs.appendFileSync(path.join(api.stateDirectory,'sent.jsonl'),JSON.stringify(event)+'\\n');if(event.data.text.content.includes('uncertain'))throw Error('PLATFORM_UNCERTAIN');return {confirmation:'fixture_platform',chatId:event.data.roomid}}}}`);
   const tgz=path.join(root,name+'.tgz');execFileSync('tar',['-czf',tgz,'-C',path.dirname(dir),'package']);archives[name]=fs.readFileSync(tgz);
  }
  const versionDir=path.join(root,'room-channel-v2','package');fs.mkdirSync(path.dirname(versionDir),{recursive:true});fs.cpSync(path.join(root,'room-channel','package'),versionDir,{recursive:true});const versionManifest=JSON.parse(fs.readFileSync(path.join(versionDir,'package.json')));versionManifest.version='1.0.1';fs.writeFileSync(path.join(versionDir,'package.json'),JSON.stringify(versionManifest));const versionArchive=path.join(root,'room-channel-v2.tgz');execFileSync('tar',['-czf',versionArchive,'-C',path.dirname(versionDir),'package']);archives['room-channel-v2']=fs.readFileSync(versionArchive);
@@ -54,6 +54,45 @@ const receipt=r=>r.result?.structuredContent||JSON.parse(r.result.content[0].tex
  await assert.rejects(rpc('ReadExtensionData',channel,{input:{msgid:'invalid-single',roomid:'chat-a',msgtype:'text'}}),/INVALID_CHANNEL_BATCH/);
  await emit('chat-a','seed-a');await emit('chat-b','seed-b');const a=await room('chat-a'),b=await room('chat-b');assert.notEqual(a.id,b.id);
  check('channels submit through installed package and Room acknowledgement while automatic processing is off',(await messages('chat-a')).length===1&&(await tasks('chat-a')).length===0&&(await tasks('chat-b')).length===0);
+ const updatePresentations = presentations => rpc('ReadExtensionData',channel,{presentations});
+ const invalidAvatar = 'http://fixture.invalid/avatar.png';
+ await assert.rejects(updatePresentations([
+   {roomid:'chat-a',name:'must not apply'},
+   {roomid:'presentation-only',avatar:invalidAvatar},
+ ]));
+ assert.equal((await room('chat-a')).presentation.name, a.presentation.name);
+ await assert.rejects(rpc('ReadExtensionData',channel,{
+   presentation:{roomid:'chat-b',name:'stale name',avatar:invalidAvatar},
+ }));
+ const pendingFile = path.join(home,'state',channel,'unconfirmed.json');
+ assert.equal(Object.keys(JSON.parse(fs.readFileSync(pendingFile,'utf8'))).length,2);
+ await rpc('ReadExtensionData',channel,{presentation:{roomid:'chat-b',name:'Room B'}});
+ assert.equal(Object.keys(JSON.parse(fs.readFileSync(pendingFile,'utf8'))).length,1);
+ await updatePresentations([
+   {roomid:'chat-a',name:'Room A'},
+   {roomid:'chat-b',name:'Room B'},
+   {roomid:'presentation-only',name:'Metadata without messages'},
+ ]);
+ assert.equal(Object.keys(JSON.parse(fs.readFileSync(pendingFile,'utf8'))).length,0);
+ assert.equal((await room('chat-a')).presentation.name,'Room A');
+ assert.equal((await room('chat-b')).presentation.name,'Room B');
+ assert.equal((await room('chat-a')).updatedAt,a.updatedAt);
+ assert.equal((await messages('chat-a')).length,1);
+ assert.equal((await tasks('chat-a')).length,0);
+ assert(!(await list()).some(item => item.conversation === 'presentation-only'));
+ check('single and batched presentation updates replace rejected older snapshots without creating messages or Rooms');
+
+ const historyRoom = 'long-history';
+ const historyBatch = Array.from({length:3}, (_, i) => ({
+   msgid:'history-'+i, roomid:historyRoom, from:'peer', msgtype:'text', historical:true,
+   text:{content:String(i).repeat(9000)},
+ }));
+ await rpc('ReadExtensionData',channel,{input:historyBatch});
+ const historyTail = await rpc('ListRoomMessages',(await room(historyRoom)).id,2);
+ assert.deepEqual(historyTail.map(item => [item.msgid,item.text.content]),
+   historyBatch.slice(-2).map(item => [item.msgid,item.text.content]));
+ assert.equal((await tasks(historyRoom)).length,0);
+ check('large historical messages read back in order across storage blocks and never dispatch an Agent');
  await configure('chat-a',{automatic:true,model:'room-a',prompt:'ROOM_PROMPT_A',context:{seat:'3'}});await configure('chat-b',{automatic:true,model:'room-b',prompt:'ROOM_PROMPT_B'});
  assert.deepEqual((await rpc('ListRoomModels')).map(x=>x.model),['room-a','room-b']);
  const legacyPayload=Buffer.from('fixture platform payload').toString('base64');
