@@ -131,6 +131,13 @@ func (g *Gateway) List() ([]MCPServiceState, error) {
 	return out, nil
 }
 
+func setupTimeout(url string) time.Duration {
+	if url != "" {
+		return 45 * time.Second
+	}
+	return 10 * time.Second
+}
+
 func getTools(ctx context.Context, s *mcp.ClientSession) (map[string]*mcp.Tool, error) {
 	tools := map[string]*mcp.Tool{}
 	for tool, err := range s.Tools(ctx, nil) {
@@ -145,7 +152,7 @@ func getTools(ctx context.Context, s *mcp.ClientSession) (map[string]*mcp.Tool, 
 }
 
 func (g *Gateway) Probe(ctx context.Context, in MCPServiceInput) (MCPServiceProbe, error) {
-	ctx, cancel := context.WithTimeout(ctx, 10*time.Second)
+	ctx, cancel := context.WithTimeout(ctx, setupTimeout(in.URL))
 	defer cancel()
 	g.mu.Lock()
 	targets, err := readTargets(g.home)
@@ -161,12 +168,12 @@ func (g *Gateway) Probe(ctx context.Context, in MCPServiceInput) (MCPServiceProb
 	}
 	session, closeSession, err := connect(ctx, in)
 	if err != nil {
-		return MCPServiceProbe{}, err
+		return MCPServiceProbe{}, fmt.Errorf("connect to MCP upstream: %w", err)
 	}
 	defer closeSession()
 	tools, err := getTools(ctx, session)
 	if err != nil {
-		return MCPServiceProbe{}, err
+		return MCPServiceProbe{}, fmt.Errorf("list MCP tools: %w", err)
 	}
 	result := MCPServiceProbe{Tools: make([]string, 0, len(tools))}
 	info := session.InitializeResult().ServerInfo
@@ -337,18 +344,18 @@ func (g *Gateway) prepare(ctx context.Context, target savedTarget, token string)
 			return nil, err
 		}
 	}
-	ctx, cancel := context.WithTimeout(ctx, 10*time.Second)
+	ctx, cancel := context.WithTimeout(ctx, setupTimeout(target.URL))
 	stop := context.AfterFunc(g.ctx, cancel)
 	defer func() { stop(); cancel() }()
 	t := target.Target
 	s, closeSession, err := connect(ctx, MCPServiceInput{URL: t.URL, Command: t.Command, Args: t.Args, Token: token})
 	if err != nil {
-		return nil, err
+		return nil, fmt.Errorf("connect to MCP upstream: %w", err)
 	}
 	tools, err := getTools(ctx, s)
 	if err != nil {
 		closeSession()
-		return nil, err
+		return nil, fmt.Errorf("list MCP tools: %w", err)
 	}
 	next := &upstream{session: s, close: closeSession, tools: map[string]*mcp.Tool{}}
 	for _, original := range t.Tools {
