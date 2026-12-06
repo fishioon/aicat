@@ -60,7 +60,7 @@ def run_suite(args, root):
         stages.pop('desktop')
         for name, script in (
             ('tray', 'tray'), ('traffic-default', 'traffic-default'), ('tunnel', 'tunnel'),
-            ('shell', 'redesign'), ('provider', 'provider'), ('codex', 'codex'),
+            ('shell', 'redesign'), ('provider', 'provider'), ('codex', 'codex'), ('mcp-aggregate', 'mcp-aggregate'),
             ('branding', 'branding'), ('titlebar-navigation', 'titlebar-navigation'), ('sidebar-resize', 'sidebar-resize'), ('follow-traffic', 'follow-traffic'),
             ('extension-icons', 'extension-icons'), ('extension-categories', 'extension-categories'),
             ('extension-lifecycle', 'extension-lifecycle'), ('settings-navigation', 'settings-navigation'),

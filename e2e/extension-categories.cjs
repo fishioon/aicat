@@ -26,7 +26,12 @@ runExtensionPage(binary, root, report, async ({ page, home, rpc, errors, externa
   const search = page.locator("#extension-search");
   await page.locator("#extension-search-toggle").click();
   const ids = ["wecom-local", "wechat-linux", "wecom"];
-  const totalExtensions = ids.length + 2;
+  const builtinIds = ["traffic", "codex", "mcp"];
+  const totalExtensions = ids.length + builtinIds.length;
+  assert.deepEqual(
+    (await rpc("State")).extensions.filter((extension) => extension.builtin).map((extension) => extension.id),
+    builtinIds,
+  );
   const enabledSection = page.locator("#module-sidebar .side-group").filter({
     has: page.locator("#extensions-enabled"),
   });

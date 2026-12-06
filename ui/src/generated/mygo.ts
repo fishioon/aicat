@@ -187,6 +187,35 @@ export interface Input {
   key: string;
 }
 
+export interface MCPServiceInput {
+  name: string;
+  previous: string;
+  url: string;
+  command: string;
+  args: string[];
+  tools: string[];
+  enabled: boolean;
+  token: string;
+}
+
+export interface MCPServiceProbe {
+  name: string;
+  title: string;
+  tools: string[];
+}
+
+export interface MCPServiceState {
+  name: string;
+  url: string;
+  command: string;
+  args: string[];
+  tools: string[];
+  enabled: boolean;
+  hasToken: boolean;
+  ready: boolean;
+  error: string;
+}
+
 export interface Message {
   sender_identity?: SenderIdentity;
   schedule?: Occurrence;
@@ -592,6 +621,9 @@ export const Desktop = {
   deleteCertificate(): Promise<void> {
     return call("Desktop.DeleteCertificate");
   },
+  deleteMCPService(name: string): Promise<void> {
+    return call("Desktop.DeleteMCPService", name);
+  },
   deleteProvider(id: string): Promise<void> {
     return call("Desktop.DeleteProvider", id);
   },
@@ -627,6 +659,9 @@ export const Desktop = {
   },
   listSchedules(): Promise<View[]> {
     return call("Desktop.ListSchedules");
+  },
+  mcpServices(): Promise<MCPServiceState[]> {
+    return call("Desktop.MCPServices");
   },
   openKeychain(): Promise<void> {
     return call("Desktop.OpenKeychain");
@@ -665,6 +700,9 @@ export const Desktop = {
   requestCURL(id: ID): Promise<string> {
     return call("Desktop.RequestCURL", id);
   },
+  saveMCPService(in_: MCPServiceInput): Promise<void> {
+    return call("Desktop.SaveMCPService", in_);
+  },
   /**
    * SaveProvider adds a model vendor or changes a saved one, and returns its
    * ID. An empty key keeps the saved one; keys are never returned to the page.
@@ -694,6 +732,9 @@ export const Desktop = {
   },
   setListener(address: string): Promise<void> {
     return call("Desktop.SetListener", address);
+  },
+  setMCPServiceEnabled(name: string, enabled: boolean): Promise<void> {
+    return call("Desktop.SetMCPServiceEnabled", name, enabled);
   },
   setNavigationPins(values: string[]): Promise<void> {
     return call("Desktop.SetNavigationPins", values);
@@ -728,6 +769,9 @@ export const Desktop = {
    */
   syncProviderModels(id: string): Promise<void> {
     return call("Desktop.SyncProviderModels", id);
+  },
+  testMCPService(in_: MCPServiceInput): Promise<MCPServiceProbe> {
+    return call("Desktop.TestMCPService", in_);
   },
   uninstallExtension(id: string): Promise<void> {
     return call("Desktop.UninstallExtension", id);

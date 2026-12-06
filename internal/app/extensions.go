@@ -3,11 +3,21 @@ package app
 import (
 	"github.com/fishioon/aicat/internal/codex"
 	"github.com/fishioon/aicat/internal/extension"
+	"github.com/fishioon/aicat/internal/mcpaggregate"
 )
 
-var builtins = []extension.Extension{
-	trafficExtension,
-	codex.Extension,
+func builtinExtensions(gateway *mcpaggregate.Gateway) []extension.Extension {
+	return []extension.Extension{
+		trafficExtension, codex.Extension,
+		{
+			ID:         mcpaggregate.ID,
+			Name:       "MCP 服务",
+			Summary:    "将外部工具提供给已接入的 Agent",
+			Lede:       "将外部工具提供给已接入的 Agent",
+			Categories: []string{"AI"},
+			Build:      func(extension.Env) (extension.Parts, error) { return extension.Parts{Run: gateway.Run}, nil },
+		},
+	}
 }
 
 var trafficExtension = extension.Extension{
