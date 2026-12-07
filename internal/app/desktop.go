@@ -21,6 +21,7 @@ import (
 	"github.com/fishioon/aicat/internal/extension"
 	"github.com/fishioon/aicat/internal/gateway"
 	"github.com/fishioon/aicat/internal/listenaddr"
+	"github.com/fishioon/aicat/internal/mcphub"
 	"github.com/fishioon/aicat/internal/messages"
 	"github.com/fishioon/aicat/internal/provider"
 	"github.com/fishioon/aicat/internal/systemproxy"
@@ -52,6 +53,7 @@ type DesktopState struct {
 	Proxy                 systemproxy.Status        `json:"proxy"`
 	Domains               []string                  `json:"domains"`
 	Providers             []provider.Provider       `json:"providers"`
+	MCPServices           []mcphub.MCPServiceState  `json:"mcpServices"`
 	Production            bool                      `json:"production"`
 	Revision              uint64                    `json:"revision"`
 }
@@ -80,7 +82,11 @@ func (d *Desktop) State(ctx context.Context) (DesktopState, error) {
 		a.checkedAt = time.Now()
 	}
 	addresses, _ := listenaddr.Addresses()
-	return DesktopState{ExtensionInstallation: a.r.extensions.SourceInstallation(), MCPTokenPath: filepath.Join(a.r.home, "mcp-token"), Preferences: cfg.UI, Language: mygo.App.Locale(), TrafficEnabled: a.enabled, Extensions: a.r.extensions.List(), MessageChannels: a.r.extensions.MessageStates(), Recording: a.recording, CaptureStarted: a.captureStarted, NavigationPins: cfg.Navigation.Pinned, PinnedDomains: cfg.Traffic.PinnedDomains, Gateway: a.r.gateway.Status(), Addresses: addresses, Certificate: a.certificate, CertificateError: errorText(a.certificateError), Proxy: a.r.connection.status(), Domains: a.r.interception.list(), Providers: a.r.providers.List(), Production: !mygo.IsDev(), Revision: a.revision.Load()}, nil
+	mcpServices, _ := a.r.mcpGateway.List()
+	if mcpServices == nil {
+		mcpServices = []mcphub.MCPServiceState{}
+	}
+	return DesktopState{ExtensionInstallation: a.r.extensions.SourceInstallation(), MCPTokenPath: filepath.Join(a.r.home, "mcp-token"), Preferences: cfg.UI, Language: mygo.App.Locale(), TrafficEnabled: a.enabled, Extensions: a.r.extensions.List(), MessageChannels: a.r.extensions.MessageStates(), Recording: a.recording, CaptureStarted: a.captureStarted, NavigationPins: cfg.Navigation.Pinned, PinnedDomains: cfg.Traffic.PinnedDomains, Gateway: a.r.gateway.Status(), Addresses: addresses, Certificate: a.certificate, CertificateError: errorText(a.certificateError), Proxy: a.r.connection.status(), Domains: a.r.interception.list(), Providers: a.r.providers.List(), MCPServices: mcpServices, Production: !mygo.IsDev(), Revision: a.revision.Load()}, nil
 }
 func (d *Desktop) mutate(ctx context.Context, operation func() error) error {
 	a := d.app

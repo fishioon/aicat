@@ -18,7 +18,6 @@ import (
 	"unicode"
 
 	"github.com/fishioon/aicat/internal/config"
-	"github.com/modelcontextprotocol/go-sdk/mcp"
 )
 
 const (
@@ -77,7 +76,7 @@ type wecomUploader struct {
 	maxBytes int64
 }
 
-func addWeComUpload(server *mcp.Server, home string, cfg *config.WeComUpload) {
+func addWeComUpload(server *builtinTools, home string, cfg *config.WeComUpload) {
 	if cfg == nil {
 		return
 	}

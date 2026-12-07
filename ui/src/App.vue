@@ -27,6 +27,7 @@ import OverviewPage from "./components/OverviewPage.vue";
 import ConnectPage from "./components/ConnectPage.vue";
 import MessagesPage from "./components/MessagesPage.vue";
 import ProviderPage from "./components/ProviderPage.vue";
+import MCPPage from "./components/MCPPage.vue";
 import Splitter from "./components/Splitter.vue";
 
 const viewportWidth = ref(window.innerWidth);
@@ -68,7 +69,8 @@ const overview = computed(
   () =>
     shell.route === "overview" ||
     shell.route === "connect" ||
-    shell.route === "provider",
+    shell.route === "provider" ||
+    shell.route === "mcp",
 );
 
 watch(
@@ -271,6 +273,7 @@ window.desktop = {
         <OverviewPage v-if="shell.route === 'overview'" />
         <ConnectPage v-else-if="shell.route === 'connect'" />
         <ProviderPage v-else-if="shell.route === 'provider'" />
+        <MCPPage v-else-if="shell.route === 'mcp'" />
       </div>
       <TrafficPage v-show="shell.route === 'traffic'" />
       <SettingsPage v-if="settings" />

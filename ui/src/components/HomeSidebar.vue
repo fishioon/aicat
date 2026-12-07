@@ -9,6 +9,7 @@ import SidebarGroup from "./SidebarGroup.vue";
 import Icon from "./Icon.vue";
 import ProviderIcon from "./ProviderIcon.vue";
 const providersOpen = ref(true);
+const mcpOpen = ref(true);
 </script>
 <template>
   <SidebarPanel
@@ -83,6 +84,47 @@ const providersOpen = ref(true);
         </SidebarItem>
       </div>
     </SidebarGroup>
+    <SidebarGroup
+      :label="t('MCP 服务')"
+      :expanded="mcpOpen"
+      :count="state?.mcpServices.length ?? 0"
+      @toggle="mcpOpen = !mcpOpen"
+    >
+      <div class="side-group-list">
+        <SidebarItem
+          v-for="s in state?.mcpServices"
+          :key="s.name"
+          :data-mcp-target="s.name"
+          :current="shell.route === 'mcp' && shell.mcp === s.name"
+          @click="navigate('mcp', { mcp: s.name })"
+          :label="s.name"
+        >
+          <template #icon><Icon name="plug" /></template>
+          <i
+            class="side-dot"
+            :class="{ healthy: s.ready }"
+            :title="
+              s.ready
+                ? t('已连接')
+                : s.needsReauth
+                  ? t('需要重新授权')
+                  : s.enabled
+                    ? t('未连接')
+                    : t('已停用')
+            "
+          ></i>
+          <span class="count num">{{ s.tools.length }}</span>
+        </SidebarItem>
+      </div>
+    </SidebarGroup>
+    <SidebarItem
+      id="home-add-mcp"
+      :current="shell.route === 'mcp' && shell.mcp === ''"
+      @click="navigate('mcp', { mcp: '' })"
+      :label="t('添加 MCP 服务')"
+    >
+      <template #icon><Icon name="plus" /></template>
+    </SidebarItem>
 
     <template #footer>
       <button

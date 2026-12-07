@@ -125,6 +125,7 @@ func Run(o Options) error {
 			r.providers.OnChange(a.notifyState)
 			r.extensions.OnChange(a.notifyState)
 			r.schedules.OnChange(a.notifyState)
+			r.mcpGateway.OnChange(a.notifyState)
 			stop, err := desktopPreview(a.service)
 			result <- startupResult{runtime: r, stopPreview: stop, err: err}
 			if err != nil {

@@ -8,6 +8,7 @@ export type Route =
   | "overview"
   | "connect"
   | "provider"
+  | "mcp"
   | "traffic"
   | "proxy"
   | "general"
@@ -28,6 +29,7 @@ export interface Location {
   schedulesOpen: boolean;
   extension: string;
   provider: string;
+  mcp: string;
 }
 export const state = shallowRef<DesktopState | null>(null);
 export const railWidth = 52;
@@ -50,6 +52,7 @@ export const shell = reactive({
   customInstallSource: "",
   customInstallVersion: "",
   provider: "",
+  mcp: "",
   sidebarHidden: false,
   sidebarWidth: sidebarMinWidth,
   historyAt: -1,
@@ -83,6 +86,7 @@ function snapshot(): Location {
     selected,
     extension,
     provider,
+    mcp,
     room,
     schedulesOpen,
   } = shell;
@@ -94,6 +98,7 @@ function snapshot(): Location {
     selected,
     extension,
     provider,
+    mcp,
     room,
     schedulesOpen,
   };
@@ -118,6 +123,7 @@ export function navigate(
       schedulesOpen: shell.schedulesOpen,
       extension: shell.extension,
       provider: shell.provider,
+      mcp: shell.mcp,
       ...filter,
     });
     shell.historyAt++;
