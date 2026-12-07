@@ -68,6 +68,7 @@ type WeComUploadOutput struct {
 	FileName string `json:"file_name,omitempty"`
 	Size     int64  `json:"size,omitempty"`
 	BindURL  string `json:"bind_url,omitempty"`
+	Message  string `json:"message,omitempty"`
 }
 
 type wecomUploader struct {
@@ -106,7 +107,7 @@ func (u *wecomUploader) upload(ctx context.Context, in WeComUploadInput) (WeComU
 		return WeComUploadOutput{}, err
 	}
 	if tokenResp.Status == "not_bound" {
-		return WeComUploadOutput{Status: "not_bound", BindURL: tokenResp.BindURL}, nil
+		return WeComUploadOutput{Status: "not_bound", BindURL: tokenResp.BindURL, Message: tokenResp.Message}, nil
 	}
 	if tokenResp.Status != "connected" || tokenResp.AccessToken == "" {
 		return WeComUploadOutput{}, errors.New("无法获取当前用户的企微上传凭据")
@@ -181,6 +182,7 @@ type wecomTokenResponse struct {
 	Status      string `json:"status"`
 	AccessToken string `json:"accessToken"`
 	BindURL     string `json:"bind_url"`
+	Message     string `json:"message"`
 }
 
 func (u *wecomUploader) serviceToken() (string, error) {
