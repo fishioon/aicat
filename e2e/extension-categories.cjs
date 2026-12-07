@@ -108,7 +108,7 @@ runExtensionPage(binary, root, report, async ({ page, home, rpc, errors, externa
     await page.locator("#feature-traffic").click();
     await wait(async () => !(await rpc("State")).extensions.find((item) => item.id === "traffic").enabled);
     await checkInstalled();
-    assert.equal(await page.locator("#nav-traffic").count(), 0);
+    await page.locator("#nav-traffic").waitFor({ state: "detached" });
     await page.reload();
     await page.waitForFunction(() => !!window.desktop?.state());
     await page.locator("#nav-extensions").click();
