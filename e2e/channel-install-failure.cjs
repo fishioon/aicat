@@ -15,7 +15,8 @@ async function verify({ page, root, home, current, stop, launch, preview }) {
   const installed = path.join(parent, "2026.10.30");
   const choose = async () => {
     await page.locator("#nav-extensions").click();
-    await page.locator("#extension-wecom").click();
+    await page.locator("#extensions-all").click();
+    await page.locator("#directory-extension-wecom").click();
   };
   const settle = () =>
     page.locator('#extension-install-status[aria-busy="false"]').waitFor({ timeout: 120000 });

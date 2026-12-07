@@ -1,6 +1,7 @@
 package messages
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -44,6 +45,7 @@ type roomRuntimeState struct {
 
 type RoomSummary struct {
 	RoomIdentity
+	DisplayName  string              `json:"displayName"`
 	Presentation RoomPresentation    `json:"presentation"`
 	LastMessage  string              `json:"lastMessage"`
 	UpdatedAt    time.Time           `json:"updatedAt"`
@@ -220,7 +222,7 @@ func summarizeRoom(home string, identity RoomIdentity, settings config.RoomSetti
 	if err != nil {
 		return RoomSummary{}, err
 	}
-	result := RoomSummary{Presentation: presentation, RoomIdentity: identity, Settings: settings, UpdatedAt: updated}
+	result := RoomSummary{DisplayName: cmp.Or(presentation.Name, identity.Conversation), Presentation: presentation, RoomIdentity: identity, Settings: settings, UpdatedAt: updated}
 	if len(rows) == 0 {
 		return result, nil
 	}

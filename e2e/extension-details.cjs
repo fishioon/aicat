@@ -13,14 +13,15 @@ async function verify({ page, root, current, wait, proxyPort }) {
   const extensions = (await current()).extensions;
   assert(extensions.length > 0);
   for (const extension of extensions) {
-    await page.locator("#extension-" + extension.id).click();
+    await page.locator("#extensions-all").click();
+    await page.locator("#directory-extension-" + extension.id).click();
     await page
       .locator(`.extension-detail[data-extension="${extension.id}"]`)
       .waitFor();
     const panel = page.locator(".extension-detail");
     assert.equal(await panel.locator("[role=tablist]").count(), 0);
     const text = (await panel.innerText()).trim();
-    assert.equal(await page.locator("#breadcrumb h1").innerText(), extension.name);
+    assert.equal(await page.locator("#breadcrumb .ext-crumb-cur").innerText(), extension.name);
     panels.push({ extension: extension.id, text });
     if (!extension.installed) {
       assert.equal(await page.locator("#extension-install").count(), 1);
@@ -36,15 +37,15 @@ async function verify({ page, root, current, wait, proxyPort }) {
   checks.push(
     "逐项点击当前登记扩展，保持无重复页签的详情结构，未安装条目只提供安装，启用入口符合实际就绪状态",
   );
-  await page.locator("#extension-search-toggle").click();
+  await page.locator("#extensions-all").click();
   await page.locator("#extension-search").fill("codex");
-  assert.equal(await page.locator(".xitem").count(), 1);
+  assert.equal(await page.locator(".ext-dir-row").count(), 1);
   await page.locator("#extension-search").fill("no-such-extension-20261113");
-  assert.equal(await page.locator(".xitem").count(), 0);
-  await page.locator(".xnote").waitFor();
+  assert.equal(await page.locator(".ext-dir-row").count(), 0);
+  await page.locator(".ext-dir-empty").waitFor();
   await page.locator("#extension-search").fill("");
-  assert.equal(await page.locator(".xitem").count(), extensions.length);
-  checks.push("扩展搜索可缩小列表，无匹配时有空状态，清空后恢复全部条目");
+  assert.equal(await page.locator(".ext-dir-row").count(), extensions.length);
+  checks.push("扩展搜索可缩小目录，无匹配时有空状态，清空后恢复全部条目");
 
   await page.locator("#extension-codex").click();
   const disabled = await page.locator(".xd-status").innerText();
@@ -71,6 +72,7 @@ async function verify({ page, root, current, wait, proxyPort }) {
   await page.locator(".extension-panel button").filter({ hasText: "接入供应商" }).click();
   await page.locator("#provider-name").waitFor();
   await page.locator("#nav-extensions").click();
+  await page.locator("#extension-codex").click();
   await page.locator("#extension-menu").click();
   await page.locator('[data-action="extension-proxy-settings"]').click();
   await page.locator("#listener-address").waitFor();
@@ -84,6 +86,7 @@ async function verify({ page, root, current, wait, proxyPort }) {
   await page.locator("#preference-language-en").click();
   await page.waitForFunction(() => document.documentElement.lang === "en");
   await page.locator("#nav-extensions").click();
+  await page.locator("#extension-codex").click();
   assert.match(
     await page.locator(".xd-status").innerText(),
     /Disabled.*openai_base_url/,

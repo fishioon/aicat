@@ -126,19 +126,23 @@ function tunnel(port, authority) {
     ])
       assert(await page.locator("#" + id).isVisible(), id);
     check("shell");
-    const navIcon = await page.locator("#nav-overview svg").boundingBox();
-    assert.equal(navIcon?.width, 20);
-    assert.equal(navIcon?.height, 20);
-    assert.deepEqual(
-      await page.locator("#navigation svg").first().evaluate((svg) => ({
-        viewBox: svg.getAttribute("viewBox"),
-        strokeWidth: svg.getAttribute("stroke-width"),
-      })),
-      { viewBox: "0 0 20 20", strokeWidth: "1" },
-    );
-    const extensionsIcon = page.locator("#nav-extensions svg");
-    assert.equal(await extensionsIcon.locator("rect").count(), 3);
-    assert.equal(await extensionsIcon.locator("path").count(), 1);
+    for (const id of [
+      "nav-overview",
+      "nav-messages",
+      "nav-traffic",
+      "nav-extensions",
+    ]) {
+      const icon = page.locator(`#${id} svg`);
+      const bounds = await icon.boundingBox();
+      assert.equal(bounds?.width, 20, id);
+      assert.equal(bounds?.height, 20, id);
+      assert.equal(await icon.getAttribute("stroke-width"), "1", id);
+    }
+    const settingsIcon = page.locator("#nav-settings svg.lucide");
+    const settingsBounds = await settingsIcon.boundingBox();
+    assert.equal(settingsBounds?.width, 18);
+    assert.equal(settingsBounds?.height, 18);
+    assert.equal(await settingsIcon.getAttribute("stroke-width"), "2");
     check("navigation icon standard");
 
     const base = `http://127.0.0.1:${fixture}`;
@@ -262,9 +266,10 @@ function tunnel(port, authority) {
     check("default traffic navigation without More");
 
     await page.locator("#nav-extensions").click();
+    await page.locator("#extension-traffic").click();
     await page.locator("#feature-traffic").click();
     await wait(async () => !(await page.locator("#nav-traffic").count()));
-    await page.locator(".xd-status").waitFor();
+    await page.locator('#feature-traffic[aria-checked="false"]').waitFor();
     await shot("extensions-off-light");
     await page.locator("#feature-traffic").click();
     await page.locator("#nav-traffic").waitFor();
@@ -273,14 +278,17 @@ function tunnel(port, authority) {
     check("extensions");
 
     await page.locator("#settings-proxy").waitFor();
+    await page.locator("#listener-address").waitFor();
+    await page.locator("#nav-extensions").click();
+    await page.locator("#extension-traffic").click();
     await page.locator("#decryption-domain-input").fill("*.example.com");
     await page.locator("#add-decryption-domain").click();
     await page.locator(".hosts", { hasText: "*.example.com" }).waitFor();
     await page.locator("#decryption-domain-input").fill("api.*.com");
     await page.locator("#add-decryption-domain").click();
     await page.locator("#decryption-domain-error").waitFor();
-    await shot("settings-proxy-light");
-    await page.locator("#settings-general").click();
+    await shot("traffic-settings-light");
+    await page.locator("#nav-settings").click();
     await page.locator("#preference-theme-dark").click();
     await page.waitForFunction(
       () => document.documentElement.dataset.theme === "dark",

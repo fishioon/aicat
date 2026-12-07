@@ -200,6 +200,7 @@ async function start() {
 }
 async function openSource(source, version = "") {
   await page.locator("#nav-extensions").click();
+  await page.locator("#extensions-all").click();
   await page.locator("#channel-package-add").click();
   await page.locator("#custom-source").fill(source);
   await wait(() => page.locator("#custom-install").isEnabled());
@@ -319,25 +320,19 @@ async function main() {
   try {
     await start();
     await page.locator("#nav-extensions").click();
-    const installEntry = page.getByRole("button", {
-      name: "自定义安装",
-      exact: true,
-    });
-    const search = page.getByRole("button", { name: "在扩展中搜索", exact: true });
+    await page.locator("#extensions-all").click();
+    const installEntry = page.locator("#channel-package-add");
+    const search = page.locator("#extension-search");
     const searchBox = await search.boundingBox();
     const entryBox = await installEntry.boundingBox();
-    assert.deepEqual(
-      [entryBox.y, entryBox.width, entryBox.height],
-      [searchBox.y, searchBox.width, searchBox.height],
-    );
+    assert(Math.abs(entryBox.y + entryBox.height / 2 - searchBox.y - searchBox.height / 2) < 2);
     assert(entryBox.x >= searchBox.x + searchBox.width);
-    assert.equal(await installEntry.getAttribute("title"), "自定义安装");
-    assert.equal(await installEntry.innerText(), "");
-    await search.focus();
+    assert.equal(await installEntry.innerText(), "添加");
+    await page.locator("#extension-source-filter").focus();
     await page.keyboard.press("Tab");
     assert(await installEntry.evaluate((el) => el === document.activeElement));
     await page.keyboard.press("Enter");
-    assert.equal(await installEntry.getAttribute("aria-current"), "true");
+    assert.equal(await page.locator("#breadcrumb .ext-crumb-cur").innerText(), "自定义安装");
     assert.equal(await page.locator("#custom-source").count(), 1);
     assert.equal(
       await page.locator("#custom-more-options").getAttribute("open"),
@@ -347,7 +342,7 @@ async function main() {
     assert.equal(await page.locator("#custom-install").isDisabled(), true);
     await page.screenshot({ path: path.join(root, "source-form.png") });
     report.checks.push(
-      "侧栏标题栏加号、键盘打开表单、唯一来源框、更多选项默认折叠、无凭据输入及空值禁用",
+      "扩展目录添加入口、键盘打开表单、唯一来源框、更多选项默认折叠、无凭据输入及空值禁用",
     );
 
     await install("@fixture/source-channel", "fixture.source", "1.0.0");
@@ -499,6 +494,7 @@ async function main() {
     );
     await page.locator("#nav-settings").click();
     await page.locator("#nav-extensions").click();
+    await page.locator("#extensions-all").click();
     await page.locator("#channel-package-add").click();
     await page.locator("#custom-install-cancel").waitFor();
     await page.screenshot({ path: path.join(root, "source-downloading.png") });
@@ -606,7 +602,7 @@ async function main() {
     );
     await openSource("https://github.com/fixture/channel");
     assert.equal(
-      await page.locator("#channel-package-add").getAttribute("aria-label"),
+      await page.locator("#breadcrumb .ext-crumb-cur").innerText(),
       "Custom install",
     );
     assert.equal(

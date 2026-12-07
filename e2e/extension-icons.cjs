@@ -18,7 +18,18 @@ runExtensionPage(binary, root, report, async ({ page, home, rpc, errors, externa
       theme,
     );
     for (const id of ["codex", "wecom", "wecom-local"]) {
-      await page.locator("#extension-" + id).click();
+      await page.locator("#extensions-all").click();
+      const dirIcon = page.locator("#directory-extension-" + id + " .xicon");
+      await wait(() =>
+        dirIcon
+          .locator("img")
+          .evaluate((image) => image.complete && image.naturalWidth === 256),
+      );
+      const dirBox = await dirIcon.boundingBox();
+      assert.equal(dirBox.width, 40);
+      assert.equal(dirBox.height, 40);
+      const dirSource = await dirIcon.locator("img").getAttribute("src");
+      await page.locator("#directory-extension-" + id).click();
       const detail = page.locator(
         `.extension-detail[data-extension="${id}"] .extension-emblem`,
       );
@@ -27,22 +38,23 @@ runExtensionPage(binary, root, report, async ({ page, home, rpc, errors, externa
           .locator("img")
           .evaluate((image) => image.complete && image.naturalWidth === 256),
       );
-      const small = page.locator("#extension-" + id + " .xicon");
       const source = await detail.locator("img").getAttribute("src");
       assert(source.startsWith("/assets/"));
-      assert(source.includes(id === "codex" ? "codex-" + theme : "wecom"));
-      assert.equal(await small.locator("img").getAttribute("src"), source);
-      for (const [icon, size] of [
-        [small, 16],
-        [detail, 48],
-      ]) {
-        const box = await icon.boundingBox();
-        assert.equal(box.width, size);
-        assert.equal(box.height, size);
-      }
+      const expectedIcon = path.resolve(
+        __dirname,
+        "../ui/src/extensions",
+        id === "codex" ? `codex/assets/codex-${theme}.png` : "wecom/assets/wecom.png",
+      );
+      const imageResponse = await page.request.get(new URL(source, page.url()).href);
+      assert(imageResponse.ok());
+      assert.deepEqual(await imageResponse.body(), fs.readFileSync(expectedIcon));
+      assert.equal(dirSource, source);
+      const detailBox = await detail.boundingBox();
+      assert.equal(detailBox.width, 48);
+      assert.equal(detailBox.height, 48);
       await page.screenshot({ path: path.join(root, `${id}-${theme}.png`) });
       report.checks.push(
-        `${id} ${theme}: official bundled image loads in list and detail, 16/48px layout preserved`,
+        `${id} ${theme}: official bundled image loads in directory and detail, 40/48px layout preserved`,
       );
       if (id === "wecom") {
         if (
@@ -63,7 +75,8 @@ runExtensionPage(binary, root, report, async ({ page, home, rpc, errors, externa
         await page.screenshot({
           path: path.join(root, `wecom-settings-${theme}.png`),
         });
-        await page.locator("#extension-diagnostics").click();
+        await page.locator("#extension-menu").click();
+        await page.locator('[data-action="extension-menu-diagnostics"]').click();
         await page.locator("#wecom-diagnostics").waitFor();
         assert.equal(await page.locator("#wecom-bot-id").count(), 0);
         assert.equal(await page.locator("#wecom-send").isDisabled(), true);

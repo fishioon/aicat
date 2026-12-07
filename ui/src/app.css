@@ -365,6 +365,17 @@ select.field {
   opacity: 0.6;
   cursor: not-allowed;
 }
+.switch.sm {
+  width: 28px;
+  height: 16px;
+}
+.switch.sm::after {
+  width: 12px;
+  height: 12px;
+}
+.switch.sm[aria-checked="true"]::after {
+  inset-inline-start: 14px;
+}
 .state {
   display: inline-flex;
   align-items: center;
@@ -524,6 +535,9 @@ select.field {
   min-width: 0;
   --app-region: drag;
   -webkit-app-region: drag;
+}
+.main-header.mh-borderless {
+  border-bottom-color: transparent;
 }
 .main-header button,
 .main-header input,
@@ -2785,11 +2799,12 @@ pre.body {
   width: 36px;
   height: 36px;
   border-radius: var(--r2);
+  border: var(--hairline) solid var(--line);
+  background: var(--panel);
   color: var(--ink-2);
 }
-.xicon:not(.branded) {
-  border: var(--hairline) solid var(--line);
-  background: var(--surface);
+.xicon.branded {
+  padding: 6px;
 }
 .xicon .extension-icon {
   width: 100%;
@@ -2801,43 +2816,355 @@ pre.body {
   height: 20px;
 }
 .side-item-icon .xicon {
+  width: 16px;
+  height: 16px;
   grid-template: minmax(0, 1fr) / minmax(0, 1fr);
-  border-radius: var(--r1);
+  border: 0;
+  background: transparent;
+  border-radius: 0;
+  padding: 0;
 }
-.xd {
-  max-width: 880px;
-  padding: 24px 28px 40px;
+.side-item-icon .xicon .icon {
+  width: 16px;
+  height: 16px;
 }
-.xd-head {
-  display: grid;
-  grid-template-columns: 48px minmax(0, 1fr);
-  gap: 4px 14px;
+.side-count {
+  margin-left: auto;
+  font-size: var(--t11);
+  color: var(--ink-3);
+}
+.xitem.muted .label {
+  color: var(--ink-2);
+}
+.ext-status-dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--brand);
+  flex: none;
+  margin-left: auto;
+}
+.ext-crumb {
+  display: flex;
   align-items: center;
-}
-.xd-head > :not(.xicon) {
-  grid-column: 2;
+  gap: 6px;
   min-width: 0;
+  font-size: var(--t13);
 }
-.xd-head .xicon {
-  grid-row: 1 / 4;
-  width: 48px;
-  height: 48px;
-  border-radius: var(--r3);
+.ext-crumb-btn {
+  border: 0;
+  background: transparent;
+  color: var(--ink-2);
+  padding: 4px 6px;
+  margin-left: -6px;
+  border-radius: var(--r1);
+  white-space: nowrap;
 }
-.xd-head .xicon:not(.branded) {
-  background: var(--sunken);
+.ext-crumb-btn:hover {
+  background: var(--hover);
+  color: var(--ink);
 }
-.xd-head .xicon .icon {
-  width: 32px;
-  height: 32px;
+.ext-crumb-sep {
+  color: var(--ink-3);
 }
-.xd-head h1 {
+.ext-crumb-cur {
+  font-weight: 600;
+  color: var(--ink);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.ext-dir {
+  max-width: 900px;
+  margin: 0 auto;
+  padding: 8px 36px 56px;
+}
+.ext-dir-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 20px;
+  flex-wrap: wrap;
+}
+.ext-dir-title {
+  font-size: 24px;
+  font-weight: 650;
+  letter-spacing: -0.02em;
+  line-height: 1.25;
+}
+.ext-dir-sub {
+  margin-top: 4px;
+  font-size: var(--t13);
+  color: var(--ink-2);
+}
+.ext-dir-toolbar {
   display: flex;
   align-items: center;
   gap: 8px;
-  font-size: var(--t20);
+  padding-top: 2px;
+  flex-wrap: wrap;
+}
+.ext-dir-toolbar .search {
+  width: 196px;
+}
+.ext-pill-btn {
+  border-radius: 999px;
+  padding: 0 13px;
+  white-space: nowrap;
+  flex: none;
+}
+.ext-chev-down {
+  transform: rotate(90deg);
+  width: 12px;
+  height: 12px;
+}
+.ext-filter-pills {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-top: 16px;
+  flex-wrap: wrap;
+}
+.ext-pill-tab {
+  height: 28px;
+  padding: 0 12px;
+  border: 0;
+  border-radius: 999px;
+  background: transparent;
+  color: var(--ink-2);
+  font-size: var(--t12);
+  font-weight: 500;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  transition:
+    background 0.12s ease,
+    color 0.12s ease;
+}
+.ext-pill-tab:hover {
+  background: var(--hover);
+  color: var(--ink);
+}
+.ext-pill-tab.active {
+  background: var(--sunken);
+  color: var(--ink);
+}
+.ext-pill-count {
+  font-size: var(--t11);
+  color: var(--ink-3);
+  font-weight: 430;
+}
+.ext-dir-section {
+  margin-top: 28px;
+}
+.ext-dir-section-head {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-bottom: 12px;
+}
+.ext-dir-section-head h2 {
+  font-size: var(--t14);
   font-weight: 600;
-  line-height: 1.3;
+}
+.ext-dir-section-head span {
+  font-size: var(--t12);
+  color: var(--ink-3);
+}
+.ext-dir-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  column-gap: 28px;
+  row-gap: 6px;
+}
+@media (max-width: 960px) {
+  .ext-dir-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+.ext-dir-row {
+  display: flex;
+  align-items: center;
+  gap: 13px;
+  padding: 10px;
+  margin: 0 -10px;
+  border-radius: var(--r3);
+  cursor: pointer;
+  transition: background 0.12s ease;
+}
+.ext-dir-row:hover {
+  background: var(--hover);
+}
+.ext-dir-icon {
+  width: 40px;
+  height: 40px;
+  border-radius: 10px;
+  flex: none;
+}
+.ext-dir-info {
+  flex: 1;
+  min-width: 0;
+}
+.ext-dir-name-line {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  min-width: 0;
+}
+.ext-dir-name {
+  font-size: var(--t13);
+  font-weight: 560;
+  color: var(--ink);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.ext-badge {
+  font-size: var(--t11);
+  font-weight: 500;
+  padding: 1px 6px;
+  border-radius: 999px;
+  color: var(--ink-3);
+  background: var(--sunken);
+  flex: none;
+}
+.ext-badge.on {
+  color: var(--brand-ink);
+  background: var(--brand-soft);
+}
+.ext-dir-desc {
+  margin-top: 2px;
+  font-size: var(--t12);
+  color: var(--ink-2);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.ext-dir-act {
+  flex: none;
+  display: flex;
+  align-items: center;
+}
+.ext-dir-empty {
+  padding: 56px 20px;
+  text-align: center;
+  color: var(--ink-2);
+}
+.ext-dir-empty p {
+  margin-bottom: 12px;
+}
+.xd {
+  max-width: 720px;
+  margin: 0 auto;
+  padding: 12px 36px 56px;
+}
+.xd-head-below {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+.xd-head-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 20px;
+}
+.xd-identity {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  flex: 1;
+  min-width: 0;
+}
+.xd-identity .xicon {
+  width: 48px;
+  height: 48px;
+  border-radius: var(--r3);
+  flex: none;
+}
+.xd-identity .xicon.branded {
+  padding: 8px;
+}
+.xd-identity .xicon .icon {
+  width: 24px;
+  height: 24px;
+}
+.xd-title-wrap {
+  flex: 1;
+  min-width: 0;
+}
+.xd-page-title {
+  font-size: 19px;
+  font-weight: 650;
+  letter-spacing: -0.015em;
+  line-height: 1.25;
+}
+.xd-meta-row {
+  margin-top: 3px;
+  min-height: 22px;
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 7px;
+  font-size: var(--t12);
+  color: var(--ink-3);
+}
+.xd-switch-wrap {
+  display: inline-flex;
+  align-items: center;
+  height: 22px;
+  gap: 6px;
+}
+.xd-state-text {
+  border: 0;
+  background: transparent;
+  padding: 0;
+  color: var(--ink-2);
+  font-size: var(--t12);
+}
+.xd-state-text:enabled:hover {
+  color: var(--ink);
+}
+.xd-state-text:disabled {
+  cursor: not-allowed;
+  opacity: 0.6;
+}
+.xd-state-muted {
+  color: var(--ink-3);
+}
+.xd-sep {
+  color: var(--ink-3);
+}
+.xd-module-tag {
+  height: 22px;
+  padding: 0 8px;
+  border: 0;
+  border-radius: 6px;
+  background: var(--sunken);
+  color: var(--ink-2);
+  font-size: var(--t11);
+  font-weight: 500;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  transition:
+    background 0.12s ease,
+    color 0.12s ease;
+}
+.xd-module-tag:hover {
+  background: var(--brand-soft);
+  color: var(--brand-ink);
+}
+.xd-module-tag .icon {
+  width: 12px;
+  height: 12px;
+  opacity: 0.78;
+}
+.xd-head-acts {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex: none;
 }
 .xd-meta {
   display: flex;
@@ -2853,15 +3180,18 @@ pre.body {
 }
 .xd .lede {
   color: var(--ink-2);
-  max-width: 60ch;
+  line-height: 1.6;
 }
 .xd-status {
   display: flex;
   align-items: center;
   gap: 6px;
-  margin-top: 8px;
+  margin-top: 2px;
   font-size: var(--t12);
   color: var(--ink-2);
+}
+.xd-status.error {
+  color: var(--bad);
 }
 .xd-status .icon {
   color: var(--ink-3);

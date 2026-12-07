@@ -90,8 +90,7 @@ const endpoints = computed(() => [
               />
               <div class="snippet">
                 <header>
-                  <span>{{ current.where }}</span
-                  ><button
+                  <span>{{ current.where }}</span><button
                     id="copy-snippet"
                     class="btn"
                     @click="copy('snippet', current.code)"
@@ -145,8 +144,7 @@ const endpoints = computed(() => [
             <template v-for="[label, value, what] in endpoints" :key="value">
               <dt>{{ label }}</dt>
               <dd>
-                <code>{{ value }}</code
-                ><button
+                <code>{{ value }}</code><button
                   class="icon-btn"
                   :aria-label="t('复制{name}', { name: what })"
                   :title="t('复制{name}', { name: what })"

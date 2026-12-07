@@ -10,8 +10,16 @@
     "source": "zh-Hans"
   },
   "devUrl": "http://127.0.0.1:5173",
-  "devCommand": "npm --prefix ui run dev",
-  "buildCommand": "npm --prefix ui run build",
+  "devCommand": "make ui/node_modules/.aicat-install bin/channel-host/.ready && npm --prefix ui run dev",
+  "buildCommand": "make frontend-assets bin/channel-host/.ready",
+  "resources": ["bin/channel-host"],
+  "macos": {
+    "icon": "build/darwin/aicat.icon",
+    "minimumSystemVersion": "13.0",
+    "infoPlist": {
+      "NSAppleEventsUsageDescription": "aicat 通过企业微信客户端发送你请求的消息。"
+    }
+  },
   "frontendDist": "ui/dist",
   "bindings": "ui/src/generated/mygo.ts"
 }

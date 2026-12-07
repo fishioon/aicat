@@ -101,7 +101,7 @@ async function main() {
     assert.equal(await page.locator("#module-sidebar .side-item").count(), 2);
     assert.equal(await page.locator("#settings-extensions").count(), 0);
     await page.locator("#nav-extensions").click();
-    await page.locator("#extension-wecom").click();
+    await page.locator("#directory-extension-wecom").click();
     await page.locator("#extension-install").waitFor();
     assert.equal(await page.locator("#extension-settings-page").count(), 0);
     await page.locator("#extension-fixture-navigation").click();
@@ -120,7 +120,7 @@ async function main() {
       null,
     );
     assert.equal(
-      await page.locator("#breadcrumb").innerText(),
+      await page.locator("#breadcrumb .ext-crumb-cur").innerText(),
       "验收渠道",
     );
     assert.equal(
@@ -141,7 +141,8 @@ async function main() {
     report.checks.push(
       "Settings only contains General and Proxy; uninstalled plugin has no config; installed extension displays and saves its own form in place",
     );
-    await page.locator("#extension-diagnostics").click();
+    await page.locator("#extension-menu").click();
+    await page.locator('[data-action="extension-menu-diagnostics"]').click();
     await page.locator("#extension-diagnostics-page").waitFor();
     assert.equal(await page.locator("#native-channel-settings").count(), 0);
     await page.locator("#extension-fixture-navigation[aria-current=true]").waitFor();
@@ -276,7 +277,8 @@ async function main() {
         await page.screenshot({
           path: path.join(root, `extensions-sidebar-${theme}-${width}.png`),
         });
-        await page.locator("#extension-diagnostics").click();
+        await page.locator("#extension-menu").click();
+        await page.locator('[data-action="extension-menu-diagnostics"]').click();
         await sidebarWidth("#module-sidebar");
         await page.locator("#sidebar-toggle").click();
         await page.locator("#nav-settings").click();

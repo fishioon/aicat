@@ -165,6 +165,8 @@ async function verify({ page, root, home, current, wait, stop, launch }) {
     "messages_get_media",
     "messages_send",
     "rooms_list",
+    "rooms_model_set",
+    "rooms_models_list",
     "schedules_delete",
     "schedules_list",
     "schedules_set",

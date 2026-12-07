@@ -36,7 +36,9 @@ func In(locale string) Messages { return Messages{locale} }
 
 // General says "通用"
 // in the language the app shows.
-func General() string { return In(i18n.Locale()).General() }
+func General() string {
+	return i18n.Say(func(l string) string { return In(l).General() })
+}
 
 // General says "通用"
 // in the language of msgs.
@@ -46,7 +48,9 @@ func (msgs Messages) General() string {
 
 // Language says "语言"
 // in the language the app shows.
-func Language() string { return In(i18n.Locale()).Language() }
+func Language() string {
+	return i18n.Say(func(l string) string { return In(l).Language() })
+}
 
 // Language says "语言"
 // in the language of msgs.
@@ -56,7 +60,9 @@ func (msgs Messages) Language() string {
 
 // Theme says "主题"
 // in the language the app shows.
-func Theme() string { return In(i18n.Locale()).Theme() }
+func Theme() string {
+	return i18n.Say(func(l string) string { return In(l).Theme() })
+}
 
 // Theme says "主题"
 // in the language of msgs.
@@ -66,7 +72,9 @@ func (msgs Messages) Theme() string {
 
 // FollowSystem says "跟随系统"
 // in the language the app shows.
-func FollowSystem() string { return In(i18n.Locale()).FollowSystem() }
+func FollowSystem() string {
+	return i18n.Say(func(l string) string { return In(l).FollowSystem() })
+}
 
 // FollowSystem says "跟随系统"
 // in the language of msgs.
@@ -76,7 +84,9 @@ func (msgs Messages) FollowSystem() string {
 
 // Light says "浅色"
 // in the language the app shows.
-func Light() string { return In(i18n.Locale()).Light() }
+func Light() string {
+	return i18n.Say(func(l string) string { return In(l).Light() })
+}
 
 // Light says "浅色"
 // in the language of msgs.
@@ -86,7 +96,9 @@ func (msgs Messages) Light() string {
 
 // Dark says "深色"
 // in the language the app shows.
-func Dark() string { return In(i18n.Locale()).Dark() }
+func Dark() string {
+	return i18n.Say(func(l string) string { return In(l).Dark() })
+}
 
 // Dark says "深色"
 // in the language of msgs.
@@ -97,7 +109,7 @@ func (msgs Messages) Dark() string {
 // ChooseTheInterfaceLanguageAppliesImmediately says "选择界面语言，立即生效。"
 // in the language the app shows.
 func ChooseTheInterfaceLanguageAppliesImmediately() string {
-	return In(i18n.Locale()).ChooseTheInterfaceLanguageAppliesImmediately()
+	return i18n.Say(func(l string) string { return In(l).ChooseTheInterfaceLanguageAppliesImmediately() })
 }
 
 // ChooseTheInterfaceLanguageAppliesImmediately says "选择界面语言，立即生效。"
@@ -109,7 +121,7 @@ func (msgs Messages) ChooseTheInterfaceLanguageAppliesImmediately() string {
 // ChooseTheAppAppearanceAppliesImmediately says "选择应用外观，立即生效。"
 // in the language the app shows.
 func ChooseTheAppAppearanceAppliesImmediately() string {
-	return In(i18n.Locale()).ChooseTheAppAppearanceAppliesImmediately()
+	return i18n.Say(func(l string) string { return In(l).ChooseTheAppAppearanceAppliesImmediately() })
 }
 
 // ChooseTheAppAppearanceAppliesImmediately says "选择应用外观，立即生效。"
@@ -120,7 +132,9 @@ func (msgs Messages) ChooseTheAppAppearanceAppliesImmediately() string {
 
 // SettingsSaved says "设置已保存"
 // in the language the app shows.
-func SettingsSaved() string { return In(i18n.Locale()).SettingsSaved() }
+func SettingsSaved() string {
+	return i18n.Say(func(l string) string { return In(l).SettingsSaved() })
+}
 
 // SettingsSaved says "设置已保存"
 // in the language of msgs.
@@ -130,7 +144,9 @@ func (msgs Messages) SettingsSaved() string {
 
 // UnableToSaveSettingsV says "无法保存设置：%v"
 // in the language the app shows.
-func UnableToSaveSettingsV() string { return In(i18n.Locale()).UnableToSaveSettingsV() }
+func UnableToSaveSettingsV() string {
+	return i18n.Say(func(l string) string { return In(l).UnableToSaveSettingsV() })
+}
 
 // UnableToSaveSettingsV says "无法保存设置：%v"
 // in the language of msgs.
@@ -140,7 +156,9 @@ func (msgs Messages) UnableToSaveSettingsV() string {
 
 // Saving says "正在保存…"
 // in the language the app shows.
-func Saving() string { return In(i18n.Locale()).Saving() }
+func Saving() string {
+	return i18n.Say(func(l string) string { return In(l).Saving() })
+}
 
 // Saving says "正在保存…"
 // in the language of msgs.
@@ -150,7 +168,9 @@ func (msgs Messages) Saving() string {
 
 // Traffic says "流量"
 // in the language the app shows.
-func Traffic() string { return In(i18n.Locale()).Traffic() }
+func Traffic() string {
+	return i18n.Say(func(l string) string { return In(l).Traffic() })
+}
 
 // Traffic says "流量"
 // in the language of msgs.
@@ -160,7 +180,9 @@ func (msgs Messages) Traffic() string {
 
 // Settings says "设置"
 // in the language the app shows.
-func Settings() string { return In(i18n.Locale()).Settings() }
+func Settings() string {
+	return i18n.Say(func(l string) string { return In(l).Settings() })
+}
 
 // Settings says "设置"
 // in the language of msgs.
@@ -170,7 +192,9 @@ func (msgs Messages) Settings() string {
 
 // Proxy says "代理"
 // in the language the app shows.
-func Proxy() string { return In(i18n.Locale()).Proxy() }
+func Proxy() string {
+	return i18n.Say(func(l string) string { return In(l).Proxy() })
+}
 
 // Proxy says "代理"
 // in the language of msgs.
@@ -180,7 +204,9 @@ func (msgs Messages) Proxy() string {
 
 // HttpsDecryption says "HTTPS 解密"
 // in the language the app shows.
-func HttpsDecryption() string { return In(i18n.Locale()).HttpsDecryption() }
+func HttpsDecryption() string {
+	return i18n.Say(func(l string) string { return In(l).HttpsDecryption() })
+}
 
 // HttpsDecryption says "HTTPS 解密"
 // in the language of msgs.
@@ -190,7 +216,9 @@ func (msgs Messages) HttpsDecryption() string {
 
 // Features says "功能"
 // in the language the app shows.
-func Features() string { return In(i18n.Locale()).Features() }
+func Features() string {
+	return i18n.Say(func(l string) string { return In(l).Features() })
+}
 
 // Features says "功能"
 // in the language of msgs.
@@ -200,7 +228,9 @@ func (msgs Messages) Features() string {
 
 // AccountMenu says "账号菜单"
 // in the language the app shows.
-func AccountMenu() string { return In(i18n.Locale()).AccountMenu() }
+func AccountMenu() string {
+	return i18n.Say(func(l string) string { return In(l).AccountMenu() })
+}
 
 // AccountMenu says "账号菜单"
 // in the language of msgs.
@@ -210,7 +240,9 @@ func (msgs Messages) AccountMenu() string {
 
 // NotSignedInToPrivateCloud says "尚未登录私云"
 // in the language the app shows.
-func NotSignedInToPrivateCloud() string { return In(i18n.Locale()).NotSignedInToPrivateCloud() }
+func NotSignedInToPrivateCloud() string {
+	return i18n.Say(func(l string) string { return In(l).NotSignedInToPrivateCloud() })
+}
 
 // NotSignedInToPrivateCloud says "尚未登录私云"
 // in the language of msgs.
@@ -221,7 +253,7 @@ func (msgs Messages) NotSignedInToPrivateCloud() string {
 // SignInToPrivateCloudComingSoon says "登录私云（尚未接入）"
 // in the language the app shows.
 func SignInToPrivateCloudComingSoon() string {
-	return In(i18n.Locale()).SignInToPrivateCloudComingSoon()
+	return i18n.Say(func(l string) string { return In(l).SignInToPrivateCloudComingSoon() })
 }
 
 // SignInToPrivateCloudComingSoon says "登录私云（尚未接入）"
@@ -232,7 +264,9 @@ func (msgs Messages) SignInToPrivateCloudComingSoon() string {
 
 // Back says "后退"
 // in the language the app shows.
-func Back() string { return In(i18n.Locale()).Back() }
+func Back() string {
+	return i18n.Say(func(l string) string { return In(l).Back() })
+}
 
 // Back says "后退"
 // in the language of msgs.
@@ -242,7 +276,9 @@ func (msgs Messages) Back() string {
 
 // Forward says "前进"
 // in the language the app shows.
-func Forward() string { return In(i18n.Locale()).Forward() }
+func Forward() string {
+	return i18n.Say(func(l string) string { return In(l).Forward() })
+}
 
 // Forward says "前进"
 // in the language of msgs.
@@ -252,7 +288,9 @@ func (msgs Messages) Forward() string {
 
 // ToggleSidebar says "切换侧边栏"
 // in the language the app shows.
-func ToggleSidebar() string { return In(i18n.Locale()).ToggleSidebar() }
+func ToggleSidebar() string {
+	return i18n.Say(func(l string) string { return In(l).ToggleSidebar() })
+}
 
 // ToggleSidebar says "切换侧边栏"
 // in the language of msgs.
@@ -262,7 +300,9 @@ func (msgs Messages) ToggleSidebar() string {
 
 // ToggleLightAndDarkMode says "切换深浅主题"
 // in the language the app shows.
-func ToggleLightAndDarkMode() string { return In(i18n.Locale()).ToggleLightAndDarkMode() }
+func ToggleLightAndDarkMode() string {
+	return i18n.Say(func(l string) string { return In(l).ToggleLightAndDarkMode() })
+}
 
 // ToggleLightAndDarkMode says "切换深浅主题"
 // in the language of msgs.
@@ -272,7 +312,9 @@ func (msgs Messages) ToggleLightAndDarkMode() string {
 
 // AllDomains says "全部域名"
 // in the language the app shows.
-func AllDomains() string { return In(i18n.Locale()).AllDomains() }
+func AllDomains() string {
+	return i18n.Say(func(l string) string { return In(l).AllDomains() })
+}
 
 // AllDomains says "全部域名"
 // in the language of msgs.
@@ -282,7 +324,9 @@ func (msgs Messages) AllDomains() string {
 
 // Recording says "● 正在录制"
 // in the language the app shows.
-func Recording() string { return In(i18n.Locale()).Recording() }
+func Recording() string {
+	return i18n.Say(func(l string) string { return In(l).Recording() })
+}
 
 // Recording says "● 正在录制"
 // in the language of msgs.
@@ -292,7 +336,9 @@ func (msgs Messages) Recording() string {
 
 // Paused says "Ⅱ 已暂停"
 // in the language the app shows.
-func Paused() string { return In(i18n.Locale()).Paused() }
+func Paused() string {
+	return i18n.Say(func(l string) string { return In(l).Paused() })
+}
 
 // Paused says "Ⅱ 已暂停"
 // in the language of msgs.
@@ -303,7 +349,7 @@ func (msgs Messages) Paused() string {
 // PauseOrResumeCaptureProxyForwardingContinues says "暂停或继续采集；代理继续转发"
 // in the language the app shows.
 func PauseOrResumeCaptureProxyForwardingContinues() string {
-	return In(i18n.Locale()).PauseOrResumeCaptureProxyForwardingContinues()
+	return i18n.Say(func(l string) string { return In(l).PauseOrResumeCaptureProxyForwardingContinues() })
 }
 
 // PauseOrResumeCaptureProxyForwardingContinues says "暂停或继续采集；代理继续转发"
@@ -314,7 +360,9 @@ func (msgs Messages) PauseOrResumeCaptureProxyForwardingContinues() string {
 
 // ExportComingSoon says "导出（后续开放）"
 // in the language the app shows.
-func ExportComingSoon() string { return In(i18n.Locale()).ExportComingSoon() }
+func ExportComingSoon() string {
+	return i18n.Say(func(l string) string { return In(l).ExportComingSoon() })
+}
 
 // ExportComingSoon says "导出（后续开放）"
 // in the language of msgs.
@@ -324,7 +372,9 @@ func (msgs Messages) ExportComingSoon() string {
 
 // SearchK says "搜索 · ⌘K"
 // in the language the app shows.
-func SearchK() string { return In(i18n.Locale()).SearchK() }
+func SearchK() string {
+	return i18n.Say(func(l string) string { return In(l).SearchK() })
+}
 
 // SearchK says "搜索 · ⌘K"
 // in the language of msgs.
@@ -334,7 +384,9 @@ func (msgs Messages) SearchK() string {
 
 // Sidebar says "侧边栏"
 // in the language the app shows.
-func Sidebar() string { return In(i18n.Locale()).Sidebar() }
+func Sidebar() string {
+	return i18n.Say(func(l string) string { return In(l).Sidebar() })
+}
 
 // Sidebar says "侧边栏"
 // in the language of msgs.
@@ -344,7 +396,9 @@ func (msgs Messages) Sidebar() string {
 
 // FindAppOrDomain says "查找应用或域名"
 // in the language the app shows.
-func FindAppOrDomain() string { return In(i18n.Locale()).FindAppOrDomain() }
+func FindAppOrDomain() string {
+	return i18n.Say(func(l string) string { return In(l).FindAppOrDomain() })
+}
 
 // FindAppOrDomain says "查找应用或域名"
 // in the language of msgs.
@@ -354,7 +408,9 @@ func (msgs Messages) FindAppOrDomain() string {
 
 // FindAppOrDomainPlaceholder says "查找应用或域名…"
 // in the language the app shows.
-func FindAppOrDomainPlaceholder() string { return In(i18n.Locale()).FindAppOrDomainPlaceholder() }
+func FindAppOrDomainPlaceholder() string {
+	return i18n.Say(func(l string) string { return In(l).FindAppOrDomainPlaceholder() })
+}
 
 // FindAppOrDomainPlaceholder says "查找应用或域名…"
 // in the language of msgs.
@@ -364,7 +420,9 @@ func (msgs Messages) FindAppOrDomainPlaceholder() string {
 
 // TrafficApplications says "应用"
 // in the language the app shows.
-func TrafficApplications() string { return In(i18n.Locale()).TrafficApplications() }
+func TrafficApplications() string {
+	return i18n.Say(func(l string) string { return In(l).TrafficApplications() })
+}
 
 // TrafficApplications says "应用"
 // in the language of msgs.
@@ -374,7 +432,9 @@ func (msgs Messages) TrafficApplications() string {
 
 // UnknownApplication says "未知应用"
 // in the language the app shows.
-func UnknownApplication() string { return In(i18n.Locale()).UnknownApplication() }
+func UnknownApplication() string {
+	return i18n.Say(func(l string) string { return In(l).UnknownApplication() })
+}
 
 // UnknownApplication says "未知应用"
 // in the language of msgs.
@@ -384,7 +444,9 @@ func (msgs Messages) UnknownApplication() string {
 
 // TunnelCountUnit says "隧道"
 // in the language the app shows.
-func TunnelCountUnit() string { return In(i18n.Locale()).TunnelCountUnit() }
+func TunnelCountUnit() string {
+	return i18n.Say(func(l string) string { return In(l).TunnelCountUnit() })
+}
 
 // TunnelCountUnit says "隧道"
 // in the language of msgs.
@@ -394,7 +456,9 @@ func (msgs Messages) TunnelCountUnit() string {
 
 // Pinned says "固定"
 // in the language the app shows.
-func Pinned() string { return In(i18n.Locale()).Pinned() }
+func Pinned() string {
+	return i18n.Say(func(l string) string { return In(l).Pinned() })
+}
 
 // Pinned says "固定"
 // in the language of msgs.
@@ -404,7 +468,9 @@ func (msgs Messages) Pinned() string {
 
 // Domains says "域名"
 // in the language the app shows.
-func Domains() string { return In(i18n.Locale()).Domains() }
+func Domains() string {
+	return i18n.Say(func(l string) string { return In(l).Domains() })
+}
 
 // Domains says "域名"
 // in the language of msgs.
@@ -414,7 +480,9 @@ func (msgs Messages) Domains() string {
 
 // LocalProxyConnected says "●  本机代理已连接"
 // in the language the app shows.
-func LocalProxyConnected() string { return In(i18n.Locale()).LocalProxyConnected() }
+func LocalProxyConnected() string {
+	return i18n.Say(func(l string) string { return In(l).LocalProxyConnected() })
+}
 
 // LocalProxyConnected says "●  本机代理已连接"
 // in the language of msgs.
@@ -424,7 +492,9 @@ func (msgs Messages) LocalProxyConnected() string {
 
 // PinDomain says "固定域名"
 // in the language the app shows.
-func PinDomain() string { return In(i18n.Locale()).PinDomain() }
+func PinDomain() string {
+	return i18n.Say(func(l string) string { return In(l).PinDomain() })
+}
 
 // PinDomain says "固定域名"
 // in the language of msgs.
@@ -434,7 +504,9 @@ func (msgs Messages) PinDomain() string {
 
 // Unpin says "取消固定"
 // in the language the app shows.
-func Unpin() string { return In(i18n.Locale()).Unpin() }
+func Unpin() string {
+	return i18n.Say(func(l string) string { return In(l).Unpin() })
+}
 
 // Unpin says "取消固定"
 // in the language of msgs.
@@ -444,7 +516,9 @@ func (msgs Messages) Unpin() string {
 
 // SearchUrlDomainOrStatus says "搜索 URL、域名或状态码…"
 // in the language the app shows.
-func SearchUrlDomainOrStatus() string { return In(i18n.Locale()).SearchUrlDomainOrStatus() }
+func SearchUrlDomainOrStatus() string {
+	return i18n.Say(func(l string) string { return In(l).SearchUrlDomainOrStatus() })
+}
 
 // SearchUrlDomainOrStatus says "搜索 URL、域名或状态码…"
 // in the language of msgs.
@@ -454,7 +528,9 @@ func (msgs Messages) SearchUrlDomainOrStatus() string {
 
 // FilterTraffic says "筛选流量"
 // in the language the app shows.
-func FilterTraffic() string { return In(i18n.Locale()).FilterTraffic() }
+func FilterTraffic() string {
+	return i18n.Say(func(l string) string { return In(l).FilterTraffic() })
+}
 
 // FilterTraffic says "筛选流量"
 // in the language of msgs.
@@ -464,7 +540,9 @@ func (msgs Messages) FilterTraffic() string {
 
 // Clear says "清空"
 // in the language the app shows.
-func Clear() string { return In(i18n.Locale()).Clear() }
+func Clear() string {
+	return i18n.Say(func(l string) string { return In(l).Clear() })
+}
 
 // Clear says "清空"
 // in the language of msgs.
@@ -474,7 +552,9 @@ func (msgs Messages) Clear() string {
 
 // Method says "方法"
 // in the language the app shows.
-func Method() string { return In(i18n.Locale()).Method() }
+func Method() string {
+	return i18n.Say(func(l string) string { return In(l).Method() })
+}
 
 // Method says "方法"
 // in the language of msgs.
@@ -484,7 +564,9 @@ func (msgs Messages) Method() string {
 
 // Request says "请求"
 // in the language the app shows.
-func Request() string { return In(i18n.Locale()).Request() }
+func Request() string {
+	return i18n.Say(func(l string) string { return In(l).Request() })
+}
 
 // Request says "请求"
 // in the language of msgs.
@@ -494,7 +576,9 @@ func (msgs Messages) Request() string {
 
 // Status says "状态"
 // in the language the app shows.
-func Status() string { return In(i18n.Locale()).Status() }
+func Status() string {
+	return i18n.Say(func(l string) string { return In(l).Status() })
+}
 
 // Status says "状态"
 // in the language of msgs.
@@ -504,7 +588,9 @@ func (msgs Messages) Status() string {
 
 // Time says "耗时"
 // in the language the app shows.
-func Time() string { return In(i18n.Locale()).Time() }
+func Time() string {
+	return i18n.Say(func(l string) string { return In(l).Time() })
+}
 
 // Time says "耗时"
 // in the language of msgs.
@@ -514,7 +600,9 @@ func (msgs Messages) Time() string {
 
 // Size says "大小"
 // in the language the app shows.
-func Size() string { return In(i18n.Locale()).Size() }
+func Size() string {
+	return i18n.Say(func(l string) string { return In(l).Size() })
+}
 
 // Size says "大小"
 // in the language of msgs.
@@ -524,7 +612,9 @@ func (msgs Messages) Size() string {
 
 // InProgress says "进行中"
 // in the language the app shows.
-func InProgress() string { return In(i18n.Locale()).InProgress() }
+func InProgress() string {
+	return i18n.Say(func(l string) string { return In(l).InProgress() })
+}
 
 // InProgress says "进行中"
 // in the language of msgs.
@@ -534,7 +624,9 @@ func (msgs Messages) InProgress() string {
 
 // Failed says "失败"
 // in the language the app shows.
-func Failed() string { return In(i18n.Locale()).Failed() }
+func Failed() string {
+	return i18n.Say(func(l string) string { return In(l).Failed() })
+}
 
 // Failed says "失败"
 // in the language of msgs.
@@ -544,7 +636,9 @@ func (msgs Messages) Failed() string {
 
 // TrafficList says "流量列表"
 // in the language the app shows.
-func TrafficList() string { return In(i18n.Locale()).TrafficList() }
+func TrafficList() string {
+	return i18n.Say(func(l string) string { return In(l).TrafficList() })
+}
 
 // TrafficList says "流量列表"
 // in the language of msgs.
@@ -555,7 +649,7 @@ func (msgs Messages) TrafficList() string {
 // WaitingForTrafficConfigureYourClientProxy says "等待流量 · 请在客户端配置代理 "
 // in the language the app shows.
 func WaitingForTrafficConfigureYourClientProxy() string {
-	return In(i18n.Locale()).WaitingForTrafficConfigureYourClientProxy()
+	return i18n.Say(func(l string) string { return In(l).WaitingForTrafficConfigureYourClientProxy() })
 }
 
 // WaitingForTrafficConfigureYourClientProxy says "等待流量 · 请在客户端配置代理 "
@@ -566,7 +660,9 @@ func (msgs Messages) WaitingForTrafficConfigureYourClientProxy() string {
 
 // DRequests says "%d 个请求"
 // in the language the app shows.
-func DRequests() string { return In(i18n.Locale()).DRequests() }
+func DRequests() string {
+	return i18n.Say(func(l string) string { return In(l).DRequests() })
+}
 
 // DRequests says "%d 个请求"
 // in the language of msgs.
@@ -577,7 +673,7 @@ func (msgs Messages) DRequests() string {
 // HttpsUsesConnectPassthroughByDefault says "·  HTTPS 默认 CONNECT 直通"
 // in the language the app shows.
 func HttpsUsesConnectPassthroughByDefault() string {
-	return In(i18n.Locale()).HttpsUsesConnectPassthroughByDefault()
+	return i18n.Say(func(l string) string { return In(l).HttpsUsesConnectPassthroughByDefault() })
 }
 
 // HttpsUsesConnectPassthroughByDefault says "·  HTTPS 默认 CONNECT 直通"
@@ -588,7 +684,9 @@ func (msgs Messages) HttpsUsesConnectPassthroughByDefault() string {
 
 // KSearch says "⌘K  搜索"
 // in the language the app shows.
-func KSearch() string { return In(i18n.Locale()).KSearch() }
+func KSearch() string {
+	return i18n.Say(func(l string) string { return In(l).KSearch() })
+}
 
 // KSearch says "⌘K  搜索"
 // in the language of msgs.
@@ -598,7 +696,9 @@ func (msgs Messages) KSearch() string {
 
 // NoRequestSelected says "未选择请求"
 // in the language the app shows.
-func NoRequestSelected() string { return In(i18n.Locale()).NoRequestSelected() }
+func NoRequestSelected() string {
+	return i18n.Say(func(l string) string { return In(l).NoRequestSelected() })
+}
 
 // NoRequestSelected says "未选择请求"
 // in the language of msgs.
@@ -608,7 +708,9 @@ func (msgs Messages) NoRequestSelected() string {
 
 // LoadingRequest says "正在加载请求…"
 // in the language the app shows.
-func LoadingRequest() string { return In(i18n.Locale()).LoadingRequest() }
+func LoadingRequest() string {
+	return i18n.Say(func(l string) string { return In(l).LoadingRequest() })
+}
 
 // LoadingRequest says "正在加载请求…"
 // in the language of msgs.
@@ -618,7 +720,9 @@ func (msgs Messages) LoadingRequest() string {
 
 // UnableToLoadRequest says "无法加载请求"
 // in the language the app shows.
-func UnableToLoadRequest() string { return In(i18n.Locale()).UnableToLoadRequest() }
+func UnableToLoadRequest() string {
+	return i18n.Say(func(l string) string { return In(l).UnableToLoadRequest() })
+}
 
 // UnableToLoadRequest says "无法加载请求"
 // in the language of msgs.
@@ -628,7 +732,9 @@ func (msgs Messages) UnableToLoadRequest() string {
 
 // SelectARequestToViewDetails says "选择一条请求查看详情"
 // in the language the app shows.
-func SelectARequestToViewDetails() string { return In(i18n.Locale()).SelectARequestToViewDetails() }
+func SelectARequestToViewDetails() string {
+	return i18n.Say(func(l string) string { return In(l).SelectARequestToViewDetails() })
+}
 
 // SelectARequestToViewDetails says "选择一条请求查看详情"
 // in the language of msgs.
@@ -638,7 +744,9 @@ func (msgs Messages) SelectARequestToViewDetails() string {
 
 // ConnectPassthrough says "CONNECT 直通"
 // in the language the app shows.
-func ConnectPassthrough() string { return In(i18n.Locale()).ConnectPassthrough() }
+func ConnectPassthrough() string {
+	return i18n.Say(func(l string) string { return In(l).ConnectPassthrough() })
+}
 
 // ConnectPassthrough says "CONNECT 直通"
 // in the language of msgs.
@@ -648,7 +756,9 @@ func (msgs Messages) ConnectPassthrough() string {
 
 // ReplayComingSoon says "重放（后续开放）"
 // in the language the app shows.
-func ReplayComingSoon() string { return In(i18n.Locale()).ReplayComingSoon() }
+func ReplayComingSoon() string {
+	return i18n.Say(func(l string) string { return In(l).ReplayComingSoon() })
+}
 
 // ReplayComingSoon says "重放（后续开放）"
 // in the language of msgs.
@@ -658,7 +768,9 @@ func (msgs Messages) ReplayComingSoon() string {
 
 // Body says "正文"
 // in the language the app shows.
-func Body() string { return In(i18n.Locale()).Body() }
+func Body() string {
+	return i18n.Say(func(l string) string { return In(l).Body() })
+}
 
 // Body says "正文"
 // in the language of msgs.
@@ -668,7 +780,9 @@ func (msgs Messages) Body() string {
 
 // Overview says "概览"
 // in the language the app shows.
-func Overview() string { return In(i18n.Locale()).Overview() }
+func Overview() string {
+	return i18n.Say(func(l string) string { return In(l).Overview() })
+}
 
 // Overview says "概览"
 // in the language of msgs.
@@ -678,7 +792,9 @@ func (msgs Messages) Overview() string {
 
 // Changes says "改写记录"
 // in the language the app shows.
-func Changes() string { return In(i18n.Locale()).Changes() }
+func Changes() string {
+	return i18n.Say(func(l string) string { return In(l).Changes() })
+}
 
 // Changes says "改写记录"
 // in the language of msgs.
@@ -688,7 +804,9 @@ func (msgs Messages) Changes() string {
 
 // Response says "响应"
 // in the language the app shows.
-func Response() string { return In(i18n.Locale()).Response() }
+func Response() string {
+	return i18n.Say(func(l string) string { return In(l).Response() })
+}
 
 // Response says "响应"
 // in the language of msgs.
@@ -698,7 +816,9 @@ func (msgs Messages) Response() string {
 
 // Copy says "复制"
 // in the language the app shows.
-func Copy() string { return In(i18n.Locale()).Copy() }
+func Copy() string {
+	return i18n.Say(func(l string) string { return In(l).Copy() })
+}
 
 // Copy says "复制"
 // in the language of msgs.
@@ -708,7 +828,9 @@ func (msgs Messages) Copy() string {
 
 // Header says "Header"
 // in the language the app shows.
-func Header() string { return In(i18n.Locale()).Header() }
+func Header() string {
+	return i18n.Say(func(l string) string { return In(l).Header() })
+}
 
 // Header says "Header"
 // in the language of msgs.
@@ -718,7 +840,9 @@ func (msgs Messages) Header() string {
 
 // HeaderKey says "名称"
 // in the language the app shows.
-func HeaderKey() string { return In(i18n.Locale()).HeaderKey() }
+func HeaderKey() string {
+	return i18n.Say(func(l string) string { return In(l).HeaderKey() })
+}
 
 // HeaderKey says "名称"
 // in the language of msgs.
@@ -728,7 +852,9 @@ func (msgs Messages) HeaderKey() string {
 
 // HeaderValue says "值"
 // in the language the app shows.
-func HeaderValue() string { return In(i18n.Locale()).HeaderValue() }
+func HeaderValue() string {
+	return i18n.Say(func(l string) string { return In(l).HeaderValue() })
+}
 
 // HeaderValue says "值"
 // in the language of msgs.
@@ -738,7 +864,9 @@ func (msgs Messages) HeaderValue() string {
 
 // CopyURL says "复制 URL"
 // in the language the app shows.
-func CopyURL() string { return In(i18n.Locale()).CopyURL() }
+func CopyURL() string {
+	return i18n.Say(func(l string) string { return In(l).CopyURL() })
+}
 
 // CopyURL says "复制 URL"
 // in the language of msgs.
@@ -748,7 +876,9 @@ func (msgs Messages) CopyURL() string {
 
 // CopyCURL says "复制 cURL"
 // in the language the app shows.
-func CopyCURL() string { return In(i18n.Locale()).CopyCURL() }
+func CopyCURL() string {
+	return i18n.Say(func(l string) string { return In(l).CopyCURL() })
+}
 
 // CopyCURL says "复制 cURL"
 // in the language of msgs.
@@ -758,7 +888,9 @@ func (msgs Messages) CopyCURL() string {
 
 // CompleteHttpRequestsOnly says "仅支持正文采集完整的 HTTP 请求"
 // in the language the app shows.
-func CompleteHttpRequestsOnly() string { return In(i18n.Locale()).CompleteHttpRequestsOnly() }
+func CompleteHttpRequestsOnly() string {
+	return i18n.Say(func(l string) string { return In(l).CompleteHttpRequestsOnly() })
+}
 
 // CompleteHttpRequestsOnly says "仅支持正文采集完整的 HTTP 请求"
 // in the language of msgs.
@@ -768,7 +900,9 @@ func (msgs Messages) CompleteHttpRequestsOnly() string {
 
 // CurlBodyUnavailable says "请求正文不可用，无法复制 cURL"
 // in the language the app shows.
-func CurlBodyUnavailable() string { return In(i18n.Locale()).CurlBodyUnavailable() }
+func CurlBodyUnavailable() string {
+	return i18n.Say(func(l string) string { return In(l).CurlBodyUnavailable() })
+}
 
 // CurlBodyUnavailable says "请求正文不可用，无法复制 cURL"
 // in the language of msgs.
@@ -778,7 +912,9 @@ func (msgs Messages) CurlBodyUnavailable() string {
 
 // Pin says "固定"
 // in the language the app shows.
-func Pin() string { return In(i18n.Locale()).Pin() }
+func Pin() string {
+	return i18n.Say(func(l string) string { return In(l).Pin() })
+}
 
 // Pin says "固定"
 // in the language of msgs.
@@ -788,7 +924,9 @@ func (msgs Messages) Pin() string {
 
 // Copied says "已复制"
 // in the language the app shows.
-func Copied() string { return In(i18n.Locale()).Copied() }
+func Copied() string {
+	return i18n.Say(func(l string) string { return In(l).Copied() })
+}
 
 // Copied says "已复制"
 // in the language of msgs.
@@ -798,7 +936,9 @@ func (msgs Messages) Copied() string {
 
 // CopyFailedTryAgain says "复制失败，请重试"
 // in the language the app shows.
-func CopyFailedTryAgain() string { return In(i18n.Locale()).CopyFailedTryAgain() }
+func CopyFailedTryAgain() string {
+	return i18n.Say(func(l string) string { return In(l).CopyFailedTryAgain() })
+}
 
 // CopyFailedTryAgain says "复制失败，请重试"
 // in the language of msgs.
@@ -808,7 +948,9 @@ func (msgs Messages) CopyFailedTryAgain() string {
 
 // Details says "详情"
 // in the language the app shows.
-func Details() string { return In(i18n.Locale()).Details() }
+func Details() string {
+	return i18n.Say(func(l string) string { return In(l).Details() })
+}
 
 // Details says "详情"
 // in the language of msgs.
@@ -818,7 +960,9 @@ func (msgs Messages) Details() string {
 
 // ResponsePending says "响应尚未到达"
 // in the language the app shows.
-func ResponsePending() string { return In(i18n.Locale()).ResponsePending() }
+func ResponsePending() string {
+	return i18n.Say(func(l string) string { return In(l).ResponsePending() })
+}
 
 // ResponsePending says "响应尚未到达"
 // in the language of msgs.
@@ -828,7 +972,9 @@ func (msgs Messages) ResponsePending() string {
 
 // ThisRequestHasNoBody says "此请求没有正文"
 // in the language the app shows.
-func ThisRequestHasNoBody() string { return In(i18n.Locale()).ThisRequestHasNoBody() }
+func ThisRequestHasNoBody() string {
+	return i18n.Say(func(l string) string { return In(l).ThisRequestHasNoBody() })
+}
 
 // ThisRequestHasNoBody says "此请求没有正文"
 // in the language of msgs.
@@ -839,7 +985,7 @@ func (msgs Messages) ThisRequestHasNoBody() string {
 // ThisRequestWasForwardedUnchanged says "此请求按原始内容转发。"
 // in the language the app shows.
 func ThisRequestWasForwardedUnchanged() string {
-	return In(i18n.Locale()).ThisRequestWasForwardedUnchanged()
+	return i18n.Say(func(l string) string { return In(l).ThisRequestWasForwardedUnchanged() })
 }
 
 // ThisRequestWasForwardedUnchanged says "此请求按原始内容转发。"
@@ -851,7 +997,7 @@ func (msgs Messages) ThisRequestWasForwardedUnchanged() string {
 // RequestIdDMethodSUrlSStartedSStateS says "请求编号: %d\n方法: %s\nURL: %s\n开始时间: %s\n状态: %s"
 // in the language the app shows.
 func RequestIdDMethodSUrlSStartedSStateS() string {
-	return In(i18n.Locale()).RequestIdDMethodSUrlSStartedSStateS()
+	return i18n.Say(func(l string) string { return In(l).RequestIdDMethodSUrlSStartedSStateS() })
 }
 
 // RequestIdDMethodSUrlSStartedSStateS says "请求编号: %d\n方法: %s\nURL: %s\n开始时间: %s\n状态: %s"
@@ -862,7 +1008,9 @@ func (msgs Messages) RequestIdDMethodSUrlSStartedSStateS() string {
 
 // StatusCodeDTimeSErrorS says "状态码: %d\n耗时: %s\n错误: %s"
 // in the language the app shows.
-func StatusCodeDTimeSErrorS() string { return In(i18n.Locale()).StatusCodeDTimeSErrorS() }
+func StatusCodeDTimeSErrorS() string {
+	return i18n.Say(func(l string) string { return In(l).StatusCodeDTimeSErrorS() })
+}
 
 // StatusCodeDTimeSErrorS says "状态码: %d\n耗时: %s\n错误: %s"
 // in the language of msgs.
@@ -872,7 +1020,9 @@ func (msgs Messages) StatusCodeDTimeSErrorS() string {
 
 // NotCaptured says "\n[未采集]"
 // in the language the app shows.
-func NotCaptured() string { return In(i18n.Locale()).NotCaptured() }
+func NotCaptured() string {
+	return i18n.Say(func(l string) string { return In(l).NotCaptured() })
+}
 
 // NotCaptured says "\n[未采集]"
 // in the language of msgs.
@@ -882,7 +1032,9 @@ func (msgs Messages) NotCaptured() string {
 
 // LocalCertificate says "本机证书"
 // in the language the app shows.
-func LocalCertificate() string { return In(i18n.Locale()).LocalCertificate() }
+func LocalCertificate() string {
+	return i18n.Say(func(l string) string { return In(l).LocalCertificate() })
+}
 
 // LocalCertificate says "本机证书"
 // in the language of msgs.
@@ -892,7 +1044,9 @@ func (msgs Messages) LocalCertificate() string {
 
 // NotTrusted says "未信任"
 // in the language the app shows.
-func NotTrusted() string { return In(i18n.Locale()).NotTrusted() }
+func NotTrusted() string {
+	return i18n.Say(func(l string) string { return In(l).NotTrusted() })
+}
 
 // NotTrusted says "未信任"
 // in the language of msgs.
@@ -902,7 +1056,9 @@ func (msgs Messages) NotTrusted() string {
 
 // Verifying says "正在验证"
 // in the language the app shows.
-func Verifying() string { return In(i18n.Locale()).Verifying() }
+func Verifying() string {
+	return i18n.Say(func(l string) string { return In(l).Verifying() })
+}
 
 // Verifying says "正在验证"
 // in the language of msgs.
@@ -912,7 +1068,9 @@ func (msgs Messages) Verifying() string {
 
 // AwaitingAuthorization says "等待授权"
 // in the language the app shows.
-func AwaitingAuthorization() string { return In(i18n.Locale()).AwaitingAuthorization() }
+func AwaitingAuthorization() string {
+	return i18n.Say(func(l string) string { return In(l).AwaitingAuthorization() })
+}
 
 // AwaitingAuthorization says "等待授权"
 // in the language of msgs.
@@ -922,7 +1080,9 @@ func (msgs Messages) AwaitingAuthorization() string {
 
 // Checking says "正在检测"
 // in the language the app shows.
-func Checking() string { return In(i18n.Locale()).Checking() }
+func Checking() string {
+	return i18n.Say(func(l string) string { return In(l).Checking() })
+}
 
 // Checking says "正在检测"
 // in the language of msgs.
@@ -932,7 +1092,9 @@ func (msgs Messages) Checking() string {
 
 // UnknownStatus says "状态未知"
 // in the language the app shows.
-func UnknownStatus() string { return In(i18n.Locale()).UnknownStatus() }
+func UnknownStatus() string {
+	return i18n.Say(func(l string) string { return In(l).UnknownStatus() })
+}
 
 // UnknownStatus says "状态未知"
 // in the language of msgs.
@@ -942,7 +1104,9 @@ func (msgs Messages) UnknownStatus() string {
 
 // DeletionIncomplete says "删除未完成"
 // in the language the app shows.
-func DeletionIncomplete() string { return In(i18n.Locale()).DeletionIncomplete() }
+func DeletionIncomplete() string {
+	return i18n.Say(func(l string) string { return In(l).DeletionIncomplete() })
+}
 
 // DeletionIncomplete says "删除未完成"
 // in the language of msgs.
@@ -952,7 +1116,9 @@ func (msgs Messages) DeletionIncomplete() string {
 
 // Expired says "已过期"
 // in the language the app shows.
-func Expired() string { return In(i18n.Locale()).Expired() }
+func Expired() string {
+	return i18n.Say(func(l string) string { return In(l).Expired() })
+}
 
 // Expired says "已过期"
 // in the language of msgs.
@@ -962,7 +1128,9 @@ func (msgs Messages) Expired() string {
 
 // Trusted says "已信任"
 // in the language the app shows.
-func Trusted() string { return In(i18n.Locale()).Trusted() }
+func Trusted() string {
+	return i18n.Say(func(l string) string { return In(l).Trusted() })
+}
 
 // Trusted says "已信任"
 // in the language of msgs.
@@ -972,7 +1140,9 @@ func (msgs Messages) Trusted() string {
 
 // Verifying2 says "正在验证…"
 // in the language the app shows.
-func Verifying2() string { return In(i18n.Locale()).Verifying2() }
+func Verifying2() string {
+	return i18n.Say(func(l string) string { return In(l).Verifying2() })
+}
 
 // Verifying2 says "正在验证…"
 // in the language of msgs.
@@ -982,7 +1152,9 @@ func (msgs Messages) Verifying2() string {
 
 // Deleting says "正在删除"
 // in the language the app shows.
-func Deleting() string { return In(i18n.Locale()).Deleting() }
+func Deleting() string {
+	return i18n.Say(func(l string) string { return In(l).Deleting() })
+}
 
 // Deleting says "正在删除"
 // in the language of msgs.
@@ -993,7 +1165,7 @@ func (msgs Messages) Deleting() string {
 // CompleteMacosAuthorizationHttpsDecryptionIsDisabled says "请完成 macOS 授权；HTTPS 解密已停用。"
 // in the language the app shows.
 func CompleteMacosAuthorizationHttpsDecryptionIsDisabled() string {
-	return In(i18n.Locale()).CompleteMacosAuthorizationHttpsDecryptionIsDisabled()
+	return i18n.Say(func(l string) string { return In(l).CompleteMacosAuthorizationHttpsDecryptionIsDisabled() })
 }
 
 // CompleteMacosAuthorizationHttpsDecryptionIsDisabled says "请完成 macOS 授权；HTTPS 解密已停用。"
@@ -1004,7 +1176,9 @@ func (msgs Messages) CompleteMacosAuthorizationHttpsDecryptionIsDisabled() strin
 
 // ConfirmInTheMacosDialog says "请在 macOS 弹出的窗口中确认。"
 // in the language the app shows.
-func ConfirmInTheMacosDialog() string { return In(i18n.Locale()).ConfirmInTheMacosDialog() }
+func ConfirmInTheMacosDialog() string {
+	return i18n.Say(func(l string) string { return In(l).ConfirmInTheMacosDialog() })
+}
 
 // ConfirmInTheMacosDialog says "请在 macOS 弹出的窗口中确认。"
 // in the language of msgs.
@@ -1014,7 +1188,9 @@ func (msgs Messages) ConfirmInTheMacosDialog() string {
 
 // CheckingCertificateTrust says "正在检查证书是否已受信任…"
 // in the language the app shows.
-func CheckingCertificateTrust() string { return In(i18n.Locale()).CheckingCertificateTrust() }
+func CheckingCertificateTrust() string {
+	return i18n.Say(func(l string) string { return In(l).CheckingCertificateTrust() })
+}
 
 // CheckingCertificateTrust says "正在检查证书是否已受信任…"
 // in the language of msgs.
@@ -1024,7 +1200,9 @@ func (msgs Messages) CheckingCertificateTrust() string {
 
 // UnableToReadSystemTrustStatus says "无法读取系统信任状态"
 // in the language the app shows.
-func UnableToReadSystemTrustStatus() string { return In(i18n.Locale()).UnableToReadSystemTrustStatus() }
+func UnableToReadSystemTrustStatus() string {
+	return i18n.Say(func(l string) string { return In(l).UnableToReadSystemTrustStatus() })
+}
 
 // UnableToReadSystemTrustStatus says "无法读取系统信任状态"
 // in the language of msgs.
@@ -1035,7 +1213,7 @@ func (msgs Messages) UnableToReadSystemTrustStatus() string {
 // HttpsRemainsInPassthroughModeRetryDeletion says "HTTPS 保持直通，请重试删除。"
 // in the language the app shows.
 func HttpsRemainsInPassthroughModeRetryDeletion() string {
-	return In(i18n.Locale()).HttpsRemainsInPassthroughModeRetryDeletion()
+	return i18n.Say(func(l string) string { return In(l).HttpsRemainsInPassthroughModeRetryDeletion() })
 }
 
 // HttpsRemainsInPassthroughModeRetryDeletion says "HTTPS 保持直通，请重试删除。"
@@ -1047,7 +1225,7 @@ func (msgs Messages) HttpsRemainsInPassthroughModeRetryDeletion() string {
 // TheLocalCertificateHasExpiredAndCannotDecryptHttps says "本机证书已过期，不能用于 HTTPS 解密。"
 // in the language the app shows.
 func TheLocalCertificateHasExpiredAndCannotDecryptHttps() string {
-	return In(i18n.Locale()).TheLocalCertificateHasExpiredAndCannotDecryptHttps()
+	return i18n.Say(func(l string) string { return In(l).TheLocalCertificateHasExpiredAndCannotDecryptHttps() })
 }
 
 // TheLocalCertificateHasExpiredAndCannotDecryptHttps says "本机证书已过期，不能用于 HTTPS 解密。"
@@ -1058,7 +1236,9 @@ func (msgs Messages) TheLocalCertificateHasExpiredAndCannotDecryptHttps() string
 
 // DecryptionDomains says "解密域名"
 // in the language the app shows.
-func DecryptionDomains() string { return In(i18n.Locale()).DecryptionDomains() }
+func DecryptionDomains() string {
+	return i18n.Say(func(l string) string { return In(l).DecryptionDomains() })
+}
 
 // DecryptionDomains says "解密域名"
 // in the language of msgs.
@@ -1068,7 +1248,9 @@ func (msgs Messages) DecryptionDomains() string {
 
 // AddDomain says "添加域名"
 // in the language the app shows.
-func AddDomain() string { return In(i18n.Locale()).AddDomain() }
+func AddDomain() string {
+	return i18n.Say(func(l string) string { return In(l).AddDomain() })
+}
 
 // AddDomain says "添加域名"
 // in the language of msgs.
@@ -1079,7 +1261,7 @@ func (msgs Messages) AddDomain() string {
 // DecryptOnlyTheDomainsInThisList says "仅解密列表中的域名。"
 // in the language the app shows.
 func DecryptOnlyTheDomainsInThisList() string {
-	return In(i18n.Locale()).DecryptOnlyTheDomainsInThisList()
+	return i18n.Say(func(l string) string { return In(l).DecryptOnlyTheDomainsInThisList() })
 }
 
 // DecryptOnlyTheDomainsInThisList says "仅解密列表中的域名。"
@@ -1090,7 +1272,9 @@ func (msgs Messages) DecryptOnlyTheDomainsInThisList() string {
 
 // NoDecryptionDomains says "暂无解密域名"
 // in the language the app shows.
-func NoDecryptionDomains() string { return In(i18n.Locale()).NoDecryptionDomains() }
+func NoDecryptionDomains() string {
+	return i18n.Say(func(l string) string { return In(l).NoDecryptionDomains() })
+}
 
 // NoDecryptionDomains says "暂无解密域名"
 // in the language of msgs.
@@ -1100,7 +1284,9 @@ func (msgs Messages) NoDecryptionDomains() string {
 
 // Remove says "移除"
 // in the language the app shows.
-func Remove() string { return In(i18n.Locale()).Remove() }
+func Remove() string {
+	return i18n.Say(func(l string) string { return In(l).Remove() })
+}
 
 // Remove says "移除"
 // in the language of msgs.
@@ -1110,7 +1296,9 @@ func (msgs Messages) Remove() string {
 
 // Remove2 says "移除 "
 // in the language the app shows.
-func Remove2() string { return In(i18n.Locale()).Remove2() }
+func Remove2() string {
+	return i18n.Say(func(l string) string { return In(l).Remove2() })
+}
 
 // Remove2 says "移除 "
 // in the language of msgs.
@@ -1120,7 +1308,9 @@ func (msgs Messages) Remove2() string {
 
 // LocalProxy says "本机代理"
 // in the language the app shows.
-func LocalProxy() string { return In(i18n.Locale()).LocalProxy() }
+func LocalProxy() string {
+	return i18n.Say(func(l string) string { return In(l).LocalProxy() })
+}
 
 // LocalProxy says "本机代理"
 // in the language of msgs.
@@ -1130,7 +1320,9 @@ func (msgs Messages) LocalProxy() string {
 
 // Running says "运行中"
 // in the language the app shows.
-func Running() string { return In(i18n.Locale()).Running() }
+func Running() string {
+	return i18n.Say(func(l string) string { return In(l).Running() })
+}
 
 // Running says "运行中"
 // in the language of msgs.
@@ -1140,7 +1332,9 @@ func (msgs Messages) Running() string {
 
 // Stopped says "已停止"
 // in the language the app shows.
-func Stopped() string { return In(i18n.Locale()).Stopped() }
+func Stopped() string {
+	return i18n.Say(func(l string) string { return In(l).Stopped() })
+}
 
 // Stopped says "已停止"
 // in the language of msgs.
@@ -1150,7 +1344,9 @@ func (msgs Messages) Stopped() string {
 
 // ProxyAddress says "代理地址"
 // in the language the app shows.
-func ProxyAddress() string { return In(i18n.Locale()).ProxyAddress() }
+func ProxyAddress() string {
+	return i18n.Say(func(l string) string { return In(l).ProxyAddress() })
+}
 
 // ProxyAddress says "代理地址"
 // in the language of msgs.
@@ -1160,7 +1356,9 @@ func (msgs Messages) ProxyAddress() string {
 
 // ListenAddress says "监听地址"
 // in the language the app shows.
-func ListenAddress() string { return In(i18n.Locale()).ListenAddress() }
+func ListenAddress() string {
+	return i18n.Say(func(l string) string { return In(l).ListenAddress() })
+}
 
 // ListenAddress says "监听地址"
 // in the language of msgs.
@@ -1170,7 +1368,9 @@ func (msgs Messages) ListenAddress() string {
 
 // Port says "端口"
 // in the language the app shows.
-func Port() string { return In(i18n.Locale()).Port() }
+func Port() string {
+	return i18n.Say(func(l string) string { return In(l).Port() })
+}
 
 // Port says "端口"
 // in the language of msgs.
@@ -1180,7 +1380,9 @@ func (msgs Messages) Port() string {
 
 // Apply says "应用"
 // in the language the app shows.
-func Apply() string { return In(i18n.Locale()).Apply() }
+func Apply() string {
+	return i18n.Say(func(l string) string { return In(l).Apply() })
+}
 
 // Apply says "应用"
 // in the language of msgs.
@@ -1190,7 +1392,9 @@ func (msgs Messages) Apply() string {
 
 // ApplyingListener says "正在应用…"
 // in the language the app shows.
-func ApplyingListener() string { return In(i18n.Locale()).ApplyingListener() }
+func ApplyingListener() string {
+	return i18n.Say(func(l string) string { return In(l).ApplyingListener() })
+}
 
 // ApplyingListener says "正在应用…"
 // in the language of msgs.
@@ -1200,7 +1404,9 @@ func (msgs Messages) ApplyingListener() string {
 
 // InvalidListenPort says "端口须为 1–65535 的整数"
 // in the language the app shows.
-func InvalidListenPort() string { return In(i18n.Locale()).InvalidListenPort() }
+func InvalidListenPort() string {
+	return i18n.Say(func(l string) string { return In(l).InvalidListenPort() })
+}
 
 // InvalidListenPort says "端口须为 1–65535 的整数"
 // in the language of msgs.
@@ -1210,7 +1416,9 @@ func (msgs Messages) InvalidListenPort() string {
 
 // ApplyListenerFailedV says "应用监听设置失败：%v"
 // in the language the app shows.
-func ApplyListenerFailedV() string { return In(i18n.Locale()).ApplyListenerFailedV() }
+func ApplyListenerFailedV() string {
+	return i18n.Say(func(l string) string { return In(l).ApplyListenerFailedV() })
+}
 
 // ApplyListenerFailedV says "应用监听设置失败：%v"
 // in the language of msgs.
@@ -1220,7 +1428,9 @@ func (msgs Messages) ApplyListenerFailedV() string {
 
 // SystemProxy says "系统代理"
 // in the language the app shows.
-func SystemProxy() string { return In(i18n.Locale()).SystemProxy() }
+func SystemProxy() string {
+	return i18n.Say(func(l string) string { return In(l).SystemProxy() })
+}
 
 // SystemProxy says "系统代理"
 // in the language of msgs.
@@ -1230,7 +1440,9 @@ func (msgs Messages) SystemProxy() string {
 
 // UseAicatAsTheSystemProxy says "使用 aicat 作为系统代理"
 // in the language the app shows.
-func UseAicatAsTheSystemProxy() string { return In(i18n.Locale()).UseAicatAsTheSystemProxy() }
+func UseAicatAsTheSystemProxy() string {
+	return i18n.Say(func(l string) string { return In(l).UseAicatAsTheSystemProxy() })
+}
 
 // UseAicatAsTheSystemProxy says "使用 aicat 作为系统代理"
 // in the language of msgs.
@@ -1241,7 +1453,7 @@ func (msgs Messages) UseAicatAsTheSystemProxy() string {
 // InstallAndTrustTheLocalCertificateFirst says "请先安装并信任本机证书"
 // in the language the app shows.
 func InstallAndTrustTheLocalCertificateFirst() string {
-	return In(i18n.Locale()).InstallAndTrustTheLocalCertificateFirst()
+	return i18n.Say(func(l string) string { return In(l).InstallAndTrustTheLocalCertificateFirst() })
 }
 
 // InstallAndTrustTheLocalCertificateFirst says "请先安装并信任本机证书"
@@ -1252,7 +1464,9 @@ func (msgs Messages) InstallAndTrustTheLocalCertificateFirst() string {
 
 // Disabled says "未启用"
 // in the language the app shows.
-func Disabled() string { return In(i18n.Locale()).Disabled() }
+func Disabled() string {
+	return i18n.Say(func(l string) string { return In(l).Disabled() })
+}
 
 // Disabled says "未启用"
 // in the language of msgs.
@@ -1262,7 +1476,9 @@ func (msgs Messages) Disabled() string {
 
 // Checking2 says "正在检测…"
 // in the language the app shows.
-func Checking2() string { return In(i18n.Locale()).Checking2() }
+func Checking2() string {
+	return i18n.Say(func(l string) string { return In(l).Checking2() })
+}
 
 // Checking2 says "正在检测…"
 // in the language of msgs.
@@ -1272,7 +1488,9 @@ func (msgs Messages) Checking2() string {
 
 // Enabled says "已启用"
 // in the language the app shows.
-func Enabled() string { return In(i18n.Locale()).Enabled() }
+func Enabled() string {
+	return i18n.Say(func(l string) string { return In(l).Enabled() })
+}
 
 // Enabled says "已启用"
 // in the language of msgs.
@@ -1282,7 +1500,9 @@ func (msgs Messages) Enabled() string {
 
 // Updating says "正在更新…"
 // in the language the app shows.
-func Updating() string { return In(i18n.Locale()).Updating() }
+func Updating() string {
+	return i18n.Say(func(l string) string { return In(l).Updating() })
+}
 
 // Updating says "正在更新…"
 // in the language of msgs.
@@ -1292,7 +1512,9 @@ func (msgs Messages) Updating() string {
 
 // RestoreOriginalSettings says "恢复原设置"
 // in the language the app shows.
-func RestoreOriginalSettings() string { return In(i18n.Locale()).RestoreOriginalSettings() }
+func RestoreOriginalSettings() string {
+	return i18n.Say(func(l string) string { return In(l).RestoreOriginalSettings() })
+}
 
 // RestoreOriginalSettings says "恢复原设置"
 // in the language of msgs.
@@ -1302,7 +1524,9 @@ func (msgs Messages) RestoreOriginalSettings() string {
 
 // AddDecryptionDomain says "添加解密域名"
 // in the language the app shows.
-func AddDecryptionDomain() string { return In(i18n.Locale()).AddDecryptionDomain() }
+func AddDecryptionDomain() string {
+	return i18n.Say(func(l string) string { return In(l).AddDecryptionDomain() })
+}
 
 // AddDecryptionDomain says "添加解密域名"
 // in the language of msgs.
@@ -1312,7 +1536,9 @@ func (msgs Messages) AddDecryptionDomain() string {
 
 // Cancel says "取消"
 // in the language the app shows.
-func Cancel() string { return In(i18n.Locale()).Cancel() }
+func Cancel() string {
+	return i18n.Say(func(l string) string { return In(l).Cancel() })
+}
 
 // Cancel says "取消"
 // in the language of msgs.
@@ -1322,7 +1548,9 @@ func (msgs Messages) Cancel() string {
 
 // Add says "添加"
 // in the language the app shows.
-func Add() string { return In(i18n.Locale()).Add() }
+func Add() string {
+	return i18n.Say(func(l string) string { return In(l).Add() })
+}
 
 // Add says "添加"
 // in the language of msgs.
@@ -1332,7 +1560,9 @@ func (msgs Messages) Add() string {
 
 // Decrypt says "解密 "
 // in the language the app shows.
-func Decrypt() string { return In(i18n.Locale()).Decrypt() }
+func Decrypt() string {
+	return i18n.Say(func(l string) string { return In(l).Decrypt() })
+}
 
 // Decrypt says "解密 "
 // in the language of msgs.
@@ -1342,7 +1572,9 @@ func (msgs Messages) Decrypt() string {
 
 // ClientTrustsTheCaSeparately says "客户端已单独信任"
 // in the language the app shows.
-func ClientTrustsTheCaSeparately() string { return In(i18n.Locale()).ClientTrustsTheCaSeparately() }
+func ClientTrustsTheCaSeparately() string {
+	return i18n.Say(func(l string) string { return In(l).ClientTrustsTheCaSeparately() })
+}
 
 // ClientTrustsTheCaSeparately says "客户端已单独信任"
 // in the language of msgs.
@@ -1352,7 +1584,9 @@ func (msgs Messages) ClientTrustsTheCaSeparately() string {
 
 // EnableThisDomain says "启用此域名"
 // in the language the app shows.
-func EnableThisDomain() string { return In(i18n.Locale()).EnableThisDomain() }
+func EnableThisDomain() string {
+	return i18n.Say(func(l string) string { return In(l).EnableThisDomain() })
+}
 
 // EnableThisDomain says "启用此域名"
 // in the language of msgs.
@@ -1362,7 +1596,9 @@ func (msgs Messages) EnableThisDomain() string {
 
 // CertificateDetails says "证书详情"
 // in the language the app shows.
-func CertificateDetails() string { return In(i18n.Locale()).CertificateDetails() }
+func CertificateDetails() string {
+	return i18n.Say(func(l string) string { return In(l).CertificateDetails() })
+}
 
 // CertificateDetails says "证书详情"
 // in the language of msgs.
@@ -1372,7 +1608,9 @@ func (msgs Messages) CertificateDetails() string {
 
 // Name says "名称："
 // in the language the app shows.
-func Name() string { return In(i18n.Locale()).Name() }
+func Name() string {
+	return i18n.Say(func(l string) string { return In(l).Name() })
+}
 
 // Name says "名称："
 // in the language of msgs.
@@ -1382,7 +1620,9 @@ func (msgs Messages) Name() string {
 
 // ValidFrom says "有效期自："
 // in the language the app shows.
-func ValidFrom() string { return In(i18n.Locale()).ValidFrom() }
+func ValidFrom() string {
+	return i18n.Say(func(l string) string { return In(l).ValidFrom() })
+}
 
 // ValidFrom says "有效期自："
 // in the language of msgs.
@@ -1392,7 +1632,9 @@ func (msgs Messages) ValidFrom() string {
 
 // ValidUntil says "有效期至："
 // in the language the app shows.
-func ValidUntil() string { return In(i18n.Locale()).ValidUntil() }
+func ValidUntil() string {
+	return i18n.Say(func(l string) string { return In(l).ValidUntil() })
+}
 
 // ValidUntil says "有效期至："
 // in the language of msgs.
@@ -1402,7 +1644,9 @@ func (msgs Messages) ValidUntil() string {
 
 // TrustScopeCurrentMacosUser says "信任范围：当前 macOS 用户"
 // in the language the app shows.
-func TrustScopeCurrentMacosUser() string { return In(i18n.Locale()).TrustScopeCurrentMacosUser() }
+func TrustScopeCurrentMacosUser() string {
+	return i18n.Say(func(l string) string { return In(l).TrustScopeCurrentMacosUser() })
+}
 
 // TrustScopeCurrentMacosUser says "信任范围：当前 macOS 用户"
 // in the language of msgs.
@@ -1412,7 +1656,9 @@ func (msgs Messages) TrustScopeCurrentMacosUser() string {
 
 // CheckAgain says "重新检测"
 // in the language the app shows.
-func CheckAgain() string { return In(i18n.Locale()).CheckAgain() }
+func CheckAgain() string {
+	return i18n.Say(func(l string) string { return In(l).CheckAgain() })
+}
 
 // CheckAgain says "重新检测"
 // in the language of msgs.
@@ -1422,7 +1668,9 @@ func (msgs Messages) CheckAgain() string {
 
 // Close says "关闭"
 // in the language the app shows.
-func Close() string { return In(i18n.Locale()).Close() }
+func Close() string {
+	return i18n.Say(func(l string) string { return In(l).Close() })
+}
 
 // Close says "关闭"
 // in the language of msgs.
@@ -1433,7 +1681,9 @@ func (msgs Messages) Close() string {
 // ChangeThisMacSHttpAndHttpsProxyRestoreTheOriginalSettingsWhenDisabled says "将更改本机 HTTP 和 HTTPS 代理；关闭后恢复原设置。"
 // in the language the app shows.
 func ChangeThisMacSHttpAndHttpsProxyRestoreTheOriginalSettingsWhenDisabled() string {
-	return In(i18n.Locale()).ChangeThisMacSHttpAndHttpsProxyRestoreTheOriginalSettingsWhenDisabled()
+	return i18n.Say(func(l string) string {
+		return In(l).ChangeThisMacSHttpAndHttpsProxyRestoreTheOriginalSettingsWhenDisabled()
+	})
 }
 
 // ChangeThisMacSHttpAndHttpsProxyRestoreTheOriginalSettingsWhenDisabled says "将更改本机 HTTP 和 HTTPS 代理；关闭后恢复原设置。"
@@ -1444,7 +1694,9 @@ func (msgs Messages) ChangeThisMacSHttpAndHttpsProxyRestoreTheOriginalSettingsWh
 
 // Enable says "开启"
 // in the language the app shows.
-func Enable() string { return In(i18n.Locale()).Enable() }
+func Enable() string {
+	return i18n.Say(func(l string) string { return In(l).Enable() })
+}
 
 // Enable says "开启"
 // in the language of msgs.
@@ -1454,7 +1706,9 @@ func (msgs Messages) Enable() string {
 
 // ManageCertificate says "管理证书"
 // in the language the app shows.
-func ManageCertificate() string { return In(i18n.Locale()).ManageCertificate() }
+func ManageCertificate() string {
+	return i18n.Say(func(l string) string { return In(l).ManageCertificate() })
+}
 
 // ManageCertificate says "管理证书"
 // in the language of msgs.
@@ -1464,7 +1718,9 @@ func (msgs Messages) ManageCertificate() string {
 
 // ViewCertificate says "查看证书"
 // in the language the app shows.
-func ViewCertificate() string { return In(i18n.Locale()).ViewCertificate() }
+func ViewCertificate() string {
+	return i18n.Say(func(l string) string { return In(l).ViewCertificate() })
+}
 
 // ViewCertificate says "查看证书"
 // in the language of msgs.
@@ -1474,7 +1730,9 @@ func (msgs Messages) ViewCertificate() string {
 
 // ExportCertificate says "导出证书…"
 // in the language the app shows.
-func ExportCertificate() string { return In(i18n.Locale()).ExportCertificate() }
+func ExportCertificate() string {
+	return i18n.Say(func(l string) string { return In(l).ExportCertificate() })
+}
 
 // ExportCertificate says "导出证书…"
 // in the language of msgs.
@@ -1484,7 +1742,9 @@ func (msgs Messages) ExportCertificate() string {
 
 // ManageInKeychain says "在钥匙串中管理"
 // in the language the app shows.
-func ManageInKeychain() string { return In(i18n.Locale()).ManageInKeychain() }
+func ManageInKeychain() string {
+	return i18n.Say(func(l string) string { return In(l).ManageInKeychain() })
+}
 
 // ManageInKeychain says "在钥匙串中管理"
 // in the language of msgs.
@@ -1494,7 +1754,9 @@ func (msgs Messages) ManageInKeychain() string {
 
 // OpeningKeychain says "正在打开钥匙串"
 // in the language the app shows.
-func OpeningKeychain() string { return In(i18n.Locale()).OpeningKeychain() }
+func OpeningKeychain() string {
+	return i18n.Say(func(l string) string { return In(l).OpeningKeychain() })
+}
 
 // OpeningKeychain says "正在打开钥匙串"
 // in the language of msgs.
@@ -1504,7 +1766,9 @@ func (msgs Messages) OpeningKeychain() string {
 
 // CheckTrustAgain says "重新检测信任"
 // in the language the app shows.
-func CheckTrustAgain() string { return In(i18n.Locale()).CheckTrustAgain() }
+func CheckTrustAgain() string {
+	return i18n.Say(func(l string) string { return In(l).CheckTrustAgain() })
+}
 
 // CheckTrustAgain says "重新检测信任"
 // in the language of msgs.
@@ -1514,7 +1778,9 @@ func (msgs Messages) CheckTrustAgain() string {
 
 // DeleteCertificate says "删除证书…"
 // in the language the app shows.
-func DeleteCertificate() string { return In(i18n.Locale()).DeleteCertificate() }
+func DeleteCertificate() string {
+	return i18n.Say(func(l string) string { return In(l).DeleteCertificate() })
+}
 
 // DeleteCertificate says "删除证书…"
 // in the language of msgs.
@@ -1524,7 +1790,9 @@ func (msgs Messages) DeleteCertificate() string {
 
 // RetryDeletion says "重试删除…"
 // in the language the app shows.
-func RetryDeletion() string { return In(i18n.Locale()).RetryDeletion() }
+func RetryDeletion() string {
+	return i18n.Say(func(l string) string { return In(l).RetryDeletion() })
+}
 
 // RetryDeletion says "重试删除…"
 // in the language of msgs.
@@ -1534,7 +1802,9 @@ func (msgs Messages) RetryDeletion() string {
 
 // Creating says "正在创建"
 // in the language the app shows.
-func Creating() string { return In(i18n.Locale()).Creating() }
+func Creating() string {
+	return i18n.Say(func(l string) string { return In(l).Creating() })
+}
 
 // Creating says "正在创建"
 // in the language of msgs.
@@ -1544,7 +1814,9 @@ func (msgs Messages) Creating() string {
 
 // Exporting says "正在导出"
 // in the language the app shows.
-func Exporting() string { return In(i18n.Locale()).Exporting() }
+func Exporting() string {
+	return i18n.Say(func(l string) string { return In(l).Exporting() })
+}
 
 // Exporting says "正在导出"
 // in the language of msgs.
@@ -1554,7 +1826,9 @@ func (msgs Messages) Exporting() string {
 
 // CertificateExported says "证书已导出"
 // in the language the app shows.
-func CertificateExported() string { return In(i18n.Locale()).CertificateExported() }
+func CertificateExported() string {
+	return i18n.Say(func(l string) string { return In(l).CertificateExported() })
+}
 
 // CertificateExported says "证书已导出"
 // in the language of msgs.
@@ -1564,7 +1838,9 @@ func (msgs Messages) CertificateExported() string {
 
 // DeleteTheLocalRootCertificate says "删除本机根证书？"
 // in the language the app shows.
-func DeleteTheLocalRootCertificate() string { return In(i18n.Locale()).DeleteTheLocalRootCertificate() }
+func DeleteTheLocalRootCertificate() string {
+	return i18n.Say(func(l string) string { return In(l).DeleteTheLocalRootCertificate() })
+}
 
 // DeleteTheLocalRootCertificate says "删除本机根证书？"
 // in the language of msgs.
@@ -1575,7 +1851,9 @@ func (msgs Messages) DeleteTheLocalRootCertificate() string {
 // RevokeTrustForTheCurrentUserAndDeleteTheRootCertificateAndPrivateKeyExistingProx says "将撤销当前用户的系统信任，并删除根证书和私钥。现有代理连接会断开，新建 HTTPS …"
 // in the language the app shows.
 func RevokeTrustForTheCurrentUserAndDeleteTheRootCertificateAndPrivateKeyExistingProx() string {
-	return In(i18n.Locale()).RevokeTrustForTheCurrentUserAndDeleteTheRootCertificateAndPrivateKeyExistingProx()
+	return i18n.Say(func(l string) string {
+		return In(l).RevokeTrustForTheCurrentUserAndDeleteTheRootCertificateAndPrivateKeyExistingProx()
+	})
 }
 
 // RevokeTrustForTheCurrentUserAndDeleteTheRootCertificateAndPrivateKeyExistingProx says "将撤销当前用户的系统信任，并删除根证书和私钥。现有代理连接会断开，新建 HTTPS …"
@@ -1587,7 +1865,7 @@ func (msgs Messages) RevokeTrustForTheCurrentUserAndDeleteTheRootCertificateAndP
 // RemoveCertificateCopiesInstalledOnOtherDevicesSeparately says "其他设备上安装的证书副本需自行移除。"
 // in the language the app shows.
 func RemoveCertificateCopiesInstalledOnOtherDevicesSeparately() string {
-	return In(i18n.Locale()).RemoveCertificateCopiesInstalledOnOtherDevicesSeparately()
+	return i18n.Say(func(l string) string { return In(l).RemoveCertificateCopiesInstalledOnOtherDevicesSeparately() })
 }
 
 // RemoveCertificateCopiesInstalledOnOtherDevicesSeparately says "其他设备上安装的证书副本需自行移除。"
@@ -1598,7 +1876,9 @@ func (msgs Messages) RemoveCertificateCopiesInstalledOnOtherDevicesSeparately() 
 
 // DeleteCertificate2 says "删除证书"
 // in the language the app shows.
-func DeleteCertificate2() string { return In(i18n.Locale()).DeleteCertificate2() }
+func DeleteCertificate2() string {
+	return i18n.Say(func(l string) string { return In(l).DeleteCertificate2() })
+}
 
 // DeleteCertificate2 says "删除证书"
 // in the language of msgs.
@@ -1609,7 +1889,7 @@ func (msgs Messages) DeleteCertificate2() string {
 // UnableToConfirmSystemTrustTryAgain says "无法确认系统信任，请重试。"
 // in the language the app shows.
 func UnableToConfirmSystemTrustTryAgain() string {
-	return In(i18n.Locale()).UnableToConfirmSystemTrustTryAgain()
+	return i18n.Say(func(l string) string { return In(l).UnableToConfirmSystemTrustTryAgain() })
 }
 
 // UnableToConfirmSystemTrustTryAgain says "无法确认系统信任，请重试。"
@@ -1621,7 +1901,7 @@ func (msgs Messages) UnableToConfirmSystemTrustTryAgain() string {
 // TheCertificateIsNotTrustedYetTryAgain says "证书尚未受信任，请重试。"
 // in the language the app shows.
 func TheCertificateIsNotTrustedYetTryAgain() string {
-	return In(i18n.Locale()).TheCertificateIsNotTrustedYetTryAgain()
+	return i18n.Say(func(l string) string { return In(l).TheCertificateIsNotTrustedYetTryAgain() })
 }
 
 // TheCertificateIsNotTrustedYetTryAgain says "证书尚未受信任，请重试。"
@@ -1632,7 +1912,9 @@ func (msgs Messages) TheCertificateIsNotTrustedYetTryAgain() string {
 
 // CertificateReady says "证书已就绪"
 // in the language the app shows.
-func CertificateReady() string { return In(i18n.Locale()).CertificateReady() }
+func CertificateReady() string {
+	return i18n.Say(func(l string) string { return In(l).CertificateReady() })
+}
 
 // CertificateReady says "证书已就绪"
 // in the language of msgs.
@@ -1642,7 +1924,9 @@ func (msgs Messages) CertificateReady() string {
 
 // UpdatedAppliesToNewRequests says "已更新，重新发起请求后生效。"
 // in the language the app shows.
-func UpdatedAppliesToNewRequests() string { return In(i18n.Locale()).UpdatedAppliesToNewRequests() }
+func UpdatedAppliesToNewRequests() string {
+	return i18n.Say(func(l string) string { return In(l).UpdatedAppliesToNewRequests() })
+}
 
 // UpdatedAppliesToNewRequests says "已更新，重新发起请求后生效。"
 // in the language of msgs.
@@ -1652,7 +1936,9 @@ func (msgs Messages) UpdatedAppliesToNewRequests() string {
 
 // PassthroughEncrypted says "直通 · 未解密"
 // in the language the app shows.
-func PassthroughEncrypted() string { return In(i18n.Locale()).PassthroughEncrypted() }
+func PassthroughEncrypted() string {
+	return i18n.Say(func(l string) string { return In(l).PassthroughEncrypted() })
+}
 
 // PassthroughEncrypted says "直通 · 未解密"
 // in the language of msgs.
@@ -1662,7 +1948,9 @@ func (msgs Messages) PassthroughEncrypted() string {
 
 // ConnectionRequestHeaders says "连接请求 Headers"
 // in the language the app shows.
-func ConnectionRequestHeaders() string { return In(i18n.Locale()).ConnectionRequestHeaders() }
+func ConnectionRequestHeaders() string {
+	return i18n.Say(func(l string) string { return In(l).ConnectionRequestHeaders() })
+}
 
 // ConnectionRequestHeaders says "连接请求 Headers"
 // in the language of msgs.
@@ -1672,7 +1960,9 @@ func (msgs Messages) ConnectionRequestHeaders() string {
 
 // ConnectRequestHeaders says "CONNECT 请求头"
 // in the language the app shows.
-func ConnectRequestHeaders() string { return In(i18n.Locale()).ConnectRequestHeaders() }
+func ConnectRequestHeaders() string {
+	return i18n.Say(func(l string) string { return In(l).ConnectRequestHeaders() })
+}
 
 // ConnectRequestHeaders says "CONNECT 请求头"
 // in the language of msgs.
@@ -1682,7 +1972,9 @@ func (msgs Messages) ConnectRequestHeaders() string {
 
 // HttpsContentIsEncrypted says "HTTPS 内容已加密"
 // in the language the app shows.
-func HttpsContentIsEncrypted() string { return In(i18n.Locale()).HttpsContentIsEncrypted() }
+func HttpsContentIsEncrypted() string {
+	return i18n.Say(func(l string) string { return In(l).HttpsContentIsEncrypted() })
+}
 
 // HttpsContentIsEncrypted says "HTTPS 内容已加密"
 // in the language of msgs.
@@ -1693,7 +1985,9 @@ func (msgs Messages) HttpsContentIsEncrypted() string {
 // EnableHttpsDecryptionForThisDomainToInspectFutureRequestsAndResponses says "开启此域名的 HTTPS 解密后，可查看后续请求和响应。"
 // in the language the app shows.
 func EnableHttpsDecryptionForThisDomainToInspectFutureRequestsAndResponses() string {
-	return In(i18n.Locale()).EnableHttpsDecryptionForThisDomainToInspectFutureRequestsAndResponses()
+	return i18n.Say(func(l string) string {
+		return In(l).EnableHttpsDecryptionForThisDomainToInspectFutureRequestsAndResponses()
+	})
 }
 
 // EnableHttpsDecryptionForThisDomainToInspectFutureRequestsAndResponses says "开启此域名的 HTTPS 解密后，可查看后续请求和响应。"
@@ -1705,7 +1999,7 @@ func (msgs Messages) EnableHttpsDecryptionForThisDomainToInspectFutureRequestsAn
 // DecryptionEnabledWaitingForANewClientConnection says "已启用解密，等待客户端新建连接"
 // in the language the app shows.
 func DecryptionEnabledWaitingForANewClientConnection() string {
-	return In(i18n.Locale()).DecryptionEnabledWaitingForANewClientConnection()
+	return i18n.Say(func(l string) string { return In(l).DecryptionEnabledWaitingForANewClientConnection() })
 }
 
 // DecryptionEnabledWaitingForANewClientConnection says "已启用解密，等待客户端新建连接"
@@ -1716,7 +2010,9 @@ func (msgs Messages) DecryptionEnabledWaitingForANewClientConnection() string {
 
 // DecryptThisDomain says "解密此域名"
 // in the language the app shows.
-func DecryptThisDomain() string { return In(i18n.Locale()).DecryptThisDomain() }
+func DecryptThisDomain() string {
+	return i18n.Say(func(l string) string { return In(l).DecryptThisDomain() })
+}
 
 // DecryptThisDomain says "解密此域名"
 // in the language of msgs.
@@ -1726,7 +2022,9 @@ func (msgs Messages) DecryptThisDomain() string {
 
 // Enabling says "正在启用…"
 // in the language the app shows.
-func Enabling() string { return In(i18n.Locale()).Enabling() }
+func Enabling() string {
+	return i18n.Say(func(l string) string { return In(l).Enabling() })
+}
 
 // Enabling says "正在启用…"
 // in the language of msgs.
@@ -1737,7 +2035,7 @@ func (msgs Messages) Enabling() string {
 // TheClientMustTrustTheAicatCaThisTunnelRemainsInPassthroughMode says "客户端需信任 aicat CA；当前隧道保持直通。"
 // in the language the app shows.
 func TheClientMustTrustTheAicatCaThisTunnelRemainsInPassthroughMode() string {
-	return In(i18n.Locale()).TheClientMustTrustTheAicatCaThisTunnelRemainsInPassthroughMode()
+	return i18n.Say(func(l string) string { return In(l).TheClientMustTrustTheAicatCaThisTunnelRemainsInPassthroughMode() })
 }
 
 // TheClientMustTrustTheAicatCaThisTunnelRemainsInPassthroughMode says "客户端需信任 aicat CA；当前隧道保持直通。"
@@ -1748,7 +2046,9 @@ func (msgs Messages) TheClientMustTrustTheAicatCaThisTunnelRemainsInPassthroughM
 
 // CertificateSettings says "证书设置"
 // in the language the app shows.
-func CertificateSettings() string { return In(i18n.Locale()).CertificateSettings() }
+func CertificateSettings() string {
+	return i18n.Say(func(l string) string { return In(l).CertificateSettings() })
+}
 
 // CertificateSettings says "证书设置"
 // in the language of msgs.
@@ -1758,7 +2058,9 @@ func (msgs Messages) CertificateSettings() string {
 
 // Off says "已关闭"
 // in the language the app shows.
-func Off() string { return In(i18n.Locale()).Off() }
+func Off() string {
+	return i18n.Say(func(l string) string { return In(l).Off() })
+}
 
 // Off says "已关闭"
 // in the language of msgs.
@@ -1768,7 +2070,9 @@ func (msgs Messages) Off() string {
 
 // On says "已开启"
 // in the language the app shows.
-func On() string { return In(i18n.Locale()).On() }
+func On() string {
+	return i18n.Say(func(l string) string { return In(l).On() })
+}
 
 // On says "已开启"
 // in the language of msgs.
@@ -1778,7 +2082,9 @@ func (msgs Messages) On() string {
 
 // EnableTraffic says "启用流量功能"
 // in the language the app shows.
-func EnableTraffic() string { return In(i18n.Locale()).EnableTraffic() }
+func EnableTraffic() string {
+	return i18n.Say(func(l string) string { return In(l).EnableTraffic() })
+}
 
 // EnableTraffic says "启用流量功能"
 // in the language of msgs.
@@ -1789,7 +2095,7 @@ func (msgs Messages) EnableTraffic() string {
 // InspectHttpAndHttpsRequestsAndResponses says "查看和检查 HTTP / HTTPS 请求与响应。"
 // in the language the app shows.
 func InspectHttpAndHttpsRequestsAndResponses() string {
-	return In(i18n.Locale()).InspectHttpAndHttpsRequestsAndResponses()
+	return i18n.Say(func(l string) string { return In(l).InspectHttpAndHttpsRequestsAndResponses() })
 }
 
 // InspectHttpAndHttpsRequestsAndResponses says "查看和检查 HTTP / HTTPS 请求与响应。"
@@ -1801,7 +2107,9 @@ func (msgs Messages) InspectHttpAndHttpsRequestsAndResponses() string {
 // DisablingHidesTheEntryAndStopsCapturingNewRequestsProxyForwardingContinuesRetain says "关闭后隐藏入口并停止采集新请求，代理继续转发。重新开启可查看保留的记录。"
 // in the language the app shows.
 func DisablingHidesTheEntryAndStopsCapturingNewRequestsProxyForwardingContinuesRetain() string {
-	return In(i18n.Locale()).DisablingHidesTheEntryAndStopsCapturingNewRequestsProxyForwardingContinuesRetain()
+	return i18n.Say(func(l string) string {
+		return In(l).DisablingHidesTheEntryAndStopsCapturingNewRequestsProxyForwardingContinuesRetain()
+	})
 }
 
 // DisablingHidesTheEntryAndStopsCapturingNewRequestsProxyForwardingContinuesRetain says "关闭后隐藏入口并停止采集新请求，代理继续转发。重新开启可查看保留的记录。"
@@ -1813,7 +2121,9 @@ func (msgs Messages) DisablingHidesTheEntryAndStopsCapturingNewRequestsProxyForw
 // TheProxyIsAlwaysAvailableOnlyClientsConfiguredToUseItSendTrafficThroughIt says "代理是 aicat 的基础能力，始终运行。只有配置使用此代理的客户端流量才会经过它。"
 // in the language the app shows.
 func TheProxyIsAlwaysAvailableOnlyClientsConfiguredToUseItSendTrafficThroughIt() string {
-	return In(i18n.Locale()).TheProxyIsAlwaysAvailableOnlyClientsConfiguredToUseItSendTrafficThroughIt()
+	return i18n.Say(func(l string) string {
+		return In(l).TheProxyIsAlwaysAvailableOnlyClientsConfiguredToUseItSendTrafficThroughIt()
+	})
 }
 
 // TheProxyIsAlwaysAvailableOnlyClientsConfiguredToUseItSendTrafficThroughIt says "代理是 aicat 的基础能力，始终运行。只有配置使用此代理的客户端流量才会经过它。"
@@ -1825,7 +2135,7 @@ func (msgs Messages) TheProxyIsAlwaysAvailableOnlyClientsConfiguredToUseItSendTr
 // UnableToSaveTrafficFeatureSettingsV says "无法保存流量功能设置：%v"
 // in the language the app shows.
 func UnableToSaveTrafficFeatureSettingsV() string {
-	return In(i18n.Locale()).UnableToSaveTrafficFeatureSettingsV()
+	return i18n.Say(func(l string) string { return In(l).UnableToSaveTrafficFeatureSettingsV() })
 }
 
 // UnableToSaveTrafficFeatureSettingsV says "无法保存流量功能设置：%v"
@@ -1836,7 +2146,9 @@ func (msgs Messages) UnableToSaveTrafficFeatureSettingsV() string {
 
 // ProxyRunning says "代理运行中 · "
 // in the language the app shows.
-func ProxyRunning() string { return In(i18n.Locale()).ProxyRunning() }
+func ProxyRunning() string {
+	return i18n.Say(func(l string) string { return In(l).ProxyRunning() })
+}
 
 // ProxyRunning says "代理运行中 · "
 // in the language of msgs.
@@ -1846,7 +2158,9 @@ func (msgs Messages) ProxyRunning() string {
 
 // PauseCapture says "暂停采集"
 // in the language the app shows.
-func PauseCapture() string { return In(i18n.Locale()).PauseCapture() }
+func PauseCapture() string {
+	return i18n.Say(func(l string) string { return In(l).PauseCapture() })
+}
 
 // PauseCapture says "暂停采集"
 // in the language of msgs.
@@ -1856,7 +2170,9 @@ func (msgs Messages) PauseCapture() string {
 
 // RecordingRequestsAndResponses says "正在记录请求与响应"
 // in the language the app shows.
-func RecordingRequestsAndResponses() string { return In(i18n.Locale()).RecordingRequestsAndResponses() }
+func RecordingRequestsAndResponses() string {
+	return i18n.Say(func(l string) string { return In(l).RecordingRequestsAndResponses() })
+}
 
 // RecordingRequestsAndResponses says "正在记录请求与响应"
 // in the language of msgs.
@@ -1866,7 +2182,9 @@ func (msgs Messages) RecordingRequestsAndResponses() string {
 
 // OpenAicat says "打开 aicat"
 // in the language the app shows.
-func OpenAicat() string { return In(i18n.Locale()).OpenAicat() }
+func OpenAicat() string {
+	return i18n.Say(func(l string) string { return In(l).OpenAicat() })
+}
 
 // OpenAicat says "打开 aicat"
 // in the language of msgs.
@@ -1876,7 +2194,9 @@ func (msgs Messages) OpenAicat() string {
 
 // Settings2 says "设置…"
 // in the language the app shows.
-func Settings2() string { return In(i18n.Locale()).Settings2() }
+func Settings2() string {
+	return i18n.Say(func(l string) string { return In(l).Settings2() })
+}
 
 // Settings2 says "设置…"
 // in the language of msgs.
@@ -1886,7 +2206,9 @@ func (msgs Messages) Settings2() string {
 
 // QuitAicat says "退出 aicat"
 // in the language the app shows.
-func QuitAicat() string { return In(i18n.Locale()).QuitAicat() }
+func QuitAicat() string {
+	return i18n.Say(func(l string) string { return In(l).QuitAicat() })
+}
 
 // QuitAicat says "退出 aicat"
 // in the language of msgs.
@@ -1896,7 +2218,9 @@ func (msgs Messages) QuitAicat() string {
 
 // AicatCapturing says "aicat · 正在采集"
 // in the language the app shows.
-func AicatCapturing() string { return In(i18n.Locale()).AicatCapturing() }
+func AicatCapturing() string {
+	return i18n.Say(func(l string) string { return In(l).AicatCapturing() })
+}
 
 // AicatCapturing says "aicat · 正在采集"
 // in the language of msgs.
@@ -1906,7 +2230,9 @@ func (msgs Messages) AicatCapturing() string {
 
 // ResumeCapture says "继续采集"
 // in the language the app shows.
-func ResumeCapture() string { return In(i18n.Locale()).ResumeCapture() }
+func ResumeCapture() string {
+	return i18n.Say(func(l string) string { return In(l).ResumeCapture() })
+}
 
 // ResumeCapture says "继续采集"
 // in the language of msgs.
@@ -1916,7 +2242,9 @@ func (msgs Messages) ResumeCapture() string {
 
 // StartCapture says "开始采集"
 // in the language the app shows.
-func StartCapture() string { return In(i18n.Locale()).StartCapture() }
+func StartCapture() string {
+	return i18n.Say(func(l string) string { return In(l).StartCapture() })
+}
 
 // StartCapture says "开始采集"
 // in the language of msgs.
@@ -1926,7 +2254,9 @@ func (msgs Messages) StartCapture() string {
 
 // AicatCapturePaused says "aicat · 已暂停采集"
 // in the language the app shows.
-func AicatCapturePaused() string { return In(i18n.Locale()).AicatCapturePaused() }
+func AicatCapturePaused() string {
+	return i18n.Say(func(l string) string { return In(l).AicatCapturePaused() })
+}
 
 // AicatCapturePaused says "aicat · 已暂停采集"
 // in the language of msgs.
@@ -1937,7 +2267,7 @@ func (msgs Messages) AicatCapturePaused() string {
 // CapturePausedProxyForwardingContinues says "采集已暂停，代理继续转发"
 // in the language the app shows.
 func CapturePausedProxyForwardingContinues() string {
-	return In(i18n.Locale()).CapturePausedProxyForwardingContinues()
+	return i18n.Say(func(l string) string { return In(l).CapturePausedProxyForwardingContinues() })
 }
 
 // CapturePausedProxyForwardingContinues says "采集已暂停，代理继续转发"
@@ -1948,7 +2278,9 @@ func (msgs Messages) CapturePausedProxyForwardingContinues() string {
 
 // TrafficIsDisabled says "流量功能已关闭"
 // in the language the app shows.
-func TrafficIsDisabled() string { return In(i18n.Locale()).TrafficIsDisabled() }
+func TrafficIsDisabled() string {
+	return i18n.Say(func(l string) string { return In(l).TrafficIsDisabled() })
+}
 
 // TrafficIsDisabled says "流量功能已关闭"
 // in the language of msgs.
@@ -1958,7 +2290,9 @@ func (msgs Messages) TrafficIsDisabled() string {
 
 // AicatProxyRunning says "aicat · 代理运行中"
 // in the language the app shows.
-func AicatProxyRunning() string { return In(i18n.Locale()).AicatProxyRunning() }
+func AicatProxyRunning() string {
+	return i18n.Say(func(l string) string { return In(l).AicatProxyRunning() })
+}
 
 // AicatProxyRunning says "aicat · 代理运行中"
 // in the language of msgs.
@@ -1968,7 +2302,9 @@ func (msgs Messages) AicatProxyRunning() string {
 
 // ExportRootCertificate says "导出根证书"
 // in the language the app shows.
-func ExportRootCertificate() string { return In(i18n.Locale()).ExportRootCertificate() }
+func ExportRootCertificate() string {
+	return i18n.Say(func(l string) string { return In(l).ExportRootCertificate() })
+}
 
 // ExportRootCertificate says "导出根证书"
 // in the language of msgs.
@@ -1978,7 +2314,9 @@ func (msgs Messages) ExportRootCertificate() string {
 
 // Export says "导出"
 // in the language the app shows.
-func Export() string { return In(i18n.Locale()).Export() }
+func Export() string {
+	return i18n.Say(func(l string) string { return In(l).Export() })
+}
 
 // Export says "导出"
 // in the language of msgs.
@@ -1988,7 +2326,9 @@ func (msgs Messages) Export() string {
 
 // PublicCertificate says "公开证书"
 // in the language the app shows.
-func PublicCertificate() string { return In(i18n.Locale()).PublicCertificate() }
+func PublicCertificate() string {
+	return i18n.Say(func(l string) string { return In(l).PublicCertificate() })
+}
 
 // PublicCertificate says "公开证书"
 // in the language of msgs.
@@ -1999,7 +2339,7 @@ func (msgs Messages) PublicCertificate() string {
 // MacosKeychainIsNotSupportedOnThisPlatform says "当前平台不支持 macOS 钥匙串"
 // in the language the app shows.
 func MacosKeychainIsNotSupportedOnThisPlatform() string {
-	return In(i18n.Locale()).MacosKeychainIsNotSupportedOnThisPlatform()
+	return i18n.Say(func(l string) string { return In(l).MacosKeychainIsNotSupportedOnThisPlatform() })
 }
 
 // MacosKeychainIsNotSupportedOnThisPlatform says "当前平台不支持 macOS 钥匙串"
@@ -2010,7 +2350,9 @@ func (msgs Messages) MacosKeychainIsNotSupportedOnThisPlatform() string {
 
 // ApplicationIsQuitting says "应用正在退出"
 // in the language the app shows.
-func ApplicationIsQuitting() string { return In(i18n.Locale()).ApplicationIsQuitting() }
+func ApplicationIsQuitting() string {
+	return i18n.Say(func(l string) string { return In(l).ApplicationIsQuitting() })
+}
 
 // ApplicationIsQuitting says "应用正在退出"
 // in the language of msgs.
@@ -2020,7 +2362,9 @@ func (msgs Messages) ApplicationIsQuitting() string {
 
 // TheLocalCertificateHasExpired says "本机证书已过期"
 // in the language the app shows.
-func TheLocalCertificateHasExpired() string { return In(i18n.Locale()).TheLocalCertificateHasExpired() }
+func TheLocalCertificateHasExpired() string {
+	return i18n.Say(func(l string) string { return In(l).TheLocalCertificateHasExpired() })
+}
 
 // TheLocalCertificateHasExpired says "本机证书已过期"
 // in the language of msgs.
@@ -2031,7 +2375,7 @@ func (msgs Messages) TheLocalCertificateHasExpired() string {
 // CreateAValidLocalRootCertificateFirst says "请先创建可用的本机根证书"
 // in the language the app shows.
 func CreateAValidLocalRootCertificateFirst() string {
-	return In(i18n.Locale()).CreateAValidLocalRootCertificateFirst()
+	return i18n.Say(func(l string) string { return In(l).CreateAValidLocalRootCertificateFirst() })
 }
 
 // CreateAValidLocalRootCertificateFirst says "请先创建可用的本机根证书"
@@ -2042,7 +2386,9 @@ func (msgs Messages) CreateAValidLocalRootCertificateFirst() string {
 
 // GatewayStopped says "网关已停止"
 // in the language the app shows.
-func GatewayStopped() string { return In(i18n.Locale()).GatewayStopped() }
+func GatewayStopped() string {
+	return i18n.Say(func(l string) string { return In(l).GatewayStopped() })
+}
 
 // GatewayStopped says "网关已停止"
 // in the language of msgs.
@@ -2052,7 +2398,9 @@ func (msgs Messages) GatewayStopped() string {
 
 // NotInstalled says "未安装"
 // in the language the app shows.
-func NotInstalled() string { return In(i18n.Locale()).NotInstalled() }
+func NotInstalled() string {
+	return i18n.Say(func(l string) string { return In(l).NotInstalled() })
+}
 
 // NotInstalled says "未安装"
 // in the language of msgs.
@@ -2062,7 +2410,9 @@ func (msgs Messages) NotInstalled() string {
 
 // InstallCertificate says "安装证书"
 // in the language the app shows.
-func InstallCertificate() string { return In(i18n.Locale()).InstallCertificate() }
+func InstallCertificate() string {
+	return i18n.Say(func(l string) string { return In(l).InstallCertificate() })
+}
 
 // InstallCertificate says "安装证书"
 // in the language of msgs.
@@ -2072,7 +2422,9 @@ func (msgs Messages) InstallCertificate() string {
 
 // Installing says "正在安装…"
 // in the language the app shows.
-func Installing() string { return In(i18n.Locale()).Installing() }
+func Installing() string {
+	return i18n.Say(func(l string) string { return In(l).Installing() })
+}
 
 // Installing says "正在安装…"
 // in the language of msgs.
@@ -2082,7 +2434,9 @@ func (msgs Messages) Installing() string {
 
 // SearchURL says "搜索 URL"
 // in the language the app shows.
-func SearchURL() string { return In(i18n.Locale()).SearchURL() }
+func SearchURL() string {
+	return i18n.Say(func(l string) string { return In(l).SearchURL() })
+}
 
 // SearchURL says "搜索 URL"
 // in the language of msgs.
@@ -2092,7 +2446,9 @@ func (msgs Messages) SearchURL() string {
 
 // SearchURLPlaceholder says "搜索 URL…"
 // in the language the app shows.
-func SearchURLPlaceholder() string { return In(i18n.Locale()).SearchURLPlaceholder() }
+func SearchURLPlaceholder() string {
+	return i18n.Say(func(l string) string { return In(l).SearchURLPlaceholder() })
+}
 
 // SearchURLPlaceholder says "搜索 URL…"
 // in the language of msgs.
@@ -2102,7 +2458,9 @@ func (msgs Messages) SearchURLPlaceholder() string {
 
 // ProxyListening says "代理监听中"
 // in the language the app shows.
-func ProxyListening() string { return In(i18n.Locale()).ProxyListening() }
+func ProxyListening() string {
+	return i18n.Say(func(l string) string { return In(l).ProxyListening() })
+}
 
 // ProxyListening says "代理监听中"
 // in the language of msgs.
@@ -2112,7 +2470,9 @@ func (msgs Messages) ProxyListening() string {
 
 // ExpandOrCollapse says "展开或收起"
 // in the language the app shows.
-func ExpandOrCollapse() string { return In(i18n.Locale()).ExpandOrCollapse() }
+func ExpandOrCollapse() string {
+	return i18n.Say(func(l string) string { return In(l).ExpandOrCollapse() })
+}
 
 // ExpandOrCollapse says "展开或收起"
 // in the language of msgs.
@@ -2122,7 +2482,9 @@ func (msgs Messages) ExpandOrCollapse() string {
 
 // SavePinnedDomainsError says "无法保存固定域名：%v"
 // in the language the app shows.
-func SavePinnedDomainsError() string { return In(i18n.Locale()).SavePinnedDomainsError() }
+func SavePinnedDomainsError() string {
+	return i18n.Say(func(l string) string { return In(l).SavePinnedDomainsError() })
+}
 
 // SavePinnedDomainsError says "无法保存固定域名：%v"
 // in the language of msgs.
@@ -2132,7 +2494,9 @@ func (msgs Messages) SavePinnedDomainsError() string {
 
 // NoMatchingRequests says "没有匹配的请求"
 // in the language the app shows.
-func NoMatchingRequests() string { return In(i18n.Locale()).NoMatchingRequests() }
+func NoMatchingRequests() string {
+	return i18n.Say(func(l string) string { return In(l).NoMatchingRequests() })
+}
 
 // NoMatchingRequests says "没有匹配的请求"
 // in the language of msgs.
@@ -2142,7 +2506,9 @@ func (msgs Messages) NoMatchingRequests() string {
 
 // SelectedCount says "已选择 %d 项"
 // in the language the app shows.
-func SelectedCount() string { return In(i18n.Locale()).SelectedCount() }
+func SelectedCount() string {
+	return i18n.Say(func(l string) string { return In(l).SelectedCount() })
+}
 
 // SelectedCount says "已选择 %d 项"
 // in the language of msgs.
@@ -2152,7 +2518,9 @@ func (msgs Messages) SelectedCount() string {
 
 // CaptureRecording says "正在录制"
 // in the language the app shows.
-func CaptureRecording() string { return In(i18n.Locale()).CaptureRecording() }
+func CaptureRecording() string {
+	return i18n.Say(func(l string) string { return In(l).CaptureRecording() })
+}
 
 // CaptureRecording says "正在录制"
 // in the language of msgs.
@@ -2162,7 +2530,9 @@ func (msgs Messages) CaptureRecording() string {
 
 // ResumeRecording says "继续录制"
 // in the language the app shows.
-func ResumeRecording() string { return In(i18n.Locale()).ResumeRecording() }
+func ResumeRecording() string {
+	return i18n.Say(func(l string) string { return In(l).ResumeRecording() })
+}
 
 // ResumeRecording says "继续录制"
 // in the language of msgs.
@@ -2172,7 +2542,9 @@ func (msgs Messages) ResumeRecording() string {
 
 // ExportTrafficRecords says "导出记录"
 // in the language the app shows.
-func ExportTrafficRecords() string { return In(i18n.Locale()).ExportTrafficRecords() }
+func ExportTrafficRecords() string {
+	return i18n.Say(func(l string) string { return In(l).ExportTrafficRecords() })
+}
 
 // ExportTrafficRecords says "导出记录"
 // in the language of msgs.
@@ -2182,7 +2554,9 @@ func (msgs Messages) ExportTrafficRecords() string {
 
 // ExportTrafficError says "无法导出记录：%v"
 // in the language the app shows.
-func ExportTrafficError() string { return In(i18n.Locale()).ExportTrafficError() }
+func ExportTrafficError() string {
+	return i18n.Say(func(l string) string { return In(l).ExportTrafficError() })
+}
 
 // ExportTrafficError says "无法导出记录：%v"
 // in the language of msgs.
@@ -2192,7 +2566,9 @@ func (msgs Messages) ExportTrafficError() string {
 
 // BodyNotCaptured says "正文未采集"
 // in the language the app shows.
-func BodyNotCaptured() string { return In(i18n.Locale()).BodyNotCaptured() }
+func BodyNotCaptured() string {
+	return i18n.Say(func(l string) string { return In(l).BodyNotCaptured() })
+}
 
 // BodyNotCaptured says "正文未采集"
 // in the language of msgs.
@@ -2202,7 +2578,9 @@ func (msgs Messages) BodyNotCaptured() string {
 
 // BinaryBodyHex says "二进制正文，以十六进制显示"
 // in the language the app shows.
-func BinaryBodyHex() string { return In(i18n.Locale()).BinaryBodyHex() }
+func BinaryBodyHex() string {
+	return i18n.Say(func(l string) string { return In(l).BinaryBodyHex() })
+}
 
 // BinaryBodyHex says "二进制正文，以十六进制显示"
 // in the language of msgs.
@@ -2212,7 +2590,9 @@ func (msgs Messages) BinaryBodyHex() string {
 
 // BodyCaptureStatus says "正文状态：%s · 已采集 %d / %d 字节"
 // in the language the app shows.
-func BodyCaptureStatus() string { return In(i18n.Locale()).BodyCaptureStatus() }
+func BodyCaptureStatus() string {
+	return i18n.Say(func(l string) string { return In(l).BodyCaptureStatus() })
+}
 
 // BodyCaptureStatus says "正文状态：%s · 已采集 %d / %d 字节"
 // in the language of msgs.
@@ -2222,7 +2602,9 @@ func (msgs Messages) BodyCaptureStatus() string {
 
 // PrivateCloudUnavailable says "私云账号尚未接入"
 // in the language the app shows.
-func PrivateCloudUnavailable() string { return In(i18n.Locale()).PrivateCloudUnavailable() }
+func PrivateCloudUnavailable() string {
+	return i18n.Say(func(l string) string { return In(l).PrivateCloudUnavailable() })
+}
 
 // PrivateCloudUnavailable says "私云账号尚未接入"
 // in the language of msgs.
@@ -2232,7 +2614,9 @@ func (msgs Messages) PrivateCloudUnavailable() string {
 
 // Extensions says "扩展"
 // in the language the app shows.
-func Extensions() string { return In(i18n.Locale()).Extensions() }
+func Extensions() string {
+	return i18n.Say(func(l string) string { return In(l).Extensions() })
+}
 
 // Extensions says "扩展"
 // in the language of msgs.
@@ -2242,7 +2626,9 @@ func (msgs Messages) Extensions() string {
 
 // InstalledExtensions says "已安装"
 // in the language the app shows.
-func InstalledExtensions() string { return In(i18n.Locale()).InstalledExtensions() }
+func InstalledExtensions() string {
+	return i18n.Say(func(l string) string { return In(l).InstalledExtensions() })
+}
 
 // InstalledExtensions says "已安装"
 // in the language of msgs.
@@ -2252,7 +2638,9 @@ func (msgs Messages) InstalledExtensions() string {
 
 // BuiltIn says "内置"
 // in the language the app shows.
-func BuiltIn() string { return In(i18n.Locale()).BuiltIn() }
+func BuiltIn() string {
+	return i18n.Say(func(l string) string { return In(l).BuiltIn() })
+}
 
 // BuiltIn says "内置"
 // in the language of msgs.
@@ -2262,7 +2650,9 @@ func (msgs Messages) BuiltIn() string {
 
 // RecommendedExtensions says "推荐"
 // in the language the app shows.
-func RecommendedExtensions() string { return In(i18n.Locale()).RecommendedExtensions() }
+func RecommendedExtensions() string {
+	return i18n.Say(func(l string) string { return In(l).RecommendedExtensions() })
+}
 
 // RecommendedExtensions says "推荐"
 // in the language of msgs.
@@ -2272,7 +2662,9 @@ func (msgs Messages) RecommendedExtensions() string {
 
 // CommunityExtensions says "社区扩展"
 // in the language the app shows.
-func CommunityExtensions() string { return In(i18n.Locale()).CommunityExtensions() }
+func CommunityExtensions() string {
+	return i18n.Say(func(l string) string { return In(l).CommunityExtensions() })
+}
 
 // CommunityExtensions says "社区扩展"
 // in the language of msgs.
@@ -2282,7 +2674,9 @@ func (msgs Messages) CommunityExtensions() string {
 
 // BuiltInExtension says "内置扩展"
 // in the language the app shows.
-func BuiltInExtension() string { return In(i18n.Locale()).BuiltInExtension() }
+func BuiltInExtension() string {
+	return i18n.Say(func(l string) string { return In(l).BuiltInExtension() })
+}
 
 // BuiltInExtension says "内置扩展"
 // in the language of msgs.
@@ -2292,7 +2686,9 @@ func (msgs Messages) BuiltInExtension() string {
 
 // SearchExtensions says "搜索扩展"
 // in the language the app shows.
-func SearchExtensions() string { return In(i18n.Locale()).SearchExtensions() }
+func SearchExtensions() string {
+	return i18n.Say(func(l string) string { return In(l).SearchExtensions() })
+}
 
 // SearchExtensions says "搜索扩展"
 // in the language of msgs.
@@ -2302,7 +2698,9 @@ func (msgs Messages) SearchExtensions() string {
 
 // SearchExtensionsPlaceholder says "搜索扩展…"
 // in the language the app shows.
-func SearchExtensionsPlaceholder() string { return In(i18n.Locale()).SearchExtensionsPlaceholder() }
+func SearchExtensionsPlaceholder() string {
+	return i18n.Say(func(l string) string { return In(l).SearchExtensionsPlaceholder() })
+}
 
 // SearchExtensionsPlaceholder says "搜索扩展…"
 // in the language of msgs.
@@ -2312,7 +2710,9 @@ func (msgs Messages) SearchExtensionsPlaceholder() string {
 
 // ClearExtensionSearch says "清空扩展搜索"
 // in the language the app shows.
-func ClearExtensionSearch() string { return In(i18n.Locale()).ClearExtensionSearch() }
+func ClearExtensionSearch() string {
+	return i18n.Say(func(l string) string { return In(l).ClearExtensionSearch() })
+}
 
 // ClearExtensionSearch says "清空扩展搜索"
 // in the language of msgs.
@@ -2323,7 +2723,7 @@ func (msgs Messages) ClearExtensionSearch() string {
 // NoCommunityExtensionsInstalled says "尚未安装社区扩展"
 // in the language the app shows.
 func NoCommunityExtensionsInstalled() string {
-	return In(i18n.Locale()).NoCommunityExtensionsInstalled()
+	return i18n.Say(func(l string) string { return In(l).NoCommunityExtensionsInstalled() })
 }
 
 // NoCommunityExtensionsInstalled says "尚未安装社区扩展"
@@ -2334,7 +2734,9 @@ func (msgs Messages) NoCommunityExtensionsInstalled() string {
 
 // NoMatchingBuiltInExtensions says "没有匹配的内置扩展"
 // in the language the app shows.
-func NoMatchingBuiltInExtensions() string { return In(i18n.Locale()).NoMatchingBuiltInExtensions() }
+func NoMatchingBuiltInExtensions() string {
+	return i18n.Say(func(l string) string { return In(l).NoMatchingBuiltInExtensions() })
+}
 
 // NoMatchingBuiltInExtensions says "没有匹配的内置扩展"
 // in the language of msgs.
@@ -2344,7 +2746,9 @@ func (msgs Messages) NoMatchingBuiltInExtensions() string {
 
 // DiscoverMoreCapabilities says "发现更多扩展能力"
 // in the language the app shows.
-func DiscoverMoreCapabilities() string { return In(i18n.Locale()).DiscoverMoreCapabilities() }
+func DiscoverMoreCapabilities() string {
+	return i18n.Say(func(l string) string { return In(l).DiscoverMoreCapabilities() })
+}
 
 // DiscoverMoreCapabilities says "发现更多扩展能力"
 // in the language of msgs.
@@ -2354,7 +2758,9 @@ func (msgs Messages) DiscoverMoreCapabilities() string {
 
 // ComingSoon says "尚未开放"
 // in the language the app shows.
-func ComingSoon() string { return In(i18n.Locale()).ComingSoon() }
+func ComingSoon() string {
+	return i18n.Say(func(l string) string { return In(l).ComingSoon() })
+}
 
 // ComingSoon says "尚未开放"
 // in the language of msgs.
@@ -2364,7 +2770,9 @@ func (msgs Messages) ComingSoon() string {
 
 // BrowseExtensions says "浏览扩展"
 // in the language the app shows.
-func BrowseExtensions() string { return In(i18n.Locale()).BrowseExtensions() }
+func BrowseExtensions() string {
+	return i18n.Say(func(l string) string { return In(l).BrowseExtensions() })
+}
 
 // BrowseExtensions says "浏览扩展"
 // in the language of msgs.
@@ -2375,7 +2783,7 @@ func (msgs Messages) BrowseExtensions() string {
 // CommunityExtensionsPlaceholder says "社区扩展尚未接入。后续可在这里搜索、发现和安装扩展，并在已安装列表中管理。"
 // in the language the app shows.
 func CommunityExtensionsPlaceholder() string {
-	return In(i18n.Locale()).CommunityExtensionsPlaceholder()
+	return i18n.Say(func(l string) string { return In(l).CommunityExtensionsPlaceholder() })
 }
 
 // CommunityExtensionsPlaceholder says "社区扩展尚未接入。后续可在这里搜索、发现和安装扩展，并在已安装列表中管理。"
@@ -2386,7 +2794,9 @@ func (msgs Messages) CommunityExtensionsPlaceholder() string {
 
 // OpenTraffic says "打开流量"
 // in the language the app shows.
-func OpenTraffic() string { return In(i18n.Locale()).OpenTraffic() }
+func OpenTraffic() string {
+	return i18n.Say(func(l string) string { return In(l).OpenTraffic() })
+}
 
 // OpenTraffic says "打开流量"
 // in the language of msgs.
@@ -2396,7 +2806,9 @@ func (msgs Messages) OpenTraffic() string {
 
 // ProxySettings says "代理设置"
 // in the language the app shows.
-func ProxySettings() string { return In(i18n.Locale()).ProxySettings() }
+func ProxySettings() string {
+	return i18n.Say(func(l string) string { return In(l).ProxySettings() })
+}
 
 // ProxySettings says "代理设置"
 // in the language of msgs.
@@ -2406,7 +2818,9 @@ func (msgs Messages) ProxySettings() string {
 
 // ExtensionDescription says "功能说明"
 // in the language the app shows.
-func ExtensionDescription() string { return In(i18n.Locale()).ExtensionDescription() }
+func ExtensionDescription() string {
+	return i18n.Say(func(l string) string { return In(l).ExtensionDescription() })
+}
 
 // ExtensionDescription says "功能说明"
 // in the language of msgs.
@@ -2416,7 +2830,9 @@ func (msgs Messages) ExtensionDescription() string {
 
 // CaptureAndInspectTraffic says "采集并查看经过代理的请求与响应，按域名筛选流量，检查请求头、响应头和正文。"
 // in the language the app shows.
-func CaptureAndInspectTraffic() string { return In(i18n.Locale()).CaptureAndInspectTraffic() }
+func CaptureAndInspectTraffic() string {
+	return i18n.Say(func(l string) string { return In(l).CaptureAndInspectTraffic() })
+}
 
 // CaptureAndInspectTraffic says "采集并查看经过代理的请求与响应，按域名筛选流量，检查请求头、响应头和正文。"
 // in the language of msgs.
@@ -2427,7 +2843,7 @@ func (msgs Messages) CaptureAndInspectTraffic() string {
 // EnableItAgainInBuiltInExtensions says "可在扩展的内置列表中重新开启"
 // in the language the app shows.
 func EnableItAgainInBuiltInExtensions() string {
-	return In(i18n.Locale()).EnableItAgainInBuiltInExtensions()
+	return i18n.Say(func(l string) string { return In(l).EnableItAgainInBuiltInExtensions() })
 }
 
 // EnableItAgainInBuiltInExtensions says "可在扩展的内置列表中重新开启"
@@ -2438,7 +2854,9 @@ func (msgs Messages) EnableItAgainInBuiltInExtensions() string {
 
 // MoreNavigation says "更多"
 // in the language the app shows.
-func MoreNavigation() string { return In(i18n.Locale()).MoreNavigation() }
+func MoreNavigation() string {
+	return i18n.Say(func(l string) string { return In(l).MoreNavigation() })
+}
 
 // MoreNavigation says "更多"
 // in the language of msgs.
@@ -2448,7 +2866,9 @@ func (msgs Messages) MoreNavigation() string {
 
 // NoAdditionalNavigation says "暂无更多入口"
 // in the language the app shows.
-func NoAdditionalNavigation() string { return In(i18n.Locale()).NoAdditionalNavigation() }
+func NoAdditionalNavigation() string {
+	return i18n.Say(func(l string) string { return In(l).NoAdditionalNavigation() })
+}
 
 // NoAdditionalNavigation says "暂无更多入口"
 // in the language of msgs.
@@ -2458,7 +2878,9 @@ func (msgs Messages) NoAdditionalNavigation() string {
 
 // PinToNavigation says "固定到导航栏"
 // in the language the app shows.
-func PinToNavigation() string { return In(i18n.Locale()).PinToNavigation() }
+func PinToNavigation() string {
+	return i18n.Say(func(l string) string { return In(l).PinToNavigation() })
+}
 
 // PinToNavigation says "固定到导航栏"
 // in the language of msgs.
@@ -2468,7 +2890,9 @@ func (msgs Messages) PinToNavigation() string {
 
 // UnpinFromNavigation says "从导航栏取消固定"
 // in the language the app shows.
-func UnpinFromNavigation() string { return In(i18n.Locale()).UnpinFromNavigation() }
+func UnpinFromNavigation() string {
+	return i18n.Say(func(l string) string { return In(l).UnpinFromNavigation() })
+}
 
 // UnpinFromNavigation says "从导航栏取消固定"
 // in the language of msgs.
@@ -2478,7 +2902,9 @@ func (msgs Messages) UnpinFromNavigation() string {
 
 // SaveNavigationError says "无法保存导航栏设置：%v"
 // in the language the app shows.
-func SaveNavigationError() string { return In(i18n.Locale()).SaveNavigationError() }
+func SaveNavigationError() string {
+	return i18n.Say(func(l string) string { return In(l).SaveNavigationError() })
+}
 
 // SaveNavigationError says "无法保存导航栏设置：%v"
 // in the language of msgs.
@@ -2488,7 +2914,9 @@ func (msgs Messages) SaveNavigationError() string {
 
 // CaptureTraffic says "采集流量"
 // in the language the app shows.
-func CaptureTraffic() string { return In(i18n.Locale()).CaptureTraffic() }
+func CaptureTraffic() string {
+	return i18n.Say(func(l string) string { return In(l).CaptureTraffic() })
+}
 
 // CaptureTraffic says "采集流量"
 // in the language of msgs.
@@ -2498,7 +2926,9 @@ func (msgs Messages) CaptureTraffic() string {
 
 // TrayProxyInactive says "系统代理：未接管"
 // in the language the app shows.
-func TrayProxyInactive() string { return In(i18n.Locale()).TrayProxyInactive() }
+func TrayProxyInactive() string {
+	return i18n.Say(func(l string) string { return In(l).TrayProxyInactive() })
+}
 
 // TrayProxyInactive says "系统代理：未接管"
 // in the language of msgs.
@@ -2508,7 +2938,9 @@ func (msgs Messages) TrayProxyInactive() string {
 
 // TrayProxyActive says "系统代理：已接管"
 // in the language the app shows.
-func TrayProxyActive() string { return In(i18n.Locale()).TrayProxyActive() }
+func TrayProxyActive() string {
+	return i18n.Say(func(l string) string { return In(l).TrayProxyActive() })
+}
 
 // TrayProxyActive says "系统代理：已接管"
 // in the language of msgs.
@@ -2518,7 +2950,9 @@ func (msgs Messages) TrayProxyActive() string {
 
 // TrayListenOn says "监听于 "
 // in the language the app shows.
-func TrayListenOn() string { return In(i18n.Locale()).TrayListenOn() }
+func TrayListenOn() string {
+	return i18n.Say(func(l string) string { return In(l).TrayListenOn() })
+}
 
 // TrayListenOn says "监听于 "
 // in the language of msgs.
@@ -2528,7 +2962,9 @@ func (msgs Messages) TrayListenOn() string {
 
 // TrayProxySettings says "代理设置…"
 // in the language the app shows.
-func TrayProxySettings() string { return In(i18n.Locale()).TrayProxySettings() }
+func TrayProxySettings() string {
+	return i18n.Say(func(l string) string { return In(l).TrayProxySettings() })
+}
 
 // TrayProxySettings says "代理设置…"
 // in the language of msgs.
@@ -2538,7 +2974,9 @@ func (msgs Messages) TrayProxySettings() string {
 
 // TrayCopyAddress says "复制代理地址"
 // in the language the app shows.
-func TrayCopyAddress() string { return In(i18n.Locale()).TrayCopyAddress() }
+func TrayCopyAddress() string {
+	return i18n.Say(func(l string) string { return In(l).TrayCopyAddress() })
+}
 
 // TrayCopyAddress says "复制代理地址"
 // in the language of msgs.
@@ -2548,7 +2986,9 @@ func (msgs Messages) TrayCopyAddress() string {
 
 // TrayConnectAgent says "接入 Agent…"
 // in the language the app shows.
-func TrayConnectAgent() string { return In(i18n.Locale()).TrayConnectAgent() }
+func TrayConnectAgent() string {
+	return i18n.Say(func(l string) string { return In(l).TrayConnectAgent() })
+}
 
 // TrayConnectAgent says "接入 Agent…"
 // in the language of msgs.
@@ -2558,7 +2998,9 @@ func (msgs Messages) TrayConnectAgent() string {
 
 // TrayExtensions says "扩展管理…"
 // in the language the app shows.
-func TrayExtensions() string { return In(i18n.Locale()).TrayExtensions() }
+func TrayExtensions() string {
+	return i18n.Say(func(l string) string { return In(l).TrayExtensions() })
+}
 
 // TrayExtensions says "扩展管理…"
 // in the language of msgs.
@@ -2568,7 +3010,9 @@ func (msgs Messages) TrayExtensions() string {
 
 // TrayHelp says "帮助"
 // in the language the app shows.
-func TrayHelp() string { return In(i18n.Locale()).TrayHelp() }
+func TrayHelp() string {
+	return i18n.Say(func(l string) string { return In(l).TrayHelp() })
+}
 
 // TrayHelp says "帮助"
 // in the language of msgs.
@@ -2578,7 +3022,9 @@ func (msgs Messages) TrayHelp() string {
 
 // TrayManual says "使用文档…"
 // in the language the app shows.
-func TrayManual() string { return In(i18n.Locale()).TrayManual() }
+func TrayManual() string {
+	return i18n.Say(func(l string) string { return In(l).TrayManual() })
+}
 
 // TrayManual says "使用文档…"
 // in the language of msgs.
@@ -2588,7 +3034,9 @@ func (msgs Messages) TrayManual() string {
 
 // TrayFeedback says "反馈问题…"
 // in the language the app shows.
-func TrayFeedback() string { return In(i18n.Locale()).TrayFeedback() }
+func TrayFeedback() string {
+	return i18n.Say(func(l string) string { return In(l).TrayFeedback() })
+}
 
 // TrayFeedback says "反馈问题…"
 // in the language of msgs.
@@ -2598,7 +3046,9 @@ func (msgs Messages) TrayFeedback() string {
 
 // TrayEnableProxy says "启用系统代理…"
 // in the language the app shows.
-func TrayEnableProxy() string { return In(i18n.Locale()).TrayEnableProxy() }
+func TrayEnableProxy() string {
+	return i18n.Say(func(l string) string { return In(l).TrayEnableProxy() })
+}
 
 // TrayEnableProxy says "启用系统代理…"
 // in the language of msgs.
@@ -2608,7 +3058,9 @@ func (msgs Messages) TrayEnableProxy() string {
 
 // TrayDisableProxy says "关闭系统代理"
 // in the language the app shows.
-func TrayDisableProxy() string { return In(i18n.Locale()).TrayDisableProxy() }
+func TrayDisableProxy() string {
+	return i18n.Say(func(l string) string { return In(l).TrayDisableProxy() })
+}
 
 // TrayDisableProxy says "关闭系统代理"
 // in the language of msgs.
@@ -2618,7 +3070,9 @@ func (msgs Messages) TrayDisableProxy() string {
 
 // TrayHandleProxy says "处理代理设置…"
 // in the language the app shows.
-func TrayHandleProxy() string { return In(i18n.Locale()).TrayHandleProxy() }
+func TrayHandleProxy() string {
+	return i18n.Say(func(l string) string { return In(l).TrayHandleProxy() })
+}
 
 // TrayHandleProxy says "处理代理设置…"
 // in the language of msgs.
@@ -2628,7 +3082,9 @@ func (msgs Messages) TrayHandleProxy() string {
 
 // TrayProxyModified says "部分网络设置与 aicat 接管时不一致；恢复时会保留这些修改。"
 // in the language the app shows.
-func TrayProxyModified() string { return In(i18n.Locale()).TrayProxyModified() }
+func TrayProxyModified() string {
+	return i18n.Say(func(l string) string { return In(l).TrayProxyModified() })
+}
 
 // TrayProxyModified says "部分网络设置与 aicat 接管时不一致；恢复时会保留这些修改。"
 // in the language of msgs.

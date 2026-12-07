@@ -67,18 +67,21 @@ c.close()
         : row.clientApp?.name
           ? "process:" + row.clientApp.name.toLowerCase()
           : "";
-    await wait(async () => {
-      rows = await api();
-      return (
-        rows.length === 7 &&
-        new Set(rows.map(appKey)).size === 2 &&
-        rows.some((row) => row.url.endsWith("/python-only") && appKey(row))
+    try {
+      await wait(async () => {
+        rows = await api();
+        return (
+          rows.length === 7 &&
+          new Set(rows.map(appKey)).size === 2 &&
+          rows.some((row) => row.url.endsWith("/python-only") && appKey(row))
+        );
+      });
+    } finally {
+      fs.writeFileSync(
+        path.join(root, "app-tree-requests.json"),
+        JSON.stringify(rows, null, 2),
       );
-    });
-    fs.writeFileSync(
-      path.join(root, "app-tree-requests.json"),
-      JSON.stringify(rows, null, 2),
-    );
+    }
     const first = rows.find((row) => row.url.endsWith("/other-host"));
     const key = appKey(first);
     const appRows = rows.filter((row) => appKey(row) === key);

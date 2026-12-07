@@ -22,14 +22,15 @@ type trayState struct {
 	Language   string
 }
 
-func (a *application) openTrayPage(route string, proxyAction bool) {
-	a.showWindow()
-	js := "window.desktop?.navigate(" + quote(route) + ")"
-	if proxyAction {
-		js += ";window.desktop?.toggleSystemProxy()"
-	}
-	a.evaluate(js)
-}
+type TrayRoute string
+
+const (
+	TrayConnect     TrayRoute = "connect"
+	TrayExtensions  TrayRoute = "extensions"
+	TrayGeneral     TrayRoute = "general"
+	TrayProxy       TrayRoute = "proxy"
+	TrayToggleProxy TrayRoute = "toggle-proxy"
+)
 
 func (a *application) createTray() error {
 	frames, duration, err := assets.LoadTrayAnimation()
@@ -41,8 +42,10 @@ func (a *application) createTray() error {
 	if err != nil {
 		return err
 	}
-	page := func(route string) func(*mygo.MenuItem, *mygo.Window) {
-		return func(*mygo.MenuItem, *mygo.Window) { a.openTrayPage(route, false) }
+	page := func(route TrayRoute) func(*mygo.MenuItem, *mygo.Window) {
+		return func(*mygo.MenuItem, *mygo.Window) {
+			a.showWindowWithIntent(DesktopIntent{Route: route})
+		}
 	}
 	link := func(url string) func(*mygo.MenuItem, *mygo.Window) {
 		return func(*mygo.MenuItem, *mygo.Window) { go func() { _ = mygo.Shell.OpenExternal(url) }() }
@@ -53,8 +56,8 @@ func (a *application) createTray() error {
 		mygo.Separator(),
 		a.trayToggle,
 		{ID: "proxy", Submenu: []*mygo.MenuItem{
-			{ID: "proxy-toggle", Click: func(*mygo.MenuItem, *mygo.Window) { a.openTrayPage("proxy", true) }},
-			{ID: "proxy-settings", Label: tr("代理设置…"), Click: page("proxy")},
+			{ID: "proxy-toggle", Click: page(TrayToggleProxy)},
+			{ID: "proxy-settings", Label: tr("代理设置…"), Click: page(TrayProxy)},
 		}},
 		{ID: "listener", Submenu: []*mygo.MenuItem{
 			{ID: "copy-address", Label: tr("复制代理地址"), Click: func(*mygo.MenuItem, *mygo.Window) {
@@ -62,12 +65,12 @@ func (a *application) createTray() error {
 					_ = a.service.CopyText(context.Background(), "http://"+listenaddr.ClientAddress(a.r.gateway.Status().Addr))
 				}()
 			}},
-			{ID: "listener-settings", Label: tr("代理设置…"), Click: page("proxy")},
+			{ID: "listener-settings", Label: tr("代理设置…"), Click: page(TrayProxy)},
 		}},
 		mygo.Separator(),
-		{ID: "connect", Label: tr("接入 Agent…"), Click: page("connect")},
-		{ID: "extensions", Label: tr("扩展管理…"), Click: page("extensions")},
-		{ID: "settings", Label: tr("设置…"), Accelerator: "CmdOrCtrl+,", Click: page("general")},
+		{ID: "connect", Label: tr("接入 Agent…"), Click: page(TrayConnect)},
+		{ID: "extensions", Label: tr("扩展管理…"), Click: page(TrayExtensions)},
+		{ID: "settings", Label: tr("设置…"), Accelerator: "CmdOrCtrl+,", Click: page(TrayGeneral)},
 		mygo.Separator(),
 		{ID: "help", Label: tr("帮助"), Submenu: []*mygo.MenuItem{
 			{ID: "manual", Label: tr("使用文档…"), Click: link("https://github.com/fishioon/aicat#readme")},

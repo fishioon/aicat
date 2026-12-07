@@ -995,5 +995,15 @@
   "回复对象": "Reply to",
   "提及": "Mentions",
   "时间": "Time",
-  "操作": "Actions"
+  "操作": "Actions",
+  "全部扩展": "All extensions",
+  "连接核心能力与消息渠道，扩展你的 aicat 网关": "Connect core capabilities and message channels to extend your aicat gateway",
+  "扩展分类": "Extension categories",
+  "全部": "All",
+  "核心能力": "Core",
+  "全部来源": "All sources",
+  "官方推荐": "Recommended",
+  "自定义": "Custom",
+  "配置与详情": "Configure & details",
+  "重置筛选": "Reset filters"
 }

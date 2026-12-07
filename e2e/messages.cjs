@@ -263,8 +263,8 @@ async function screenshot(name) {
     await page.locator("#room-empty-add-channel").click();
     await page.locator("#extension-search").waitFor();
     assert.equal(
-      await page.locator("#extension-search").inputValue(),
-      "tag:channel",
+      await page.locator("#extension-cat-channel").getAttribute("aria-selected"),
+      "true",
     );
     const channelIds = (await rpc("State")).extensions
       .filter((item) => item.categories.includes("消息渠道"))
@@ -273,27 +273,27 @@ async function screenshot(name) {
     const visibleChannels = async () =>
       (
         await page
-          .locator("#module-sidebar .xitem")
+          .locator(".ext-dir-row")
           .evaluateAll((items) =>
-            items.map((item) => item.id.replace(/^extension-/, "")),
+            items.map((item) => item.id.replace(/^directory-extension-/, "")),
           )
       ).sort();
     assert.deepEqual(await visibleChannels(), channelIds);
-    await page.locator("#extension-search").fill("tag:channel 企业微信");
+    await page.locator("#extension-search").fill("企业微信");
     assert.deepEqual(await visibleChannels(), ["wecom", "wecom-local"]);
-    await page.locator("#extension-search").fill("tag:channel");
+    await page.locator("#extension-search").fill("");
     await screenshot("add-channel");
     await page.locator("#history-back").click();
     await page.locator("#messages-page").waitFor();
     await page.locator("#history-forward").click();
     assert.equal(
-      await page.locator("#extension-search").inputValue(),
-      "tag:channel",
+      await page.locator("#extension-cat-channel").getAttribute("aria-selected"),
+      "true",
     );
     await page.locator("#history-back").click();
     await page.locator("#messages-page").waitFor();
     check(
-      "add-channel entry opens actual channel-tag results, combines text search and restores through navigation history",
+      "add-channel entry selects the channel category, combines text search and restores through navigation history",
     );
     await rpc("InstallChannelPackage", {
       id: channel,
@@ -316,14 +316,15 @@ async function screenshot(name) {
     );
     await emit("orders", "order-1", "订单 1001 已创建", { room_type: "group" });
     await emit("notice", "notice-1", "系统公告");
+    const orderPresentation = (name) => ({
+      roomid: "orders",
+      name: "订单协作群",
+      kind: "group",
+      avatar: "",
+      members: { "member-a": { name: "成员甲" }, "member-b": { name } },
+    });
     await rpc("ReadExtensionData", channel, {
-      presentation: {
-        roomid: "orders",
-        name: "订单协作群",
-        kind: "group",
-        avatar: "",
-        members: {},
-      },
+      presentation: orderPresentation("成员乙"),
     });
     await wait(async () => (await list()).length === 2);
     const orders = (await list()).find((r) => r.conversation === "orders");
@@ -338,6 +339,10 @@ async function screenshot(name) {
     assert.equal((await room("orders")).settings.automatic, true);
     assert.equal((await room("notice")).settings.automatic, true);
     await configure("notice", { automatic: false });
+    await configure("orders", { model: "room-a", name: "旧别名" });
+    assert.equal((await room("orders")).displayName, "订单协作群");
+    assert.equal((await room("notice")).displayName, "notice");
+    await wait(async () => (await item.innerText()).includes("订单协作群"));
     assert.equal((await room("notice")).settings.automatic, false);
     check("new Rooms default to automatic processing and explicit opt-out remains available");
     await page.locator("#room-search-toggle").click();
@@ -358,7 +363,51 @@ async function screenshot(name) {
     check(
       "Room sidebar groups conversations by channel, omits default mode badges, and searches by name, channel and ID",
     );
+    let memberOrder = ["member-a", "member-b"];
+    const orderRoomMembers = async (route) => {
+      if (route.request().postDataJSON()?.method !== "Desktop.ListRooms") {
+        await route.continue();
+        return;
+      }
+      const response = await route.fetch();
+      const rooms = await response.json();
+      const members = rooms.find((room) => room.id === orders.id).presentation;
+      members.members = Object.fromEntries(
+        memberOrder.map((id) => [id, members.members[id]]),
+      );
+      await route.fulfill({ response, json: rooms });
+    };
+    await page.route("**/rpc", orderRoomMembers);
+    const firstModelRequest = Promise.withResolvers();
+    const releaseModels = Promise.withResolvers();
+    let modelRequests = 0;
+    const modelResponses = async (route) => {
+      if (route.request().postDataJSON()?.method !== "Desktop.ListRoomModels") {
+        await route.fallback();
+        return;
+      }
+      modelRequests++;
+      if (modelRequests === 1) {
+        firstModelRequest.resolve();
+        await releaseModels.promise;
+      }
+      if (modelRequests === 2) {
+        await route.fulfill({ status: 503, json: { error: "Model list unavailable" } });
+      } else {
+        await route.continue();
+      }
+    };
+    await page.route("**/rpc", modelResponses);
     await openRoom(orders.id);
+    const model = page.locator("#room-model");
+    const currentModelLabel = () => model.locator("option:checked").innerText();
+    await page.locator("#room-settings").getByRole("status").filter({ hasText: "正在读取…" }).waitFor({ timeout: 5000 });
+    await firstModelRequest.promise;
+    assert.equal(await currentModelLabel(), "room-a");
+    assert(await model.isDisabled());
+    releaseModels.resolve();
+    await model.locator('option[value="room-b"]').waitFor({ state: "attached" });
+    assert(await model.isEnabled());
     assert.equal(
       await page.locator("#messages-page").getByRole("heading", { level: 1 }).innerText(),
       "订单协作群",
@@ -374,13 +423,36 @@ async function screenshot(name) {
     check(
       "Room workspace opens the settings drawer without task or send records",
     );
-    const model = page.locator("#room-model");
-    await model.waitFor();
-    assert(!calls.includes("Desktop.ListRoomModels"));
-    await model.focus();
-    await wait(async () => (await model.locator("option").count()) === 3);
-    assert(calls.includes("Desktop.ListRoomModels"));
-    check("the model list loads when the Room model selector receives focus");
+    const memberTiles = page.locator("#room-settings .room-member-tile");
+    const memberNames = () => memberTiles.locator(".room-member-name").allTextContents();
+    await memberTiles.getByText("成员乙", { exact: true }).click();
+    assert.deepEqual(await memberNames(), ["成员甲", "成员乙"]);
+    memberOrder = ["member-b", "member-a"];
+    await rpc("ReadExtensionData", channel, {
+      presentation: orderPresentation("成员乙（已同步）"),
+    });
+    await memberTiles.getByText("成员乙（已同步）", { exact: true }).waitFor();
+    assert.deepEqual(await memberNames(), ["成员甲", "成员乙（已同步）"]);
+    assert.equal(
+      await page.locator("#room-settings .room-member-card strong").innerText(),
+      "成员乙（已同步）",
+    );
+    await memberTiles.getByText("成员乙（已同步）", { exact: true }).click();
+    await page.unroute("**/rpc", orderRoomMembers);
+    check("Room members keep their positions and selection when refreshed data arrives in a different order");
+    assert.deepEqual(await model.locator("option").allTextContents(), ["Codex 默认模型", "room-a", "room-b"]);
+    assert.equal(await currentModelLabel(), "room-a");
+    await page.locator("#room-drawer-toggle[aria-expanded=true]").click();
+    await openRoom(orders.id);
+    const retry = page.locator("#room-settings").getByRole("button", { name: "重试", exact: true });
+    await retry.waitFor();
+    assert.equal(await currentModelLabel(), "room-a");
+    assert.equal(await model.inputValue(), "room-a");
+    await retry.click();
+    await model.locator('option[value="room-b"]').waitFor({ state: "attached" });
+    assert.equal(await currentModelLabel(), "room-a");
+    await page.unroute("**/rpc", modelResponses);
+    check("Opening Room settings loads model choices before dropdown interaction, preserves model IDs and can retry errors");
 
     const drawer = page.locator("#room-settings");
     const settingsDialog = drawer.locator("dialog[open]");
@@ -525,9 +597,14 @@ async function screenshot(name) {
         }),
       });
       assert.equal(res.status, 200);
+      const response = await res.json();
+      assert(!response.error && !response.result.isError, JSON.stringify(response));
+      return response.result.structuredContent ?? JSON.parse(response.result.content[0].text);
     };
     const ordersRoom = await room("orders");
     const noticeRoom = await room("notice");
+    const namedRooms = await mcpCall("rooms_list", { query: "订单协作群" });
+    assert.equal(namedRooms.find((room) => room.id === ordersRoom.id)?.name, ordersRoom.displayName);
     await mcpCall("schedules_set", {
       room_id: ordersRoom.id,
       id: "hourly-reminder",
@@ -564,6 +641,10 @@ async function screenshot(name) {
       const text = await page.locator(".room-main").innerText();
       return text.includes("整点提醒") && text.includes("日报提醒") && text.includes("Room 未开启自动处理，到点将跳过。");
     });
+    const scheduleRoom = (id) => page.locator(`[data-schedule-id="${id}"] .room-schedule-room`);
+    assert.equal(await scheduleRoom("hourly-reminder").innerText(), `${ordersRoom.displayName} · 验收渠道`);
+    assert.equal(await scheduleRoom("daily-report").innerText(), `${noticeRoom.displayName} · 验收渠道`);
+    check("Room sidebar, heading, schedules and MCP share the channel display name with a conversation ID fallback");
     await screenshot("schedules-overview");
     await page.locator('.room-schedule-item[data-schedule-id="hourly-reminder"] input[type="checkbox"]').click();
     await wait(async () => (await rpc("ListSchedules")).find((s) => s.id === "hourly-reminder")?.schedule.enabled === false);

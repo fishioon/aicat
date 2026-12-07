@@ -18,11 +18,17 @@ export type TrafficFilter = {
   key: string;
 } | null;
 
+export type ExtensionCategory = "all" | "core" | "channel";
+export type ExtensionSourceFilter =
+  "all" | "builtin" | "recommended" | "custom";
+
 export interface Location {
   route: Route;
   trafficFilter: TrafficFilter;
   query: string;
   extensionQuery: string;
+  extensionCategory: ExtensionCategory;
+  extensionSource: ExtensionSourceFilter;
   selected: number;
   room: string;
   schedulesOpen: boolean;
@@ -45,7 +51,9 @@ export const shell = reactive({
   roomDrawerOpen: false,
   schedulesOpen: false,
   extensionQuery: "",
-  extension: "traffic",
+  extensionCategory: "all" as ExtensionCategory,
+  extensionSource: "all" as ExtensionSourceFilter,
+  extension: "",
   customInstallOpen: false,
   customInstallSource: "",
   customInstallVersion: "",
@@ -80,6 +88,8 @@ function snapshot(): Location {
     trafficFilter,
     query,
     extensionQuery,
+    extensionCategory,
+    extensionSource,
     selected,
     extension,
     provider,
@@ -91,6 +101,8 @@ function snapshot(): Location {
     trafficFilter,
     query,
     extensionQuery,
+    extensionCategory,
+    extensionSource,
     selected,
     extension,
     provider,
@@ -113,6 +125,8 @@ export function navigate(
       trafficFilter: null,
       query: shell.query,
       extensionQuery: shell.extensionQuery,
+      extensionCategory: shell.extensionCategory,
+      extensionSource: shell.extensionSource,
       selected: shell.selected,
       room: shell.room,
       schedulesOpen: shell.schedulesOpen,
@@ -150,11 +164,7 @@ export async function refresh() {
       dirty = false;
       const next = await host.state();
       state.value = next;
-      language(
-        next.preferences.language === "system"
-          ? next.language
-          : next.preferences.language,
-      );
+      language(next.language);
       if (!next.trafficEnabled && shell.route === "traffic")
         navigate("extensions");
     }
@@ -197,9 +207,28 @@ export async function startDesktop() {
   const off = host.onStateChanged(() => {
     void refresh().catch(problem);
   });
-  window.addEventListener("pagehide", off, { once: true });
-  await refresh();
-  if (shell.historyAt < 0) navigate("overview");
+  const initial = refresh().then(() => {
+    if (shell.historyAt < 0) navigate("overview");
+  });
+  const offIntent = host.onDesktopIntent(({ route, problem: message }) => {
+    if (message) problem(message);
+    if (route)
+      void initial
+        .then(() => {
+          navigate(route === "toggle-proxy" ? "proxy" : route);
+          if (route === "toggle-proxy") toggleSystemProxy();
+        })
+        .catch(problem);
+  });
+  window.addEventListener(
+    "pagehide",
+    () => {
+      off();
+      offIntent();
+    },
+    { once: true },
+  );
+  await initial;
 }
 
 export interface MenuEntry {

@@ -9,7 +9,8 @@ async function verify({ page, root, home, current, wait, stop, launch }) {
   await page.locator("#nav-settings").click();
   await page.locator("#preference-language-zh-Hans").click();
   await page.waitForFunction(() => document.documentElement.lang === "zh-Hans");
-  await page.locator("#settings-proxy").click();
+  await page.locator("#nav-extensions").click();
+  await page.locator("#extension-traffic").click();
   const input = page.locator("#decryption-domain-input");
   const add = page.locator("#add-decryption-domain");
   const calls = [];
@@ -145,6 +146,8 @@ async function verify({ page, root, home, current, wait, stop, launch }) {
     "真实配置读取/写入受阻时不改运行名单且保留输入，恢复文件后可直接重试",
   );
 
+  await page.locator("#nav-settings").click();
+  await page.locator("#settings-proxy").click();
   const port = page.locator("#listener-port");
   const apply = page.locator("#listener-apply");
   assert(

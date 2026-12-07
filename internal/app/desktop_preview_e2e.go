@@ -9,10 +9,12 @@ import (
 	"encoding/json"
 	"encoding/json/jsontext"
 	jsonv2 "encoding/json/v2"
+	"errors"
 	"fmt"
 	"net"
 	"net/http"
 	"os"
+	"path/filepath"
 	"reflect"
 	"strings"
 	"sync"
@@ -124,12 +126,25 @@ func desktopPreview(desktop *Desktop) (func(), error) {
 		}
 		mux.ServeHTTP(w, r)
 	})}
-	if err = os.WriteFile(path, []byte("http://"+listener.Addr().String()+"/?token="+token), 0600); err != nil {
+	if err = publishPreviewURL(path, "http://"+listener.Addr().String()+"/?token="+token); err != nil {
 		listener.Close()
 		return nil, err
 	}
 	go server.Serve(listener)
 	return func() { _ = server.Close() }, nil
+}
+
+func publishPreviewURL(path, url string) error {
+	f, err := os.CreateTemp(filepath.Dir(path), ".preview-url-")
+	if err != nil {
+		return err
+	}
+	defer os.Remove(f.Name())
+	_, err = f.WriteString(url)
+	if err = errors.Join(err, f.Close()); err != nil {
+		return err
+	}
+	return os.Rename(f.Name(), path)
 }
 
 func previewCall(ctx context.Context, desktop *Desktop, name string, raw []json.RawMessage) (result any, err error) {

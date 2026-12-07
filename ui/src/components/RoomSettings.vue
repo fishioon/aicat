@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import ToggleSwitch from "./ToggleSwitch.vue";
-import { computed, ref, watch } from "vue";
+import { computed, onMounted, ref, watch } from "vue";
 import { host } from "../host";
 import { confirmDestructive, problem, say } from "../state/desktop";
 import { copy } from "../state/traffic";
@@ -34,7 +34,9 @@ const draftContext = ref("{}");
 
 const settings = computed(() => props.room.settings);
 const memberEntries = computed(() =>
-  Object.entries(props.room.presentation.members ?? {}),
+  Object.entries(props.room.presentation.members ?? {}).sort(([a], [b]) =>
+    a < b ? -1 : a > b ? 1 : 0,
+  ),
 );
 const visibleMembers = computed(() =>
   membersExpanded.value ? memberEntries.value : memberEntries.value.slice(0, 8),
@@ -263,6 +265,7 @@ async function saveContext() {
   if (ok) closeModal();
 }
 
+onMounted(loadModels);
 watch(
   () => props.room.id,
   () => {
@@ -433,8 +436,6 @@ watch(
             class="room-drawer-select"
             :value="settings.model"
             :disabled="saving || modelsLoading"
-            @focus="loadModels"
-            @mousedown="loadModels"
             @change="changeModel"
           >
             <option value="">{{ t("Codex 默认模型") }}</option>
@@ -446,13 +447,19 @@ watch(
               :key="model.model"
               :value="model.model"
             >
-              {{ model.displayName || model.model }}
+              {{ model.model }}
             </option>
           </select>
         </div>
-        <p v-if="modelError" class="room-error" role="alert">
-          {{ modelError }}
+        <p v-if="modelsLoading" class="room-drawer-empty" role="status">
+          {{ t("正在读取…") }}
         </p>
+        <div v-else-if="modelError" class="room-drawer-row">
+          <span class="room-error" role="alert">{{ modelError }}</span>
+          <button class="btn" type="button" @click="loadModels">
+            {{ t("重试") }}
+          </button>
+        </div>
 
         <button
           type="button"

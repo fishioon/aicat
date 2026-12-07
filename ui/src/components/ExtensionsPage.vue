@@ -16,6 +16,10 @@ import {
   refresh,
   problem,
 } from "../state/desktop";
+import type {
+  ExtensionCategory,
+  ExtensionSourceFilter,
+} from "../state/desktop";
 import { copy } from "../state/traffic";
 import { host } from "../host";
 import { t } from "../i18n";
@@ -24,6 +28,8 @@ import type { ExtensionState, Source } from "../generated/mygo";
 import SidebarPanel from "./SidebarPanel.vue";
 import SidebarItem from "./SidebarItem.vue";
 import SidebarGroup from "./SidebarGroup.vue";
+import SearchField from "./SearchField.vue";
+import ToggleSwitch from "./ToggleSwitch.vue";
 import Icon from "./Icon.vue";
 import ExtensionIcon from "./ExtensionIcon.vue";
 
@@ -53,6 +59,7 @@ const ignoredSourceOperation = ref("");
 const submittingSource = ref(false);
 let sourceGeneration = 0;
 let active = true;
+
 watch(
   () => shell.customInstallSource,
   async (source, previous) => {
@@ -87,6 +94,7 @@ watch(
     sourceError.value = "";
   },
 );
+
 const sourceOperation = computed(() => state.value?.extensionInstallation);
 const installingSource = computed(
   () => submittingSource.value || sourceOperation.value?.status === "running",
@@ -119,6 +127,7 @@ const sourceElapsed = computed(() => {
     ? Math.max(0, Math.floor((end - started) / 1000))
     : 0;
 });
+
 async function addSource() {
   if (installingSource.value || !sourceInfo.value) return;
   sourceError.value = "";
@@ -143,6 +152,7 @@ async function addSource() {
     await refresh();
   }
 }
+
 async function cancelSource() {
   try {
     await host.cancelExtensionSourceInstallation();
@@ -151,16 +161,17 @@ async function cancelSource() {
     problem(error);
   }
 }
-const sections = reactive({ enabled: true, recommended: true });
-const current = computed(
-  () =>
-    extensionList().find((x) => x.id === shell.extension) ?? extensionList()[0],
+
+const sections = reactive({ installed: true });
+const current = computed(() =>
+  shell.extension
+    ? extensionList().find((x) => x.id === shell.extension)
+    : undefined,
 );
 const ui = computed(() => uiOf(current.value?.id ?? ""));
-const enabledExtensions = computed(() =>
-  matches.value.filter((x) => x.enabled),
+const installedExtensions = computed(() =>
+  extensionList().filter((x) => x.installed),
 );
-const recommended = computed(() => matches.value.filter((x) => !x.enabled));
 const submitting = ref("");
 const enabling = ref("");
 const enableErrors = reactive<Record<string, string>>({});
@@ -172,6 +183,7 @@ onUnmounted(() => {
   active = false;
   clearInterval(timer);
 });
+
 const operation = computed(() => current.value?.operation);
 const installing = computed(
   () =>
@@ -226,9 +238,16 @@ const result = computed(() => {
     );
   return "";
 });
-async function packageAction(action: "install" | "update") {
-  const x = current.value;
-  if (!x || installing.value) return;
+
+async function packageAction(
+  action: "install" | "update",
+  target?: ExtensionState,
+) {
+  const x = target ?? current.value;
+  if (!x) return;
+  const xInstalling =
+    x.operation?.status === "running" || submitting.value === x.id;
+  if (xInstalling) return;
   submitting.value = x.id;
   try {
     await (action === "update"
@@ -252,8 +271,15 @@ async function packageAction(action: "install" | "update") {
     submitting.value = "";
   }
 }
+
 const install = () => packageAction("install");
 const update = () => packageAction("update");
+
+function installFromDirectory(x: ExtensionState) {
+  choose(x.id);
+  void packageAction("install", x);
+}
+
 async function cancelInstall() {
   if (!current.value) return;
   try {
@@ -263,28 +289,50 @@ async function cancelInstall() {
     problem(error);
   }
 }
-function uninstall() {
-  const x = current.value;
+
+function uninstall(target?: ExtensionState) {
+  const x = target ?? current.value;
   if (!x) return;
   confirmDestructive(
     "卸载扩展",
     "删除扩展安装包，保留配置、凭据和消息数据。",
     async () => {
       if (await run(() => host.uninstallExtension(x.id))) {
-        navigate("extensions", { extension: x.id });
+        if (current.value?.id === x.id) {
+          navigate("extensions", { extension: x.id });
+        }
         say(t("扩展已卸载，配置和数据已保留"));
       }
     },
   );
 }
+
 const diagnostics = computed(() => shell.route === "extension-diagnostics");
 const enabled = computed(() => !!current.value?.enabled);
 const status = computed(() => {
   const own = ui.value.status?.();
-  if (own || enabled.value) return own;
-  return { text: t("这个扩展已停用。") };
+  if (own) return own;
+  return undefined;
 });
-const matches = computed(() => {
+const workAreas = computed(() => ui.value.workAreas?.() ?? []);
+
+function isChannel(x: ExtensionState) {
+  return x.categories.includes("消息渠道");
+}
+
+function sourceOf(x: ExtensionState): ExtensionSourceFilter {
+  if (x.builtin) return "builtin";
+  if (x.packageSource && x.packageSource !== "registry") return "custom";
+  return "recommended";
+}
+
+function matchesSearchAndSource(x: ExtensionState) {
+  if (
+    shell.extensionSource !== "all" &&
+    sourceOf(x) !== shell.extensionSource
+  ) {
+    return false;
+  }
   const terms = shell.extensionQuery
     .trim()
     .toLowerCase()
@@ -292,29 +340,122 @@ const matches = computed(() => {
     .filter(Boolean);
   const tags = terms.filter((term) => term.startsWith("tag:"));
   const words = terms.filter((term) => !term.startsWith("tag:"));
-  return extensionList().filter((x) => {
-    if (
-      !tags.every(
-        (tag) => tag === "tag:channel" && x.categories.includes("消息渠道"),
-      )
-    )
-      return false;
-    const text = [
-      t(x.name),
-      x.id,
-      "aicat",
-      t(x.summary),
-      ...x.categories.map((c) => t(c)),
-    ]
-      .join(" ")
-      .toLowerCase();
-    return words.every((word) => text.includes(word));
-  });
-});
+  if (!tags.every((tag) => tag === "tag:channel" && isChannel(x))) {
+    return false;
+  }
+  const text = [
+    t(x.name),
+    x.id,
+    "aicat",
+    t(x.summary),
+    ...x.categories.map((c) => t(c)),
+  ]
+    .join(" ")
+    .toLowerCase();
+  return words.every((word) => text.includes(word));
+}
+
+const baseMatches = computed(() =>
+  extensionList().filter(matchesSearchAndSource),
+);
+const categoryCounts = computed(() => ({
+  all: baseMatches.value.length,
+  core: baseMatches.value.filter((x) => !isChannel(x)).length,
+  channel: baseMatches.value.filter((x) => isChannel(x)).length,
+}));
+const matches = computed(() =>
+  baseMatches.value.filter((x) => {
+    if (shell.extensionCategory === "core") return !isChannel(x);
+    if (shell.extensionCategory === "channel") return isChannel(x);
+    return true;
+  }),
+);
+const directoryGroups = computed(() =>
+  [
+    {
+      key: "core",
+      title: t("核心能力"),
+      items: matches.value.filter((x) => !isChannel(x)),
+    },
+    {
+      key: "channel",
+      title: t("消息渠道"),
+      items: matches.value.filter((x) => isChannel(x)),
+    },
+  ].filter((g) => g.items.length > 0),
+);
+
+const sourceFilterLabel = computed(
+  () =>
+    (
+      ({
+        all: t("全部来源"),
+        builtin: t("内置"),
+        recommended: t("官方推荐"),
+        custom: t("自定义"),
+      }) as Record<ExtensionSourceFilter, string>
+    )[shell.extensionSource],
+);
+
+function openSourceFilter(event: MouseEvent) {
+  const options: { key: ExtensionSourceFilter; label: string }[] = [
+    { key: "all", label: "全部来源" },
+    { key: "builtin", label: "内置" },
+    { key: "recommended", label: "官方推荐" },
+    { key: "custom", label: "自定义" },
+  ];
+  popup(
+    event.currentTarget as Element,
+    options.map((item) => ({
+      label: item.label,
+      run: () => {
+        shell.extensionSource = item.key;
+      },
+    })),
+  );
+}
+
+function setCategory(cat: ExtensionCategory) {
+  shell.extensionCategory = cat;
+}
+
+function openDirectory() {
+  packageForm.value = false;
+  navigate("extensions", { extension: "" });
+}
+
 function choose(id: string) {
   packageForm.value = false;
   navigate("extensions", { extension: id });
 }
+
+function openCustomInstall() {
+  packageForm.value = true;
+}
+
+function resetFilters() {
+  shell.extensionQuery = "";
+  shell.extensionCategory = "all";
+  shell.extensionSource = "all";
+}
+
+function detailStateLabel(x: ExtensionState) {
+  if (!x.installed) return t("未安装");
+  if (enabling.value === x.id) return t("正在启用…");
+  if (!x.enabled) return t("未开启");
+  const channel = state.value?.messageChannels[x.id];
+  if (channel) {
+    return channel.phase === "connected" ? t("已连接") : t("正在连接");
+  }
+  return t("已启用");
+}
+
+function toggleDisabled(x: ExtensionState) {
+  const xInstalling =
+    x.operation?.status === "running" || submitting.value === x.id;
+  return busy.value || xInstalling || (!x.enabled && !x.ready && !x.canPrepare);
+}
+
 async function set(x: ExtensionState, on: boolean) {
   enableErrors[x.id] = "";
   if (on) enabling.value = x.id;
@@ -341,10 +482,9 @@ async function set(x: ExtensionState, on: boolean) {
       : done,
   );
 }
-// An extension that decrypts HTTPS is accepted by its client only once the
-// root certificate is trusted: install it first, then turn it on.
-function toggle() {
-  const x = current.value;
+
+function toggle(target?: ExtensionState) {
+  const x = target ?? current.value;
   if (!x) return;
   if (x.enabled) return set(x, false);
   if (!x.needsTrust) return set(x, true);
@@ -368,201 +508,154 @@ function toggle() {
     ],
   };
 }
-function gear(event: MouseEvent) {
-  const id = current.value?.id ?? "";
+
+function openExtensionMenu(event: MouseEvent, target?: ExtensionState) {
+  const x = target ?? current.value;
+  if (!x) return;
+  const xui = uiOf(x.id);
+  const inDirectory = !current.value || current.value.id !== x.id;
+  const xInstalling =
+    x.operation?.status === "running" || submitting.value === x.id;
   popup(event.currentTarget as Element, [
-    ...(!diagnostics.value && current.value?.installed && ui.value.Diagnostics
+    ...(inDirectory
+      ? [
+          {
+            label: "配置与详情",
+            run: () => choose(x.id),
+          },
+        ]
+      : []),
+    ...(!diagnostics.value && x.installed && xui.Diagnostics
       ? [
           {
             label: "诊断",
             id: "extension-menu-diagnostics",
-            run: () => navigate("extension-diagnostics", { extension: id }),
+            run: () => navigate("extension-diagnostics", { extension: x.id }),
           },
         ]
       : []),
-    ...(current.value?.packagePresent
+    ...(inDirectory && x.installed
+      ? [
+          {
+            label: x.enabled ? "停用" : "启用",
+            disabled: toggleDisabled(x),
+            run: () => toggle(x),
+          },
+        ]
+      : []),
+    ...(x.packagePresent
       ? [
           {
             label: "卸载扩展",
             id: "extension-menu-uninstall",
-            disabled: enabled.value || busy.value || installing.value,
-            run: uninstall,
+            disabled: x.enabled || busy.value || xInstalling,
+            run: () => uninstall(x),
           },
         ]
       : []),
-    ...(ui.value.menu?.() ?? []),
+    ...(xui.menu?.() ?? []),
     {
       label: "复制扩展标识符",
-      run: () => copy("extension-id", id),
+      run: () => copy("extension-id", x.id),
     },
   ]);
 }
 </script>
+
 <template>
   <div class="split" v-if="state">
     <SidebarPanel
-      v-model:query="shell.extensionQuery"
-      :search="{ id: 'extension-search', label: t('在扩展中搜索') }"
       :heading="t('扩展')"
       id="module-sidebar"
       :aria-label="t('扩展列表')"
     >
-      <template #actions>
-        <button
-          id="channel-package-add"
-          type="button"
-          class="icon-btn"
-          :class="{ active: packageForm }"
-          :aria-current="packageForm ? 'true' : undefined"
-          :aria-label="t('自定义安装')"
-          :title="t('自定义安装')"
-          @click="packageForm = true"
-        >
-          <Icon name="plus" />
-        </button>
-      </template>
+      <SidebarItem
+        id="extensions-all"
+        class="xitem"
+        :current="!packageForm && !current"
+        :label="t('全部扩展')"
+        @click="openDirectory"
+      >
+        <template #icon><Icon name="extensions" /></template>
+        <span class="side-count num">{{ extensionList().length }}</span>
+      </SidebarItem>
       <SidebarGroup
-        button-id="extensions-enabled"
-        :label="t('已启用')"
-        :expanded="sections.enabled"
-        :count="enabledExtensions.length"
-        @toggle="sections.enabled = !sections.enabled"
+        button-id="extensions-installed"
+        :label="t('已安装')"
+        :expanded="sections.installed"
+        :count="installedExtensions.length"
+        @toggle="sections.installed = !sections.installed"
       >
         <ul class="side-group-list">
-          <li v-for="x in enabledExtensions" :key="x.id">
+          <li v-for="x in installedExtensions" :key="x.id">
             <SidebarItem
               :id="'extension-' + x.id"
               class="xitem"
+              :class="{ muted: !x.enabled }"
               :current="!packageForm && current?.id === x.id"
-              @click="choose(x.id)"
               :label="t(x.name)"
+              @click="choose(x.id)"
             >
-              <template #icon> <ExtensionIcon :name="x.id" /></template>
+              <template #icon><ExtensionIcon :name="x.id" /></template>
+              <span
+                v-if="x.enabled"
+                class="ext-status-dot"
+                :title="t('已启用')"
+              ></span>
             </SidebarItem>
           </li>
         </ul>
       </SidebarGroup>
-      <SidebarGroup
-        button-id="extensions-recommended"
-        :label="t('推荐')"
-        :expanded="sections.recommended"
-        :count="recommended.length"
-        @toggle="sections.recommended = !sections.recommended"
-      >
-        <ul class="side-group-list">
-          <li v-for="x in recommended" :key="x.id">
-            <SidebarItem
-              :id="'extension-' + x.id"
-              class="xitem"
-              :current="!packageForm && current?.id === x.id"
-              @click="choose(x.id)"
-              :label="t(x.name)"
-            >
-              <template #icon> <ExtensionIcon :name="x.id" /></template>
-            </SidebarItem>
-          </li>
-        </ul>
-      </SidebarGroup>
-
-      <p v-if="!matches.length" class="xnote">{{ t("没有匹配的扩展。") }}</p>
     </SidebarPanel>
+
     <section class="main main-col">
-      <MainHeader
-        :title="packageForm ? t('自定义安装') : current ? t(current.name) : ''"
-      >
-        <template v-if="!packageForm && current && diagnostics" #context
-          ><Icon name="chev" class="mh-chev" /><span class="mh-sub-title">{{
-            t("诊断")
-          }}</span></template
-        >
-        <template v-if="!packageForm && current" #actions>
-          <button
-            v-if="!current.installed"
-            id="extension-install"
-            class="btn primary"
-            :disabled="busy || installing"
-            @click="install"
+      <MainHeader class="mh-borderless">
+        <template #leading>
+          <nav
+            v-if="packageForm || current"
+            class="ext-crumb"
+            id="breadcrumb"
+            :aria-label="t('当前位置')"
           >
-            {{
-              installing
-                ? t("安装中…")
-                : operation?.status === "failed" ||
-                    operation?.status === "cancelled"
-                  ? t("重新安装")
-                  : t("安装")
-            }}
-          </button>
-          <button
-            v-else
-            :id="'feature-' + current.id"
-            class="btn"
-            :disabled="
-              busy ||
-              installing ||
-              (!enabled && !current.ready && !current.canPrepare)
-            "
-            @click="toggle"
-          >
-            {{
-              t(
-                enabling === current.id
-                  ? "正在启用…"
-                  : enabled
-                    ? "停用"
-                    : "启用",
-              )
-            }}
-          </button>
-          <button
-            v-if="current.updateAvailable"
-            id="extension-update"
-            class="btn"
-            :disabled="enabled || busy || installing"
-            @click="update"
-          >
-            {{
-              installing
-                ? t("更新中…")
-                : current.packageSource !== "registry"
-                  ? t("检查更新")
-                  : t("更新至 {version}", { version: current.version })
-            }}
-          </button>
-          <button
-            v-if="diagnostics"
-            id="extension-diagnostics-configure"
-            class="btn"
-            @click="navigate('extensions', { extension: current.id })"
-          >
-            {{ t("配置") }}
-          </button>
-          <button
-            v-if="!diagnostics && ui.Diagnostics && current.installed"
-            id="extension-diagnostics"
-            class="btn"
-            @click="
-              navigate('extension-diagnostics', { extension: current.id })
-            "
-          >
-            {{ t("诊断") }}
-          </button>
-          <button
-            id="extension-menu"
-            class="icon-btn"
-            aria-haspopup="menu"
-            :aria-label="t('更多操作')"
-            :title="t('更多操作')"
-            @click="gear"
-          >
-            <Icon name="gear" />
-          </button>
+            <button
+              type="button"
+              id="extension-back-directory"
+              class="ext-crumb-btn"
+              @click="openDirectory"
+            >
+              {{ t("扩展") }}
+            </button>
+            <span class="ext-crumb-sep" aria-hidden="true">/</span>
+            <template v-if="packageForm">
+              <span class="ext-crumb-cur">{{ t("自定义安装") }}</span>
+            </template>
+            <template v-else-if="current && diagnostics">
+              <button
+                type="button"
+                class="ext-crumb-btn"
+                @click="navigate('extensions', { extension: current.id })"
+              >
+                {{ t(current.name) }}
+              </button>
+              <span class="ext-crumb-sep" aria-hidden="true">/</span>
+              <span class="ext-crumb-cur">{{ t("诊断") }}</span>
+            </template>
+            <template v-else-if="current">
+              <span class="ext-crumb-cur">{{ t(current.name) }}</span>
+            </template>
+          </nav>
+          <span v-else id="breadcrumb" class="sr">{{ t("扩展") }}</span>
         </template>
       </MainHeader>
+
       <div class="main-scroll">
         <div v-if="packageForm" class="xd">
-          <p class="lede">
-            {{ t("填写 NPM 包名、公开 GitHub 仓库或安装包地址。") }}
-          </p>
+          <header class="xd-head-below">
+            <h1 class="xd-page-title">{{ t("自定义安装") }}</h1>
+            <p class="lede">
+              {{ t("填写 NPM 包名、公开 GitHub 仓库或安装包地址。") }}
+            </p>
+          </header>
           <section class="extension-panel">
             <form
               class="form custom-install-form"
@@ -670,14 +763,267 @@ function gear(event: MouseEvent) {
             </form>
           </section>
         </div>
+
+        <div v-else-if="!current" class="ext-dir" id="extensions-directory">
+          <header class="ext-dir-head">
+            <div>
+              <h1 class="ext-dir-title">{{ t("扩展") }}</h1>
+              <p class="ext-dir-sub">
+                {{ t("连接核心能力与消息渠道，扩展你的 aicat 网关") }}
+              </p>
+            </div>
+            <div class="ext-dir-toolbar">
+              <SearchField
+                id="extension-search"
+                v-model="shell.extensionQuery"
+                :label="t('在扩展中搜索')"
+                :placeholder="t('搜索扩展')"
+              />
+              <button
+                id="extension-source-filter"
+                type="button"
+                class="btn ext-pill-btn"
+                aria-haspopup="menu"
+                @click="openSourceFilter"
+              >
+                <span>{{ sourceFilterLabel }}</span>
+                <Icon name="chev" class="ext-chev-down" />
+              </button>
+              <button
+                id="channel-package-add"
+                type="button"
+                class="btn primary ext-pill-btn"
+                @click="openCustomInstall"
+              >
+                <Icon name="plus" />
+                <span>{{ t("添加") }}</span>
+              </button>
+            </div>
+          </header>
+
+          <div
+            class="ext-filter-pills"
+            role="tablist"
+            :aria-label="t('扩展分类')"
+          >
+            <button
+              id="extension-cat-all"
+              type="button"
+              class="ext-pill-tab"
+              :class="{ active: shell.extensionCategory === 'all' }"
+              :aria-selected="shell.extensionCategory === 'all'"
+              @click="setCategory('all')"
+            >
+              <span>{{ t("全部") }}</span>
+              <span class="ext-pill-count num">{{ categoryCounts.all }}</span>
+            </button>
+            <button
+              id="extension-cat-core"
+              type="button"
+              class="ext-pill-tab"
+              :class="{ active: shell.extensionCategory === 'core' }"
+              :aria-selected="shell.extensionCategory === 'core'"
+              @click="setCategory('core')"
+            >
+              <span>{{ t("核心能力") }}</span>
+              <span class="ext-pill-count num">{{ categoryCounts.core }}</span>
+            </button>
+            <button
+              id="extension-cat-channel"
+              type="button"
+              class="ext-pill-tab"
+              :class="{ active: shell.extensionCategory === 'channel' }"
+              :aria-selected="shell.extensionCategory === 'channel'"
+              @click="setCategory('channel')"
+            >
+              <span>{{ t("消息渠道") }}</span>
+              <span class="ext-pill-count num">{{
+                categoryCounts.channel
+              }}</span>
+            </button>
+          </div>
+
+          <template v-if="directoryGroups.length">
+            <section
+              v-for="group in directoryGroups"
+              :key="group.key"
+              class="ext-dir-section"
+              :data-group="group.key"
+            >
+              <div class="ext-dir-section-head">
+                <h2>{{ group.title }}</h2>
+                <span class="num">{{ group.items.length }}</span>
+              </div>
+              <div class="ext-dir-grid">
+                <div
+                  v-for="x in group.items"
+                  :key="x.id"
+                  :id="'directory-extension-' + x.id"
+                  class="ext-dir-row"
+                  role="button"
+                  tabindex="0"
+                  @click="choose(x.id)"
+                  @keydown.enter.self="choose(x.id)"
+                >
+                  <ExtensionIcon :name="x.id" class="ext-dir-icon" />
+                  <div class="ext-dir-info">
+                    <div class="ext-dir-name-line">
+                      <span class="ext-dir-name">{{ t(x.name) }}</span>
+                      <span v-if="x.enabled" class="ext-badge on">{{
+                        t("已启用")
+                      }}</span>
+                      <span v-else-if="x.installed" class="ext-badge">{{
+                        t("未开启")
+                      }}</span>
+                    </div>
+                    <p class="ext-dir-desc">{{ t(x.summary) }}</p>
+                  </div>
+                  <div class="ext-dir-act" @click.stop>
+                    <button
+                      v-if="!x.installed"
+                      :id="'directory-install-' + x.id"
+                      type="button"
+                      class="icon-btn"
+                      :disabled="busy"
+                      :aria-label="t('安装')"
+                      :title="t('安装')"
+                      @click="installFromDirectory(x)"
+                    >
+                      <Icon name="plus" />
+                    </button>
+                    <button
+                      v-else
+                      :id="'directory-menu-' + x.id"
+                      type="button"
+                      class="icon-btn"
+                      aria-haspopup="menu"
+                      :aria-label="t('更多操作')"
+                      :title="t('更多操作')"
+                      @click="openExtensionMenu($event, x)"
+                    >
+                      <Icon name="more" />
+                    </button>
+                  </div>
+                </div>
+              </div>
+            </section>
+          </template>
+          <div v-else class="ext-dir-empty">
+            <p>{{ t("没有匹配的扩展。") }}</p>
+            <button type="button" class="btn" @click="resetFilters">
+              {{ t("重置筛选") }}
+            </button>
+          </div>
+        </div>
+
         <div
           v-else-if="current"
           class="xd extension-detail"
           :data-extension="current.id"
         >
-          <header class="xd-head">
-            <ExtensionIcon class="extension-emblem" :name="current.id" />
+          <header class="xd-head-below">
+            <div class="xd-head-top">
+              <div class="xd-identity">
+                <ExtensionIcon class="extension-emblem" :name="current.id" />
+                <div class="xd-title-wrap">
+                  <h1 class="xd-page-title">{{ t(current.name) }}</h1>
+                  <div class="xd-meta-row">
+                    <div v-if="current.installed" class="xd-switch-wrap">
+                      <ToggleSwitch
+                        :id="'feature-' + current.id"
+                        class="sm"
+                        :checked="enabled"
+                        :label="t(enabled ? '停用' : '启用')"
+                        :disabled="toggleDisabled(current)"
+                        @change="toggle()"
+                      />
+                      <button
+                        type="button"
+                        class="xd-state-text"
+                        :disabled="toggleDisabled(current)"
+                        @click="toggle()"
+                      >
+                        {{ detailStateLabel(current) }}
+                      </button>
+                    </div>
+                    <span v-else class="xd-state-muted">{{ t("未安装") }}</span>
+                    <template v-if="enabled && workAreas.length">
+                      <span class="xd-sep" aria-hidden="true">·</span>
+                      <button
+                        v-for="area in workAreas"
+                        :key="area.label"
+                        type="button"
+                        class="xd-module-tag"
+                        @click="area.run()"
+                      >
+                        <Icon :name="area.icon" />
+                        <span>{{ t(area.label) }}</span>
+                      </button>
+                    </template>
+                  </div>
+                </div>
+              </div>
+
+              <div class="xd-head-acts">
+                <button
+                  v-if="!current.installed"
+                  id="extension-install"
+                  type="button"
+                  class="btn primary ext-pill-btn"
+                  :disabled="busy || installing"
+                  @click="install"
+                >
+                  {{
+                    installing
+                      ? t("安装中…")
+                      : operation?.status === "failed" ||
+                          operation?.status === "cancelled"
+                        ? t("重新安装")
+                        : t("安装")
+                  }}
+                </button>
+                <button
+                  v-if="current.updateAvailable"
+                  id="extension-update"
+                  type="button"
+                  class="btn"
+                  :disabled="enabled || busy || installing"
+                  @click="update"
+                >
+                  {{
+                    installing
+                      ? t("更新中…")
+                      : current.packageSource !== "registry"
+                        ? t("检查更新")
+                        : t("更新至 {version}", { version: current.version })
+                  }}
+                </button>
+                <button
+                  v-if="diagnostics"
+                  id="extension-diagnostics-configure"
+                  type="button"
+                  class="btn"
+                  @click="navigate('extensions', { extension: current.id })"
+                >
+                  {{ t("配置") }}
+                </button>
+                <button
+                  v-if="current.installed || current.packagePresent"
+                  id="extension-menu"
+                  type="button"
+                  class="icon-btn"
+                  aria-haspopup="menu"
+                  :aria-label="t('更多操作')"
+                  :title="t('更多操作')"
+                  @click="openExtensionMenu($event, current)"
+                >
+                  <Icon name="more" />
+                </button>
+              </div>
+            </div>
+
             <p class="lede">{{ t(current.lede) }}</p>
+
             <section
               v-if="installing || result"
               id="extension-install-status"
@@ -698,6 +1044,7 @@ function gear(event: MouseEvent) {
                 <button
                   v-if="operation?.cancellable"
                   id="extension-install-cancel"
+                  type="button"
                   class="btn"
                   @click="cancelInstall"
                 >
@@ -713,14 +1060,19 @@ function gear(event: MouseEvent) {
               v-if="enableErrors[current.id]"
               id="extension-enable-error"
               role="alert"
-              class="xd-status"
+              class="xd-status error"
             >
               {{ enableErrors[current.id] }}
             </p>
-            <p v-if="status && !installing" class="xd-status" :id="status.id">
+            <p
+              v-if="status && current.installed && !installing"
+              class="xd-status"
+              :id="status.id"
+            >
               <Icon name="info" />{{ status.text }}
             </p>
           </header>
+
           <section
             v-if="
               current.installed && (diagnostics ? ui.Diagnostics : ui.Settings)

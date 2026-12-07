@@ -37,9 +37,10 @@ async function verify({ page, root, current, wait }) {
     await page.locator("#notice").filter({ hasText: /^Copied$/ }).waitFor();
     await page.screenshot({ path: path.join(root, "pending.png") });
     await page.locator("#nav-extensions").click({ timeout: 1500 });
+    await page.locator("#extensions-all").click();
     assert.equal(await page.locator("#extension-search").isEnabled(), true);
-    await page.locator("#extension-search-toggle").click();
     await page.locator("#extension-search").fill("traffic");
+    await page.locator("#directory-extension-traffic").click();
     assert.equal(await page.locator("#feature-traffic").isDisabled(), true);
     await page.locator("#nav-settings").click();
     assert.equal(await page.locator("#preference-language-en").isDisabled(), true);
@@ -68,14 +69,14 @@ async function verify({ page, root, current, wait }) {
     await page.locator("#preference-theme-light").click();
     await wait(() => !!release);
     await page.locator("#nav-extensions").click();
-    if (!(await page.locator("#extension-search").isVisible()))
-      await page.locator("#extension-search-toggle").click();
+    await page.locator("#extensions-all").click();
     await page.locator("#extension-search").fill("");
     release();
     await page.waitForFunction(() => !document.body.classList.contains("busy"));
     await page.locator("#notice", { hasText: "Preference save interrupted" }).waitFor();
     assert.equal((await current()).preferences.theme, "dark");
     assert.equal(await page.locator("#extension-search").isVisible(), true);
+    await page.locator("#directory-extension-traffic").click();
     assert.equal(await page.locator("#feature-traffic").isEnabled(), true);
     assert.equal(calls, 3);
     await page.screenshot({ path: path.join(root, "completed.png") });

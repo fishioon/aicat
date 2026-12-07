@@ -336,8 +336,9 @@ const name = computed(() => t(props.side === "request" ? "请求" : "响应"));
         ><template v-if="pretty"><span v-for="(token, index) in pretty" :key="index" :class="token.cls">{{ token.text }}</span></template><template v-else>{{ content }}</template></pre>
         <ol v-else-if="view === 'events'" class="events">
           <li v-for="(event, index) in events" :key="index">
-            <span class="ix num">{{ index + 1 }}</span
-            ><span class="ev">{{ event.name }}</span
+            <span class="ix num">{{ index + 1 }}</span><span class="ev">{{
+              event.name
+            }}</span
             ><span class="d" :title="event.data">{{ event.data }}</span>
           </li>
         </ol>

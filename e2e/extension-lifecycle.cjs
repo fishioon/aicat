@@ -168,7 +168,8 @@ async function start(version) {
   await page.goto(url.href);
   await page.waitForFunction(() => !!window.desktop?.state());
   await page.locator("#nav-extensions").click();
-  await page.locator("#extension-wecom").click();
+  await page.locator("#extensions-all").click();
+  await page.locator("#directory-extension-wecom").click();
 }
 async function state() {
   return (await rpc("State")).extensions.find((x) => x.id === "wecom");
@@ -220,7 +221,8 @@ async function main() {
       .getByRole("heading", { name: "网关运行中", exact: true })
       .waitFor();
     await page.locator("#nav-extensions").click();
-    await page.locator("#extension-wecom").click();
+    await page.locator("#extensions-all").click();
+    await page.locator("#directory-extension-wecom").click();
     await page.locator("#extension-install-cancel").waitFor();
     await wait(async () =>
       /已用 [1-9]\d* 秒/.test(
@@ -229,7 +231,7 @@ async function main() {
     );
     await page.locator("#extension-information summary").click();
     assert(await page.locator("#extension-package-source").isVisible());
-    const introBox = await page.locator(".extension-detail .xd-head .lede").boundingBox();
+    const introBox = await page.locator(".extension-detail .xd-head-below .lede").boundingBox();
     for (const selector of ["#extension-install-status"]) {
       const box = await page.locator(selector).boundingBox();
       assert(Math.abs(box.x - introBox.x) < 2 && box.width > 300, selector);

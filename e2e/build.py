@@ -78,6 +78,7 @@ state.certificate.Trusted;
         report['checks'].append('generated methods reject wrong arguments, ad-hoc commands and old DTO casing')
         bundle = Path('build/desktop/aicat.app')
         runtime = bundle / 'Contents/Resources/channel-host'
+        assert (runtime / 'bun').is_file() and (runtime / 'sqlite3mc/libsqlite3mc.dylib').is_file()
         assert not (runtime / 'packages').exists()
         assert not (runtime / 'packages.json').exists()
         assert not list(bundle.rglob('*.tgz')), 'NPM extension archives shipped in app'
@@ -87,6 +88,10 @@ state.certificate.Trusted;
         legacy_icon = resources / 'aicat.icns'
         assert icon.is_file() and legacy_icon.is_file()
         info = plistlib.loads((bundle / 'Contents/Info.plist').read_bytes())
+        packed = bundle / 'Contents/MacOS' / info['CFBundleExecutable']
+        assert info['CFBundleVersion'] == info['CFBundleShortVersionString']
+        assert subprocess.check_output([packed, '--version'], text=True).strip() == f'aicat {info["CFBundleVersion"]}'
+        report['checks'].append('application executable and bundle report the same version')
         assert info['CFBundleIconFile'] == 'aicat'
         assert info['CFBundleIconName'] == 'aicat'
         icon_info = subprocess.check_output(['assetutil', '--info', str(icon)], text=True)

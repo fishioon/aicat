@@ -1,4 +1,4 @@
-import { state } from "../state/desktop";
+import { state, navigate } from "../state/desktop";
 import type { ExtensionState } from "../generated/mygo";
 import NativeBody from "../channels/NativeBody.vue";
 import NativeSettings from "../channels/NativeSettings.vue";
@@ -32,6 +32,10 @@ const channelUI = (id: string): ExtensionUI => {
         ? NativeSettings
         : ChannelSettings,
     Diagnostics: ChannelDiagnostics,
+    workAreas: () =>
+      state.value?.extensions.some((x) => x.id === id && x.enabled)
+        ? [{ label: "消息", icon: "messages", run: () => navigate("messages") }]
+        : [],
     Body: state.value?.extensions.some(
       (x) => x.id === id && x.enabled && x.needsTrust,
     )

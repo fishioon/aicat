@@ -141,7 +141,7 @@ async function main() {
     await page.locator("#settings-proxy").click();
     await verifyWidth(520);
     await page.locator("#nav-extensions").click();
-    await page.locator("#extension-search-toggle").click();
+    await page.locator("#extensions-all").click();
     await page.locator("#extension-search").fill("codex");
     await dragTo(336);
     await verifyWidth(336);

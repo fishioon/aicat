@@ -297,8 +297,7 @@ async function key(event: KeyboardEvent) {
                   }}
                 </p>
                 <div class="copyline">
-                  <code>{{ curl }}</code
-                  ><button
+                  <code>{{ curl }}</code><button
                     class="icon-btn"
                     :aria-label="t('复制命令')"
                     @click="copy('curl', curl)"

@@ -1,5 +1,10 @@
 // E2E only. Real WKWebView always uses MyGo's injected runtime and Channels.
-import type { Channel, Runtime } from "mygo-runtime";
+import type { CallOptions, Channel, Runtime } from "mygo-runtime";
+
+type PreviewRuntime = Pick<
+  Runtime,
+  "call" | "callWith" | "channel" | "on" | "once"
+>;
 
 class PreviewChannel<T> implements Channel<T> {
   onmessage: ((value: T) => void) | null;
@@ -51,9 +56,20 @@ export function installPreview() {
   }
   const listeners = new Map<string, Set<(value: unknown) => void>>();
   let eventController: AbortController | undefined;
-  const bridge: Pick<Runtime, "call" | "channel" | "on" | "once"> = {
-    async call<T>(method: string, ...args: unknown[]): Promise<T> {
+  const bridge: PreviewRuntime = {
+    call<T>(method: string, ...args: unknown[]): Promise<T> {
+      return bridge.callWith<T>(method, args);
+    },
+    async callWith<T>(
+      method: string,
+      args: unknown[],
+      options?: CallOptions,
+    ): Promise<T> {
       const channel = args.find((arg) => arg instanceof PreviewChannel);
+      const signal =
+        channel && options?.signal
+          ? AbortSignal.any([channel.controller.signal, options.signal])
+          : (channel?.controller.signal ?? options?.signal);
       const response = await fetch("/rpc", {
         method: "POST",
         headers,
@@ -61,7 +77,7 @@ export function installPreview() {
           method,
           args: args.filter((arg) => arg !== channel),
         }),
-        signal: channel?.controller.signal,
+        signal,
       });
       if (channel) {
         try {

@@ -63,6 +63,13 @@ type StateChange struct {
 
 var DesktopChanged = mygo.NewEvent[StateChange]("desktop:changed")
 
+type DesktopIntent struct {
+	Route   TrayRoute `json:"route,omitempty"`
+	Problem string    `json:"problem,omitempty"`
+}
+
+var DesktopIntentSent = mygo.NewEvent[DesktopIntent]("desktop:intent")
+
 // State reads the current settings and OS status. It starts no services.
 func (d *Desktop) State(ctx context.Context) (DesktopState, error) {
 	a := d.app

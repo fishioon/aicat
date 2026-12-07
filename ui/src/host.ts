@@ -4,6 +4,7 @@ import { Desktop, events, type TrafficBatch } from "./generated/mygo";
 export const host = {
   ...Desktop,
   onStateChanged: events.desktopChanged.on,
+  onDesktopIntent: events.desktopIntent.on,
   async watch(onBatch: (batch: TrafficBatch) => void, signal: AbortSignal) {
     const channel = new Channel<TrafficBatch>(onBatch);
     const stop = () => channel.close();

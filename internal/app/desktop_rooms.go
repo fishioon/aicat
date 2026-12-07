@@ -16,13 +16,7 @@ func (d *Desktop) ListRoomModels(ctx context.Context) ([]agent.Model, error) {
 	if !d.app.ready.Load() || d.app.quitting.Load() {
 		return nil, errors.New("应用尚未就绪或正在退出")
 	}
-	cfg, err := config.Load(d.app.r.home)
-	if err != nil {
-		return nil, err
-	}
-	runner := agent.New()
-	defer runner.Close()
-	return runner.Models(ctx, cfg.MessageExecution.CodexBinary, d.app.r.home)
+	return messages.ListRoomModels(ctx, d.app.r.home)
 }
 
 func (d *Desktop) ListRooms(ctx context.Context) ([]messages.RoomSummary, error) {

@@ -1,9 +1,9 @@
 GO ?= python3 scripts/proxy-go.py
-VERSION ?= dev
+VERSION ?= $(shell python3 -c 'import json; print(json.load(open("mygo.json"))["version"])')
 LDFLAGS := -s -w -X main.version=$(VERSION)
 DESKTOP_LDFLAGS := $(LDFLAGS) -X github.com/egoist/mygo.production=1
 .DEFAULT_GOAL := build
-.PHONY: build cli app app-icon run bindings frontend frontend-check frontend-e2e check-fast e2e-fast e2e-build vet fmt-check verify e2e design-shots clean e2e-clean tray-icons channel-check
+.PHONY: build cli app dist app-icon run bindings frontend frontend-assets frontend-check frontend-e2e check-fast e2e-fast e2e-build vet fmt-check verify e2e design-shots clean e2e-clean tray-icons channel-check
 
 APP_ICON_NAME := aicat
 APP_ICON_SOURCE := build/darwin/$(APP_ICON_NAME).icon
@@ -19,12 +19,11 @@ ui/node_modules/.aicat-install: ui/package.json ui/package-lock.json
 	npm --prefix ui ci --ignore-scripts
 	@touch $@
 
-# Generation executes main, but never WhenReady or gateway/OS initialization.
-# An ignored empty embed input breaks the first-build cycle before Vite runs.
 bindings: tray-icons
-	@mkdir -p ui/dist
-	@test -f ui/dist/index.html || touch ui/dist/.keep
 	$(GO) tool mygo generate
+
+frontend-assets: ui/node_modules/.aicat-install
+	npm --prefix ui run build
 
 frontend: ui/node_modules/.aicat-install bindings
 	npm --prefix ui run build
@@ -38,7 +37,7 @@ bin/channel-host/.ready: $(wildcard runtime/channel-host/sqlite3mc/*) runtime/ch
 
 build: tray-icons frontend bin/channel-host/.ready
 	@mkdir -p bin
-	$(GO) build -tags mygo_noinspector -trimpath -ldflags "$(DESKTOP_LDFLAGS)" -o bin/aicat ./cmd/aicat
+	$(GO) build -tags aicat_embed,mygo_noinspector -trimpath -ldflags "$(DESKTOP_LDFLAGS)" -o bin/aicat ./cmd/aicat
 
 cli: bin/channel-host/.ready
 	@mkdir -p bin
@@ -67,10 +66,13 @@ app: build app-icon
 	cp "$(APP_ICON_OUTPUT)/Assets.car" "build/desktop/aicat.app/Contents/Resources/Assets.car"
 	rm -rf "build/desktop/aicat.app/Contents/Resources/channel-host"
 	cp -R bin/channel-host "build/desktop/aicat.app/Contents/Resources/channel-host"
-	sed 's/@VERSION@/0.1.0/g' build/darwin/Info.plist > "build/desktop/aicat.app/Contents/Info.plist"
+	sed 's/@VERSION@/$(VERSION)/g' build/darwin/Info.plist > "build/desktop/aicat.app/Contents/Info.plist"
+
+dist: tray-icons
+	$(GO) tool mygo build -version "$(VERSION)" $(MYGO_BUILD_FLAGS)
 
 run: frontend bin/channel-host/.ready
-	$(GO) build -ldflags "$(LDFLAGS)" -o bin/aicat-dev ./cmd/aicat
+	$(GO) build -tags aicat_embed -ldflags "$(LDFLAGS)" -o bin/aicat-dev ./cmd/aicat
 	bin/aicat-dev
 
 vet: bindings

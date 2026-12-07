@@ -43,7 +43,7 @@ func run() error {
 		return err
 	}
 	if *showVersion {
-		fmt.Println("aicat", version)
+		fmt.Println("aicat", app.Version(version))
 		return nil
 	}
 	if fs.NArg() != 0 {
@@ -69,5 +69,5 @@ func run() error {
 		defer stop()
 		return app.Serve(ctx, o)
 	}
-	return app.Run(o)
+	return app.Run(o, app.Version(version))
 }

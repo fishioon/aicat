@@ -161,7 +161,8 @@ async function verify({
     await stop();
     writeCertificate(root, path.join(home, "ca"), true);
     await launch();
-    await settings();
+    await page.locator("#nav-extensions").click();
+    await page.locator("#extension-traffic").click();
     await page.locator("#decryption-domain-input").fill("localhost");
     await page.locator("#add-decryption-domain").click();
     await page.locator('[id="remove-decryption-localhost"]').waitFor();
@@ -317,10 +318,10 @@ async function verify({
     await probe("a.localhost", "target-after-install", true);
     checks.push("安装期间切换到另一历史请求，完成后仍只启用原目标域名");
 
-    await settings();
+    await page.locator("#nav-extensions").click();
+    await page.locator("#extension-traffic").click();
     await page.locator('[id="remove-decryption-a.localhost"]').click();
     await settle();
-    await settings();
     await page.locator('[id="remove-decryption-localhost"]').click();
     await settle();
     await page.locator("#decryption-domain-input").fill("*.localhost");
@@ -336,6 +337,7 @@ async function verify({
     checks.push(
       "实际 TLS 验证通配条目覆盖一层和多层子域、不含根域，移除后新连接恢复直通",
     );
+    await page.locator("#nav-settings").click();
     await page.locator("#settings-general").click();
     await page.locator("#preference-language-en").click();
     await page.waitForFunction(() => document.documentElement.lang === "en");

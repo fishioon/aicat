@@ -29,11 +29,7 @@ function resolveRoom(roomId: string) {
 }
 
 function roomLabel(roomId: string) {
-  const target = resolveRoom(roomId);
-  if (!target) return roomId;
-  return (
-    target.settings.name || target.presentation.name || target.conversation
-  );
+  return resolveRoom(roomId)?.displayName ?? roomId;
 }
 
 function channelName(id: string) {

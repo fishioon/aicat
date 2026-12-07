@@ -1,0 +1,660 @@
+<!doctype html>
+<html lang="zh-Hans">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>aicat — 私云主题色与品牌元素设计预览</title>
+<style>
+:root {
+  color-scheme: light;
+  --desk: #e9edf1;
+  --chrome: #f6f8fa;
+  --surface: #ffffff;
+  --panel: #f8fafb;
+  --sunken: #eef2f5;
+  --ink: #16202a;
+  --ink-2: rgba(22, 32, 42, 0.72);
+  --ink-3: rgba(22, 32, 42, 0.48);
+  --line: rgba(22, 50, 92, 0.085);
+  --line-strong: rgba(22, 50, 92, 0.15);
+  --hover: rgba(22, 50, 92, 0.045);
+  --active: rgba(0, 187, 167, 0.11);
+  --rail-active: rgba(0, 187, 167, 0.13);
+
+  --brand: #00bba7;
+  --brand-hover: #00a593;
+  --brand-ink: #077a6e;
+  --brand-soft: rgba(0, 187, 167, 0.12);
+  --brand-line: rgba(0, 187, 167, 0.34);
+  --brand-navy: #16325c;
+
+  --action: #00a896;
+  --action-hover: #009282;
+  --on-action: #ffffff;
+  --ok: #0e8a6b;
+  --bad: #dc2626;
+  --s1: #00bba7;
+  --s2: #16325c;
+  --s3: #3b82f6;
+  --seg-track: #ebf0f3;
+  --win-shadow: 0 24px 64px -16px rgba(15, 31, 56, 0.18), 0 0 0 1px rgba(22, 50, 92, 0.09);
+
+  --ui: -apple-system, BlinkMacSystemFont, "SF Pro Text", "PingFang SC", "Hiragino Sans GB", sans-serif;
+  --num: "DIN Alternate", "SF Pro Display", -apple-system, "PingFang SC", sans-serif;
+  --code: "SF Mono", ui-monospace, Menlo, Consolas, monospace;
+  --t11: 11px; --t12: 12px; --t13: 13px; --t14: 14px; --t15: 15px; --t18: 18px; --t28: 28px;
+  --r1: 4px; --r2: 8px; --r3: 12px; --top-h: 44px; --rail-w: 54px; --side-w: 244px;
+}
+
+body:has(#th-dark:checked) {
+  color-scheme: dark;
+  --desk: #090c0f;
+  --chrome: #13171b;
+  --surface: #171b1f;
+  --panel: #1d2227;
+  --sunken: #242a30;
+  --ink: #e5ecf2;
+  --ink-2: rgba(229, 236, 242, 0.72);
+  --ink-3: rgba(229, 236, 242, 0.46);
+  --line: rgba(210, 228, 246, 0.08);
+  --line-strong: rgba(210, 228, 246, 0.15);
+  --hover: rgba(210, 228, 246, 0.06);
+  --active: rgba(20, 203, 183, 0.14);
+  --rail-active: rgba(20, 203, 183, 0.16);
+  --brand: #14cbb7;
+  --brand-ink: #38dfd0;
+  --brand-soft: rgba(20, 203, 183, 0.14);
+  --brand-line: rgba(20, 203, 183, 0.34);
+  --brand-navy: #dce7f5;
+  --action: #14cbb7;
+  --action-hover: #2cd8c5;
+  --on-action: #061816;
+  --ok: #34d399;
+  --bad: #f87171;
+  --s1: #14cbb7;
+  --s2: #5b8fd9;
+  --s3: #38bdf8;
+  --seg-track: #0e1216;
+  --win-shadow: 0 32px 80px -12px rgba(0, 0, 0, 0.72), 0 0 0 1px rgba(210, 228, 246, 0.09);
+}
+
+body:has(#var-neutral:checked):has(#th-light:checked) {
+  --desk: #e6e6e8; --chrome: #f9f9f9; --surface: #ffffff; --panel: #f9f9f9; --sunken: #f0f0f0;
+  --ink: #1a1c1f; --ink-2: rgba(26, 28, 31, 0.7); --ink-3: rgba(26, 28, 31, 0.5);
+  --line: rgba(26, 28, 31, 0.08); --line-strong: rgba(26, 28, 31, 0.12);
+  --hover: rgba(26, 28, 31, 0.05); --active: rgba(26, 28, 31, 0.12); --rail-active: #eeefef;
+  --action: #1a1c1f; --action-hover: #303030; --on-action: #ffffff;
+  --brand: #1a1c1f; --brand-ink: #1a1c1f; --brand-soft: rgba(26, 28, 31, 0.06); --brand-line: rgba(26, 28, 31, 0.18);
+  --ok: #16804d; --s1: #2a78d6; --s2: #eb6834; --s3: #1baf7a; --seg-track: #ededed;
+}
+body:has(#var-neutral:checked):has(#th-dark:checked) {
+  --desk: #09090b; --chrome: #000000; --surface: #181818; --panel: #212121; --sunken: #2a2a2a;
+  --ink: #dfdfdf; --ink-2: rgba(255, 255, 255, 0.7); --ink-3: rgba(255, 255, 255, 0.5);
+  --line: rgba(255, 255, 255, 0.08); --line-strong: rgba(255, 255, 255, 0.16);
+  --hover: rgba(255, 255, 255, 0.08); --active: rgba(223, 223, 223, 0.16); --rail-active: #313131;
+  --action: #dfdfdf; --action-hover: #ededed; --on-action: #181818;
+  --brand: #dfdfdf; --brand-ink: #dfdfdf; --brand-soft: rgba(255, 255, 255, 0.08); --brand-line: rgba(255, 255, 255, 0.18);
+  --ok: #4ade80; --s1: #3987e5; --s2: #d95926; --s3: #199e70; --seg-track: #0d0d0d;
+}
+
+body:not(:has(#var-full:checked)) .cloud-el { display: none !important; }
+body:has(#var-full:checked) .non-cloud-el { display: none !important; }
+.ctrl-input { position: absolute; opacity: 0; pointer-events: none; }
+
+* { box-sizing: border-box; }
+html, body { height: 100%; margin: 0; }
+body {
+  background: var(--desk); color: var(--ink); font: 430 var(--t13)/1.5 var(--ui);
+  -webkit-font-smoothing: antialiased; display: flex; flex-direction: column; align-items: center;
+  padding: 12px 18px 16px; gap: 10px; overflow: hidden; transition: background 0.18s ease, color 0.18s ease;
+}
+h1, h2, h3, p, ul, ol { margin: 0; padding: 0; }
+ul, ol { list-style: none; }
+.num { font-family: var(--num); font-variant-numeric: tabular-nums; }
+.code, code { font-family: var(--code); font-size: var(--t12); }
+
+.stage-bar {
+  width: min(1320px, 100%); display: flex; align-items: center; justify-content: space-between;
+  flex-wrap: wrap; gap: 10px 14px; padding: 8px 14px; border-radius: var(--r3);
+  background: var(--surface); border: 1px solid var(--line); font-size: var(--t12); color: var(--ink-2);
+}
+.stage-title { display: flex; align-items: center; gap: 10px; }
+.stage-title strong { color: var(--ink); font-weight: 600; }
+.swatch-row { display: inline-flex; align-items: center; gap: 6px; padding-left: 8px; border-left: 1px solid var(--line); }
+.swatch { display: inline-flex; align-items: center; gap: 4px; font-size: 11px; color: var(--ink-3); font-family: var(--code); }
+.swatch i { width: 10px; height: 10px; border-radius: 3px; display: inline-block; border: 1px solid rgba(0,0,0,0.12); }
+.stage-controls { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.pill-group { display: inline-flex; padding: 2px; border-radius: var(--r2); background: var(--seg-track); border: 1px solid var(--line); }
+.pill-group label { cursor: pointer; padding: 3px 10px; border-radius: 6px; font-size: var(--t12); color: var(--ink-2); user-select: none; }
+.pill-group label:hover { color: var(--ink); }
+
+body:has(#var-full:checked) label[for="var-full"],
+body:has(#var-color:checked) label[for="var-color"],
+body:has(#var-neutral:checked) label[for="var-neutral"],
+body:has(#th-light:checked) label[for="th-light"],
+body:has(#th-dark:checked) label[for="th-dark"],
+body:has(#st-data:checked) label[for="st-data"],
+body:has(#st-empty:checked) label[for="st-empty"] {
+  background: var(--surface); color: var(--ink); font-weight: 600; box-shadow: 0 1px 2px rgba(0,0,0,0.08);
+}
+
+.app-window {
+  width: min(1320px, 100%); flex: 1; min-height: 0; display: flex;
+  border-radius: var(--r3); background: var(--surface); box-shadow: var(--win-shadow); overflow: hidden; position: relative;
+}
+.window-anchor { position: absolute; top: 0; left: 0; height: var(--top-h); padding-left: 16px; display: flex; align-items: center; gap: 14px; z-index: 20; }
+.traffic-lights { display: flex; gap: 8px; }
+.tl { width: 12px; height: 12px; border-radius: 50%; }
+.tl.r { background: #ff5f57; } .tl.y { background: #febc2e; } .tl.g { background: #28c840; }
+
+.left-zone { display: flex; flex-direction: column; flex: none; height: 100%; width: calc(var(--rail-w) + var(--side-w)); background: var(--chrome); border-right: 1px solid var(--line); }
+.left-top { height: var(--top-h); flex: none; display: flex; align-items: center; justify-content: flex-end; padding: 0 10px 0 112px; }
+.left-body { flex: 1; min-height: 0; display: flex; }
+
+.rail { width: var(--rail-w); flex: none; display: flex; flex-direction: column; align-items: center; padding: 4px 0 12px; gap: 8px; border-right: 1px solid var(--line); }
+.rail-brand { width: 36px; height: 36px; border-radius: 10px; display: grid; place-items: center; cursor: pointer; transition: background 0.14s; }
+.rail-brand:hover { background: var(--hover); }
+.rail-brand svg { width: 24px; height: 24px; }
+.rail-brand .tail { transform-origin: 185px 175px; transition: transform 0.35s cubic-bezier(0.34, 1.56, 0.64, 1); }
+.rail-brand:hover .tail { transform: rotate(-14deg); }
+.rail-divider { width: 20px; height: 1px; background: var(--line); margin-bottom: 2px; }
+
+.rail-btn {
+  width: 36px; height: 36px; border-radius: 999px; color: var(--ink-3);
+  display: grid; place-items: center; position: relative; cursor: pointer; transition: background 0.12s, color 0.12s;
+}
+.rail-btn:hover { background: var(--hover); color: var(--ink); }
+.rail-btn.has-dot::after { content: ""; position: absolute; top: 7px; right: 7px; width: 6px; height: 6px; border-radius: 50%; background: var(--brand); box-shadow: 0 0 0 2px var(--chrome); }
+.rail-spacer { flex: 1; }
+
+body:has(#pg-overview:checked) .rb-home,
+body:has(#pg-connect:checked) .rb-home,
+body:has(#pg-messages:checked) .rb-messages,
+body:has(#pg-traffic:checked) .rb-traffic,
+body:has(#pg-settings:checked) .rb-settings {
+  background: var(--rail-active); color: var(--brand-ink);
+}
+body:not(:has(#var-neutral:checked)):has(#pg-overview:checked) .rb-home::before,
+body:not(:has(#var-neutral:checked)):has(#pg-connect:checked) .rb-home::before,
+body:not(:has(#var-neutral:checked)):has(#pg-messages:checked) .rb-messages::before,
+body:not(:has(#var-neutral:checked)):has(#pg-traffic:checked) .rb-traffic::before,
+body:not(:has(#var-neutral:checked)):has(#pg-settings:checked) .rb-settings::before {
+  content: ""; position: absolute; left: -9px; top: 9px; bottom: 9px; width: 3px; border-radius: 0 3px 3px 0; background: var(--brand);
+}
+
+.sidebar { flex: 1; min-width: 0; display: flex; flex-direction: column; min-height: 0; padding: 2px 8px 0; gap: 2px; }
+.side-head { height: 36px; display: flex; align-items: center; justify-content: space-between; padding: 0 4px 0 8px; }
+.side-head-title { font-size: var(--t18); font-weight: 600; color: var(--ink); }
+.side-scroll { flex: 1; min-height: 0; overflow: auto; display: flex; flex-direction: column; gap: 2px; padding-bottom: 10px; }
+.side-group { margin-top: 12px; padding: 0 8px 4px; font-size: var(--t12); font-weight: 500; color: var(--ink-3); display: flex; justify-content: space-between; }
+.side-item {
+  display: flex; align-items: center; gap: 8px; width: 100%; min-height: 32px; padding: 0 8px;
+  border-radius: 10px; color: var(--ink-2); font-size: var(--t13); cursor: pointer;
+}
+.side-item:hover { background: var(--hover); color: var(--ink); }
+.side-item.on { background: var(--active); color: var(--ink); font-weight: 550; }
+.si-label { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.si-count { font-size: var(--t11); color: var(--ink-3); }
+.side-dot { width: 6px; height: 6px; border-radius: 50%; flex: none; background: var(--ok); }
+.side-dot.proactive { background: var(--brand); }
+
+.side-foot { height: 38px; flex: none; display: flex; align-items: center; justify-content: space-between; border-top: 1px solid var(--line); padding: 0 4px; }
+.node-chip { display: inline-flex; align-items: center; gap: 6px; height: 26px; padding: 0 6px; border-radius: var(--r2); color: var(--ink-2); font-size: var(--t11); }
+.mini-cloud { width: 16px; height: 16px; }
+
+.workspace { flex: 1; min-width: 0; height: 100%; display: flex; flex-direction: column; background: var(--surface); }
+.page-view { display: none; flex: 1; min-height: 0; flex-direction: column; }
+body:has(#pg-overview:checked) .view-overview,
+body:has(#pg-connect:checked) .view-connect,
+body:has(#pg-messages:checked) .view-messages,
+body:has(#pg-traffic:checked) .view-traffic,
+body:has(#pg-settings:checked) .view-settings { display: flex; }
+
+.side-view { display: none; flex: 1; min-height: 0; flex-direction: column; }
+body:has(#pg-overview:checked) .sv-home,
+body:has(#pg-connect:checked) .sv-home,
+body:has(#pg-messages:checked) .sv-messages,
+body:has(#pg-traffic:checked) .sv-traffic,
+body:has(#pg-settings:checked) .sv-settings { display: flex; }
+
+body:has(#pg-overview:checked) .si-ov,
+body:has(#pg-connect:checked) .si-cn { background: var(--active); color: var(--ink); font-weight: 550; }
+
+.state-data { display: block; }
+.state-empty { display: none; }
+body:has(#st-empty:checked) .state-data { display: none !important; }
+body:has(#st-empty:checked) .state-empty { display: flex !important; }
+
+.main-header { height: var(--top-h); flex: none; display: flex; align-items: center; gap: 10px; padding: 0 14px 0 18px; border-bottom: 1px solid var(--line); }
+.mh-title { display: flex; align-items: center; gap: 8px; font-size: var(--t14); font-weight: 600; }
+.mh-sub { font-size: var(--t11); color: var(--ink-3); }
+.mh-pill { padding: 2px 7px; border-radius: var(--r1); font-size: var(--t11); font-weight: 500; background: var(--brand-soft); color: var(--brand-ink); }
+.mh-spacer { flex: 1; }
+.mh-right { display: flex; align-items: center; gap: 8px; }
+
+.gw-cloud-icon { width: 22px; height: 22px; display: inline-grid; place-items: center; border-radius: 6px; background: var(--brand-soft); }
+.gw-cloud-icon svg { width: 17px; height: 17px; }
+.gw-dot { width: 9px; height: 9px; border-radius: 50%; background: var(--ok); }
+
+.btn { display: inline-flex; align-items: center; gap: 5px; height: 28px; padding: 0 10px; border: 1px solid var(--line-strong); border-radius: var(--r2); background: transparent; color: var(--ink); font-size: var(--t13); font-weight: 500; cursor: pointer; }
+.btn.primary { background: var(--action); border-color: transparent; color: var(--on-action); font-weight: 600; }
+.btn.primary:hover { background: var(--action-hover); }
+
+.main-scroll { flex: 1; min-height: 0; overflow: auto; }
+.ov { max-width: 960px; padding: 22px 28px 40px; }
+.ov-bar { display: flex; align-items: center; justify-content: space-between; }
+.seg { display: inline-flex; gap: 2px; padding: 2px; border-radius: 10px; background: var(--seg-track); }
+.seg span { height: 24px; line-height: 24px; padding: 0 10px; border-radius: var(--r2); font-size: var(--t12); color: var(--ink-2); }
+.seg span.on { background: var(--surface); color: var(--ink); font-weight: 600; box-shadow: 0 1px 2px rgba(0,0,0,0.1); }
+
+.ov-tiles { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); margin-top: 14px; background: var(--panel); border: 1px solid var(--line); border-radius: var(--r3); overflow: hidden; }
+.tile { padding: 13px 16px 15px; }
+.tile + .tile { border-left: 1px solid var(--line); }
+.tile h2 { font-size: var(--t12); font-weight: 400; color: var(--ink-2); }
+.tile .v { font-size: var(--t28); font-weight: 600; line-height: 1.3; margin-top: 2px; }
+.tile .v small { font-size: var(--t12); font-weight: 400; color: var(--ink-3); margin-left: 5px; }
+.tile .s { font-size: var(--t12); color: var(--ink-2); }
+.tile .meter { height: 4px; margin-top: 10px; border-radius: 2px; background: var(--sunken); overflow: hidden; }
+.tile .meter i { display: block; height: 100%; border-radius: 2px; background: var(--brand); }
+
+.ov-usage { display: grid; grid-template-columns: minmax(0, 1fr) 280px; margin-top: 16px; border: 1px solid var(--line); border-radius: var(--r3); background: var(--panel); }
+.ov-chart { padding: 16px; display: flex; flex-direction: column; }
+.ov-chart h2, .ov-models h2 { font-size: var(--t15); font-weight: 600; margin-bottom: 12px; }
+.chart-wrap { flex: 1; min-height: 185px; display: flex; align-items: flex-end; gap: 10px; padding: 12px 6px 0; border-bottom: 1px solid var(--line-strong); background: repeating-linear-gradient(to top, transparent 0, transparent 44px, var(--line) 44px, var(--line) 45px); }
+.bar-col { flex: 1; height: 100%; display: flex; flex-direction: column; justify-content: flex-end; align-items: center; }
+.bar-stack { width: min(100%, 24px); display: flex; flex-direction: column-reverse; gap: 2px; }
+.bar-seg { border-radius: 2px; }
+.bar-seg:last-child { border-radius: 4px 4px 2px 2px; }
+.chart-x { display: flex; justify-content: space-between; padding-top: 6px; font-size: var(--t11); color: var(--ink-3); }
+
+.ov-models { padding: 16px; border-left: 1px solid var(--line); }
+.ov-models li + li { margin-top: 12px; }
+.ov-models .head { display: flex; align-items: center; gap: 8px; }
+.ov-models .head > i { width: 8px; height: 8px; border-radius: 2px; flex: none; }
+.ov-models strong { flex: 1; font-weight: 600; }
+.ov-models .share { height: 4px; margin: 5px 0 3px; border-radius: 2px; background: var(--sunken); overflow: hidden; }
+.ov-models .share i { display: block; height: 100%; border-radius: 2px; }
+.ov-models .who { font-size: var(--t12); color: var(--ink-3); }
+
+.cloud-empty-card { margin-top: 16px; padding: 36px 28px; border: 1px solid var(--line); border-radius: var(--r3); background: var(--panel); flex-direction: column; align-items: flex-start; gap: 8px; }
+.cloud-empty-center { flex: 1; flex-direction: column; align-items: center; justify-content: center; text-align: center; padding: 40px 24px; gap: 8px; }
+.cloud-emblem { width: 68px; height: 56px; margin-bottom: 4px; }
+.cloud-emblem svg { width: 100%; height: 100%; display: block; }
+
+.node-banner { display: flex; align-items: center; gap: 12px; padding: 12px 14px; border-radius: var(--r3); background: var(--brand-soft); border: 1px solid var(--brand-line); margin-bottom: 20px; max-width: 720px; }
+.node-banner-icon { width: 34px; height: 34px; border-radius: 9px; background: var(--surface); display: grid; place-items: center; flex: none; border: 1px solid var(--line); }
+.node-banner-icon svg { width: 22px; height: 22px; }
+.node-banner strong { display: block; font-size: var(--t13); font-weight: 600; }
+.node-banner span { display: block; font-size: var(--t12); color: var(--ink-2); }
+
+.steps { display: grid; gap: 20px; max-width: 720px; }
+.step { display: grid; grid-template-columns: 28px minmax(0, 1fr); gap: 12px; }
+.step .n { width: 28px; height: 28px; border-radius: 50%; border: 1.5px solid var(--line-strong); display: grid; place-items: center; color: var(--ink-2); font-size: var(--t12); }
+.step.now .n { background: var(--action); border-color: var(--action); color: var(--on-action); font-weight: 700; }
+.step h2 { font-size: var(--t15); font-weight: 600; line-height: 28px; margin-bottom: 6px; }
+.snippet { border: 1px solid var(--line); border-radius: var(--r2); background: var(--sunken); margin-top: 10px; overflow: hidden; }
+.snippet header { display: flex; align-items: center; justify-content: space-between; padding: 6px 12px; border-bottom: 1px solid var(--line); color: var(--ink-2); font-size: var(--t12); }
+.snippet pre { margin: 0; padding: 12px; font: var(--t12)/1.6 var(--code); }
+
+.msg-wrap { flex: 1; display: flex; min-height: 0; }
+.msg-list { flex: 1; padding: 16px 20px; overflow: auto; }
+.msg-group-card { max-width: 880px; border: 1px solid var(--line); border-radius: var(--r3); background: var(--surface); overflow: hidden; }
+.msg-row { display: flex; align-items: center; gap: 14px; padding: 12px 16px; border-bottom: 1px solid var(--line); }
+.msg-row:last-child { border-bottom: 0; }
+.msg-main { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 3px; }
+.msg-summary { font-size: var(--t13); font-weight: 500; }
+.msg-sub { display: flex; align-items: center; gap: 6px; font-size: 11.5px; color: var(--ink-3); }
+.room-pill { padding: 1px 6px; border-radius: var(--r1); background: var(--sunken); color: var(--ink-3); font-size: var(--t11); }
+.room-pill.primary { background: var(--brand-soft); color: var(--brand-ink); }
+.room-pill.verified { background: rgba(14, 138, 107, 0.12); color: var(--ok); }
+
+.drawer-card { width: 288px; flex: none; margin: 10px 12px 12px 0; border-radius: var(--r3); background: var(--panel); border: 1px solid var(--line); padding: 14px 16px; display: flex; flex-direction: column; gap: 14px; }
+.drawer-sec h3 { font-size: var(--t11); font-weight: 500; color: var(--ink-3); margin-bottom: 8px; }
+.drawer-row { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 5px 0; font-size: var(--t12); }
+.drawer-row small { display: block; font-size: var(--t11); color: var(--ink-3); }
+
+.switch { position: relative; width: 32px; height: 20px; border-radius: 999px; background: var(--action); display: inline-block; flex: none; }
+.switch::after { content: ""; position: absolute; top: 2px; left: 14px; width: 16px; height: 16px; border-radius: 50%; background: #ffffff; box-shadow: 0 1px 2px rgba(0,0,0,0.22); }
+
+.traffic-cols { display: grid; grid-template-columns: 28px 46px minmax(0, 1fr) 100px 64px 68px 72px 72px; align-items: center; padding: 0 18px; font-size: var(--t12); }
+.traffic-head { height: 28px; color: var(--ink-3); border-bottom: 1px solid var(--line); }
+.traffic-row { height: 30px; }
+.traffic-row.stripe { background: var(--sunken); }
+.traffic-row.on { background: var(--active); }
+.traffic-row .r, .traffic-head .r { text-align: right; }
+
+.foot { height: 32px; flex: none; display: flex; align-items: center; justify-content: space-between; padding: 0 18px; border-top: 1px solid var(--line); font-size: var(--t11); color: var(--ink-3); }
+.doc { max-width: 660px; padding: 20px 28px 40px; }
+.row { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 4px 24px; align-items: center; padding: 16px 0; border-bottom: 1px solid var(--line); }
+.row h2 { font-size: var(--t13); font-weight: 500; }
+.row p { color: var(--ink-2); font-size: var(--t12); margin-top: 2px; }
+.state-ok { display: inline-flex; align-items: center; gap: 6px; color: var(--ink-2); font-size: var(--t12); }
+.state-ok::before { content: ""; width: 8px; height: 8px; border-radius: 50%; background: var(--ok); }
+
+svg.ic { width: 18px; height: 18px; stroke: currentColor; fill: none; stroke-width: 1.5; stroke-linecap: round; stroke-linejoin: round; flex: none; }
+</style>
+</head>
+<body>
+
+<input class="ctrl-input" type="radio" name="variant" id="var-full" checked />
+<input class="ctrl-input" type="radio" name="variant" id="var-color" />
+<input class="ctrl-input" type="radio" name="variant" id="var-neutral" />
+
+<input class="ctrl-input" type="radio" name="theme" id="th-light" checked />
+<input class="ctrl-input" type="radio" name="theme" id="th-dark" />
+
+<input class="ctrl-input" type="radio" name="page" id="pg-overview" checked />
+<input class="ctrl-input" type="radio" name="page" id="pg-connect" />
+<input class="ctrl-input" type="radio" name="page" id="pg-messages" />
+<input class="ctrl-input" type="radio" name="page" id="pg-traffic" />
+<input class="ctrl-input" type="radio" name="page" id="pg-settings" />
+
+<input class="ctrl-input" type="radio" name="demo" id="st-data" checked />
+<input class="ctrl-input" type="radio" name="demo" id="st-empty" />
+
+<svg style="display:none" aria-hidden="true">
+  <symbol id="cloud-logo" viewBox="20 48 218 160">
+    <path fill="var(--brand-navy)" d="M134 198H87C51 198 27 177 27 147C27 127 36 112 52 101L57 86C59 78 63 77 70 81L81 84C86 85 89 82 94 76C105 64 119 57 136 57C164 57 184 73 192 98C215 108 230 125 230 147C230 165 222 181 205 190L195 176C206 169 212 158 212 147C212 131 202 119 185 112C180 110 177 107 176 102C170 85 155 75 137 75C123 75 113 81 103 93C96 101 89 104 79 101L72 99L70 108C69 112 67 114 63 116C51 123 45 134 45 147C45 167 61 181 87 181H134C145 181 145 198 134 198Z"/>
+    <path class="tail" fill="var(--brand)" d="M205 190C194 196 181 199 170 195C159 191 154 182 155 172C156 162 162 154 173 150C178 148 184 150 186 155C188 160 184 165 179 166C174 168 172 170 172 173C172 178 176 180 181 180C186 181 191 179 195 176Z"/>
+  </symbol>
+  <symbol id="cloud-watermark" viewBox="20 48 218 160">
+    <path fill="currentColor" opacity="0.22" d="M134 198H87C51 198 27 177 27 147C27 127 36 112 52 101L57 86C59 78 63 77 70 81L81 84C86 85 89 82 94 76C105 64 119 57 136 57C164 57 184 73 192 98C215 108 230 125 230 147C230 165 222 181 205 190L195 176C206 169 212 158 212 147C212 131 202 119 185 112C180 110 177 107 176 102C170 85 155 75 137 75C123 75 113 81 103 93C96 101 89 104 79 101L72 99L70 108C69 112 67 114 63 116C51 123 45 134 45 147C45 167 61 181 87 181H134C145 181 145 198 134 198Z"/>
+    <path fill="var(--brand)" opacity="0.88" d="M205 190C194 196 181 199 170 195C159 191 154 182 155 172C156 162 162 154 173 150C178 148 184 150 186 155C188 160 184 165 179 166C174 168 172 170 172 173C172 178 176 180 181 180C186 181 191 179 195 176Z"/>
+  </symbol>
+</svg>
+
+<div class="stage-bar">
+  <div class="stage-title">
+    <strong>aicat 私云主题色 &amp; 品牌元素预览</strong>
+    <span class="swatch-row">
+      <span class="swatch"><i style="background:#00bba7"></i>#00BBA7</span>
+      <span class="swatch"><i style="background:#16325c"></i>#16325C</span>
+    </span>
+  </div>
+  <div class="stage-controls">
+    <div class="pill-group">
+      <label for="var-full">私云主题色 + 元素</label>
+      <label for="var-color">仅私云主题色</label>
+      <label for="var-neutral">当前中性灰原版</label>
+    </div>
+    <div class="pill-group">
+      <label for="st-data">有数据</label>
+      <label for="st-empty">空状态</label>
+    </div>
+    <div class="pill-group">
+      <label for="th-light">浅色</label>
+      <label for="th-dark">深色</label>
+    </div>
+  </div>
+</div>
+
+<div class="app-window">
+  <div class="window-anchor">
+    <div class="traffic-lights"><span class="tl r"></span><span class="tl y"></span><span class="tl g"></span></div>
+  </div>
+
+  <div class="left-zone">
+    <div class="left-top"></div>
+    <div class="left-body">
+      <nav class="rail" aria-label="模块导航">
+        <label class="rail-brand cloud-el" for="pg-overview" title="aicat 私云网关">
+          <svg><use href="#cloud-logo"/></svg>
+        </label>
+        <div class="rail-divider cloud-el"></div>
+        <label class="rail-btn rb-home" for="pg-overview" title="主页">
+          <svg class="ic" viewBox="0 0 20 20"><path d="M3 8.2 8.6 3.4a2.2 2.2 0 0 1 2.8 0L17 8.2v6.2a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8.2Z"/><path d="M8 16.4v-3.7a1 1 0 0 1 1-1h2a1 1 0 0 1 1 1v3.7"/></svg>
+        </label>
+        <label class="rail-btn rb-messages has-dot" for="pg-messages" title="消息">
+          <svg class="ic" viewBox="0 0 20 20"><path d="M4.2 3.4h11.6a1.8 1.8 0 0 1 1.8 1.8v7.2a1.8 1.8 0 0 1-1.8 1.8H9.8l-3.9 2.5c-.6.38-1.4-.05-1.4-.77v-1.73H4.2a1.8 1.8 0 0 1-1.8-1.8V5.2a1.8 1.8 0 0 1 1.8-1.8Z"/></svg>
+        </label>
+        <label class="rail-btn rb-traffic" for="pg-traffic" title="流量">
+          <svg class="ic" viewBox="0 0 20 20"><circle cx="10" cy="10" r="7"/><path d="M5.8 10h1.6l1.1-2.6 2.7 5.2 1.1-2.6h1.9"/></svg>
+        </label>
+        <div class="rail-spacer"></div>
+        <label class="rail-btn rb-settings" for="pg-settings" title="设置">
+          <svg class="ic" viewBox="0 0 20 20"><path d="M3.2 6.5h8.1M14.7 6.5h2.1M3.2 13.5h2.1M8.7 13.5h8.1"/><circle cx="12.5" cy="6.5" r="2.1"/><circle cx="6.5" cy="13.5" r="2.1"/></svg>
+        </label>
+      </nav>
+
+      <aside class="sidebar">
+        <div class="side-view sv-home">
+          <div class="side-head"><span class="side-head-title">主页</span></div>
+          <div class="side-scroll">
+            <label class="side-item si-ov" for="pg-overview"><span class="si-label">概览与用量</span></label>
+            <label class="side-item si-cn" for="pg-connect"><span class="si-label">接入 Agent</span></label>
+            <div class="side-group"><span>供应商</span><span class="num">2</span></div>
+            <div class="side-item"><span class="si-label">Provider A</span><i class="side-dot"></i><span class="si-count num">6/14</span></div>
+            <div class="side-item"><span class="si-label">Provider B</span><i class="side-dot"></i><span class="si-count num">4/8</span></div>
+          </div>
+          <div class="side-foot">
+            <span class="node-chip">
+              <svg class="mini-cloud cloud-el"><use href="#cloud-logo"/></svg>
+              <i class="side-dot non-cloud-el"></i>
+              <span class="code">localhost:9981</span>
+            </span>
+          </div>
+        </div>
+
+        <div class="side-view sv-messages">
+          <div class="side-head"><span class="side-head-title">消息</span></div>
+          <div class="side-scroll">
+            <div class="side-group"><span>企业微信</span><span class="num">2</span></div>
+            <div class="side-item on"><span class="si-label">网关异常排查群</span><i class="side-dot proactive"></i><span class="si-count num">14:22</span></div>
+            <div class="side-item"><span class="si-label">aicat 设计讨论</span><span class="si-count num">12:08</span></div>
+          </div>
+          <div class="side-foot"><span class="mh-sub" style="padding-left:6px">2 个 Room · 定时规则 2</span></div>
+        </div>
+
+        <div class="side-view sv-traffic">
+          <div class="side-head"><span class="side-head-title">流量</span></div>
+          <div class="side-scroll">
+            <div class="side-item on"><span class="si-label">全部请求</span><span class="si-count num">128</span></div>
+            <div class="side-group"><span>域名</span><span class="num">2</span></div>
+            <div class="side-item"><span class="si-label code">gateway-a.example</span><span class="si-count num">76</span></div>
+            <div class="side-item"><span class="si-label code">gateway-b.example</span><span class="si-count num">52</span></div>
+          </div>
+          <div class="side-foot">
+            <span class="node-chip">
+              <svg class="mini-cloud cloud-el"><use href="#cloud-logo"/></svg>
+              <i class="side-dot non-cloud-el"></i>
+              <span class="code">localhost:9981</span>
+            </span>
+          </div>
+        </div>
+
+        <div class="side-view sv-settings">
+          <div class="side-head"><span class="side-head-title">设置</span></div>
+          <div class="side-scroll">
+            <div class="side-item"><span class="si-label">通用</span></div>
+            <div class="side-item on"><span class="si-label">代理</span></div>
+          </div>
+        </div>
+      </aside>
+    </div>
+  </div>
+
+  <section class="workspace">
+    <div class="page-view view-overview">
+      <header class="main-header">
+        <h1 class="mh-title">
+          <span class="gw-cloud-icon cloud-el"><svg><use href="#cloud-logo"/></svg></span>
+          <span class="gw-dot non-cloud-el"></span>
+          <span>网关运行中</span>
+        </h1>
+        <span class="mh-sub code">localhost:9981</span>
+        <span class="mh-spacer"></span>
+        <div class="mh-right">
+          <span class="btn">+ 接入供应商</span>
+          <label class="btn primary" for="pg-connect">+ 接入 Agent</label>
+        </div>
+      </header>
+      <div class="main-scroll">
+        <div class="ov">
+          <div class="ov-bar">
+            <div class="seg"><span class="on">今天</span><span>7 天</span><span>30 天</span></div>
+            <span class="mh-sub">统计经过 aicat 供应商入口的模型调用</span>
+          </div>
+
+          <div class="state-data">
+            <section class="ov-tiles">
+              <div class="tile"><h2>Token</h2><div class="v num">1.42M</div><div class="s">输入 980K · 输出 440K</div></div>
+              <div class="tile"><h2>请求</h2><div class="v num">318</div><div class="s">没有失败</div></div>
+              <div class="tile"><h2>缓存命中率</h2><div class="v num">64.2%</div><div class="meter"><i style="width:64.2%"></i></div></div>
+              <div class="tile"><h2>响应</h2><div class="v num">1.12s<small>平均耗时</small></div><div class="s">首字 0.42s · 86 token/s</div></div>
+            </section>
+            <section class="ov-usage">
+              <div class="ov-chart">
+                <h2>Token 用量</h2>
+                <div class="chart-wrap">
+                  <div class="bar-col"><div class="bar-stack" style="height:28%"><i class="bar-seg" style="flex:18;background:var(--s1)"></i><i class="bar-seg" style="flex:8;background:var(--s2)"></i></div></div>
+                  <div class="bar-col"><div class="bar-stack" style="height:46%"><i class="bar-seg" style="flex:32;background:var(--s1)"></i><i class="bar-seg" style="flex:14;background:var(--s2)"></i></div></div>
+                  <div class="bar-col"><div class="bar-stack" style="height:68%"><i class="bar-seg" style="flex:48;background:var(--s1)"></i><i class="bar-seg" style="flex:20;background:var(--s2)"></i></div></div>
+                  <div class="bar-col"><div class="bar-stack" style="height:52%"><i class="bar-seg" style="flex:36;background:var(--s1)"></i><i class="bar-seg" style="flex:16;background:var(--s2)"></i></div></div>
+                  <div class="bar-col"><div class="bar-stack" style="height:92%"><i class="bar-seg" style="flex:64;background:var(--s1)"></i><i class="bar-seg" style="flex:28;background:var(--s2)"></i></div></div>
+                  <div class="bar-col"><div class="bar-stack" style="height:76%"><i class="bar-seg" style="flex:54;background:var(--s1)"></i><i class="bar-seg" style="flex:22;background:var(--s2)"></i></div></div>
+                  <div class="bar-col"><div class="bar-stack" style="height:84%"><i class="bar-seg" style="flex:60;background:var(--s1)"></i><i class="bar-seg" style="flex:24;background:var(--s2)"></i></div></div>
+                  <div class="bar-col"><div class="bar-stack" style="height:62%"><i class="bar-seg" style="flex:44;background:var(--s1)"></i><i class="bar-seg" style="flex:18;background:var(--s2)"></i></div></div>
+                </div>
+                <div class="chart-x num"><span>00:00</span><span>06:00</span><span>12:00</span><span>18:00</span><span>23:00</span></div>
+              </div>
+              <div class="ov-models">
+                <h2>按模型</h2>
+                <ul>
+                  <li><div class="head"><i style="background:var(--s1)"></i><strong>model-alpha</strong><b class="num">842K</b></div><div class="share"><i style="width:100%;background:var(--s1)"></i></div><span class="who">186 次请求 · 命中率 71%</span></li>
+                  <li><div class="head"><i style="background:var(--s2)"></i><strong>model-beta</strong><b class="num">428K</b></div><div class="share"><i style="width:52%;background:var(--s2)"></i></div><span class="who">96 次请求 · 命中率 58%</span></li>
+                  <li><div class="head"><i style="background:var(--s3)"></i><strong>model-gamma</strong><b class="num">150K</b></div><div class="share"><i style="width:20%;background:var(--s3)"></i></div><span class="who">36 次请求 · 命中率 44%</span></li>
+                </ul>
+              </div>
+            </section>
+          </div>
+
+          <section class="cloud-empty-card state-empty">
+            <div class="cloud-emblem cloud-el"><svg><use href="#cloud-watermark"/></svg></div>
+            <strong>还没有接入供应商</strong>
+            <p>接入供应商并让 Agent 使用 aicat 的模型入口后，这里会显示 Token 用量、缓存命中率与响应耗时。</p>
+            <span class="btn primary">+ 接入供应商</span>
+          </section>
+        </div>
+      </div>
+    </div>
+
+    <div class="page-view view-connect">
+      <header class="main-header"><h1 class="mh-title">接入 Agent</h1></header>
+      <div class="main-scroll">
+        <div class="ov">
+          <div class="node-banner cloud-el">
+            <div class="node-banner-icon"><svg><use href="#cloud-logo"/></svg></div>
+            <div>
+              <strong>本机私云网关已就绪</strong>
+              <span>模型路由、MCP 工具与消息会话仅在 <code class="code">localhost:9981</code> 本机提供，密钥不离开这台 Mac。</span>
+            </div>
+          </div>
+          <ol class="steps">
+            <li class="step now">
+              <span class="n num">1</span>
+              <div>
+                <h2>把 aicat 加入 Agent</h2>
+                <div class="seg"><span class="on">Claude Code</span><span>Codex</span><span>Cursor</span><span>其他</span></div>
+                <div class="snippet">
+                  <header><span>本机 Streamable HTTP 入口</span><span class="btn">复制配置</span></header>
+                  <pre>入口地址  localhost:9981/mcp
+模型入口  localhost:9981/v1</pre>
+                </div>
+              </div>
+            </li>
+            <li class="step">
+              <span class="n num">2</span>
+              <div>
+                <h2>在 Agent 里试一下</h2>
+                <p style="color:var(--ink-2)">重启 Agent 后，让它调用 aicat 工具查询最近请求或发送消息。</p>
+              </div>
+            </li>
+          </ol>
+        </div>
+      </div>
+    </div>
+
+    <div class="page-view view-messages">
+      <header class="main-header">
+        <h1 class="mh-title">网关异常排查群</h1>
+        <span class="mh-sub">企业微信</span>
+        <span class="mh-pill">主动模式</span>
+      </header>
+      <div class="msg-wrap state-data">
+        <div class="msg-list">
+          <div class="msg-group-card">
+            <div class="msg-row">
+              <div class="msg-main">
+                <span class="msg-summary">@aicat 帮我看一下刚刚 502 的网关日志，是不是上游超时了？</span>
+                <span class="msg-sub"><span>陈明</span><span class="room-pill verified">✓ chenming</span><span>· text</span></span>
+              </div>
+              <span class="room-pill verified">@自己</span>
+              <span class="num mh-sub">12-04 14:22:18</span>
+            </div>
+            <div class="msg-row">
+              <div class="msg-main">
+                <span class="msg-summary">已排查最近 5 分钟流量：上游返回 2 次 502，平均耗时 15.2s。</span>
+                <span class="msg-sub"><span>aicat</span><span class="room-pill primary">自己</span><span>· text</span></span>
+              </div>
+              <span class="num mh-sub">12-04 14:22:24</span>
+            </div>
+          </div>
+        </div>
+        <aside class="drawer-card">
+          <div class="drawer-sec">
+            <h3>自动处理</h3>
+            <div class="drawer-row"><div><div>自动响应消息</div><small>命中触发条件时唤醒 Agent</small></div><span class="switch"></span></div>
+            <div class="drawer-row"><div><div>主动模式</div><small>无需 @ 即可判断是否介入</small></div><span class="switch"></span></div>
+          </div>
+          <div style="height:1px;background:var(--line)"></div>
+          <div class="drawer-sec">
+            <h3>模型与定时</h3>
+            <div class="drawer-row"><span>模型</span><span style="color:var(--ink-2)">model-alpha</span></div>
+            <div class="drawer-row"><span>定时规则</span><span style="color:var(--brand-ink)">2 条已启用</span></div>
+          </div>
+        </aside>
+      </div>
+      <div class="cloud-empty-center state-empty">
+        <div class="cloud-emblem cloud-el"><svg><use href="#cloud-watermark"/></svg></div>
+        <strong>这个会话还没有消息</strong>
+        <p>渠道收到新的平台消息后，会实时落盘并显示在这里，同时按 Room 规则唤醒本地 Agent。</p>
+      </div>
+    </div>
+
+    <div class="page-view view-traffic">
+      <header class="main-header">
+        <h1 class="mh-title">流量检查</h1>
+        <span class="mh-spacer"></span>
+        <div class="mh-right"><span class="btn">暂停采集</span><span class="btn">清空</span></div>
+      </header>
+      <div class="state-data" style="flex:1;display:flex;flex-direction:column">
+        <div class="traffic-cols traffic-head"><span></span><span>#</span><span>URL</span><span>应用</span><span>方法</span><span>状态</span><span class="r">耗时</span><span class="r">大小</span></div>
+        <div style="flex:1;overflow:auto">
+          <div class="traffic-cols traffic-row on"><span><i class="side-dot"></i></span><span class="num mh-sub">128</span><span class="code">gateway-a.example<span class="mh-sub">/v1/responses</span></span><span>Codex</span><span class="code">POST</span><span class="num">200</span><span class="r num">1.24s</span><span class="r num">18.4 KB</span></div>
+          <div class="traffic-cols traffic-row stripe"><span><i class="side-dot"></i></span><span class="num mh-sub">127</span><span class="code">gateway-b.example<span class="mh-sub">/v1/messages</span></span><span>Claude Code</span><span class="code">POST</span><span class="num">200</span><span class="r num">842ms</span><span class="r num">9.1 KB</span></div>
+          <div class="traffic-cols traffic-row"><span><i class="side-dot" style="background:var(--bad)"></i></span><span class="num mh-sub">126</span><span class="code">gateway-a.example<span class="mh-sub">/v1/responses</span></span><span>Codex</span><span class="code">POST</span><span class="num" style="color:var(--bad);font-weight:700">502</span><span class="r num">15.2s</span><span class="r num">412 B</span></div>
+        </div>
+        <footer class="foot"><span class="state-ok">正在采集</span><span class="num">128 个请求</span></footer>
+      </div>
+      <div class="cloud-empty-center state-empty">
+        <div class="cloud-emblem cloud-el"><svg><use href="#cloud-watermark"/></svg></div>
+        <strong>尚未开始采集</strong>
+        <p>本机私云代理仍在正常转发请求，点击下方按钮即可开始实时记录与检查。</p>
+        <span class="btn primary">开始采集</span>
+      </div>
+    </div>
+
+    <div class="page-view view-settings">
+      <header class="main-header"><h1 class="mh-title">代理</h1></header>
+      <div class="main-scroll">
+        <div class="doc">
+          <div class="row"><div><h2>监听地址</h2><p>代理、API 和 MCP 共用这个地址。API 和 MCP 始终只接受本机请求。</p></div><div><span class="code" style="padding:5px 10px;border:1px solid var(--line-strong);border-radius:var(--r2)">localhost:9981</span></div></div>
+          <div class="row"><div><h2>根证书</h2><p>解密 HTTPS 需要系统信任 aicat 的根证书。私钥只保存在这台 Mac 上。</p></div><div><span class="state-ok">已信任</span></div></div>
+          <div class="row"><div><h2>系统代理</h2><p>开启后，这台 Mac 上遵循系统代理的应用都会经过 aicat。</p></div><div><span class="switch"></span></div></div>
+        </div>
+      </div>
+    </div>
+  </section>
+</div>
+</body>
+</html>

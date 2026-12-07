@@ -11,10 +11,10 @@ import tempfile
 
 root = pathlib.Path(__file__).resolve().parent.parent
 module = json.loads(subprocess.check_output(
-    ['go', 'mod', 'download', '-json', 'github.com/lqqyt2423/go-mitmproxy@v1.9.4'], cwd=root))
+    ['go', 'mod', 'download', '-json', 'github.com/lqqyt2423/go-mitmproxy@v1.9.5'], cwd=root))
 source = pathlib.Path(module['Dir'])
-patch = root / 'patches/go-mitmproxy-v1.9.4-websocket.patch'
-digest = hashlib.sha256(patch.read_bytes()).hexdigest()
+patch = root / 'patches/go-mitmproxy-v1.9.5-websocket.patch'
+digest = hashlib.sha256(module['Version'].encode() + patch.read_bytes()).hexdigest()
 cache = root / 'build/proxy-websocket-fix'
 cache.mkdir(parents=True, exist_ok=True)
 prepared = cache / digest

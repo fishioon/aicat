@@ -242,14 +242,13 @@ function call(port, url, { method = "GET", body = "", headers = {} } = {}) {
         '#module-sidebar [data-provider-id="openai"]',
       );
       await row.waitFor();
-      assert.equal(await row.locator(".provider-icon svg rect").count(), 2);
       assert.equal(await row.locator(".provider-icon svg").count(), 1);
       await shot("provider-default-icon-list-light");
       await row.click();
-      assert.equal(
-        await page.locator(".provider-heading .provider-icon svg path").count(),
-        2,
-      );
+      const detailIcon = page.locator(".provider-heading .provider-icon svg");
+      assert.equal(await detailIcon.count(), 1);
+      const detailIconBounds = await detailIcon.boundingBox();
+      assert(detailIconBounds.width > 0 && detailIconBounds.height > 0);
       await shot("provider-default-icon-detail-light");
       await page.locator("#home-overview").click();
       await page.locator("#connect-provider").click();

@@ -216,7 +216,8 @@ async function start() {
   await page.goto(url.href);
   await page.waitForFunction(() => !!window.desktop?.state());
   await page.locator("#nav-extensions").click();
-  await page.locator("#extension-wecom").click();
+  await page.locator("#extensions-all").click();
+  await page.locator("#directory-extension-wecom").click();
 }
 async function manage() {
   if (await page.locator("#extension-diagnostics-configure").count())
@@ -232,7 +233,8 @@ async function configure() {
 }
 async function diagnostics() {
   await manage();
-  await page.locator("#extension-diagnostics").click();
+  await page.locator("#extension-menu").click();
+  await page.locator('[data-action="extension-menu-diagnostics"]').click();
   await page.locator("#wecom-diagnostics").waitFor();
 }
 async function toggle() {

@@ -203,7 +203,6 @@ func start(ctx context.Context, o Options) (result *runtime, startErr error) {
 	}()
 	select {
 	case <-gw.Ready():
-		r.connection.startup()
 		r.schedulerDone = make(chan struct{})
 		go func() { defer close(r.schedulerDone); schedules.Run(runCtx) }()
 		slog.Info("aicat ready at", "addr", cfg.Gateway.Addr, "ca", filepath.Join(caDir, "mitmproxy-ca-cert.pem"), "interceptHosts", cfg.Gateway.InterceptHosts)
@@ -244,6 +243,7 @@ func Serve(ctx context.Context, o Options) error {
 	if err != nil {
 		return err
 	}
+	r.connection.startup()
 	select {
 	case <-ctx.Done():
 	case <-r.done:

@@ -29,7 +29,7 @@ function mcpURL() {
   throw new Error("missing aicat MCP URL");
 }
 
-async function mcpTool(name, args) {
+async function mcpTool(name, args, thread) {
   trace({ method: "mcp_tool_call", name, args });
   const response = await fetch(mcpURL(), {
     method: "POST",
@@ -37,6 +37,7 @@ async function mcpTool(name, args) {
       Authorization: "Bearer " + process.env.AICAT_MCP_TOKEN,
       "Content-Type": "application/json",
       Accept: "application/json, text/event-stream",
+      ...threads.get(thread)?.httpHeaders,
     },
     body: JSON.stringify({
       jsonrpc: "2.0",
@@ -85,7 +86,7 @@ async function reply(thread, content) {
   await mcpTool("messages_send", {
     target_room_id: turn.roomID,
     text: content,
-  });
+  }, thread);
   finish(thread);
 }
 
@@ -93,7 +94,7 @@ async function schedule(thread) {
   const turn = active.get(thread);
   const actions = turn.scheduleActions.shift();
   if (!actions) return reply(thread, "schedule complete");
-  await mcpTool(actions.name, { ...actions.arguments, room_id: turn.roomID });
+  await mcpTool(actions.name, { ...actions.arguments, room_id: turn.roomID }, thread);
   return schedule(thread);
 }
 
@@ -103,12 +104,24 @@ async function processTrigger(thread) {
   const gates = path.join(root, "codex-gates.json");
   if (
     fs.existsSync(gates) &&
-    JSON.parse(fs.readFileSync(gates)).includes(message.msgid)
+    JSON.parse(fs.readFileSync(gates)).includes(message.msgid + (turn.modelSwitchDone ? "-confirmation" : ""))
   ) {
     turn.timer = setTimeout(() => processTrigger(thread), 50);
     return;
   }
   const content = message.text?.content ?? "";
+  if (content.startsWith("switch-model:")) {
+    const model = content.slice("switch-model:".length);
+    if (!turn.modelSwitchDone) {
+      const listed = await mcpTool("rooms_models_list", {}, thread);
+      assert(listed.some(item => item.model === model));
+      const changed = await mcpTool("rooms_model_set", { model }, thread);
+      assert.deepEqual(changed, {room_id: turn.roomID, model, effective_from: "next_turn"});
+      turn.modelSwitchDone = true;
+      return processTrigger(thread);
+    }
+    return reply(thread, "已切换，下一条消息开始使用 " + model);
+  }
   if (content.startsWith("schedule-actions:")) {
     turn.scheduleActions = JSON.parse(
       content.slice("schedule-actions:".length),
@@ -143,6 +156,10 @@ readline.createInterface({ input: process.stdin }).on("line", async (line) => {
   }
   if (message.method === "initialized") return;
   if (message.method === "model/list") {
+    if (fs.existsSync(path.join(root, "codex-models-error"))) {
+      emit({id: message.id, error: {code: -1, message: "MODEL_LIST_UNAVAILABLE"}});
+      return;
+    }
     emit({
       id: message.id,
       result: {
@@ -161,7 +178,10 @@ readline.createInterface({ input: process.stdin }).on("line", async (line) => {
       return;
     }
     const id = params.threadId || "thread-" + process.pid + "-" + ++seq;
-    threads.set(id, { cwd: params.cwd, roomID: roomIDFromInstructions(params.developerInstructions) });
+    const prefix = "mcp_servers.aicat.http_headers.";
+    const httpHeaders = Object.fromEntries(Object.entries(params.config ?? {})
+      .filter(([key]) => key.startsWith(prefix)).map(([key, value]) => [key.slice(prefix.length), value]));
+    threads.set(id, { cwd: params.cwd, roomID: roomIDFromInstructions(params.developerInstructions), httpHeaders });
     emit({ id: message.id, result: { thread: { id }, model: params.model || "room-a" } });
     return;
   }

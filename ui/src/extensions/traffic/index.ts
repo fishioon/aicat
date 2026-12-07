@@ -1,8 +1,13 @@
 import { state, navigate } from "../../state/desktop";
-import { t } from "../../i18n";
 import type { ExtensionUI } from "../types";
+import Settings from "./Settings.vue";
 
 const ui: ExtensionUI = {
+  Settings,
+  workAreas: () =>
+    state.value?.trafficEnabled
+      ? [{ label: "流量", icon: "traffic", run: () => navigate("traffic") }]
+      : [],
   menu: () => [
     {
       label: "打开流量",
@@ -16,9 +21,5 @@ const ui: ExtensionUI = {
       run: () => navigate("proxy"),
     },
   ],
-  status: () =>
-    state.value?.trafficEnabled
-      ? undefined
-      : { text: t("这个扩展已停用，不采集新请求，导航栏里不显示“流量”。") },
 };
 export default ui;

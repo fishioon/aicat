@@ -9,8 +9,8 @@ import subprocess
 import tarfile
 import urllib.request
 
-VERSION = '2.7.0'
-SHA256 = 'd27e77851d4750dd3716cccab6e13e62e092a11d3adee7e3dc30aedd2e34d9dd'
+VERSION = '2.7.1'
+SHA256 = 'd776f672968267371c411c427b65720673edce37ebfb8c65fa668b07841d8a64'
 URL = 'https://codeload.github.com/utelle/SQLite3MultipleCiphers/tar.gz/refs/tags/v' + VERSION
 
 
@@ -31,7 +31,7 @@ def main():
         if previous.get('identity') == identity and previous.get('librarySHA256') == hashlib.sha256(library.read_bytes()).hexdigest():
             print(library)
             return
-    archive = Path(args.archive).resolve() if args.archive else root / 'source.tar.gz'
+    archive = Path(args.archive).resolve() if args.archive else root / ('source-' + VERSION + '.tar.gz')
     if not archive.exists():
         with urllib.request.urlopen(URL, timeout=45) as response:
             archive.write_bytes(response.read(64 << 20))

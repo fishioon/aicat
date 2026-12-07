@@ -23,7 +23,7 @@
 
 `ui/src/app.css` 是唯一样式表，色板、字号、圆角和组件 class 取自设计稿（`--ink`、`--mark`、`--ok` 等变量与稿子同名），另含虚拟列表、对话框和分隔条。Vue 模板沿用稿子的 class，不引入改变视觉规范的组件库。纯图标按钮统一使用 `icon-btn` 居中，SVG 通过 `Icon.vue` 避免参与文字基线排版。页面不加载 CDN。变更设计稿时同步组件并复核浅深色截图。
 
-需要 Go 1.27.3+、Node.js 22.12+、npm 及 Bun 1.4.4；`make app` 还需要带 `actool` 的 Xcode 26+。构建时用 AICAT_BUILD_BUN 或构建环境中的 bun 准备固定运行时；成品只执行应用内 Bun，不查系统 PATH。MyGo Go 模块和 CLI tool 固定为同一提交；UI 依赖由 `ui/package-lock.json` 锁定。TypeScript 使用与当前 vue-tsc 兼容的 5.9 系列。
+需要 Go 1.27.4+、Node.js 22.12+、npm 及 Bun 1.4.5；`make app` 还需要带 `actool` 的 Xcode 26+。构建时用 AICAT_BUILD_BUN 或构建环境中的 bun 准备固定运行时；成品只执行应用内 Bun，不查系统 PATH。MyGo Go 模块、CLI tool 和 mygo-runtime 固定为 1.0.0-beta.2；UI 依赖由 `ui/package-lock.json` 锁定。TypeScript 类型检查使用 7.0.2 的 Go 原生引擎；按 Vue 维护者推荐，通过 typescript-native-bridge 的 npm 别名与 overrides 向 vue-tsc 3.4.0 提供编译器 API。桥接版本固定为 6.0.3-bridge.23.tsgo.7.0.2，前缀表示 API 兼容层，实际检查引擎为 tsgo 7.0.2；运行检查应出现 TNB ACTIVE。待 vue-tsc 支持官方 TypeScript 原生插件接口后，可移除该别名与 overrides。
 
 | 命令 | 产物与行为 |
 | --- | --- |
@@ -32,6 +32,7 @@
 | `make build` | 生产桌面入口 `bin/aicat`，不含自动化插件或 HTTP 预览 |
 | `make cli` | `-tags nogui` 的 `bin/aicat-cli`，无需前端依赖 |
 | `make app` | 未签名的 `build/desktop/aicat.app` |
+| `make dist` | 通过 MyGo CLI 为当前 macOS 架构打包，输出至 `build/desktop/darwin-<arch>/`，可用 `MYGO_BUILD_FLAGS` 传入签名及磁盘映像参数 |
 | `make app-icon` | 从 `build/darwin/aicat.icon` 生成新版 `Assets.car` 与兼容用 `aicat.icns` |
 | `make run` | 构建前端、内置渠道资源和 bin/aicat-dev 后运行开发桌面入口 |
 | `make tray-icons` | 从 `assets/logo.svg` 生成原始卷尾、30% 卷曲端点及统一画布的 25 帧 PNG 图集；原生托盘以模板图着色 |
@@ -42,15 +43,15 @@
 | `make e2e` | 构建后并发运行完整后台验收：无头浏览器、HTTP/TLS、MCP、扩展生命周期与消息 fixture，不操作真实桌面或账号 |
 | `make design-shots` | 渲染 `aicat-redesign.html` 各场景的浅深色截图到 `build/design-shots/`，`SCENES="overview traffic"` 只渲染指定场景；用于标注评审 |
 
-`runtime/channel-host/` 保存宿主及共享 SDK shim 源文件，prepare.mjs 在构建阶段复制源码和 Bun 1.4.4，无需安装宿主运行依赖；同时用 Python 3.9+ 和 clang 从锁定源码构建原版 SQLite3 Multiple Ciphers 2.7.0，构建缓存位于 build/sqlite3mc-stock/。首次构建需下载归档，可用 AICAT_SQLITE3MC_SOURCE 指定同 SHA-256 的本地归档；成品无需 Python、编译器或网络下载。`make channel-check` 检查通用宿主与共享适配层的 JavaScript 语法。NPM 扩展的源码、类型依赖、打包和专属 E2E 在独立仓库维护，主工程构建不访问这些仓库，也不把扩展归档放入成品。产物在 bin/channel-host/；make app 将其放入 Contents/Resources/channel-host/。宿主修改后重新构建。官方渠道插件由用户点击安装时用应用内 Bun 下载，禁用安装脚本；用户启动或启用时不安装依赖。
+`runtime/channel-host/` 保存宿主及共享 SDK shim 源文件，prepare.mjs 在构建阶段复制源码和 Bun 1.4.5，无需安装宿主运行依赖；同时用 Python 3.9+ 和 clang 从锁定源码构建原版 SQLite3 Multiple Ciphers 2.7.1，构建缓存位于 build/sqlite3mc-stock/。首次构建需下载归档，可用 AICAT_SQLITE3MC_SOURCE 指定同 SHA-256 的本地归档；成品无需 Python、编译器或网络下载。`make channel-check` 检查通用宿主与共享适配层的 JavaScript 语法。NPM 扩展的源码、类型依赖、打包和专属 E2E 在独立仓库维护，主工程构建不访问这些仓库，也不把扩展归档放入成品。产物在 bin/channel-host/；make app 将其放入 Contents/Resources/channel-host/。宿主修改后重新构建。官方渠道插件由用户点击安装时用应用内 Bun 下载，禁用安装脚本；用户启动或启用时不安装依赖。
 
-开发时可在一个终端运行 `npm --prefix ui run dev`，另一个终端运行 `MYGO_DEV_URL=http://127.0.0.1:5173 make run`，或使用构建后的 `MYGO_DEV_URL=http://127.0.0.1:5173 bin/aicat-dev --home <隔离目录>`，在 WebView 中使用 Vite 热更新。首次先执行 `make bindings`。开发 URL 仅对开发二进制生效；生产链接标记优先于 `MYGO_ENV` 和 `MYGO_DEV_URL`。MyGo 配置也保留官方 CLI 的 dev/build 字段，CLI 打包会进行签名，应在明确准备分发时使用。
+开发时可在一个终端运行 `npm --prefix ui run dev`，另一个终端运行 `MYGO_DEV_URL=http://127.0.0.1:5173 make run`，或使用构建后的 `MYGO_DEV_URL=http://127.0.0.1:5173 bin/aicat-dev --home <隔离目录>`，在 WebView 中使用 Vite 热更新。首次先执行 `make bindings`。开发 URL 仅对开发二进制生效；生产链接标记优先于 `MYGO_ENV` 和 `MYGO_DEV_URL`。官方 CLI 的 `dev -lang` 或显式设置的 `MYGO_LOCALE` 只覆盖当次界面语言。正常启动按 `aicat.yaml` 中的语言设置运行。
 
-生产遵循 MyGo 官方的手动构建方式：Vite 输出静态资源，Go embed + `mygo.SetFrontend` 嵌入，链接 `-X github.com/egoist/mygo.production=1` 并使用 `mygo_noinspector`。保留手动打包是为了执行本仓库本地构建不签名的约束。`mygo_noinspector` 不能替代 production 链接标记。首次类型生成前 Make 创建忽略的临时 embed 输入，Vite 构建时清理；不把占位资源或前端源码打进成品。
+`mygo.json` 声明应用版本、前端构建命令、渠道宿主资源和 macOS 打包元数据。`make dist` 使用 MyGo 自带的前端嵌入和资源打包机制。需要待签名工件时用 `make app`，通过 `aicat_embed` 嵌入 Vite 产物，同时设置生产链接标记和 `mygo_noinspector`。两种打包和命令行默认使用 `mygo.json` 中的版本，可指定 `VERSION` 覆盖。类型生成与前端产物独立，可以在尚未生成 `ui/dist` 时运行。
 
 ## 界面接口
 
-Go 的 `Desktop` 是前后端接口的唯一声明：具体方法和 DTO 经 `mygo.Bind` 暴露，`mygo generate` 输出类型客户端，不维护手写字符串命令或重复 DTO。`Desktop.WatchTraffic` 通过官方 `Channel<TrafficBatch>` 推送每 100ms 合并的摘要；正文只在 Raw 展开时读取。`DesktopChanged` 是 typed event，用于失效页面快照，托盘操作也走同一通知。页面没有定时状态轮询。
+Go 的 `Desktop` 是前后端接口的唯一声明：具体方法和 DTO 经 `mygo.Bind` 暴露，`mygo generate` 输出类型客户端，不维护手写字符串命令或重复 DTO。`Desktop.WatchTraffic` 通过官方 `Channel<TrafficBatch>` 推送每 100ms 合并的摘要；正文只在 Raw 展开时读取。`DesktopChanged` 用于失效页面快照。托盘导航和退出失败提示通过 `desktop:intent` 类型事件直接发送给窗口。
 
 网关、配置及 OS 初始化在 `App.WhenReady` 后进行。类型生成只运行入口和绑定注册，不能读写 Home、启动 listener 或操作证书/系统代理。
 
@@ -226,8 +227,8 @@ codesign -d -r- "$signing_app"
 
 ## 参考
 
-- [MyGo frontend 与手动 embed](https://mygo.egoist.dev/docs/frontend)
-- [绑定、生成客户端、事件和 Channel](https://mygo.egoist.dev/docs/bindings)
+- [MyGo 前端与手动 embed](https://mygo.run/zh/docs/frontend)
+- [绑定、生成客户端、事件和 Channel](https://mygo.run/zh/docs/bindings)
 - [Vue 的 TypeScript 工程配置](https://vuejs.org/guide/typescript/overview.html)
 
 构建验收只记录成品体积。评估整应用内存时，需要在一致场景下汇总主进程与归属的 WebView 子进程，不能用前端资源大小替代。

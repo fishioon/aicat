@@ -5,13 +5,11 @@ import {
   shell,
   navigate,
   travel,
-  problem,
   refresh,
   run,
   menu,
   railWidth,
   sidebarMinWidth,
-  toggleSystemProxy,
 } from "./state/desktop";
 import { host } from "./host";
 import { t } from "./i18n";
@@ -135,13 +133,9 @@ onUnmounted(() => {
   window.removeEventListener("focus", focused);
   window.removeEventListener("resize", resized);
 });
-window.desktop = {
-  navigate,
-  problem,
-  refresh,
-  toggleSystemProxy,
-  state: () => state.value,
-};
+if (import.meta.env.MODE === "e2e") {
+  window.desktop = { navigate, refresh, state: () => state.value };
+}
 </script>
 <template>
   <div
@@ -231,7 +225,14 @@ window.desktop = {
             ? 'page'
             : undefined
         "
-        @click="navigate('extensions')"
+        @click="
+          shell.customInstallOpen = false;
+          navigate('extensions', {
+            extension: '',
+            extensionCategory: 'all',
+            extensionSource: 'all',
+          });
+        "
       >
         <NavIcon name="extensions" />
       </button>

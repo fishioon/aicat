@@ -4,8 +4,8 @@ package app
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
+	"log/slog"
 	"os"
 	"sync"
 	"sync/atomic"
@@ -15,7 +15,6 @@ import (
 	"github.com/fishioon/aicat/internal/app/locales"
 	"github.com/fishioon/aicat/internal/certificate"
 	"github.com/fishioon/aicat/internal/config"
-	"github.com/fishioon/aicat/ui"
 )
 
 type application struct {
@@ -36,26 +35,47 @@ type application struct {
 	captureStarted     bool
 	quitting           atomic.Bool
 	pending            atomic.Bool
+	connection         atomic.Pointer[connection]
+	localeOverride     bool
 	certificate        certificate.Status
 	certificateError   error
 	checkedAt          time.Time
 }
 
 func tr(s string) string { return locales.Text(s) }
-func Run(o Options) error {
+func Version(fallback string) string {
+	if v := mygo.App.Version(); v != "" {
+		return v
+	}
+	return fallback
+}
+
+func Run(o Options, version string) error {
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
-	a := &application{}
+	a := &application{localeOverride: os.Getenv("MYGO_LOCALE") != ""}
 	a.service = &Desktop{app: a}
-	if err := os.Setenv("MYGO_LOCALE", "zh-Hans"); err != nil {
-		return err
+	if !a.localeOverride {
+		if err := os.Setenv("MYGO_LOCALE", "zh-Hans"); err != nil {
+			return err
+		}
 	}
 	mygo.App.SetLanguages("zh-Hans", "en")
 	mygo.App.SetName("aicat")
+	mygo.App.SetVersion(version)
 	mygo.Bind(a.service)
-	mygo.SetFrontend(ui.Files())
 	mygo.App.SetMenu(mygo.NewMenu(append([]*mygo.MenuItem{{Role: mygo.RoleAppMenu}, {Role: mygo.RoleFileMenu}, {Role: mygo.RoleEditMenu}, {Role: mygo.RoleWindowMenu}}, automationMenus(a)...)))
 	mygo.App.OnBeforeQuit(func(e *mygo.QuitEvent) {
+		if e.SessionEnding {
+			a.quitting.Store(true)
+			cancel()
+			if connection := a.connection.Load(); connection != nil {
+				if err := connection.prepareQuit(); err != nil {
+					slog.Error("restore system proxy at session end", "err", err)
+				}
+			}
+			return
+		}
 		if a.quitting.Load() {
 			return
 		}
@@ -69,12 +89,16 @@ func Run(o Options) error {
 			return
 		}
 		go func() {
-			defer a.pending.Store(false)
 			a.mu.Lock()
-			defer a.mu.Unlock()
-			if err := a.r.connection.prepareQuit(); err != nil {
-				a.showWindow()
-				a.evaluate("window.desktop?.problem(" + quote(err.Error()) + ")")
+			err := a.r.connection.prepareQuit()
+			a.mu.Unlock()
+			if err != nil {
+				a.pending.Store(false)
+				if a.quitting.Load() {
+					return
+				}
+				a.notifyState()
+				a.showWindowWithIntent(DesktopIntent{Problem: err.Error()})
 				return
 			}
 			a.quitting.Store(true)
@@ -117,6 +141,10 @@ func Run(o Options) error {
 				a.quitting.Store(true)
 				mygo.App.Quit()
 				return
+			}
+			a.connection.Store(r.connection)
+			if ctx.Err() == nil {
+				r.connection.startup()
 			}
 			a.r = r
 			a.enabled = r.initialTrafficEnabled
@@ -177,12 +205,13 @@ func Run(o Options) error {
 	return errors.Join(err, started.err, windowErr)
 }
 
-func quote(s string) string { b, _ := json.Marshal(s); return string(b) }
-func (a *application) evaluate(js string) {
+func (a *application) showWindowWithIntent(intent DesktopIntent) {
 	mygo.RunOnMain(func() {
 		if a.win != nil {
-			page := a.win.Page()
-			go func() { _, _ = page.Eval(js) }()
+			a.showWindow()
+			if err := DesktopIntentSent.Emit(a.win, intent); err != nil {
+				slog.Debug("notify desktop page of intent", "err", err)
+			}
 		}
 	})
 }
@@ -199,11 +228,13 @@ func (a *application) showWindow() {
 	})
 }
 func (a *application) applyPreferences(p config.Preferences) {
-	language := p.Language
-	if language == "system" {
-		language = ""
+	if !a.localeOverride {
+		language := p.Language
+		if language == "system" {
+			language = ""
+		}
+		mygo.App.SetLocale(language)
 	}
-	mygo.App.SetLocale(language)
 	mygo.Theme.SetSource(mygo.ThemeSource(p.Theme))
 }
 func (a *application) toggleRecording() {

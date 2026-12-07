@@ -22,7 +22,7 @@ async function configure(conversation,patch){const r=await room(conversation);aw
 async function messages(conversation){return rows(path.join(home,'rooms',(await room(conversation)).id,'context/messages.log'));}
 async function tasks(conversation){const r=await room(conversation);return (await rpc('State')).messageChannels[channel].tasks.filter(t=>t.room===conversation&&t.source===r.source);}
 async function completed(conversation,id,status='completed'){return (await tasks(conversation)).some(t=>t.trigger.msgid===id&&t.status===status);}
-async function tool(name,args,auth=true){const r=await fetch(base+'/mcp',{method:'POST',headers:{'Content-Type':'application/json','Accept':'application/json, text/event-stream',...(auth?{Authorization:'Bearer '+fs.readFileSync(path.join(home,'mcp-token'),'utf8').trim()}: {})},body:JSON.stringify({jsonrpc:'2.0',id:'fixture',method:'tools/call',params:{name,arguments:args}})});if(r.status!==200)return {httpStatus:r.status};return r.json();}
+async function tool(name,args,auth=true,headers={}){const r=await fetch(base+'/mcp',{method:'POST',headers:{'Content-Type':'application/json','Accept':'application/json, text/event-stream',...headers,...(auth?{Authorization:'Bearer '+fs.readFileSync(path.join(home,'mcp-token'),'utf8').trim()}: {})},body:JSON.stringify({jsonrpc:'2.0',id:'fixture',method:'tools/call',params:{name,arguments:args}})});if(r.status!==200)return {httpStatus:r.status};return r.json();}
 const sendArgs=(target,text)=>({target_room_id:target,text});
 const receipt=r=>r.result?.structuredContent||JSON.parse(r.result.content[0].text);
 (async()=>{try{
@@ -100,6 +100,7 @@ const receipt=r=>r.result?.structuredContent||JSON.parse(r.result.content[0].tex
  const messageData={summary:'business summary',context_key:'business-42',mention_ids:['account-a'],sender_remark:'ai.fixture',sender_identity:{authority:'1970325000000000',subject:'fixture'}};
  await emit('chat-a','reply-a','reply-a',{...channelMetadata,...messageData,raw_content:legacyPayload});await emit('chat-b','reply-b');await wait(async()=> await completed('chat-a','reply-a')&&await completed('chat-b','reply-b'));
  const trace=()=>rows(path.join(root,'codex-trace.jsonl'));let turnA=trace().find(x=>x.method==='turn/start'&&x.params.clientUserMessageId==='reply-a'),turnB=trace().find(x=>x.method==='turn/start'&&x.params.clientUserMessageId==='reply-b');
+ const sent=()=>[...fs.readdirSync(path.join(home,'state',channel)).filter(x=>/^[a-f0-9]{64}$/.test(x))].flatMap(x=>rows(path.join(home,'state',channel,x,'sent.jsonl')));
  const turnInput = frame => JSON.parse(frame.params.input[0].text);
  const inputA = turnInput(turnA), inputB = turnInput(turnB);
  const contexts = (threadID, frames = trace()) => frames
@@ -180,6 +181,55 @@ const receipt=r=>r.result?.structuredContent||JSON.parse(r.result.content[0].tex
  assert(!(trace().some(x=>x.method==='turn/steer'&&x.params.input[0].text.includes('config-follow'))));
  fs.writeFileSync(path.join(root,'codex-gates.json'),'[]');await wait(async()=> await completed('chat-a','config-held')&&await completed('chat-a','config-follow'));
  check('configuration changes do not steer the old turn; the subsequent task uses its new model',trace().find(x=>x.method==='turn/start'&&x.params.clientUserMessageId==='config-held').params.model==='room-a'&&trace().find(x=>x.method==='turn/start'&&x.params.clientUserMessageId==='config-follow').params.model==='room-b');
+ await emit('model-room','model-seed');
+ await configure('model-room',{automatic:true,model:'room-a',prompt:'MODEL_PROMPT',context:{keep:'value'}});
+ const modelRoom = await room('model-room');
+ const modelRecord = path.join(home,'rooms',modelRoom.id,'room.json');
+ const currentHeaders = {'X-Aicat-Room':modelRoom.id,'X-Aicat-Channel':channel,'X-Aicat-Scope':modelRoom.source};
+ const beforeModelErrors = fs.readFileSync(modelRecord,'utf8');
+ for (const [args,headers] of [
+   [{model:'room-b'},{}],
+   [{model:'room-b'},{...currentHeaders,'X-Aicat-Scope':'wrong-account'}],
+   [{model:'room-b'},{...currentHeaders,'X-Aicat-Channel':'wrong-channel'}],
+   [{model:'room-b'},{...currentHeaders,'X-Aicat-Room':'not-a-room'}],
+   [{model:'missing-model'},currentHeaders],
+   [{model:'Room B'},currentHeaders],
+   [{model:''},currentHeaders],
+ ]) {
+   assert((await tool('rooms_model_set',args,true,headers)).result.isError);
+   assert.equal(fs.readFileSync(modelRecord,'utf8'),beforeModelErrors);
+ }
+ assert.equal((await tool('rooms_model_set',{model:'room-b'},false,currentHeaders)).httpStatus,401);
+ fs.writeFileSync(path.join(root,'codex-models-error'),'fail');
+ assert((await tool('rooms_model_set',{model:'room-b'},true,currentHeaders)).result.isError);
+ assert.equal(fs.readFileSync(modelRecord,'utf8'),beforeModelErrors);
+ fs.unlinkSync(path.join(root,'codex-models-error'));
+ check('model switching rejects missing or mismatched Room context, unknown IDs, empty models and backend failures without changing settings');
+ fs.writeFileSync(path.join(root,'codex-gates.json'),JSON.stringify(['model-switch-confirmation']));
+ await emit('model-room','model-switch','switch-model:room-b');
+ await wait(async()=> (await room('model-room')).settings.model==='room-b');
+ assert(await completed('model-room','model-switch','running'));
+ const duringSwitch = JSON.parse(fs.readFileSync(modelRecord,'utf8'));
+ assert.equal(duringSwitch.runtime.model,'room-a');
+ assert.deepEqual((await room('model-room')).settings,{...modelRoom.settings,model:'room-b'});
+ assert.equal((await room('chat-b')).settings.model,'room-b');
+ await emit('model-room','model-follow');await pause(200);
+ assert(!trace().some(frame=>frame.method==='turn/steer'&&frame.params.input[0].text.includes('model-follow')));
+ assert(!trace().some(frame=>frame.method==='turn/start'&&frame.params.clientUserMessageId==='model-follow'));
+ fs.writeFileSync(path.join(root,'codex-gates.json'),'[]');
+ await wait(async()=> await completed('model-room','model-switch')&&await completed('model-room','model-follow'));
+ const modelSwitchTurn = trace().find(frame=>frame.method==='turn/start'&&frame.params.clientUserMessageId==='model-switch');
+ const modelFollowTurn = trace().find(frame=>frame.method==='turn/start'&&frame.params.clientUserMessageId==='model-follow');
+ assert.equal(modelSwitchTurn.params.model,'room-a');
+ assert.equal(modelFollowTurn.params.model,'room-b');
+ assert.notEqual(modelSwitchTurn.params.threadId,modelFollowTurn.params.threadId);
+ assert(sent().some(row=>row.data.text.content==='已切换，下一条消息开始使用 room-b'));
+ assert((await messages('model-room')).some(row=>row.msgid==='model-switch'));
+ assert.deepEqual(contexts(modelFollowTurn.params.threadId),[{keep:'value'}]);
+ await emit('model-room','model-same','switch-model:room-b');await wait(()=>completed('model-room','model-same'));
+ await emit('model-room','model-same-follow');await wait(()=>completed('model-room','model-same-follow'));
+ assert.equal(trace().find(frame=>frame.method==='turn/start'&&frame.params.clientUserMessageId==='model-same-follow').params.threadId,modelFollowTurn.params.threadId);
+ check('Agent discovers models and switches its own Room through MCP; confirmation stays on the old model, next message waits for a new-model thread, and repeating the same switch reuses that thread');
  await emit('chat-a','steer-held','hold-agent');
  await wait(()=>completed('chat-a','steer-held','running'));
  await rpc('ReadExtensionData', channel, { input: [
@@ -236,7 +286,6 @@ const receipt=r=>r.result?.structuredContent||JSON.parse(r.result.content[0].tex
  const invalidSettings={...(await room('chat-a')).settings,model:'bad\nmodel'};await assert.rejects(rpc('UpdateRoomSettings',a.id,invalidSettings));
  const unknownSettings=await fetch(base+'/api/rooms/'+a.id+'/settings',{method:'PUT',headers:{'Content-Type':'application/json'},body:JSON.stringify({...a.settings,source:'forged'})});assert.equal(unknownSettings.status,400);
  check('invalid Room settings and source mutation are rejected without saving',(await room('chat-a')).settings.model==='');
- const sent=()=>[...fs.readdirSync(path.join(home,'state',channel)).filter(x=>/^[a-f0-9]{64}$/.test(x))].flatMap(x=>rows(path.join(home,'state',channel,x,'sent.jsonl')));
  check('MCP messages_send invokes the channel sender without writing Agent output into messages.log',sent().some(x=>x.data.text.content==='MCP reply reply-a')&&!(await messages('chat-a')).some(x=>x.self||x.from==='codex'));
  await emit('chat-a','ordinary','ordinary-only');await wait(()=>completed('chat-a','ordinary'));check('ordinary Agent final output creates no formal reply',!sent().some(x=>x.data.text.content==='MCP reply ordinary'));
  const c=(await tasks('chat-a')).length;await emit('chat-a','old','old',{msgtime:Date.now()-1200000});await emit('chat-a','self','self',{self:true});await emit('chat-a','historical','historical',{historical:true});await pause(250);check('records older than the configured trigger window, historical and self records are stored without starting tasks while the self trigger is off',(await tasks('chat-a')).length===c&&(await messages('chat-a')).some(x=>x.msgid==='old')&&(await messages('chat-a')).some(x=>x.msgid==='self'&&x.self));await emit('chat-a','older-in-window','older-in-window',{msgtime:Date.now()-720000});await wait(()=>completed('chat-a','older-in-window'));check('messageExecution.triggerMaxAge widens the window beyond the 10m default',true);
@@ -384,7 +433,7 @@ const receipt=r=>r.result?.structuredContent||JSON.parse(r.result.content[0].tex
  assert.equal((await room('profile-room')).settings.prompt, 'PROFILE_AFTER_DRAFT_SAVE');
  await page.screenshot({ path: path.join(root, 'profile-draft.png'), fullPage: true });
  check('saving an unrelated Room draft preserves the latest inherited profile and does not pin the old prompt');
- await page.locator('#nav-extensions').click();for(const id of [channel,'wecom-local','wecom']){await page.locator('[id="extension-'+id+'"]').click();assert.equal(await page.locator('[id*="agent-binary"],[id*="agent-enabled"],[id*="agent-save"]').count(),0);}check('all existing channel pages omit Codex and Agent configuration forms');
+ await page.locator('#nav-extensions').click();for(const id of [channel,'wecom-local','wecom']){await page.locator('#extensions-all').click();await page.locator('[id="directory-extension-'+id+'"]').click();assert.equal(await page.locator('[id*="agent-binary"],[id*="agent-enabled"],[id*="agent-save"]').count(),0);}check('all existing channel pages omit Codex and Agent configuration forms');
  const before = (await messages('chat-a')).length;
  await defaults({prompt:'PERSISTED_ACCOUNT_PROFILE'});
  const sentBeforeRestart = sent().length;
@@ -426,6 +475,7 @@ const receipt=r=>r.result?.structuredContent||JSON.parse(r.result.content[0].tex
  check('restart archives complete pre-v2 Room directories and old YAML settings without listing them', !fs.existsSync(staleDir) && !fs.existsSync(detachedDir) && !(await list()).some(item => item.id === staleID));
  check('restart restores account defaults without triggering or replacing explicit Room settings',(await room('profile-room')).settings.prompt==='PERSISTED_ACCOUNT_PROFILE');
  check('restart retains v2 Room settings and history, discards tasks, and never resends', (await messages('chat-a')).length === before && (await tasks('chat-a')).length === 0 && (await room('chat-b')).settings.prompt === 'UNSAVED_ROOM_PROMPT' && sent().length === sentBeforeRestart);
+ check('MCP-selected model survives restart', (await room('model-room')).settings.model==='room-b');
  const beforeResume = trace().length;
  await emit('chat-b', 'resume-legacy-context');
  await wait(() => completed('chat-b', 'resume-legacy-context'));

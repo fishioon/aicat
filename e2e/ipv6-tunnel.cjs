@@ -49,8 +49,8 @@ async function verify({ page, root, proxyPort, current, api, wait }) {
     const record = (await api()).find((record) =>
       record.url.includes(`[::1]:${port}`),
     );
-    await page.locator("#nav-settings").click();
-    await page.locator("#settings-proxy").click();
+    await page.locator("#nav-extensions").click();
+    await page.locator("#extension-traffic").click();
     await page.locator("#decryption-domain-input").fill("[::1]");
     await page.locator("#add-decryption-domain").click();
     await page.locator('[id="remove-decryption-::1"]').waitFor();
@@ -76,8 +76,8 @@ async function verify({ page, root, proxyPort, current, api, wait }) {
       "viewing an existing rule does not install trust",
     );
     await page.screenshot({ path: path.join(root, "ipv6-covered.png") });
-    await page.locator("#nav-settings").click();
-    await page.locator("#settings-proxy").click();
+    await page.locator("#nav-extensions").click();
+    await page.locator("#extension-traffic").click();
     await page.locator('[id="remove-decryption-::1"]').click();
     await page.waitForFunction(() => !document.body.classList.contains("busy"));
     await page.locator("#nav-traffic").click();

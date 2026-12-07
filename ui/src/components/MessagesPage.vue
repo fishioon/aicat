@@ -33,8 +33,6 @@ let refreshing = false;
 
 const channelName = (id: string) =>
   state.value?.extensions.find((x) => x.id === id)?.name ?? id;
-const roomName = (item: RoomSummary) =>
-  item.settings.name || item.presentation.name || item.conversation;
 const roomMode = (item: RoomSummary): "proactive" | "automatic" | "paused" => {
   if (!item.settings.automatic) return "paused";
   return item.settings.trigger.proactive.enabled ? "proactive" : "automatic";
@@ -50,7 +48,7 @@ const filteredRooms = computed(() => {
   const search = query.value.trim().toLocaleLowerCase();
   return rooms.value.filter((item) =>
     [
-      roomName(item),
+      item.displayName,
       item.conversation,
       item.id,
       channelName(item.channel),
@@ -185,7 +183,7 @@ function syncToolbar() {
     shell.roomDrawerOpen = false;
     return;
   }
-  shell.roomTitle = roomName(room.value);
+  shell.roomTitle = room.value.displayName;
   shell.roomConversation = room.value.conversation;
   shell.roomMode = roomMode(room.value);
 }
@@ -210,14 +208,12 @@ function openSchedules() {
 }
 
 function addChannel() {
-  const channels =
-    state.value?.extensions.filter((item) =>
-      item.categories.includes("消息渠道"),
-    ) ?? [];
-  const target = channels.find((item) => !item.enabled) ?? channels[0];
+  shell.customInstallOpen = false;
   navigate("extensions", {
-    extensionQuery: "tag:channel",
-    extension: target?.id ?? "",
+    extensionQuery: "",
+    extensionCategory: "channel",
+    extensionSource: "all",
+    extension: "",
   });
 }
 
@@ -338,7 +334,7 @@ onBeforeUnmount(() => {
             :data-room-id="item.id"
             :current="!shell.schedulesOpen && shell.room === item.id"
             @click="choose(item.id)"
-            :label="roomName(item)"
+            :label="item.displayName"
           >
             <template #icon>
               <Icon name="messages" />
@@ -349,9 +345,6 @@ onBeforeUnmount(() => {
               :class="{ proactive: roomMode(item) === 'proactive' }"
               :title="roomModeText(item)"
             ></i>
-            <time class="count num" :datetime="item.updatedAt">{{
-              activity(item.updatedAt)
-            }}</time>
           </SidebarItem>
         </div>
       </SidebarGroup>
@@ -390,11 +383,7 @@ onBeforeUnmount(() => {
     <section class="main room-main" :aria-label="t('消息流水')">
       <MainHeader
         :title="
-          shell.schedulesOpen
-            ? t('定时规则')
-            : room
-              ? roomName(room)
-              : t('消息')
+          shell.schedulesOpen ? t('定时规则') : (room?.displayName ?? t('消息'))
         "
       >
         <template #context>
