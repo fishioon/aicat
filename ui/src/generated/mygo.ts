@@ -192,6 +192,35 @@ export interface Input {
   key: string;
 }
 
+export interface MCPServiceInput {
+  name: string;
+  previous: string;
+  url: string;
+  command: string;
+  args: string[];
+  tools: string[];
+  enabled: boolean;
+  token: string;
+}
+
+export interface MCPServiceProbe {
+  name: string;
+  title: string;
+  tools: string[];
+}
+
+export interface MCPServiceState {
+  name: string;
+  url: string;
+  command: string;
+  args: string[];
+  tools: string[];
+  enabled: boolean;
+  hasToken: boolean;
+  ready: boolean;
+  error: string;
+}
+
 export interface Message {
   sender_identity?: SenderIdentity;
   schedule?: Occurrence;
@@ -586,6 +615,7 @@ export const Desktop = {
   configureMessageChannel: bind<[string, AccountConfig], void>("Desktop.ConfigureMessageChannel", (id: string, account: AccountConfig) => [id, account]),
   copyText: bind<[string], void>("Desktop.CopyText", (text: string) => [text]),
   deleteCertificate: bind<[], void>("Desktop.DeleteCertificate", () => []),
+  deleteMCPService: bind<[string], void>("Desktop.DeleteMCPService", (name: string) => [name]),
   deleteProvider: bind<[string], void>("Desktop.DeleteProvider", (id: string) => [id]),
   deleteSchedule: bind<[string, string], void>("Desktop.DeleteSchedule", (roomID: string, id: string) => [roomID, id]),
   exportCertificate: bind<[], void>("Desktop.ExportCertificate", () => []),
@@ -598,6 +628,7 @@ export const Desktop = {
   listRoomModels: bind<[], Model[]>("Desktop.ListRoomModels", () => []),
   listRooms: bind<[], RoomSummary[]>("Desktop.ListRooms", () => []),
   listSchedules: bind<[], View[]>("Desktop.ListSchedules", () => []),
+  mcpServices: bind<[], MCPServiceState[]>("Desktop.MCPServices", () => []),
   openKeychain: bind<[], void>("Desktop.OpenKeychain", () => []),
   /**
    * OpenLink opens a web page in the user's browser, such as the page where a
@@ -613,6 +644,7 @@ export const Desktop = {
   recheckCertificate: bind<[], void>("Desktop.RecheckCertificate", () => []),
   record: bind<[ID], TrafficRecord>("Desktop.Record", (id: ID) => [id]),
   requestCURL: bind<[ID], string>("Desktop.RequestCURL", (id: ID) => [id]),
+  saveMCPService: bind<[MCPServiceInput], void>("Desktop.SaveMCPService", (in_: MCPServiceInput) => [in_]),
   /**
    * SaveProvider adds a model vendor or changes a saved one, and returns its
    * ID. An empty key keeps the saved one; keys are never returned to the page.
@@ -631,6 +663,7 @@ export const Desktop = {
    */
   setExtensionEnabled: bind<[string, boolean], void>("Desktop.SetExtensionEnabled", (id: string, enabled: boolean) => [id, enabled]),
   setListener: bind<[string], void>("Desktop.SetListener", (address: string) => [address]),
+  setMCPServiceEnabled: bind<[string, boolean], void>("Desktop.SetMCPServiceEnabled", (name: string, enabled: boolean) => [name, enabled]),
   setNavigationPins: bind<[string[]], void>("Desktop.SetNavigationPins", (values: string[]) => [values]),
   /** SetPreferences persists language and theme before applying either. */
   setPreferences: bind<[Preferences], void>("Desktop.SetPreferences", (p: Preferences) => [p]),
@@ -649,6 +682,7 @@ export const Desktop = {
    * for the answer. It holds no desktop lock while the vendor answers.
    */
   syncProviderModels: bind<[string], void>("Desktop.SyncProviderModels", (id: string) => [id]),
+  testMCPService: bind<[MCPServiceInput], MCPServiceProbe>("Desktop.TestMCPService", (in_: MCPServiceInput) => [in_]),
   uninstallExtension: bind<[string], void>("Desktop.UninstallExtension", (id: string) => [id]),
   updateExtension: bind<[string], void>("Desktop.UpdateExtension", (id: string) => [id]),
   updateExtensionConfig: bind<[string, Record<string, unknown>], void>("Desktop.UpdateExtensionConfig", (id: string, patch: Record<string, unknown>) => [id, patch]),

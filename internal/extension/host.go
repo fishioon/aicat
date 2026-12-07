@@ -157,6 +157,11 @@ func (h *Host) Set(id string, on bool) error {
 	return h.set(it, on)
 }
 
+func (h *Host) Enabled(id string) bool {
+	it := h.find(id)
+	return it != nil && it.on.Load()
+}
+
 func (h *Host) SetEnabled(id string, on bool) error {
 	it := h.find(id)
 	if it == nil {

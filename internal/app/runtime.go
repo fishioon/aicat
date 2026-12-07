@@ -13,6 +13,7 @@ import (
 	"github.com/fishioon/aicat/internal/gateway/addons/publicfiles"
 	capture "github.com/fishioon/aicat/internal/gateway/addons/traffic"
 	"github.com/fishioon/aicat/internal/listenaddr"
+	"github.com/fishioon/aicat/internal/mcphub"
 	"github.com/fishioon/aicat/internal/mcpserver"
 	"github.com/fishioon/aicat/internal/messages"
 	"github.com/fishioon/aicat/internal/provider"
@@ -53,6 +54,7 @@ type runtime struct {
 	extensions            *extension.Host
 	messageRunner         *agent.Runner
 	schedules             *scheduler.Service
+	mcpGateway            *mcphub.Gateway
 	schedulerDone         chan struct{}
 }
 
@@ -137,7 +139,8 @@ func start(ctx context.Context, o Options) (result *runtime, startErr error) {
 		MCPServers:       cfg.MessageExecution.MCPServers,
 		PublishDirectory: publishDirectory,
 	})
-	extensions, err := extension.New(runCtx, extension.Env{Home: o.Home, AgentRunner: messageRunner, ChannelHost: channelhost.New(o.Home), Providers: providers, Forward: models, Recorder: service.Recorder(), Recording: addon.Recording}, builtins)
+	mcpGateway := mcphub.New(o.Home)
+	extensions, err := extension.New(runCtx, extension.Env{Home: o.Home, AgentRunner: messageRunner, ChannelHost: channelhost.New(o.Home), Providers: providers, Forward: models, Recorder: service.Recorder(), Recording: addon.Recording}, builtinExtensions(mcpGateway))
 	if err != nil {
 		messageRunner.Close()
 		cancel()
@@ -154,7 +157,7 @@ func start(ctx context.Context, o Options) (result *runtime, startErr error) {
 		calls.Close()
 		return nil, err
 	}
-	tools, toolsErr := mcpserver.New(o.Home, service, extensions, schedules, cfg.WeComUploadConfig())
+	tools, toolsErr := mcpserver.New(o.Home, service, extensions, schedules, cfg.WeComUploadConfig(), mcpGateway.Attach)
 	if toolsErr != nil {
 		slog.Warn("MCP unavailable", "err", toolsErr)
 		tools = http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
@@ -184,7 +187,7 @@ func start(ctx context.Context, o Options) (result *runtime, startErr error) {
 		calls.Close()
 		return nil, err
 	}
-	r := &runtime{closeLog: closeLog, traffic: service, gateway: gw, capture: addon, cancel: cancel, done: make(chan struct{}), home: o.Home, interception: policy, initialTrafficEnabled: cfg.ExtensionEnabled("traffic"), initialRecording: cfg.Traffic.Recording, providers: providers, usage: calls, extensions: extensions, messageRunner: messageRunner, schedules: schedules}
+	r := &runtime{closeLog: closeLog, traffic: service, gateway: gw, capture: addon, cancel: cancel, done: make(chan struct{}), home: o.Home, interception: policy, initialTrafficEnabled: cfg.ExtensionEnabled("traffic"), initialRecording: cfg.Traffic.Recording, providers: providers, usage: calls, extensions: extensions, messageRunner: messageRunner, schedules: schedules, mcpGateway: mcpGateway}
 	for id, section := range cfg.Extensions {
 		if known, _ := extensions.Known(id); known && section.Enabled {
 			_ = extensions.Set(id, true)

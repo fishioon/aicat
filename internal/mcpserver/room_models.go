@@ -6,7 +6,6 @@ import (
 
 	"github.com/fishioon/aicat/internal/agent"
 	"github.com/fishioon/aicat/internal/messages"
-	"github.com/modelcontextprotocol/go-sdk/mcp"
 )
 
 type SetRoomModelInput struct {
@@ -19,7 +18,7 @@ type SetRoomModelOutput struct {
 	EffectiveFrom string `json:"effective_from"`
 }
 
-func addRoomModels(server *mcp.Server, home string) {
+func addRoomModels(server *builtinTools, home string) {
 	add(server, "rooms_models_list", "List selectable models from the message Agent execution backend. Use exact model IDs when switching; availability in this list does not guarantee a successful inference request.", true, false, func(ctx context.Context, _ struct{}) ([]agent.Model, error) {
 		return messages.ListRoomModels(ctx, home)
 	})

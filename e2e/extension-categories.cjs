@@ -79,7 +79,7 @@ runExtensionPage(binary, root, report, async ({ page, home, rpc, errors, externa
         await expectDirectory(channels);
       }
       await page.locator("#extension-cat-core").click();
-      await expectDirectory(["traffic", "codex"]);
+      await expectDirectory(["traffic", "codex", "mcp"]);
       await page.locator("#extension-cat-all").click();
       await search.fill(language === "en" ? "  mEsSaGe ChAnNeLs  " : "  消息渠道  ");
       await expectDirectory(channels);
