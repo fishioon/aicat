@@ -1,4 +1,4 @@
-package mcpaggregate
+package mcphub
 
 import (
 	"context"

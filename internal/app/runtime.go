@@ -13,7 +13,7 @@ import (
 	"github.com/fishioon/aicat/internal/gateway/addons/publicfiles"
 	capture "github.com/fishioon/aicat/internal/gateway/addons/traffic"
 	"github.com/fishioon/aicat/internal/listenaddr"
-	"github.com/fishioon/aicat/internal/mcpaggregate"
+	"github.com/fishioon/aicat/internal/mcphub"
 	"github.com/fishioon/aicat/internal/mcpserver"
 	"github.com/fishioon/aicat/internal/messages"
 	"github.com/fishioon/aicat/internal/provider"
@@ -54,7 +54,7 @@ type runtime struct {
 	extensions            *extension.Host
 	messageRunner         *agent.Runner
 	schedules             *scheduler.Service
-	mcpGateway            *mcpaggregate.Gateway
+	mcpGateway            *mcphub.Gateway
 	schedulerDone         chan struct{}
 }
 
@@ -139,7 +139,7 @@ func start(ctx context.Context, o Options) (result *runtime, startErr error) {
 		MCPServers:       cfg.MessageExecution.MCPServers,
 		PublishDirectory: publishDirectory,
 	})
-	mcpGateway := mcpaggregate.New(o.Home)
+	mcpGateway := mcphub.New(o.Home)
 	extensions, err := extension.New(runCtx, extension.Env{Home: o.Home, AgentRunner: messageRunner, ChannelHost: channelhost.New(o.Home), Providers: providers, Forward: models, Recorder: service.Recorder(), Recording: addon.Recording}, builtinExtensions(mcpGateway))
 	if err != nil {
 		messageRunner.Close()

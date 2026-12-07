@@ -3,14 +3,14 @@ package app
 import (
 	"github.com/fishioon/aicat/internal/codex"
 	"github.com/fishioon/aicat/internal/extension"
-	"github.com/fishioon/aicat/internal/mcpaggregate"
+	"github.com/fishioon/aicat/internal/mcphub"
 )
 
-func builtinExtensions(gateway *mcpaggregate.Gateway) []extension.Extension {
+func builtinExtensions(gateway *mcphub.Gateway) []extension.Extension {
 	return []extension.Extension{
 		trafficExtension, codex.Extension,
 		{
-			ID:         mcpaggregate.ID,
+			ID:         mcphub.ID,
 			Name:       "MCP 服务",
 			Summary:    "将外部工具提供给已接入的 Agent",
 			Lede:       "将外部工具提供给已接入的 Agent",

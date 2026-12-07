@@ -46,7 +46,7 @@ flowchart TB
 | `internal/gateway/addons/traffic` | 把代理阶段转成流量观测 | 使用 traffic 的写入接口，不依赖 UI |
 | `internal/traffic` | 流量模型、有界记录、body 读取、查询与变化订阅 | 不依赖 gateway、go-mitmproxy 或 MyGo |
 | `internal/mcpserver` | 流量查询、Room 目录、消息发送与定时规则的 MCP 适配 | 复用进程内服务，在入口认证 |
-| `internal/mcpaggregate` | MCP 上游探测、连接、独立凭据与工具选择 | 使用 Go MCP SDK，把选定工具发布到现有 `/mcp` |
+| `internal/mcphub` | MCP 上游探测、连接、独立凭据与工具选择 | 使用 Go MCP SDK，把选定工具发布到现有 `/mcp` |
 | `internal/provider` | 供应商密钥存储、模型列表同步、带密钥的转发路由 | 不依赖 UI；转发时把调用交给 usage 记录 |
 | `internal/usage` | 模型调用的用量记录、从回复读取 Token、按时段汇总与 `/api/usage` | 不依赖 provider、traffic 或 UI |
 | `internal/extension` | 内置扩展的登记与启停：扩展交出 addon、额外解密判断、路由与后台任务，宿主只在扩展启用时使用它们 | 不导入任何具体扩展 |
