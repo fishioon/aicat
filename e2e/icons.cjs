@@ -146,14 +146,18 @@ module.exports = async function verifyIcons({
       `(document.querySelector('[data-group="domains"] [data-host]').click(),true)`,
     );
     report.nativeTitlebar = await evaluate(`(() => {
-      const header = document.querySelector('#titlebar').getBoundingClientRect();
-      const height = parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--mygo-titlebar-height'));
-      return { height, centerOffset: height / 2 - header.height / 2 };
+      const toggle = document.querySelector('#sidebar-toggle').getBoundingClientRect();
+      const style = getComputedStyle(document.documentElement);
+      const inset = parseFloat(style.getPropertyValue('--mygo-titlebar-inset-left'));
+      const height = parseFloat(style.getPropertyValue('--mygo-titlebar-height'));
+      return { height, centerY: toggle.y + toggle.height / 2, gap: toggle.left - inset };
     })()`);
+    const expectedCenterY = process.platform === "darwin" ? 26 : report.nativeTitlebar.height / 2;
     assert(
-      Math.abs(report.nativeTitlebar.centerOffset) <= 0.75,
-      "native window controls must share the titlebar center",
+      Math.abs(report.nativeTitlebar.centerY - expectedCenterY) <= 0.75,
+      "sidebar toggle must be centered in the app toolbar",
     );
+    assert.equal(report.nativeTitlebar.gap, 8);
     await sample("native-traffic", true);
     await auto
       .call("capture")

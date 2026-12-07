@@ -1,6 +1,10 @@
 :root {
   color-scheme: light;
-  --top-h: 44px;
+  --top-h: clamp(var(--control-md), var(--mygo-titlebar-height, 44px), 52px);
+  --titlebar-gap: 8px;
+  --titlebar-start: calc(
+    var(--mygo-titlebar-inset-left, 0px) + var(--titlebar-gap)
+  );
   --side-top-inset: 7px;
   --rail-button-size: 36px;
   --chrome: #f6f8fa;
@@ -489,8 +493,8 @@ select.field {
   z-index: 25;
   display: flex;
   align-items: center;
-  gap: 8px;
-  padding: 0 12px 0 88px;
+  gap: var(--titlebar-gap);
+  padding: 0 var(--control-gutter-md) 0 var(--titlebar-start);
   --app-region: drag;
   -webkit-app-region: drag;
 }
@@ -509,7 +513,7 @@ select.field {
 }
 .hist {
   display: flex;
-  gap: 8px;
+  gap: var(--titlebar-gap);
   flex: none;
 }
 .main-header {
@@ -518,7 +522,7 @@ select.field {
   display: flex;
   align-items: center;
   gap: 10px;
-  padding: 0 14px 0 18px;
+  padding: 0 calc(var(--mygo-titlebar-inset-right, 0px) + 14px) 0 18px;
   background: var(--surface);
   border-bottom: 1px solid var(--line);
   min-width: 0;
@@ -532,7 +536,10 @@ select.field {
   -webkit-app-region: no-drag;
 }
 .page.sidebar-hidden .main-header {
-  padding-left: calc(204px - var(--rail-width));
+  padding-left: calc(
+    var(--titlebar-start) + 3 * var(--control-sm) + 2 * var(--titlebar-gap) +
+      var(--control-gutter-md) - var(--rail-width)
+  );
 }
 .mh-left {
   display: flex;

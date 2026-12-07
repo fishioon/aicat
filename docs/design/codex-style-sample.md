@@ -36,10 +36,10 @@ aicat 保持 Vue/MyGo、52px 模块轨道和现有模块结构。侧栏默认使
 
 ## 尚未确认与明确保留
 
-Codex 的模式切换器在 `334728.54c7a8a753.js` 中通过 `sidebarElectron.productMode.trigger` 定位。可见的 Codex 字标是 `h-3.5` 的 SVG，原始 viewBox 为 `322 × 80`，CSS 高度为 14px。模块轨道顶部通过 `(导航头部高度 − 36px) / 2` 居中首个按钮。并排实窗截图中，Codex 前四颗图标的轮廓中心相邻约 88 个 Retina 截图像素，与 44 CSS px 中心步距吻合。aicat 在现有 44px 顶栏下让标题与首个模块按钮共用 `y = 69px` 的中心线。
+Codex 的模式切换器在 `334728.54c7a8a753.js` 中通过 `sidebarElectron.productMode.trigger` 定位。可见的 Codex 字标是 `h-3.5` 的 SVG，原始 viewBox 为 `322 × 80`，CSS 高度为 14px。模块轨道顶部通过 `(导航头部高度 − 36px) / 2` 居中首个按钮。并排实窗截图中，Codex 前四颗图标的轮廓中心相邻约 88 个 Retina 截图像素，与 44 CSS px 中心步距吻合。aicat 的侧栏标题与首个模块按钮共用一条中心线。
 
 - 当前 Codex 的外观 preset、动态注入、具体组件 props、窗口材质、原生字体渲染没有运行时证据。未宣称整窗像素一致。
-- 保留 aicat 的44px顶栏、52px轨道、侧栏结构和业务页面布局。Codex 的 toolbar 有46/36/40px等不同角色，不能直接替换原生标题栏高度。
+- aicat 的顶栏最高 52px，轨道宽 52px。macOS 使用 MyGo 的内嵌标题栏，侧栏按钮与系统按钮保留 8px 间距。
 - 选择列表和 tooltip 继续使用系统控件。Codex 的浮层式选择列表和自绘 tooltip 有各自的键盘交互与渲染路径。
 - Toast、业务卡片、请求表格、消息内容和布尔状态色保留 aicat 的设计。Codex 的聊天、编辑器和工具视图具有各自的样式作用域。
 - 浮层采用包内 elevated-primary-opaque 的白色/#282828基色，不复制未确认的原生透明材质；菜单透明度/模糊仍待实窗确认。

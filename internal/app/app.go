@@ -145,10 +145,9 @@ func Run(o Options) error {
 				a.ready.Store(true)
 				a.win = mygo.NewWindow(mygo.WindowOptions{
 					Title: "aicat", Width: 1180, Height: 900, MinWidth: 900, MinHeight: 600,
-					TitleBarStyle: mygo.TitleBarHidden, TitleBarHeight: 44,
-					TrafficLightPosition: &mygo.Point{X: 14, Y: 15},
-					URL:                  "/",
-					Hidden:               background,
+					TitleBarStyle: mygo.TitleBarHiddenInset, TitleBarHeight: 44,
+					URL:    "/",
+					Hidden: background,
 				})
 				if !background {
 					a.win.OnReadyToShow(func() { a.win.Focus(); mygo.App.Focus() })
