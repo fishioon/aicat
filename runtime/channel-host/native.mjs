@@ -331,8 +331,7 @@ lines.on("line", (line) => {
     }
     Promise.resolve(handle(request.method, request.params ?? {})).then(
       (result) => emit({ id: request.id, result }),
-      (error) => emit({ id: request.id, error: { code: -32000, message:
-        (/^[A-Z_]+$/.test(error.message) || (request.method === "channel_open" && typeof error.message === "string" && error.message.length <= 512 && /[\u3400-\u9fff]/.test(error.message))) ? error.message : "CHANNEL_OPERATION_FAILED" } }),
+      (error) => emit({ id: request.id, error: { code: -32000, message: error?.message || "CHANNEL_OPERATION_FAILED" } }),
     );
   } catch { emit({ id: request?.id ?? null, error: { code: -32700, message: "INVALID_FRAME" } }); }
 });
