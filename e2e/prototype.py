@@ -77,7 +77,7 @@ def run_suite(args, root):
             stages[name] = ['node', 'e2e/provider.cjs', args.binary, str(root / name), flag]
         stages['wecom-agent'].append('agent')
         stages['tray-assets'] = ['node', 'e2e/tray-assets.cjs', str(root / 'tray-assets')]
-        stages['websocket'] = [str(Path(args.binary).resolve().parent / 'websocket-e2e'), str(root / 'websocket')]
+        stages['websocket'] = [str(Path(args.binary).resolve().parent / 'websocket-e2e'), str(root / 'websocket'), args.cli]
         stages['channel-install-failure'] = ['node', 'e2e/channel-install-failure.cjs', args.binary, str(root / 'channel-install-failure')]
     if args.scenarios:
         unknown = set(args.scenarios) - stages.keys()
@@ -135,7 +135,7 @@ def run_suite(args, root):
                 report['stages'][name] = results[name]
         report['passed'] = all(stage['passed'] for stage in report['stages'].values())
     finally:
-        report['sources'] = {str(p): hashlib.sha256(p.read_bytes()).hexdigest() for folder in ('cmd', 'internal', 'ui', 'e2e', 'runtime', 'assets', 'scripts', 'patches') for p in Path(folder).rglob('*') if p.is_file() and p.suffix in ('.go', '.js', '.ts', '.vue', '.cjs', '.css', '.html', '.py', '.json', '.mjs', '.patch') and not {'node_modules', 'dist', 'dist-e2e'}.intersection(p.parts)}
+        report['sources'] = {str(p): hashlib.sha256(p.read_bytes()).hexdigest() for folder in ('cmd', 'internal', 'ui', 'e2e', 'runtime', 'assets', 'scripts', 'packaging') for p in Path(folder).rglob('*') if p.is_file() and p.suffix in ('.go', '.js', '.ts', '.vue', '.cjs', '.css', '.html', '.py', '.json', '.mjs', '.plist') and not {'node_modules', 'dist', 'dist-e2e'}.intersection(p.parts)}
         for p in map(Path, ('Makefile', 'go.mod', 'go.sum')):
             report['sources'][str(p)] = hashlib.sha256(p.read_bytes()).hexdigest()
         report['binaries'] = {}

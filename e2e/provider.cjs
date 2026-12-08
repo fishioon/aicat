@@ -28,7 +28,7 @@ const home = path.join(root, "home"),
   previewFile = path.join(root, "preview-url"),
   stateFile = path.join(root, "os-state.json");
 const KEY = "sk-ant-e2e-HELD-BY-AICAT-9f3a";
-const LEGACY_KEY = "sk-legacy-e2e-HELD-BY-AICAT-71c2";
+const SAVED_KEY = "sk-saved-e2e-HELD-BY-AICAT-71c2";
 const WRONG_KEY = "nc_ai_another-vendors-key-0000";
 const AGENT_KEY = "agent-placeholder-must-not-leave";
 
@@ -92,7 +92,7 @@ function call(port, url, { method = "GET", body = "", headers = {} } = {}) {
       if (
         req.headers["x-api-key"] !== KEY &&
         req.headers.authorization !== "Bearer " + KEY &&
-        req.headers.authorization !== "Bearer " + LEGACY_KEY
+        req.headers.authorization !== "Bearer " + SAVED_KEY
       ) {
         res.writeHead(401, { "Content-Type": "application/json" });
         res.end('{"error":{"message":"bad key"}}');
@@ -107,8 +107,8 @@ function call(port, url, { method = "GET", body = "", headers = {} } = {}) {
           found
             ? JSON.stringify({
                 data:
-                  req.headers.authorization === "Bearer " + LEGACY_KEY
-                    ? [{ id: "legacy-test" }, { id: "legacy-other" }]
+                  req.headers.authorization === "Bearer " + SAVED_KEY
+                    ? [{ id: "saved-test" }, { id: "saved-other" }]
                     : [
                         { id: "claude-test" },
                         {
@@ -188,7 +188,7 @@ function call(port, url, { method = "GET", body = "", headers = {} } = {}) {
   fs.writeFileSync(
     path.join(home, "providers.json"),
     JSON.stringify({
-      openai: { baseUrl: `http://127.0.0.1:${fixture}/v1`, key: LEGACY_KEY },
+      providers: [{ id: "openai", name: "OpenAI", baseUrl: `http://127.0.0.1:${fixture}/v1`, key: SAVED_KEY }],
     }),
     { mode: 0o600 },
   );
@@ -380,9 +380,9 @@ function call(port, url, { method = "GET", body = "", headers = {} } = {}) {
     await wait(
       async () => (await state()).providers[0]?.models.models.length === 2,
     );
-    const legacy = (await state()).providers[0];
+    const savedProvider = (await state()).providers[0];
     assert.deepEqual(
-      [legacy.id, legacy.name, legacy.baseUrl],
+      [savedProvider.id, savedProvider.name, savedProvider.baseUrl],
       ["openai", "OpenAI", `http://127.0.0.1:${fixture}/v1`],
     );
     assert.equal(
@@ -418,12 +418,12 @@ function call(port, url, { method = "GET", body = "", headers = {} } = {}) {
     assert.equal(chat.status, 200);
     assert.equal(seen.at(-1).url, "/v1/chat/completions");
     assert.equal(seen.at(-1).body, '{"model":"gpt-x","n":1}');
-    assert.equal(seen.at(-1).headers.authorization, "Bearer " + LEGACY_KEY);
+    assert.equal(seen.at(-1).headers.authorization, "Bearer " + SAVED_KEY);
     assert.equal(seen.at(-1).headers["x-api-key"], undefined);
     const mismatch = await message("openai/claude-test");
     assert.equal(mismatch.status, 401);
     assert.equal(seen.at(-1).url, "/v1/messages?beta=true");
-    assert.equal(seen.at(-1).headers["x-api-key"], LEGACY_KEY);
+    assert.equal(seen.at(-1).headers["x-api-key"], SAVED_KEY);
     assert.equal(seen.at(-1).headers.authorization, undefined);
     const reached = seen.length;
     assert.equal((await message("nobody-has-this")).status, 400);
@@ -452,7 +452,7 @@ function call(port, url, { method = "GET", body = "", headers = {} } = {}) {
       stream: true,
       stream_options: { include_usage: true },
     });
-    check("legacy providers.json kept as a named provider, configured API base preserved");
+    check("saved provider retains its identity and configured API base");
     check(
       "routed by model and request path; upstream auth rejection preserved; unknown models and old paths refused",
     );
@@ -610,14 +610,14 @@ function call(port, url, { method = "GET", body = "", headers = {} } = {}) {
         (m) => m.id,
       );
     assert.deepEqual(await ids({ "anthropic-version": "2023-06-01" }), [
-      "openai/legacy-test",
-      "openai/legacy-other",
+      "openai/saved-test",
+      "openai/saved-other",
       "anthropic/claude-test",
       "anthropic/claude-other",
     ]);
     assert.deepEqual(await ids({}), [
-      "openai/legacy-test",
-      "openai/legacy-other",
+      "openai/saved-test",
+      "openai/saved-other",
       "anthropic/claude-test",
       "anthropic/claude-other",
     ]);
@@ -643,8 +643,8 @@ function call(port, url, { method = "GET", body = "", headers = {} } = {}) {
       ["claude-other"],
     );
     assert.deepEqual(await ids({ "anthropic-version": "2023-06-01" }), [
-      "openai/legacy-test",
-      "openai/legacy-other",
+      "openai/saved-test",
+      "openai/saved-other",
       "anthropic/claude-other",
     ]);
     assert.equal((await message("claude-test")).status, 400);
@@ -652,8 +652,8 @@ function call(port, url, { method = "GET", body = "", headers = {} } = {}) {
     await page.locator("#provider-models-none").click();
     await wait(async () => (await anthropic()).enabled.length === 0);
     assert.deepEqual(await ids({ "anthropic-version": "2023-06-01" }), [
-      "openai/legacy-test",
-      "openai/legacy-other",
+      "openai/saved-test",
+      "openai/saved-other",
     ]);
     await page.locator("#provider-models-filter").fill("other");
     assert.equal(await ticks.count(), 1);
@@ -789,6 +789,12 @@ function call(port, url, { method = "GET", body = "", headers = {} } = {}) {
     check("endpoint edit keeps the key");
 
     await page.locator("#provider-delete").click();
+    await page.locator("#dialog").waitFor();
+    await page.keyboard.press("Escape");
+    await page.locator("#dialog").waitFor({ state: "hidden" });
+    assert.equal(await page.evaluate(() => document.activeElement?.id), "provider-delete");
+    check("delete dialog cancellation preserves the provider and restores focus");
+    await page.locator("#provider-delete").click();
     await page.locator("#dialog button").filter({ hasText: "确定" }).click();
     await wait(async () => (await state()).providers.length === 1);
     await page.locator("#overview").waitFor();
@@ -901,83 +907,6 @@ function call(port, url, { method = "GET", body = "", headers = {} } = {}) {
       "models and icon fetched together only on sync; typing, failed saves, page views, reload and rename do not fetch; persisted icon appears in provider list",
     );
 
-    const migratedHome = path.join(root, "legacy-anthropic-home");
-    fs.mkdirSync(migratedHome, { recursive: true, mode: 0o700 });
-    const migratedPort = await freePort();
-    fs.writeFileSync(
-      path.join(migratedHome, "aicat.yaml"),
-      `gateway:\n  addr: 127.0.0.1:${migratedPort}\nui:\n  language: zh-Hans\n`,
-    );
-    fs.writeFileSync(
-      path.join(migratedHome, "providers.json"),
-      JSON.stringify({
-        providers: [
-          {
-            id: "old-claude",
-            name: "旧供应商",
-            protocol: "anthropic",
-            baseUrl: `http://127.0.0.1:${fixture}`,
-            key: KEY,
-            enabled: ["claude-test"],
-          },
-        ],
-      }),
-      { mode: 0o600 },
-    );
-    const migratedPreview = path.join(root, "legacy-preview-url");
-    const migrated = startDesktop(binary, { home: migratedHome, previewFile: migratedPreview, osState: stateFile, log });
-    try {
-      await wait(() => fs.existsSync(migratedPreview));
-      const nextPage = await browser.newPage();
-      await nextPage.goto(fs.readFileSync(migratedPreview, "utf8"));
-      await nextPage.waitForFunction(() => !!window.desktop?.state());
-      assert.equal(
-        await nextPage.evaluate(
-          () => window.desktop.state().providers[0].models.models.length,
-        ),
-        0,
-      );
-      await nextPage
-        .locator('#module-sidebar [data-provider-id="old-claude"]')
-        .click();
-      await nextPage.locator("#provider-sync").click();
-      await nextPage.locator("#provider-status.ok").waitFor();
-      const migratedState = await nextPage.evaluate(
-        () => window.desktop.state().providers[0],
-      );
-      assert.equal(migratedState.id, "old-claude");
-      assert.equal(migratedState.baseUrl, `http://127.0.0.1:${fixture}/v1`);
-      assert.deepEqual(migratedState.enabled, ["claude-test"]);
-      assert.equal(
-        (
-          await call(migratedPort, "/v1/messages", {
-            method: "POST",
-            body: '{"model":"old-claude/claude-test"}',
-          })
-        ).status,
-        200,
-      );
-      await nextPage.locator("#provider-name").fill("旧供应商改名");
-      await nextPage.locator("#provider-save").click();
-      await wait(
-        () =>
-          JSON.parse(fs.readFileSync(path.join(migratedHome, "providers.json")))
-            .providers[0].name === "旧供应商改名",
-      );
-      const disk = JSON.parse(
-        fs.readFileSync(path.join(migratedHome, "providers.json")),
-      ).providers[0];
-      assert.equal(disk.id, "old-claude");
-      assert.equal(disk.protocol, undefined);
-      assert.equal(disk.key, KEY);
-      assert.deepEqual(disk.enabled, ["claude-test"]);
-      await nextPage.close();
-    } finally {
-      migrated.kill("SIGTERM");
-    }
-    check(
-      "legacy Anthropic API base migrated; ID, saved key and model choices preserved after save",
-    );
     assert.deepEqual(errors, []);
     report.passed = true;
   } catch (error) {

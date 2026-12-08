@@ -10,9 +10,9 @@ func TestParseDeterminismOnDuplicateBareIDs(t *testing.T) {
 	raw := []byte(`{
 		"openrouter": {
 			"models": {
-				"openai/gpt-4o": {"name": "GPT-4o OpenAI", "limit": {"input": 128000, "output": 16384}, "modalities": {"input": ["text", "image"]}},
-				"azure/gpt-4o": {"name": "GPT-4o Azure", "limit": {"input": 64000, "output": 4096}, "modalities": {"input": ["text"]}},
-				"custom/gpt-4o": {"name": "GPT-4o Custom", "limit": {"input": 32000, "output": 2048}, "modalities": {"input": ["text"]}}
+				"openai/gpt-4o": {"name": "GPT-4o OpenAI", "limit": {"input": 128000}, "modalities": {"input": ["text", "image"]}},
+				"azure/gpt-4o": {"name": "GPT-4o Azure", "limit": {"input": 64000}, "modalities": {"input": ["text"]}},
+				"custom/gpt-4o": {"name": "GPT-4o Custom", "limit": {"input": 32000}, "modalities": {"input": ["text"]}}
 			}
 		}
 	}`)
@@ -26,7 +26,7 @@ func TestParseDeterminismOnDuplicateBareIDs(t *testing.T) {
 		if err != nil {
 			t.Fatalf("run %d: %v", i, err)
 		}
-		if got["gpt-4o"].Name != want.Name || got["gpt-4o"].Context != want.Context || got["gpt-4o"].Output != want.Output || got["gpt-4o"].Images != want.Images {
+		if got["gpt-4o"].Name != want.Name || got["gpt-4o"].Context != want.Context || got["gpt-4o"].Images != want.Images {
 			t.Fatalf("parse non-deterministic at run %d: got=%+v want=%+v", i, got["gpt-4o"], want)
 		}
 	}
@@ -64,9 +64,9 @@ func TestLookupVariantAndTagStripping(t *testing.T) {
 
 func TestParseMajorityVoting(t *testing.T) {
 	doc := map[string]any{
-		"p1": map[string]any{"models": map[string]any{"m1": map[string]any{"name": "Alpha", "limit": map[string]int{"input": 100, "output": 10}, "modalities": map[string]any{"input": []string{"text", "image"}}}}},
-		"p2": map[string]any{"models": map[string]any{"m1": map[string]any{"name": "Alpha", "limit": map[string]int{"input": 100, "output": 10}, "modalities": map[string]any{"input": []string{"text", "image"}}}}},
-		"p3": map[string]any{"models": map[string]any{"m1": map[string]any{"name": "Beta", "limit": map[string]int{"input": 200, "output": 20}, "modalities": map[string]any{"input": []string{"text"}}}}},
+		"p1": map[string]any{"models": map[string]any{"m1": map[string]any{"name": "Alpha", "limit": map[string]int{"input": 100}, "modalities": map[string]any{"input": []string{"text", "image"}}}}},
+		"p2": map[string]any{"models": map[string]any{"m1": map[string]any{"name": "Alpha", "limit": map[string]int{"input": 100}, "modalities": map[string]any{"input": []string{"text", "image"}}}}},
+		"p3": map[string]any{"models": map[string]any{"m1": map[string]any{"name": "Beta", "limit": map[string]int{"input": 200}, "modalities": map[string]any{"input": []string{"text"}}}}},
 	}
 	b, _ := json.Marshal(doc)
 	byID, err := parse(b)
@@ -74,7 +74,7 @@ func TestParseMajorityVoting(t *testing.T) {
 		t.Fatalf("parse: %v", err)
 	}
 	info := byID["m1"]
-	if info.Name != "Alpha" || info.Context != 100 || info.Output != 10 || !info.Images {
+	if info.Name != "Alpha" || info.Context != 100 || !info.Images {
 		t.Fatalf("majority voting mismatch: %+v", info)
 	}
 }

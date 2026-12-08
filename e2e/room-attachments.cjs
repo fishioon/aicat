@@ -1,3 +1,4 @@
+const { sendFixture } = require("./fixtures/channel-control.cjs");
 const { launchBrowser } = require("./preview.cjs");
 const assert = require("node:assert/strict");
 const { execFileSync, spawn } = require("node:child_process");
@@ -116,16 +117,18 @@ function fixtureArchive() {
     aicat: { api: 3, id: channel, entry: "index.mjs", identityFields: ["account"], capabilities: { send: true },
       fields: [{ key: "account", type: "string", required: true, label: "测试账号" }] },
   }));
+  fs.copyFileSync(path.join(__dirname, "fixtures/channel-control.cjs"), path.join(dir, "channel-control.cjs"));
   fs.writeFileSync(path.join(dir, "index.mjs"), `
+import { fixtureChannel } from "./channel-control.cjs";
 import fs from "node:fs";
 import path from "node:path";
 import crypto from "node:crypto";
 
 export function createChannel(api) {
-  return {
+  return fixtureChannel(api, {
     open() { return { opened: true }; },
     close() {},
-    async observe({ query }) {
+    async receive(query) {
       if (!query?.message) return {};
       if (query.bytes) {
         const file = path.join(api.attachmentDirectory, query.message.image.path);
@@ -139,7 +142,7 @@ export function createChannel(api) {
       return { acknowledged: true };
     },
     async getMedia(request) {
-      if (Object.keys(request).sort().join(",") !== "directory,media_id")
+      if (Object.keys(request).sort().join(",") !== "directory,media_id,msgtype" || request.msgtype !== "image")
         throw Error("UNEXPECTED_IMAGE_ARGUMENTS");
       const { media_id, directory } = request;
       fs.appendFileSync(${JSON.stringify(imageRequests)}, JSON.stringify(media_id) + "\\n");
@@ -157,7 +160,7 @@ export function createChannel(api) {
       fs.appendFileSync(${JSON.stringify(sentLog)}, JSON.stringify(event) + "\\n");
       return { chatId: event.data.roomid, confirmation: "fixture_platform" };
     },
-  };
+  });
 }
 `);
   const archive = path.join(root, "fixture.tgz");
@@ -316,7 +319,7 @@ function responseFixture(headers, body, res) {
 }
 
 async function emit(message, bytes) {
-  return rpc("ReadExtensionData", channel, { message, bytes });
+  return sendFixture(home, channel, { message, bytes });
 }
 
 async function completed(id) {
@@ -351,6 +354,7 @@ async function main() {
     gateway: { addr: "127.0.0.1:" + port },
     systemProxy: { enabled: false }, extensions: { traffic: { enabled: false } },
     messageExecution: { codexBinary: entry },
+    roomDefaults: { automatic: false },
   }));
   const previewFile = path.join(root, "preview-url");
   const osState = path.join(root, "os-state.json");
@@ -374,7 +378,7 @@ async function main() {
   await emit(seed);
   const [room] = (await rpc("ListRooms")).filter((item) => item.channel === channel);
   await rpc("UpdateRoomSettings", room.id, { ...room.settings, automatic: true,
-    prompt: "这是合成图验收。根据当前消息提问，通过 messages_send 向当前 Room 回复结果。数字题只回复被问到的数字。对于要求回复 TEXT_OK 的纯文本，只回复 TEXT_OK。" });
+    prompt: "这是合成图验收。查看图片时委派无历史的视觉子线程读取原图，主线程根据文字结果通过 messages_send 向当前 Room 回复。数字题只回复被问到的数字。对于要求回复 TEXT_OK 的纯文本，只回复 TEXT_OK。" });
 
   browser = await launchBrowser();
   const page = await browser.newPage({ viewport: { width: 1280, height: 900 } });
@@ -536,11 +540,12 @@ async function main() {
     assert.equal(timeout.result?.isError, true, JSON.stringify(timeout));
     assert.match(timeout.result.content[0].text, /context deadline exceeded/);
     assert.deepEqual(readJSONL(imageRequests), [channelMediaID, slowMediaID]);
-    mark("未声明取图能力的渠道仍只接收原有参数，调用保留默认超时且无重试");
+    mark("未声明 Room 上下文能力时只传媒体参数与暂存目录，调用保留默认超时且无重试");
   }
   await page.goto(preview);
   await page.locator("#nav-messages").click();
   await page.locator('[data-room-id="' + room.id + '"]').click();
+  await page.locator('#room-drawer-toggle[aria-expanded=false]').click();
   await page.locator("#room-settings").waitFor();
   await page.screenshot({ path: path.join(root, "room.png"), fullPage: true });
   report.roomID = room.id;

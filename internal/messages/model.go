@@ -134,7 +134,6 @@ type Record struct {
 }
 
 type State struct {
-	Dropped    uint64   `json:"dropped"`
 	AccountID  string   `json:"accountId"`
 	Configured bool     `json:"configured"`
 	Validated  bool     `json:"validated"`

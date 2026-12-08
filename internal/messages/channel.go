@@ -31,12 +31,11 @@ type Channel struct {
 	failures           chan channelFailure
 	inbox              *Inbox
 	manifest           *channelplugin.Manifest
-	observations       chan any
 }
 
 func New(home, id, endpoint string, host *channelhost.Manager) *Channel {
 	rooms := newRoomStore(home, id)
-	return &Channel{home: home, id: id, endpoint: endpoint, host: host, rooms: rooms, inbox: &Inbox{rooms: rooms}, observations: make(chan any, 128), state: State{Phase: "stopped", Records: []Record{}, RoomDir: filepath.Join(home, "rooms")}}
+	return &Channel{home: home, id: id, endpoint: endpoint, host: host, rooms: rooms, inbox: &Inbox{rooms: rooms}, state: State{Phase: "stopped", Records: []Record{}, RoomDir: filepath.Join(home, "rooms")}}
 }
 
 func (c *Channel) OnChange(fn func()) { c.mu.Lock(); c.onChange = fn; c.mu.Unlock() }
@@ -179,11 +178,6 @@ func (c *Channel) Run(ctx context.Context, first func(activate func() error) err
 		c.mu.Unlock()
 		c.changed()
 	}()
-	if c.nativePackage() {
-		done := make(chan struct{})
-		go func() { defer close(done); c.observeLoop(ctx) }()
-		defer func() { stop(); <-done }()
-	}
 	for attempt := 0; ctx.Err() == nil; attempt++ {
 		credentials, err := c.credentials()
 		if err != nil || credentials.AccountID == "" || (credentials.Secret == "" && !c.nativePackage()) {

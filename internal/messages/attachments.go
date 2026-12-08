@@ -21,7 +21,6 @@ const (
 )
 
 var attachmentMD5 = regexp.MustCompile(`^[a-f0-9]{32}$`)
-var legacyAttachmentID = regexp.MustCompile(`^(?:[a-f0-9]{32}|[a-f0-9]{64})\.[a-zA-Z0-9]+$`)
 
 type imageAttachment struct {
 	name, id string
@@ -34,10 +33,7 @@ func validAttachmentName(name string) bool {
 
 func validAttachmentID(id string) bool {
 	md5sum, filename, nested := strings.Cut(id, "/")
-	if nested {
-		return attachmentMD5.MatchString(md5sum) && validAttachmentName(filename)
-	}
-	return legacyAttachmentID.MatchString(id)
+	return nested && attachmentMD5.MatchString(md5sum) && validAttachmentName(filename)
 }
 
 func normalizeImageAttachment(message *Message, directory string) (*imageAttachment, error) {

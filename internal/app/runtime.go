@@ -15,7 +15,6 @@ import (
 	"github.com/fishioon/aicat/internal/listenaddr"
 	"github.com/fishioon/aicat/internal/mcphub"
 	"github.com/fishioon/aicat/internal/mcpserver"
-	"github.com/fishioon/aicat/internal/messages"
 	"github.com/fishioon/aicat/internal/provider"
 	"github.com/fishioon/aicat/internal/scheduler"
 	"github.com/fishioon/aicat/internal/systemproxy"
@@ -46,8 +45,6 @@ type runtime struct {
 	initialTrafficEnabled bool
 	initialRecording      bool
 	initialPreferences    config.Preferences
-	initialNavigationPins []string
-	initialPins           []string
 	connection            *connection
 	providers             *provider.Store
 	usage                 *usage.Store
@@ -72,12 +69,6 @@ func start(ctx context.Context, o Options) (result *runtime, startErr error) {
 
 	cfg, err := config.Load(o.Home)
 	if err != nil {
-		return nil, err
-	}
-	if err = config.InitializeRoomConfig(o.Home); err != nil {
-		return nil, err
-	}
-	if err = messages.InitializeRoomStorage(o.Home); err != nil {
 		return nil, err
 	}
 	if o.Addr != "" {
@@ -194,8 +185,6 @@ func start(ctx context.Context, o Options) (result *runtime, startErr error) {
 		}
 	}
 	r.initialPreferences = cfg.UI
-	r.initialNavigationPins = cfg.Navigation.Pinned
-	r.initialPins = append([]string(nil), cfg.Traffic.PinnedDomains...)
 	r.connection = &connection{proxy: systemproxy.New(o.Home), home: o.Home, addr: cfg.Gateway.Addr, authority: ca, disconnect: gw.ResetConnections, desired: cfg.SystemProxy.Enabled}
 	go func() {
 		r.err = gw.Run(runCtx)

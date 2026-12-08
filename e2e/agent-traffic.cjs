@@ -228,12 +228,6 @@ async function verify({
     }
     assert.deepEqual(ids, baselineIDs);
     assert.equal(new Set(ids).size, ids.length);
-    assert.deepEqual(
-      (
-        await tool("traffic_list", { limit: 2, before: Number(first.nextPage) })
-      ).items.map((item) => item.id),
-      summary.pages[0],
-    );
     summary.httpPages = [];
     let httpPage = await api("/api/traffic?limit=2");
     const httpIDs = [];
@@ -287,6 +281,8 @@ async function verify({
     for (const limit of [-1, 0, 201, "2"])
       await rejected("traffic_list", { limit });
     for (const before of [
+      0,
+      1,
       -1,
       "bad",
       "1.5",
@@ -583,7 +579,7 @@ async function verify({
     return {
       passed: true,
       checks: [
-        "HTTP/MCP 分页无重漏，返回的字符串边界可直接续页且兼容数字；主机端口、方法、状态、文本筛选一致",
+        "HTTP/MCP 分页无重漏，返回的字符串边界可直接续页；主机端口、方法、状态、文本筛选一致",
         "非法参数明确拒绝，四个观测位置与 HTTP 原始字节及桌面二进制视图一致",
         "MCP 返回上限与采集截断分别标明；流式 pending/complete 随真实转发更新",
         "淘汰/清空使记录与正文失效而转发继续，停用采集保留只读查询，重启清记录但令牌保留",

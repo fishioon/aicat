@@ -26,9 +26,6 @@ const messageReceived = "org.aicat.message.received.v1";
 const presentationUpdated = "org.aicat.room.presentation.updated.v1";
 const presentationsUpdated = "org.aicat.room.presentations.updated.v1";
 const defaultsUpdated = "org.aicat.channel.defaults.updated.v1";
-for (const { event } of Object.values(pending)) {
-  if (event.type === messageReceived) delete event.data.raw_content;
-}
 const accounts = new Map();
 const waiters = new Map();
 const publishCalls = new Map();
@@ -179,7 +176,6 @@ async function open(binding) {
     const eventId = crypto.createHash("sha256").update(binding.source + "\0" + message.roomid + "\0" + message.msgid).digest("hex");
     const action = typeof message.action === "string" && message.action ? message.action : "send";
     const data = { ...message, action };
-    delete data.raw_content;
     if (data.image && "attachment_id" in Object(data.image)) throw Error("INVALID_IMAGE_ATTACHMENT");
     if (data.image && "path" in Object(data.image) &&
         (!attachmentDirectory || data.msgtype !== "image" ||
@@ -280,10 +276,6 @@ async function handle(method, params) {
   if (method === "channel_send") {
     if (typeof account.plugin.send !== "function") throw Error("CHANNEL_SEND_UNSUPPORTED");
     return account.plugin.send(params.event);
-  }
-  if (method === "channel_observe") {
-    if (typeof account.plugin.observe !== "function") throw Error("CHANNEL_OBSERVE_UNSUPPORTED");
-    return (await account.plugin.observe(params.event)) ?? {};
   }
   if (method === "channel_get_media") {
     if (typeof account.plugin.getMedia !== "function") return null;

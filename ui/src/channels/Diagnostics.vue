@@ -7,34 +7,6 @@ const id = computed(() => shell.extension);
 const extension = computed(() =>
   state.value?.extensions.find((x) => x.id === id.value),
 );
-const diagnostics = ref<Record<string, unknown>>();
-const diagnosticsError = ref("");
-const reading = ref(false);
-let readGeneration = 0;
-async function readDiagnostics() {
-  const request = ++readGeneration;
-  if (extension.value?.packageFormat !== "aicat") return;
-  reading.value = true;
-  try {
-    const result = await host.readExtensionData(id.value, {});
-    if (request === readGeneration) {
-      diagnostics.value = result;
-      diagnosticsError.value = "";
-    }
-  } catch (e) {
-    if (request === readGeneration) diagnosticsError.value = String(e);
-  } finally {
-    if (request === readGeneration) reading.value = false;
-  }
-}
-watch(
-  id,
-  () => {
-    diagnostics.value = undefined;
-    void readDiagnostics();
-  },
-  { immediate: true },
-);
 const channel = computed(() => state.value?.messageChannels[id.value]);
 const enabled = computed(
   () => !!state.value?.extensions.find((x) => x.id === id.value)?.enabled,
@@ -124,22 +96,6 @@ async function send() {
 </script>
 <template>
   <div id="wecom-diagnostics">
-    <section v-if="extension?.packageFormat === 'aicat'">
-      <h2>{{ t("渠道诊断") }}</h2>
-      <button
-        class="btn"
-        type="button"
-        :disabled="reading"
-        @click="readDiagnostics"
-      >
-        {{ t("刷新诊断") }}
-      </button>
-      <p v-if="diagnosticsError" role="alert">{{ diagnosticsError }}</p>
-      <details v-if="diagnostics">
-        <summary>{{ t("诊断数据") }}</summary>
-        <pre>{{ JSON.stringify(diagnostics, null, 2) }}</pre>
-      </details>
-    </section>
     <template v-if="extension?.canSend">
       <h2>{{ t("测试发送") }}</h2>
       <p>{{ t("此操作会向已授权外发的 Room 发送真实消息。") }}</p>

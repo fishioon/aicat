@@ -25,8 +25,8 @@ const hash = (file) =>
     vectors = path.join(root, "svg");
   execFileSync("go", [
     "run",
-    "./build/icon/gen.go",
-    "./build/icon/tail.go",
+    "./scripts/icon/gen.go",
+    "./scripts/icon/tail.go",
     "tray-motion",
     "assets/logo.svg",
     generated,
@@ -60,7 +60,7 @@ const hash = (file) =>
   assert.equal(manifest.sourceSHA256, hash("assets/logo.svg"));
   const canonical = paths(fs.readFileSync("assets/logo.svg", "utf8"));
   const selected = paths(
-    fs.readFileSync("docs/design/tray-tail-selected.svg", "utf8"),
+    fs.readFileSync("scripts/icon/tray-tail-selected.svg", "utf8"),
   );
   assert.equal(selected[0], canonical[0]);
   const browser = await launchBrowser();
@@ -80,7 +80,7 @@ const hash = (file) =>
     const errors = [];
     page.on("pageerror", (error) => errors.push(error.message));
     await page.goto(
-      pathToFileURL(path.resolve("docs/design/tray-motion-editor.html")).href,
+      pathToFileURL(path.resolve("scripts/icon/tray-motion-editor.html")).href,
     );
     const widths = [],
       lengths = [];

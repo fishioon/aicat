@@ -23,13 +23,12 @@ Currently available for macOS. The Go process runs the gateway, and messaging ex
 | WeCom desktop client | An NPM channel that checks sign-in and prepares database access and keys when enabled. Reads the local database and WAL with stock SQLite3MC, saves incremental messages to Rooms, resumes after restart, triggers agents per conversation, and requests text sends through MCP. |
 | WeCom BOT | Install the official plugin from the recommended extensions, configure it, verify Bot authentication, and enable it. Receive direct messages, persist Room history, configure each Room's model and automatic processing in Messages, and explicitly publish replies or authorize outbound sends through MCP. |
 | Agent interfaces | Query requests that actually passed through the gateway using HTTP API and MCP. |
-| Unified messaging | Route WeCom channel conversations into Rooms. Use Codex app-server with two prompt layers, configure models and triggers per Room in the Room management page, and send replies explicitly through MCP. |
+| Unified messaging | Route WeCom channel conversations into Rooms. Choose Codex or an ACP agent and configure models and triggers per Room, and send replies explicitly through MCP. |
 
-See the [Feature map](docs/feature-map/README.md) for entry points, usage, verification steps, and capabilities that have not yet shipped. Linked project documentation is currently in Chinese.
 
 ## Build and run
 
-Building requires Go 1.27.3+, Node.js 22.12+, npm, and Bun 1.4.4. Building the app bundle additionally requires Xcode 26+ with `actool`. The build bundles Bun, the channel host, and locked dependencies, so users do not need to install Bun. Set `AICAT_BUILD_BUN` to choose a Bun binary during the build.
+Build requirements and local installation steps are in [Development](docs/development.md). The app bundles Bun and the channel host; users do not need to install Bun. Set `AICAT_BUILD_BUN` to choose the build-time binary.
 
 ```sh
 make build
@@ -55,7 +54,7 @@ curl --proxy http://127.0.0.1:9981 http://example.com
 ```
 
 - **System proxy:** Enable it in Settings → Proxy. It is off by default, and the original settings are restored when aicat quits.
-- **HTTPS decryption:** Install the certificate in Settings → Proxy, then add domains to decrypt, including patterns such as `*.example.com`. You can also enable decryption for a domain from its CONNECT details. Other domains remain in passthrough mode.
+- **HTTPS decryption:** Install the certificate in Settings → Proxy, then add domains in Extensions → Traffic, including patterns such as `*.example.com`. You can also enable decryption for a domain from its CONNECT details. Other domains remain in passthrough mode.
 - **Model providers:** Add a provider and save its key in Home → Connect provider, then point your agent at aicat with `ANTHROPIC_BASE_URL=http://127.0.0.1:9981` or `OPENAI_BASE_URL=http://127.0.0.1:9981/v1`. Use model names in the form `provider-id/model`.
 - **MCP:** Use `http://127.0.0.1:9981/mcp` with Streamable HTTP and `Authorization: Bearer <token>`. The token is stored in `mcp-token` under the data directory. Client configuration snippets are available in Home → Connect Agent.
 
@@ -73,7 +72,7 @@ curl http://127.0.0.1:9981/api/traffic
 
 ## Configuration
 
-Behavior is configured in `aicat.yaml` under the data directory, created on first run. Settings changed in the UI are saved to this file:
+Behavior is configured in `aicat.yaml` under the data directory, created on first run. Node settings are saved here; each Room keeps its settings in its own room.json:
 
 ```yaml
 ui:
@@ -97,14 +96,5 @@ traffic:
 ```
 
 Traffic records are held in bounded memory. Records may be evicted or truncated when limits are reached and are cleared on exit. These limits do not affect forwarding. Provider keys are stored separately in `providers.json` under the data directory with permissions `0600`, rather than in `aicat.yaml`.
-
-## Documentation
-
-| Document | Content |
-| --- | --- |
-| [CONTEXT.md](CONTEXT.md) | Product positioning and domain terminology |
-| [Feature map](docs/feature-map/README.md) | Features, entry points, and verification paths |
-| [Architecture](docs/architecture.md) | Module boundaries, data flow, and constraints |
-| [Development](docs/development.md) | Build, verification, and local installation requirements |
 
 This repository contains the desktop application, built-in extensions, and the shared extension host. NPM extension source and acceptance tests live in a separate repository: [aicat-wecom-local](https://github.com/fishioon/aicat-wecom-local). Its package is not bundled with the app and has not yet been published to the public NPM registry.

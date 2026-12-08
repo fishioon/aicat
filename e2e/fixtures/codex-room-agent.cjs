@@ -115,7 +115,7 @@ async function processTrigger(thread) {
     const model = content.slice("switch-model:".length);
     if (!turn.modelSwitchDone) {
       const listed = await mcpTool("rooms_models_list", {}, thread);
-      assert(listed.some(item => item.model === model));
+      assert(listed.items.some(item => item.model === model));
       const changed = await mcpTool("rooms_model_set", { model }, thread);
       assert.deepEqual(changed, {room_id: turn.roomID, model, effective_from: "next_turn"});
       turn.modelSwitchDone = true;

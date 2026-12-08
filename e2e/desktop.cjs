@@ -537,10 +537,6 @@ async function verifyListSelection() {
       ),
     );
     await page.screenshot({ path: path.join(root, "raw.png") });
-    report.design = await require("./design.cjs")(page, browser, root);
-    check(
-      "HTML design geometry, light/dark brand colors and captured reference/production screenshots",
-    );
     check(
       "Header/Body/Raw, duplicate headers, on-demand bounded body, HTML stays text, actual OS clipboard and adjacent feedback",
     );

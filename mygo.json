@@ -14,7 +14,7 @@
   "buildCommand": "make frontend-assets bin/channel-host/.ready",
   "resources": ["bin/channel-host"],
   "macos": {
-    "icon": "build/darwin/aicat.icon",
+    "icon": "packaging/darwin/aicat.icon",
     "minimumSystemVersion": "13.0",
     "infoPlist": {
       "NSAppleEventsUsageDescription": "aicat 通过企业微信客户端发送你请求的消息。"

@@ -26,13 +26,11 @@ import (
 )
 
 type entry struct {
-	ID   string `json:"id"`
-	Name string `json:"name"`
-	// Protocol is read only to migrate legacy Anthropic base URLs.
-	Protocol string `json:"protocol,omitempty"`
-	BaseURL  string `json:"baseUrl"`
-	Key      string `json:"key"`
-	Icon     string `json:"icon,omitempty"`
+	ID      string `json:"id"`
+	Name    string `json:"name"`
+	BaseURL string `json:"baseUrl"`
+	Key     string `json:"key"`
+	Icon    string `json:"icon,omitempty"`
 	// Enabled are the model IDs the user ticked; nil, before any was
 	// ticked, is every model the list has. Only these are offered to
 	// agents and matched by a bare model name.
@@ -116,42 +114,14 @@ func Open(home string) (*Store, error) {
 }
 
 func parse(data []byte) ([]entry, error) {
-	var top map[string]json.RawMessage
-	if err := json.Unmarshal(data, &top); err != nil {
+	var f file
+	if err := json.Unmarshal(data, &f); err != nil {
 		return nil, err
 	}
-	if _, ok := top["providers"]; ok || len(top) == 0 {
-		var f file
-		err := json.Unmarshal(data, &f)
-		return migrateEntries(f.Providers), err
+	if f.Providers == nil {
+		return nil, errors.New("providers must be an array")
 	}
-	var entries []entry
-	for _, old := range []entry{
-		{ID: "anthropic", Name: "Anthropic", Protocol: "anthropic"},
-		{ID: "openai", Name: "OpenAI", Protocol: "openai"},
-		{ID: "compat", Name: "OpenAI-compatible", Protocol: "openai"},
-	} {
-		raw, ok := top[old.ID]
-		if !ok {
-			continue
-		}
-		if err := json.Unmarshal(raw, &old); err != nil {
-			return nil, err
-		}
-		entries = append(entries, old)
-	}
-	return migrateEntries(entries), nil
-}
-
-func migrateEntries(entries []entry) []entry {
-	for i := range entries {
-		e := &entries[i]
-		if e.Protocol == "anthropic" {
-			e.BaseURL = strings.TrimSuffix(strings.TrimRight(e.BaseURL, "/"), "/v1") + "/v1"
-		}
-		e.Protocol = ""
-	}
-	return entries
+	return f.Providers, nil
 }
 
 // OnChange is told when a model list sync starts or ends, outside any save

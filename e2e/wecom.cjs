@@ -48,7 +48,7 @@ fs.chmodSync(binary, 0o755);
 fs.writeFileSync(
   path.join(bundle, "Info.plist"),
   fs
-    .readFileSync("build/darwin/Info.plist", "utf8")
+    .readFileSync("packaging/darwin/Info.plist", "utf8")
     .replaceAll("@VERSION@", "0.1.0")
     .replace("ai.netcat.aicat", "ai.netcat.aicat.e2e.wecom"),
 );

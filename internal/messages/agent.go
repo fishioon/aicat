@@ -282,7 +282,7 @@ func (d *Dispatcher) process(dir string) {
 
 func (d *Dispatcher) session(dir string, task Task) (agent.Session, error) {
 	stableRoomID := filepath.Base(dir)
-	instructions := "roomid: " + stableRoomID + "\n" + agentInstructions(task.Settings.Agent)
+	instructions := "roomid: " + stableRoomID + "\n" + roomInstructions
 	if task.Settings.Trigger.Proactive.Enabled {
 		instructions += "\n" + proactiveInstructions
 	}

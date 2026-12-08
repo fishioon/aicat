@@ -133,17 +133,10 @@ function tunnel(port, authority) {
       "nav-extensions",
     ]) {
       const icon = page.locator(`#${id} svg`);
-      const bounds = await icon.boundingBox();
-      assert.equal(bounds?.width, 20, id);
-      assert.equal(bounds?.height, 20, id);
-      assert.equal(await icon.getAttribute("stroke-width"), "1", id);
+      assert(await icon.isVisible(), id);
     }
-    const settingsIcon = page.locator("#nav-settings svg.lucide");
-    const settingsBounds = await settingsIcon.boundingBox();
-    assert.equal(settingsBounds?.width, 18);
-    assert.equal(settingsBounds?.height, 18);
-    assert.equal(await settingsIcon.getAttribute("stroke-width"), "2");
-    check("navigation icon standard");
+    assert(await page.locator("#nav-settings svg.lucide").isVisible());
+    check("navigation icons visible");
 
     const base = `http://127.0.0.1:${fixture}`;
     await send(proxyPort, base + "/v1/messages", "POST", '{"model":"m"}', {

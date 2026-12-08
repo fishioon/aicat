@@ -1,19 +1,25 @@
-GO ?= python3 scripts/proxy-go.py
+GO ?= go
 VERSION ?= $(shell python3 -c 'import json; print(json.load(open("mygo.json"))["version"])')
 LDFLAGS := -s -w -X main.version=$(VERSION)
 DESKTOP_LDFLAGS := $(LDFLAGS) -X github.com/egoist/mygo.production=1
 .DEFAULT_GOAL := build
-.PHONY: build cli app dist app-icon run bindings frontend frontend-assets frontend-check frontend-e2e check-fast e2e-fast e2e-build vet fmt-check verify e2e design-shots clean e2e-clean tray-icons channel-check
+.PHONY: build cli app dist app-icon run bindings frontend frontend-assets frontend-check frontend-typecheck frontend-e2e check-fast e2e-fast e2e-build vet fmt-check verify e2e clean e2e-clean tray-icons channel-check
 
 APP_ICON_NAME := aicat
-APP_ICON_SOURCE := build/darwin/$(APP_ICON_NAME).icon
+APP_ICON_SOURCE := packaging/darwin/$(APP_ICON_NAME).icon
 APP_ICON_OUTPUT := build/app-icon
 
-assets/tray-motion.json: assets/logo.svg build/icon/gen.go build/icon/tail.go
-	$(GO) run ./build/icon/*.go tray-motion assets/logo.svg assets
+build/go.mod:
+	@mkdir -p build
+	@printf 'module aicat-build-artifacts\n' > $@
+
+bindings cli check-fast e2e-fast: | build/go.mod
+
+assets/tray-motion.json: assets/logo.svg scripts/icon/gen.go scripts/icon/tail.go | build/go.mod
+	$(GO) run ./scripts/icon/*.go tray-motion assets/logo.svg assets
 
 tray-icons: assets/tray-motion.json
-	@test -f assets/tray.png -a -f assets/tray-active.png -a -f assets/tray-active.svg -a -f assets/tray-motion.png || $(GO) run ./build/icon/*.go tray-motion assets/logo.svg assets
+	@test -f assets/tray.png -a -f assets/tray-active.png -a -f assets/tray-active.svg -a -f assets/tray-motion.png || $(GO) run ./scripts/icon/*.go tray-motion assets/logo.svg assets
 
 ui/node_modules/.aicat-install: ui/package.json ui/package-lock.json
 	npm --prefix ui ci --ignore-scripts
@@ -25,11 +31,13 @@ bindings: tray-icons
 frontend-assets: ui/node_modules/.aicat-install
 	npm --prefix ui run build
 
-frontend: ui/node_modules/.aicat-install bindings
-	npm --prefix ui run build
-
-frontend-e2e: ui/node_modules/.aicat-install bindings
+frontend-typecheck: ui/node_modules/.aicat-install bindings
 	npm --prefix ui run check
+
+frontend: frontend-typecheck
+	npm --prefix ui run build:assets
+
+frontend-e2e: frontend-typecheck
 	npm --prefix ui run build:e2e
 
 bin/channel-host/.ready: runtime/channel-host/host.mjs runtime/channel-host/native.mjs runtime/channel-host/validate.mjs runtime/channel-host/prepare.mjs runtime/channel-host/shim/sdk.mjs runtime/channel-host/shim/text.mjs runtime/channel-host/shim/package.json
@@ -66,7 +74,7 @@ app: build app-icon
 	cp "$(APP_ICON_OUTPUT)/Assets.car" "build/desktop/aicat.app/Contents/Resources/Assets.car"
 	rm -rf "build/desktop/aicat.app/Contents/Resources/channel-host"
 	cp -R bin/channel-host "build/desktop/aicat.app/Contents/Resources/channel-host"
-	sed 's/@VERSION@/$(VERSION)/g' build/darwin/Info.plist > "build/desktop/aicat.app/Contents/Info.plist"
+	sed 's/@VERSION@/$(VERSION)/g' packaging/darwin/Info.plist > "build/desktop/aicat.app/Contents/Info.plist"
 
 dist: tray-icons
 	$(GO) tool mygo build -version "$(VERSION)" $(MYGO_BUILD_FLAGS)
@@ -79,10 +87,9 @@ vet: bindings
 	$(GO) vet ./...
 
 fmt-check:
-	@test -z "$$(gofmt -l $$(rg --files cmd internal ui assets -g '*.go' -g '!node_modules'))" || { echo 'Run gofmt on Go sources'; exit 1; }
+	@test -z "$$(gofmt -l $$(rg --files cmd internal ui assets scripts/icon -g '*.go' -g '!node_modules'))" || { echo 'Run gofmt on Go sources'; exit 1; }
 
-frontend-check: ui/node_modules/.aicat-install bindings channel-check
-	npm --prefix ui run check
+frontend-check: frontend-typecheck channel-check
 	npm --prefix ui run lint:translations
 	npm --prefix ui run format:check
 	@for script in e2e/*.cjs e2e/fixtures/*.cjs; do node --check "$$script" || exit 1; done
@@ -114,14 +121,11 @@ e2e-build: frontend-e2e bin/channel-host/.ready
 e2e: e2e-build
 	python3 e2e/prototype.py --background --binary bin/aicat-e2e
 
-design-shots:
-	node e2e/design-shots.cjs build/design-shots $(SCENES)
-
 e2e-clean:
 	python3 e2e/artifacts.py prune
 
-clean: e2e-clean
-	rm -rf bin .mygo ui/dist ui/dist-e2e
+clean:
+	rm -rf build bin .mygo ui/dist ui/dist-e2e
 
 channel-check:
 	node --check runtime/channel-host/host.mjs

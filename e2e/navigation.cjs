@@ -10,15 +10,12 @@ run({
     page,
     root,
     home,
-    proxyPort,
     wait,
     current,
     stop,
     launch,
   }) => {
     const checks = [];
-    const config = path.join(home, "aicat.yaml");
-    const base = `gateway:\n  addr: 127.0.0.1:${proxyPort}\nui:\n  language: zh-Hans\n  theme: light\n`;
     const navigation = async (enabled = true) => {
       assert.deepEqual(
         await page
@@ -73,23 +70,6 @@ run({
     checks.push(
       "Default navigation opens each page with a single current entry; More and navigation pin actions are absent",
     );
-
-    for (const [name, section] of [
-      ["empty-pins", "navigation:\n  pinned: []\n"],
-      ["other-pins", "navigation:\n  pinned: [other-module]\n"],
-    ]) {
-      await stop();
-      fs.writeFileSync(config, base + section, { mode: 0o600 });
-      await launch();
-      await navigation();
-      await page.locator("#nav-traffic").click();
-      await page.locator("#rows-viewport").waitFor();
-      assert.equal(
-        await page.locator("#nav-traffic").getAttribute("aria-current"),
-        "page",
-      );
-      checks.push(name + ": legacy navigation pins do not hide traffic");
-    }
 
     await page.locator("#nav-messages").click();
     await page.locator("#nav-traffic").click();

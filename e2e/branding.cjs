@@ -58,19 +58,6 @@ async function main() {
     await page.goto(fs.readFileSync(previewFile, "utf8"));
     await page.locator("#overview").waitFor();
     page.setDefaultTimeout(15000);
-    const readmeZh = fs.readFileSync("README_CN.md", "utf8");
-    const readmeEn = fs.readFileSync("README.md", "utf8");
-    for (const text of ["你的通用 AI 连接工具", "模块化设计，可扩展、可组合。", "灵感源自 netcat。", "[English](README.md)"])
-      assert(readmeZh.includes(text), text);
-    for (const text of ["Your General-Purpose AI Connector", "Modular by design. Extensible and composable.", "Inspired by netcat.", "[简体中文](README_CN.md)"])
-      assert(readmeEn.includes(text), text);
-    assert(!readmeZh.includes("Your General-Purpose AI Connector"));
-    assert(!readmeZh.includes("Inspired by netcat."));
-    assert(!readmeZh.includes("Modular by design. Extensible and composable."));
-    assert(!readmeEn.includes("你的通用 AI 连接工具"));
-    assert(!readmeEn.includes("灵感源自 netcat。"));
-    assert(!readmeEn.includes("模块化设计，可扩展、可组合。"));
-    report.checks.push("Chinese and English READMEs use their own language and link to each other");
     for (const [language, theme, width] of [
       ["zh-Hans", "light", 1180],
       ["en", "dark", 860],

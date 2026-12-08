@@ -35,14 +35,9 @@ func (m Manifest) HasOpenConfiguration() bool {
 }
 
 type Capabilities struct {
-	Hosts      []string          `json:"hosts"`
-	Routes     []string          `json:"routes"`
-	Send       bool              `json:"send"`
-	SendImage  bool              `json:"sendImage,omitempty"`
-	Intercepts []string          `json:"intercepts"`
-	Page       bool              `json:"page"`
-	WebSocket  bool              `json:"websocket"`
-	GetMedia   *MediaPullOptions `json:"getMedia,omitempty"`
+	Send      bool              `json:"send"`
+	SendImage bool              `json:"sendImage,omitempty"`
+	GetMedia  *MediaPullOptions `json:"getMedia,omitempty"`
 }
 
 type MediaPullOptions struct {
@@ -93,7 +88,7 @@ func inspectManifest(packageDir string, d Descriptor) (Manifest, string, error) 
 			}
 		}
 	}
-	if m.API != ChannelAPI || m.ID != d.ID || m.Entry == "" || len(m.Fields) > 64 || len(m.IdentityFields) > 64 || len(m.Capabilities.Intercepts) > 64 {
+	if m.API != ChannelAPI || m.ID != d.ID || m.Entry == "" || len(m.Fields) > 64 || len(m.IdentityFields) > 64 {
 		return Manifest{}, "", errors.New("渠道 API 版本、标识或入口无效")
 	}
 	if options := m.Capabilities.GetMedia; options != nil && (options.TimeoutMS < 0 || options.TimeoutMS > 30_000) {
@@ -131,24 +126,6 @@ func inspectManifest(packageDir string, d Descriptor) (Manifest, string, error) 
 		}
 		if !valid {
 			return Manifest{}, "", errors.New("渠道身份字段必须是必填的公开文本字段")
-		}
-	}
-	for _, host := range m.Capabilities.Intercepts {
-		if strings.TrimSpace(host) != host || host == "" || strings.ContainsAny(host, "/\\\r\n\x00") || strings.Contains(host, "*") {
-			return Manifest{}, "", errors.New("渠道解密域名声明无效")
-		}
-	}
-	if len(m.Capabilities.Hosts) > 64 || len(m.Capabilities.Routes) > 32 {
-		return Manifest{}, "", errors.New("渠道代理能力声明过多")
-	}
-	for _, host := range m.Capabilities.Hosts {
-		if host == "" || strings.TrimSpace(host) != host || strings.ContainsAny(host, "/\\\r\n\x00*") {
-			return Manifest{}, "", errors.New("渠道观测域名声明无效")
-		}
-	}
-	for _, route := range m.Capabilities.Routes {
-		if !strings.HasPrefix(route, "/.aicat/"+m.ID+"/") || strings.ContainsAny(route, "?#\\\r\n\x00") || strings.Contains(route, "..") {
-			return Manifest{}, "", errors.New("渠道采集入口必须位于自身命名空间")
 		}
 	}
 	entry, err := safeEntry(packageDir, m.Entry)

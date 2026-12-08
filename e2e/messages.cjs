@@ -1,3 +1,4 @@
+const { sendFixture } = require("./fixtures/channel-control.cjs");
 const { freePort, launchBrowser } = require("./preview.cjs");
 const fs = require("node:fs");
 const path = require("node:path");
@@ -106,7 +107,7 @@ async function configure(conversation, patch) {
   await rpc("UpdateRoomSettings", value.id, { ...value.settings, ...patch });
 }
 async function emit(conversation, id, text, extra = {}) {
-  await rpc("ReadExtensionData", channel, {
+  await sendFixture(home, channel, {
     message: {
       msgid: id,
       roomid: conversation,
@@ -212,9 +213,10 @@ async function screenshot(name) {
         },
       }),
     );
-    fs.writeFileSync(
+    fs.copyFileSync(path.join(__dirname, "fixtures/channel-control.cjs"), path.join(pkg, "channel-control.cjs"));
+  fs.writeFileSync(
       path.join(pkg, "index.mjs"),
-      `import fs from 'node:fs';import path from 'node:path';export function createChannel(api){return {open(){return {}},close(){},async observe(event){if(event.query.presentation)await api.updateRoom(event.query.presentation);const messages=event.query.messages || (event.query.message?[event.query.message]:[]);if(messages.length)await api.publish(messages);return {}},send(event){fs.appendFileSync(path.join(api.stateDirectory,'sent.jsonl'),JSON.stringify(event)+'\\n');if(event.data.text.content.includes('uncertain'))throw Error('PLATFORM_UNCERTAIN');return {confirmation:'fixture_platform',chatId:event.data.roomid}}}}`,
+      `import {fixtureChannel} from './channel-control.cjs';import fs from 'node:fs';import path from 'node:path';export function createChannel(api){return fixtureChannel(api,{open(){return {}},close(){},async receive(query){if(query.presentation)await api.updateRoom(query.presentation);const messages=query.messages || (query.message?[query.message]:[]);if(messages.length)await api.publish(messages);return {}},send(event){fs.appendFileSync(path.join(api.stateDirectory,'sent.jsonl'),JSON.stringify(event)+'\\n');if(event.data.text.content.includes('uncertain'))throw Error('PLATFORM_UNCERTAIN');return {confirmation:'fixture_platform',chatId:event.data.roomid}}})}`,
     );
     const tgz = path.join(root, "channel.tgz");
     execFileSync("tar", ["-czf", tgz, "-C", root, "package"]);
@@ -323,7 +325,7 @@ async function screenshot(name) {
       avatar: "",
       members: { "member-a": { name: "成员甲" }, "member-b": { name } },
     });
-    await rpc("ReadExtensionData", channel, {
+    await sendFixture(home, channel, {
       presentation: orderPresentation("成员乙"),
     });
     await wait(async () => (await list()).length === 2);
@@ -359,7 +361,11 @@ async function screenshot(name) {
         "没有匹配的 Room",
       ),
     );
-    await page.locator("#room-search").fill("");
+    await page.locator("#room-search").press("Escape");
+    await page.locator("#room-search").waitFor({ state: "hidden" });
+    assert.equal(await page.evaluate(() => document.activeElement?.id), "room-search-toggle");
+    assert.equal(await page.locator(".room-item").count(), 2);
+
     check(
       "Room sidebar groups conversations by channel, omits default mode badges, and searches by name, channel and ID",
     );
@@ -428,7 +434,7 @@ async function screenshot(name) {
     await memberTiles.getByText("成员乙", { exact: true }).click();
     assert.deepEqual(await memberNames(), ["成员甲", "成员乙"]);
     memberOrder = ["member-b", "member-a"];
-    await rpc("ReadExtensionData", channel, {
+    await sendFixture(home, channel, {
       presentation: orderPresentation("成员乙（已同步）"),
     });
     await memberTiles.getByText("成员乙（已同步）", { exact: true }).waitFor();
@@ -604,7 +610,7 @@ async function screenshot(name) {
     const ordersRoom = await room("orders");
     const noticeRoom = await room("notice");
     const namedRooms = await mcpCall("rooms_list", { query: "订单协作群" });
-    assert.equal(namedRooms.find((room) => room.id === ordersRoom.id)?.name, ordersRoom.displayName);
+    assert.equal(namedRooms.items.find((room) => room.id === ordersRoom.id)?.name, ordersRoom.displayName);
     await mcpCall("schedules_set", {
       room_id: ordersRoom.id,
       id: "hourly-reminder",

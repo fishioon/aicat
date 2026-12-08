@@ -3,8 +3,7 @@ import { state, navigate } from "../../state/desktop";
 import { t } from "../../i18n";
 import type { ExtensionUI } from "../types";
 import Body from "./Body.vue";
-import iconImage from "./assets/codex-light.png";
-import iconImageDark from "./assets/codex-dark.png";
+import iconImage from "./assets/codex.png";
 
 const enabled = () =>
   !!state.value?.extensions.find((x) => x.id === "codex")?.enabled;
@@ -15,7 +14,6 @@ const models = computed(
 
 const ui: ExtensionUI = {
   iconImage,
-  iconImageDark,
   menu: () => [
     {
       label: "接入供应商",

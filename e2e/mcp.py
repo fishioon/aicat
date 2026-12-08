@@ -1,9 +1,4 @@
 #!/usr/bin/env python3
-"""Focused CLI E2E after removing the script executor.
-Failure modes: retired script tools remain callable; MCP authentication regresses;
-proxy payloads or bounded capture change; SSE buffers until upstream completion;
-legacy configured rules are silently ignored; test processes or config escape Home.
-"""
 import argparse, base64, hashlib, http.client, http.server, json, os, signal, socket, subprocess, tempfile, threading, time
 from pathlib import Path
 
@@ -139,7 +134,7 @@ def main():
         report['pid'] = process.pid
         wait(lambda: process.poll() is None and (home / 'mcp-token').exists() and request('GET', '/api/traffic')[0] == 200)
         token = (home / 'mcp-token').read_text().strip()
-        code, initialized = rpc('initialize', {'protocolVersion': '2025-06-18', 'capabilities': {}, 'clientInfo': {'name': 'mcp-removal-e2e', 'version': '1'}})
+        code, initialized = rpc('initialize', {'protocolVersion': '2025-06-18', 'capabilities': {}, 'clientInfo': {'name': 'mcp-e2e', 'version': '1'}})
         check('MCP initializes with the supported protocol', code == 200 and initialized['result']['protocolVersion'] == '2025-06-18')
         code, tools = rpc('tools/list')
         names = {value['name'] for value in tools['result']['tools']}
@@ -148,21 +143,15 @@ def main():
             'schedules_set', 'schedules_list', 'schedules_delete',
             'rooms_models_list', 'rooms_model_set',
         })
-        check('rooms_list starts empty without configured message channels', tool('rooms_list', {}) == [])
+        check('rooms_list returns an empty items array without configured message channels', tool('rooms_list', {}) == {'items': []})
         check('MCP without token is rejected', rpc('tools/list', authorized=False)[0] == 401)
         check('MCP with browser Origin is rejected', rpc('tools/list', extra={'Origin': 'http://localhost'})[0] == 403)
-        for name in ['plugins_guide', 'plugins_validate', 'plugins_put', 'rules_put', 'rules_test', 'rewrite_status', 'rewrite_logs']:
-            _, retired = rpc('tools/call', {'name': name, 'arguments': {}})
-            check(f'retired tool {name} is unavailable', 'error' in retired or retired.get('result', {}).get('isError'))
-        _, resource = rpc('resources/read', {'uri': 'aicat://plugins/sdk/v1'})
-        check('retired script SDK resource is unavailable', 'error' in resource)
         body = bytes(range(256)) * 8
         code, returned = request('POST', f'http://127.0.0.1:{upstream.server_port}/echo', body, {'Content-Type': 'application/octet-stream', 'X-Fixture': 'unchanged'})
         check('proxy forwards full binary body unchanged despite capture limit', code == 200 and returned == body and seen[-1]['body'] == body and seen[-1]['label'] == 'unchanged')
         page = wait(lambda: (value if (value := tool('traffic_list', {'limit': 20}))['items'] else None))
         echo = next(value for value in page['items'] if value['url'].endswith('/echo'))
         record = wait(lambda: (value if (value := tool('traffic_get', {'id': echo['id']}))['state'] == 'completed' else None))
-        check('traffic snapshots contain no removed script metadata', all(key not in record for key in ['ruleRevision', 'executions', 'synthetic']))
         captured = tool('traffic_body', {'id': record['requestReceived']['body']['id']})
         check('MCP reads bounded body prefix without changing transit bytes', base64.b64decode(captured['data']) == body[:64] and captured['info']['captured'] == 64 and captured['info']['observed'] == len(body) and captured['info']['state'] == 'truncated' and not captured['returnedTruncated'])
         _, invalid = rpc('tools/call', {'name': 'traffic_list', 'arguments': {'limit': 201}})
@@ -179,10 +168,6 @@ def main():
         c.close()
         stop()
         check('ordinary config bytes are preserved', cfg.read_bytes() == original_config)
-        cfg.write_text(cfg.read_text() + 'rewrite:\n  enabled: true\n  rules: []\n')
-        failure = subprocess.run([binary, 'serve', '--home', str(home)], env=env, capture_output=True, timeout=8)
-        (root / 'legacy-config.log').write_bytes(failure.stdout + failure.stderr)
-        check('configured legacy rewrite is rejected instead of silently ignored', failure.returncode != 0 and b'script rewrite is no longer supported' in failure.stdout + failure.stderr)
         report['passed'] = True
     finally:
         release_stream.set()

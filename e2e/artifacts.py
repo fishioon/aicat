@@ -112,7 +112,7 @@ class Run:
             dirs[:] = [name for name in dirs if name not in excluded and not name.endswith('.app') and not name.startswith('home') and not (Path(base) / name).is_symlink()]
             for name in files:
                 source = Path(base) / name
-                selected = name == 'report.json' or name.endswith('-report.json') or name.endswith('-dependencies.txt') or source.suffix in {'.log', '.png', '.jpg', '.webp'} or name in {'desktop-dependencies.txt', 'cli-dependencies.txt', 'go-version.txt', 'platform-frames.json', 'captures.json', 'request-counts.json', 'codex-trace.jsonl'}
+                selected = name == 'report.json' or name.endswith('-report.json') or name.endswith('-dependencies.txt') or source.suffix in {'.log', '.png', '.jpg', '.webp'} or name in {'desktop-dependencies.txt', 'cli-dependencies.txt', 'go-version.txt', 'platform-frames.json', 'captures.json', 'request-counts.json', 'codex-trace.jsonl', 'provider-models.json'}
                 if not selected or source.is_symlink() or not source.is_file():
                     continue
                 target = self.evidence / source.relative_to(self.work)

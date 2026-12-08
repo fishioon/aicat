@@ -8,10 +8,8 @@
 /bin/
 *.app
 
-# 构建、部署及验收产物；保留正式构建资源和图标生成器
-/build/*
-!/build/darwin/
-!/build/icon/
+# 构建、部署及验收产物
+/build/
 
 # Python 运行缓存
 __pycache__/
@@ -19,9 +17,8 @@ __pycache__/
 
 .playwright-mcp
 
-# MyGo development cache; build/go.mod keeps build artifacts out of the main module
+# MyGo development cache
 .mygo/
-!/build/go.mod
 
 # Browser acceptance dependencies
 /e2e/node_modules

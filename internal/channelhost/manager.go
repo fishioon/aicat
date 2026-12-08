@@ -319,10 +319,6 @@ func (a *Account) Send(ctx context.Context, event any) (json.RawMessage, error) 
 	return a.p.call(ctx, "channel_send", map[string]any{"accountId": a.AccountID, "session": a.Session, "event": event})
 }
 
-func (a *Account) Observe(ctx context.Context, event any) (json.RawMessage, error) {
-	return a.p.call(ctx, "channel_observe", map[string]any{"accountId": a.AccountID, "session": a.Session, "event": event})
-}
-
 func (a *Account) GetMedia(ctx context.Context, roomID, msgtype, mediaID, directory string) (json.RawMessage, error) {
 	params := map[string]string{
 		"accountId": a.AccountID, "session": a.Session, "media_id": mediaID, "msgtype": msgtype, "directory": directory,

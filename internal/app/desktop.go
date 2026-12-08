@@ -43,7 +43,6 @@ type DesktopState struct {
 	MessageChannels       map[string]messages.State `json:"messageChannels"`
 	Recording             bool                      `json:"recording"`
 	CaptureStarted        bool                      `json:"captureStarted"`
-	NavigationPins        []string                  `json:"navigationPins"`
 	PinnedDomains         []string                  `json:"pinnedDomains"`
 	Gateway               gateway.Status            `json:"gateway"`
 	Addresses             []string                  `json:"addresses"`
@@ -87,7 +86,7 @@ func (d *Desktop) State(ctx context.Context) (DesktopState, error) {
 		a.checkedAt = time.Now()
 	}
 	addresses, _ := listenaddr.Addresses()
-	return DesktopState{ExtensionInstallation: a.r.extensions.SourceInstallation(), MCPTokenPath: filepath.Join(a.r.home, "mcp-token"), Preferences: cfg.UI, Language: mygo.App.Locale(), TrafficEnabled: a.enabled, Extensions: a.r.extensions.List(), MessageChannels: a.r.extensions.MessageStates(), Recording: a.recording, CaptureStarted: a.captureStarted, NavigationPins: cfg.Navigation.Pinned, PinnedDomains: cfg.Traffic.PinnedDomains, Gateway: a.r.gateway.Status(), Addresses: addresses, Certificate: a.certificate, CertificateError: errorText(a.certificateError), Proxy: a.r.connection.status(), Domains: a.r.interception.list(), Providers: a.r.providers.List(), Production: !mygo.IsDev(), Revision: a.revision.Load()}, nil
+	return DesktopState{ExtensionInstallation: a.r.extensions.SourceInstallation(), MCPTokenPath: filepath.Join(a.r.home, "mcp-token"), Preferences: cfg.UI, Language: mygo.App.Locale(), TrafficEnabled: a.enabled, Extensions: a.r.extensions.List(), MessageChannels: a.r.extensions.MessageStates(), Recording: a.recording, CaptureStarted: a.captureStarted, PinnedDomains: cfg.Traffic.PinnedDomains, Gateway: a.r.gateway.Status(), Addresses: addresses, Certificate: a.certificate, CertificateError: errorText(a.certificateError), Proxy: a.r.connection.status(), Domains: a.r.interception.list(), Providers: a.r.providers.List(), Production: !mygo.IsDev(), Revision: a.revision.Load()}, nil
 }
 func (d *Desktop) mutate(ctx context.Context, operation func() error) error {
 	a := d.app
@@ -182,9 +181,6 @@ func (d *Desktop) SetRecording(ctx context.Context, enabled bool) error {
 		a.updateTray()
 		return nil
 	})
-}
-func (d *Desktop) SetNavigationPins(ctx context.Context, values []string) error {
-	return d.mutate(ctx, func() error { return config.SetPinnedNavigation(d.app.r.home, values) })
 }
 func (d *Desktop) SetDomainPins(ctx context.Context, values []string) error {
 	return d.mutate(ctx, func() error { return config.SetPinnedDomains(d.app.r.home, values) })

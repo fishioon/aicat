@@ -23,13 +23,12 @@ aicat 在你自己的机器上连接 Agent、模型、工具与消息渠道，�
 | 企业微信客户端 | NPM客户端渠道，启用时检查登录态并自动准备数据库与密钥，使用原版 SQLite3MC 读取本地数据库与 WAL，增量保存到 Room，重启续读，按会话触发 Agent 并通过 MCP 请求客户端发送文本 |
 | 企业微信 BOT | 从推荐列表安装官方插件，配置并通过 Bot 鉴权验证后启用；接收私聊、持久保存 Room 历史，在消息页面按Room配置model与自动处理，显式MCP发布或授权外发 |
 | Agent 接口 | HTTP API 与 MCP 查询实际经过网关的请求 |
-| 统一消息 | 企微等渠道按会话进入Room；固定Codex app-server，两层prompt，model和触发在Room管理页按Room设置，回复通过MCP显式发送 |
+| 统一消息 | 企微等渠道按会话进入Room；支持 Codex 和 ACP Agent，模型和触发在 Room 设置中管理，回复通过MCP显式发送 |
 
-每项能力的入口、操作步骤与验证方式见 [Feature map](docs/feature-map/README.md)，其中也列出了尚未交付的能力。
 
 ## 构建与运行
 
-构建需要 Go 1.27.3+、Node.js 22.12+、npm 和 Bun 1.4.4；构建 app 还需要带 `actool` 的 Xcode 26+。构建流程将 Bun、渠道宿主和锁定依赖一起打包，用户运行 app 不需要自行准备 Bun。构建时可用 AICAT_BUILD_BUN 指定 Bun 二进制。
+构建环境与本地安装步骤见 [开发说明](docs/development.md)。应用自带 Bun 与渠道宿主，用户无需安装 Bun；构建时可用 `AICAT_BUILD_BUN` 指定运行时二进制。
 
 ```sh
 make build
@@ -55,7 +54,7 @@ curl --proxy http://127.0.0.1:9981 http://example.com
 ```
 
 - **系统代理**：在「设置 → 代理」开启，默认关闭；退出时恢复原设置。
-- **HTTPS 解密**：在「设置 → 代理」安装证书，再添加要解密的域名（支持 `*.example.com`）；也可在流量详情里对某个 CONNECT 记录直接启用。未列入的域名保持直通。
+- **HTTPS 解密**：在「设置 → 代理」安装证书，再到「扩展 → 流量」添加要解密的域名（支持 `*.example.com`）；也可在流量详情里对某个 CONNECT 记录直接启用。未列入的域名保持直通。
 - **模型供应商**：在「主页 → 接入供应商」选择供应商并保存密钥，然后让 Agent 指向 aicat（`ANTHROPIC_BASE_URL=http://127.0.0.1:9981` 或 `OPENAI_BASE_URL=http://127.0.0.1:9981/v1`），模型名写作 `供应商 ID/模型`。
 - **MCP**：地址为 `http://127.0.0.1:9981/mcp`（Streamable HTTP），`Authorization: Bearer <token>`，token 在数据目录的 `mcp-token`。各客户端的配置片段见「主页 → 接入 Agent」。
 
@@ -73,7 +72,7 @@ curl http://127.0.0.1:9981/api/traffic
 
 ## 配置
 
-行为配置只有数据目录中的 `aicat.yaml`，首次运行生成。界面中的设置都写入这一个文件：
+行为配置只有数据目录中的 `aicat.yaml`，首次运行生成。节点设置写入此文件，Room 设置单独保存在各自的 room.json：
 
 ```yaml
 ui:
@@ -97,14 +96,5 @@ traffic:
 ```
 
 流量记录保存在有界内存中，超出上限会淘汰或截断，退出即清空；这些上限不影响实际转发。供应商密钥单独存放在数据目录的 `providers.json`（权限 0600），不写入 `aicat.yaml`。
-
-## 文档
-
-| 文档 | 内容 |
-| --- | --- |
-| [CONTEXT.md](CONTEXT.md) | 产品定位与领域术语 |
-| [Feature map](docs/feature-map/README.md) | 功能、入口与验证路径 |
-| [架构](docs/architecture.md) | 模块边界、数据流与约束 |
-| [开发约定](docs/development.md) | 构建、验证与本地安装约束 |
 
 本仓库维护桌面端、内置扩展和通用扩展宿主。NPM 扩展的实现与专属验收在独立仓库：[aicat-wecom-local](https://github.com/fishioon/aicat-wecom-local)。该包不随应用提供，尚未发布到公网 NPM。

@@ -37,13 +37,6 @@ func (d *Desktop) CancelExtensionSourceInstallation(ctx context.Context) error {
 	return d.app.r.extensions.CancelSourceInstallation()
 }
 
-func (d *Desktop) ReadExtensionData(ctx context.Context, id string, query map[string]any) (map[string]any, error) {
-	if !d.app.ready.Load() || d.app.quitting.Load() {
-		return nil, errors.New("应用尚未就绪或正在退出")
-	}
-	return d.app.r.extensions.ReadData(ctx, id, query)
-}
-
 func (d *Desktop) ReadRoom(ctx context.Context, id, room string) (map[string]any, error) {
 	if !d.app.ready.Load() || d.app.quitting.Load() {
 		return nil, errors.New("应用尚未就绪或正在退出")

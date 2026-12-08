@@ -64,6 +64,12 @@ async function verify({ page, root, current, wait, proxyPort }) {
   await page.locator("#nav-extensions").click();
   await page.locator("#extension-codex").click();
   await page.locator("#extension-menu").click();
+  await page.locator("#popup").waitFor();
+  await page.keyboard.press("Escape");
+  await page.locator("#popup").waitFor({ state: "hidden" });
+  assert.equal(await page.evaluate(() => document.activeElement?.id), "extension-menu");
+  checks.push("扩展菜单支持 Escape 关闭并返回按钮焦点");
+  await page.locator("#extension-menu").click();
   await page.locator('[data-action="extension-proxy-settings"]').click();
   await page.locator("#listener-address").waitFor();
   checks.push("Codex 的供应商与代理设置入口可用，保留统一详情布局");

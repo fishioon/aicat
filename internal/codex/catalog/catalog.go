@@ -1,5 +1,5 @@
 // Package catalog keeps a local copy of the models.dev catalog and answers
-// what it says about a model: its name, context window, longest reply,
+// what it says about a model: its name, context window,
 // reasoning levels and whether it takes images.
 //
 // A provider's own model list is the truth about what it serves; the catalog
@@ -35,7 +35,6 @@ const staleAfter = 24 * time.Hour
 type Info struct {
 	Name    string
 	Context int
-	Output  int
 	Efforts []string
 	// Images is whether most providers listing the model say it takes images.
 	Images bool
@@ -200,7 +199,6 @@ type mdModel struct {
 	Limit struct {
 		Context int `json:"context"`
 		Input   int `json:"input"`
-		Output  int `json:"output"`
 	} `json:"limit"`
 }
 
@@ -211,7 +209,6 @@ func parse(b []byte) (map[string]Info, error) {
 	}
 	names := map[string]map[string]int{}
 	windows := map[string]map[int]int{}
-	outputs := map[string]map[int]int{}
 	levels := map[string]map[string]int{}
 	images := map[string]int{}
 	seen := map[string]bool{}
@@ -257,9 +254,6 @@ func parse(b []byte) (map[string]Info, error) {
 			if window > 0 {
 				voteN(windows, id, window)
 			}
-			if m.Limit.Output > 0 {
-				voteN(outputs, id, m.Limit.Output)
-			}
 			if slices.Contains(m.Modalities.Input, "image") {
 				images[id]++
 			} else {
@@ -269,7 +263,7 @@ func parse(b []byte) (map[string]Info, error) {
 	}
 	byID := make(map[string]Info, len(seen))
 	for id := range seen {
-		info := Info{Name: mostListed(names[id]), Context: mostGiven(windows[id]), Output: mostGiven(outputs[id]), Images: images[id] > 0}
+		info := Info{Name: mostListed(names[id]), Context: mostGiven(windows[id]), Images: images[id] > 0}
 		if l := mostListed(levels[id]); l != "" {
 			info.Efforts = strings.Split(l, ",")
 		}

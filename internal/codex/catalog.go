@@ -2,37 +2,25 @@ package codex
 
 import (
 	"crypto/sha256"
-	_ "embed"
 	"encoding/hex"
 	"encoding/json"
 	"slices"
 	"strings"
 )
 
-//go:embed prompt.md
-var prompt string
-
-// efforts are the reasoning levels Codex accepts; a catalog entry with any
-// other would not load.
-var efforts = []string{"none", "minimal", "low", "medium", "high", "xhigh"}
-
-// entry is one model as Codex's models.json describes it. Only fields Codex
-// requires or that change its behaviour are set. The shape follows Magpie's
-// codexcat.Entries.
 type entry struct {
-	Slug          string  `json:"slug"`
-	DisplayName   string  `json:"display_name"`
-	Description   string  `json:"description"`
-	Instructions  string  `json:"base_instructions"`
-	DefaultEffort *string `json:"default_reasoning_level"`
-	Efforts       []level `json:"supported_reasoning_levels"`
-	Shell         string  `json:"shell_type"`
-	Visibility    string  `json:"visibility"`
-	InAPI         bool    `json:"supported_in_api"`
-	Priority      int     `json:"priority"`
-	Verbosity     bool    `json:"support_verbosity"`
-	DefVerbosity  *string `json:"default_verbosity"`
-	ApplyPatch    string  `json:"apply_patch_tool_type"`
+	Slug          string        `json:"slug"`
+	DisplayName   string        `json:"display_name"`
+	Description   string        `json:"description"`
+	Messages      modelMessages `json:"model_messages"`
+	DefaultEffort *string       `json:"default_reasoning_level"`
+	Efforts       []level       `json:"supported_reasoning_levels"`
+	Shell         string        `json:"shell_type"`
+	Visibility    string        `json:"visibility"`
+	InAPI         bool          `json:"supported_in_api"`
+	Priority      int           `json:"priority"`
+	Verbosity     bool          `json:"support_verbosity"`
+	ApplyPatch    string        `json:"apply_patch_tool_type"`
 	Truncation    struct {
 		Mode  string `json:"mode"`
 		Limit int    `json:"limit"`
@@ -40,10 +28,10 @@ type entry struct {
 	Tools      []string `json:"experimental_supported_tools"`
 	Modalities []string `json:"input_modalities"`
 	Context    *int     `json:"context_window,omitempty"`
-	Tiers      []string `json:"service_tiers"`
-	SearchTool bool     `json:"supports_search_tool"`
-	// required from Codex 0.147
-	Parallel bool `json:"supports_parallel_tool_calls"`
+}
+
+type modelMessages struct {
+	Instructions string `json:"instructions_template"`
 }
 
 type level struct {
@@ -103,9 +91,8 @@ func (h *Handler) entries(after int) []entry {
 		vendor := m.ProviderName
 		e := entry{
 			Slug: m.Provider + "/" + m.ID, DisplayName: name + " · " + vendor, Description: name + " (" + vendor + ") via aicat",
-			Instructions: prompt, Efforts: []level{}, Shell: "unified_exec", Visibility: "list", InAPI: true,
+			Messages: modelMessages{Instructions: "You are Codex, a coding agent."}, Efforts: []level{}, Shell: "unified_exec", Visibility: "list", InAPI: true,
 			Priority: after + i + 1, ApplyPatch: "freeform", Tools: []string{}, Modalities: []string{"text"},
-			Tiers: []string{}, Parallel: true,
 		}
 		e.Truncation.Mode, e.Truncation.Limit = "tokens", 10000
 		images := info.Images
@@ -123,7 +110,7 @@ func (h *Handler) entries(after int) []entry {
 			levels = info.Efforts
 		}
 		for _, effort := range levels {
-			if slices.Contains(efforts, effort) && !slices.ContainsFunc(e.Efforts, func(l level) bool { return l.Effort == effort }) {
+			if effort != "" && !slices.ContainsFunc(e.Efforts, func(l level) bool { return l.Effort == effort }) {
 				e.Efforts = append(e.Efforts, level{Effort: effort, Description: effort})
 			}
 		}
@@ -157,11 +144,6 @@ func defaultEffort(levels []level) string {
 	}
 	return levels[0].Effort
 }
-
-// Codex keeps the model list it was handed with the list's ETag, and asks
-// again when a reply's X-Models-Etag differs from it. The ETag aicat hands on
-// carries a tag of the providers' models too, so adding one, a sync, or a
-// catalog update has Codex ask for the list again.
 
 func (h *Handler) tag() string {
 	b, _ := json.Marshal(h.entries(0))

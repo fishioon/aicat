@@ -1,3 +1,4 @@
+const { sendFixture } = require("./fixtures/channel-control.cjs");
 const { freePort: port } = require("./preview.cjs");
 const fs=require('node:fs'),path=require('node:path'),http=require('node:http'),crypto=require('node:crypto');
 const {spawn,execFileSync}=require('node:child_process'),assert=require('node:assert/strict');
@@ -16,7 +17,7 @@ async function rpc(method,...args){const r=await fetch(new URL('/rpc',preview),{
 async function start(){const f=path.join(root,'preview-url');fs.rmSync(f,{force:true});proc=spawn(binary,['--home',home],{env:{...process.env,AICAT_E2E_BACKGROUND:'1',AICAT_E2E_OS_STATE:path.join(root,'os-state.json'),AICAT_E2E_PREVIEW:f},stdio:['ignore',log,log]});await wait(()=>fs.existsSync(f));preview=fs.readFileSync(f,'utf8').trim();token=new URL(preview).searchParams.get('token');await wait(async()=> (await rpc('State')).gateway.state==='ready');}
 async function stop(){if(proc?.exitCode===null){proc.kill('SIGTERM');await wait(()=>proc.exitCode!==null);assert.equal(proc.exitCode,0);}}
 const channel='fixture.room-channel';
-async function emit(room,id,text=id,extra={}){return rpc('ReadExtensionData',channel,{message:{msgid:id,roomid:room,from:'peer',msgtype:'text',msgtime:Date.now(),text:{content:text},...extra}});}
+async function emit(room,id,text=id,extra={}){return sendFixture(home, channel,{message:{msgid:id,roomid:room,from:'peer',msgtype:'text',msgtime:Date.now(),text:{content:text},...extra}});}
 async function list(){return rpc('ListRooms');}
 async function room(conversation){const r=(await list()).find(x=>x.channel===channel&&x.conversation===conversation);assert(r,'missing '+conversation);return rpc('ReadRoomByID',r.id);}
 async function configure(conversation,patch){const r=await room(conversation);await rpc('UpdateRoomSettings',r.id,{...r.settings,...patch});return r.id;}
@@ -33,7 +34,7 @@ const receipt=r=>{assert(!r.error&&!r.result?.isError,JSON.stringify(r));return 
 const at=delay=>new Date(Date.now()+delay).toISOString();
 const spec=(name,delay=4000)=>({name,prompt:'执行 '+name,at:at(delay),enabled:true});
 async function set(room_id,id,schedule){return receipt(await tool('schedules_set',{room_id,id,schedule}));}
-async function schedules(room_id){return receipt(await tool('schedules_list',{room_id}));}
+async function schedules(room_id){return receipt(await tool('schedules_list',{room_id})).items;}
 async function remove(room_id,id){return receipt(await tool('schedules_delete',{room_id,id}));}
 const trace=()=>rows(path.join(root,'codex-trace.jsonl'));
 function occurrencesIn(roomID,id){const file=path.join(home,'logs','aicat.log');if(!fs.existsSync(file))return [];return fs.readFileSync(file,'utf8').split('\n').filter(l=>l.includes('msg="room schedule triggered"')&&l.includes(' room='+roomID+' ')&&l.includes(' schedule='+id+' ')).map(l=>({msgid:/ trigger=(\S+)/.exec(l)[1],scheduled_for:/ scheduledFor=(\S+)/.exec(l)[1]}));}
@@ -60,7 +61,8 @@ async function agentActions(conversation,id,actions){await emit(conversation,id,
  fs.writeFileSync(path.join(root,'os-state.json'),JSON.stringify({services:[],trusted:true,recordProxyWrites:true}));
  const dir=path.join(root,'package');fs.mkdirSync(dir);
  fs.writeFileSync(path.join(dir,'package.json'),JSON.stringify({name:'@fixture/room-channel',version:'1.0.0',type:'module',aicat:{api:3,id:channel,entry:'index.mjs',identityFields:['account'],fields:[{key:'account',type:'string',required:true,label:'账号'}],capabilities:{send:true},room:{trigger:{chat:{enabled:true},regex:{enabled:true,pattern:'.*'}}}}}));
- fs.writeFileSync(path.join(dir,'index.mjs'),`import fs from 'node:fs';import path from 'node:path';export function createChannel(api){return {open(){return {opened:true}},close(){},async observe(event){if(event.query?.message)await api.publish([event.query.message]);return {}},send(event){fs.appendFileSync(path.join(api.stateDirectory,'sent.jsonl'),JSON.stringify(event)+'\\n');return {confirmation:'fixture_platform',chatId:event.data.roomid}}}}`);
+ fs.copyFileSync(path.join(__dirname, "fixtures/channel-control.cjs"), path.join(dir, "channel-control.cjs"));
+  fs.writeFileSync(path.join(dir,'index.mjs'),`import {fixtureChannel} from './channel-control.cjs';import fs from 'node:fs';import path from 'node:path';export function createChannel(api){return fixtureChannel(api,{open(){return {opened:true}},close(){},async receive(query){if(query?.message)await api.publish([query.message]);return {}},send(event){fs.appendFileSync(path.join(api.stateDirectory,'sent.jsonl'),JSON.stringify(event)+'\\n');return {confirmation:'fixture_platform',chatId:event.data.roomid}}})}`);
  const archive=path.join(root,'fixture.tgz');execFileSync('tar',['-czf',archive,'-C',root,'package']);const tgz=fs.readFileSync(archive);
  server=http.createServer((req,res)=>{if(req.url.endsWith('.tgz'))return res.end(tgz);res.setHeader('Content-Type','application/json');res.end(JSON.stringify({name:'@fixture/room-channel','dist-tags':{latest:'1.0.0'},versions:{'1.0.0':{name:'@fixture/room-channel',version:'1.0.0',dist:{tarball:registry+'/fixture.tgz',shasum:crypto.createHash('sha1').update(tgz).digest('hex')}}}}));});
  await new Promise(r=>server.listen(0,'127.0.0.1',r));registry='http://127.0.0.1:'+server.address().port;

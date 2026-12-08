@@ -1,7 +1,6 @@
 package messages
 
 import (
-	"context"
 	"encoding/json"
 	"errors"
 	"maps"
@@ -59,41 +58,6 @@ func (c *Channel) selfID() string {
 	settings, _ := values["settings"].(map[string]any)
 	value, _ := settings[m.SelfField].(string)
 	return value
-}
-
-func (c *Channel) ReadNativeData(ctx context.Context, query map[string]any) (map[string]any, error) {
-	file := filepath.Join(c.home, "state", c.id, "last-diagnostics.json")
-	c.mu.Lock()
-	running := c.account != nil
-	c.mu.Unlock()
-	if !running {
-		raw, err := os.ReadFile(file)
-		if os.IsNotExist(err) {
-			return map[string]any{"channel": c.Snapshot()}, nil
-		}
-		if err != nil {
-			return nil, err
-		}
-		var result map[string]any
-		if json.Unmarshal(raw, &result) != nil {
-			return nil, errors.New("渠道诊断缓存损坏")
-		}
-		result["channel"], result["cached"] = c.Snapshot(), true
-		return result, nil
-	}
-	raw, err := c.Gateway(ctx, map[string]any{"stage": "data", "query": query})
-	if err != nil {
-		return nil, err
-	}
-	var result map[string]any
-	if json.Unmarshal(raw, &result) != nil || result == nil {
-		return nil, errors.New("渠道返回无效诊断数据")
-	}
-	if err = writeJSON(file, result); err != nil {
-		return nil, err
-	}
-	result["channel"] = c.Snapshot()
-	return result, nil
 }
 
 func (c *Channel) nativePackage() bool {

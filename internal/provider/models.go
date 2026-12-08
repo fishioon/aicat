@@ -23,7 +23,6 @@ type Model struct {
 	ID      string   `json:"id"`
 	Name    string   `json:"name,omitempty"`
 	Context int      `json:"context,omitempty"`
-	Output  int      `json:"output,omitempty"`
 	Efforts []string `json:"efforts,omitempty"`
 	// Images is the vendor's answer on image input; nil when it didn't say.
 	Images *bool `json:"images,omitempty"`
@@ -80,7 +79,6 @@ type listedModel struct {
 		Input []string `json:"input"`
 	} `json:"modalities"`
 	ContextLength any `json:"context_length"`
-	Output        any `json:"max_output_tokens"`
 	Levels        any `json:"supported_reasoning_levels"`
 }
 
@@ -148,9 +146,6 @@ func fetchList(ctx context.Context, client *http.Client, url, key string) ([]Mod
 		}
 		if n, ok := r.ContextLength.(float64); ok && n > 0 {
 			m.Context = int(n)
-		}
-		if n, ok := r.Output.(float64); ok && n > 0 {
-			m.Output = int(n)
 		}
 		out = append(out, m)
 	}

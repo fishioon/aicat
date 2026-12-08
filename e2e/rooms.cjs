@@ -1,3 +1,4 @@
+const { sendFixture } = require("./fixtures/channel-control.cjs");
 const { freePort: port, launchBrowser } = require("./preview.cjs");
 const fs=require('node:fs'),path=require('node:path'),http=require('node:http'),crypto=require('node:crypto');
 const {spawn,execFileSync}=require('node:child_process'),assert=require('node:assert/strict');
@@ -17,7 +18,7 @@ async function start(){const f=path.join(root,'preview-url');fs.rmSync(f,{force:
 async function stop(){if(proc?.exitCode===null){proc.kill('SIGTERM');await wait(()=>proc.exitCode!==null);assert.equal(proc.exitCode,0);}}
 const channel='fixture.room-channel';
 const groupRoom='S:account-a_group';
-async function emit(room,id,text=id,extra={}){return rpc('ReadExtensionData',channel,{message:{msgid:id,roomid:room,from:'peer',msgtype:'text',msgtime:Date.now(),text:{content:text},...extra}});}
+async function emit(room,id,text=id,extra={}){return sendFixture(home, channel,{message:{msgid:id,roomid:room,from:'peer',msgtype:'text',msgtime:Date.now(),text:{content:text},...extra}});}
 async function list(){return rpc('ListRooms');}
 async function room(conversation){const r=(await list()).find(x=>x.channel===channel&&x.conversation===conversation);assert(r,'missing '+conversation);return rpc('ReadRoomByID',r.id);}
 async function configure(conversation,patch){const r=await room(conversation);await rpc('UpdateRoomSettings',r.id,{...r.settings,...patch});return r.id;}
@@ -109,13 +110,14 @@ async function checkRealRoomAgents() {
    report.coverage='Real local Claude ACP bridge, Gemini CLI and dsh, two Room turns per CLI, isolated credentials, loopback model responses and authenticated MCP delivery to a fixture channel.';
  }
  const acpAgents = cliFixture ? undefined : Object.fromEntries(['claude','gemini','dsh'].map(id => [id, {command:process.execPath,args:[path.resolve('e2e/fixtures/acp-room-agent.cjs'),root,id]}]));
- fs.writeFileSync(path.join(home,'aicat.yaml'),JSON.stringify({ui:{language:'zh-Hans',theme:'light'},gateway:{addr:'127.0.0.1:'+p},systemProxy:{enabled:false},extensions:{traffic:{enabled:false}},messageExecution:{codexBinary:codex,acpAgents,triggerMaxAge:'15m'},roomDefaults:{automatic:false},rooms:{[hash('legacy YAML Room')]:{prompt:'legacy YAML prompt'}}}));
+ fs.writeFileSync(path.join(home,'aicat.yaml'),JSON.stringify({ui:{language:'zh-Hans',theme:'light'},gateway:{addr:'127.0.0.1:'+p},systemProxy:{enabled:false},extensions:{traffic:{enabled:false}},messageExecution:{codexBinary:codex,acpAgents,triggerMaxAge:'15m'},roomDefaults:{automatic:false}}));
  fs.writeFileSync(path.join(root,'os-state.json'),JSON.stringify({services:[],trusted:true,recordProxyWrites:true}));
  const archives={};
  for(const [name,api] of [['room-channel',3],['bad-channel',1],['bad-entry',3],['bad-template',3],['bad-field',3],['bad-status',3]]){
   const dir=path.join(root,name,'package');fs.mkdirSync(dir,{recursive:true});
   fs.writeFileSync(path.join(dir,'package.json'),JSON.stringify({name:'@fixture/'+name,version:'1.0.0',type:'module',scripts:{postinstall:"touch INSTALL_SCRIPT_RAN"},aicat:{api,id:'fixture.'+name,entry:name==='bad-entry'?'../index.mjs':'index.mjs',identityFields:['account'],selfField:'account',fields:[{key:'account',type:'string',required:true,label:'账号'},...(name==='bad-field'?[{key:'a.b',type:'string'}]:[])],statusMessages:name==='bad-status'?{en:{INVALID:'x'.repeat(1025)}}:undefined,capabilities:{send:true},room:{automatic:name==='bad-template',trigger:{chat:{enabled:true},regex:{enabled:true,pattern:'.*'}}}}}));
-  fs.writeFileSync(path.join(dir,'index.mjs'),`import fs from 'node:fs';import path from 'node:path';export function createChannel(api){return {open(){return {opened:true}},close(){},async observe(event){if(event.query?.defaults)await api.updateDefaults(event.query.defaults);if(event.query?.presentation)await api.updateRoom(event.query.presentation);if(event.query?.presentations)await api.updateRooms(event.query.presentations);if(event.query?.input)await api.publish(event.query.input);if(event.query?.message)await api.publish([event.query.message]);return {account:api.configuration.account}},send(event){fs.appendFileSync(path.join(api.stateDirectory,'sent.jsonl'),JSON.stringify(event)+'\\n');if(event.data.text.content.includes('uncertain'))throw Error('PLATFORM_UNCERTAIN');return {confirmation:'fixture_platform',chatId:event.data.roomid}}}}`);
+  fs.copyFileSync(path.join(__dirname, "fixtures/channel-control.cjs"), path.join(dir, "channel-control.cjs"));
+  fs.writeFileSync(path.join(dir,'index.mjs'),`import {fixtureChannel} from './channel-control.cjs';import fs from 'node:fs';import path from 'node:path';export function createChannel(api){return fixtureChannel(api,{open(){return {opened:true}},close(){},async receive(query){if(query?.defaults)await api.updateDefaults(query.defaults);if(query?.presentation)await api.updateRoom(query.presentation);if(query?.presentations)await api.updateRooms(query.presentations);if(query?.input)await api.publish(query.input);if(query?.message)await api.publish([query.message]);return {account:api.configuration.account}},send(event){fs.appendFileSync(path.join(api.stateDirectory,'sent.jsonl'),JSON.stringify(event)+'\\n');if(event.data.text.content.includes('uncertain'))throw Error('PLATFORM_UNCERTAIN');return {confirmation:'fixture_platform',chatId:event.data.roomid}}})}`);
   const tgz=path.join(root,name+'.tgz');execFileSync('tar',['-czf',tgz,'-C',path.dirname(dir),'package']);archives[name]=fs.readFileSync(tgz);
  }
  const versionDir=path.join(root,'room-channel-v2','package');fs.mkdirSync(path.dirname(versionDir),{recursive:true});fs.cpSync(path.join(root,'room-channel','package'),versionDir,{recursive:true});const versionManifest=JSON.parse(fs.readFileSync(path.join(versionDir,'package.json')));versionManifest.version='1.0.1';fs.writeFileSync(path.join(versionDir,'package.json'),JSON.stringify(versionManifest));const versionArchive=path.join(root,'room-channel-v2.tgz');execFileSync('tar',['-czf',versionArchive,'-C',path.dirname(versionDir),'package']);archives['room-channel-v2']=fs.readFileSync(versionArchive);
@@ -131,24 +133,24 @@ async function checkRealRoomAgents() {
  await rpc('InstallChannelPackage',descriptor('room-channel'));
  check('third-party NPM channel installs without rebuilding host and installation scripts stay disabled',!fs.existsSync(path.join(home,'extensions',channel,'1.0.0/node_modules/@fixture/room-channel/INSTALL_SCRIPT_RAN')));
  await rpc('ConfigureMessageChannel',channel,{accountId:'',secret:'',values:{account:'account-a'}});await rpc('SetExtensionEnabled',channel,true);await wait(async()=> (await rpc('State')).messageChannels[channel].phase==='connected');
- await assert.rejects(rpc('ReadExtensionData',channel,{input:{msgid:'invalid-single',roomid:'chat-a',msgtype:'text'}}),/INVALID_CHANNEL_BATCH/);
+ await assert.rejects(sendFixture(home, channel,{input:{msgid:'invalid-single',roomid:'chat-a',msgtype:'text'}}),/INVALID_CHANNEL_BATCH/);
  await emit('chat-a','seed-a');await emit(groupRoom,'seed-b');const a=await room('chat-a'),b=await room(groupRoom);assert.notEqual(a.id,b.id);
  check('channels submit through installed package and Room acknowledgement while automatic processing is off',(await messages('chat-a')).length===1&&(await tasks('chat-a')).length===0&&(await tasks(groupRoom)).length===0);
  if(cliFixture) {await checkRealRoomAgents();report.passed=true;return;}
  if(process.argv[4]==='agents') {await checkRoomAgents();report.passed=true;return;}
- const updatePresentations = presentations => rpc('ReadExtensionData',channel,{presentations});
+ const updatePresentations = presentations => sendFixture(home, channel,{presentations});
  const invalidAvatar = 'http://fixture.invalid/avatar.png';
  await assert.rejects(updatePresentations([
    {roomid:'chat-a',name:'must not apply'},
    {roomid:'presentation-only',avatar:invalidAvatar},
  ]));
  assert.equal((await room('chat-a')).presentation.name, a.presentation.name);
- await assert.rejects(rpc('ReadExtensionData',channel,{
+ await assert.rejects(sendFixture(home, channel,{
    presentation:{roomid:groupRoom,name:'stale name',avatar:invalidAvatar},
  }));
  const pendingFile = path.join(home,'state',channel,'unconfirmed.json');
  assert.equal(Object.keys(JSON.parse(fs.readFileSync(pendingFile,'utf8'))).length,2);
- await rpc('ReadExtensionData',channel,{presentation:{roomid:groupRoom,name:'Room B'}});
+ await sendFixture(home, channel,{presentation:{roomid:groupRoom,name:'Room B'}});
  assert.equal(Object.keys(JSON.parse(fs.readFileSync(pendingFile,'utf8'))).length,1);
  await updatePresentations([
    {roomid:'chat-a',name:'Room A'},
@@ -169,7 +171,7 @@ async function checkRealRoomAgents() {
    msgid:'history-'+i, roomid:historyRoom, from:'peer', msgtype:'text', historical:true,
    text:{content:String(i).repeat(9000)},
  }));
- await rpc('ReadExtensionData',channel,{input:historyBatch});
+ await sendFixture(home, channel,{input:historyBatch});
  const historyTail = await rpc('ListRoomMessages',(await room(historyRoom)).id,2);
  assert.deepEqual(historyTail.map(item => [item.msgid,item.text.content]),
    historyBatch.slice(-2).map(item => [item.msgid,item.text.content]));
@@ -180,10 +182,9 @@ async function checkRealRoomAgents() {
  const trace=()=>rows(path.join(root,'codex-trace.jsonl'));
  const modelQuery=trace().findLast(event=>event.method==='model/list');
  check('listing Room models lets the Codex process exit normally',trace().some(event=>event.pid===modelQuery.pid&&event.method==='process/exit'&&event.code===0));
- const legacyPayload=Buffer.from('fixture platform payload').toString('base64');
  const channelMetadata={room_type:'direct',local_id:'db-local',server_id:'db-server',sequence:'42',content_type:9,flag:2,tolist:['account-a'],mention_status:'parsed'};
  const messageData={summary:'business summary',context_key:'business-42',mention_ids:['account-a'],sender_remark:'ai.fixture',sender_identity:{authority:'1970325000000000',subject:'fixture'}};
- await emit('chat-a','reply-a','reply-a',{...channelMetadata,...messageData,raw_content:legacyPayload});await emit(groupRoom,'reply-b','reply-b',{room_type:'group'});await wait(async()=> await completed('chat-a','reply-a')&&await completed(groupRoom,'reply-b'));
+ await emit('chat-a','reply-a','reply-a',{...channelMetadata,...messageData});await emit(groupRoom,'reply-b','reply-b',{room_type:'group'});await wait(async()=> await completed('chat-a','reply-a')&&await completed(groupRoom,'reply-b'));
  let turnA=trace().find(x=>x.method==='turn/start'&&x.params.clientUserMessageId==='reply-a'),turnB=trace().find(x=>x.method==='turn/start'&&x.params.clientUserMessageId==='reply-b');
  const sent=channelSends;
  const turnInput = frame => JSON.parse(frame.params.input[0].text);
@@ -220,7 +221,6 @@ async function checkRealRoomAgents() {
  assert(!Object.hasOwn(inputB.trigger_messages[0],'sender_identity'));
  check('channel sender identity reaches model input and history unchanged; absent identity stays absent');
  assert.deepEqual(firstTrigger.text,{content:'reply-a'});
- assert(!Object.hasOwn(storedTrigger,'raw_content')&&!Object.hasOwn(firstTrigger,'raw_content'));
  check('turn/start receives normalized message content while platform metadata is available in Room history');
  const storedA=JSON.parse(fs.readFileSync(path.join(home,'rooms',a.id,'room.json'),'utf8'));check('Room binding, settings and thread state share room.json',storedA.version===2&&storedA.id===a.id&&storedA.settings.automatic===true&&storedA.runtime.threadId&&!fs.existsSync(path.join(home,'rooms',a.id,'settings.json'))&&!fs.existsSync(path.join(home,'rooms',a.id,'agent.json')));
  const configFile=path.join(home,'aicat.yaml'),globalConfig=JSON.parse(execFileSync(path.join(path.dirname(binary),'channel-host/bun'),['-e','console.log(JSON.stringify(Bun.YAML.parse(await Bun.file(process.argv.at(-1)).text())))',configFile],{encoding:'utf8'}));
@@ -230,7 +230,7 @@ async function checkRealRoomAgents() {
  assert.equal((await room('profile-room')).settings.prompt,'GLOBAL_PROFILE');
  globalConfig.roomDefaults.prompt='GLOBAL_PROFILE_UPDATED';fs.writeFileSync(configFile,JSON.stringify(globalConfig));
  assert.equal((await room('profile-room')).settings.prompt,'GLOBAL_PROFILE_UPDATED');
- const defaults=values=>rpc('ReadExtensionData',channel,{defaults:values});
+ const defaults=values=>sendFixture(home, channel,{defaults:values});
  const profileCount=(await messages('profile-room')).length,profileTasks=(await tasks('profile-room')).length;
  await defaults({prompt:'CHANNEL_PROFILE_ONE',context:{self_avatar:'https://avatars.fixture.test/one.png'}});
  assert.equal((await room('profile-room')).settings.prompt,'CHANNEL_PROFILE_ONE');
@@ -324,7 +324,7 @@ async function checkRealRoomAgents() {
  check('Agent discovers models and switches its own Room through MCP; confirmation stays on the old model, next message waits for a new-model thread, and repeating the same switch reuses that thread');
  await emit('chat-a','steer-held','hold-agent');
  await wait(()=>completed('chat-a','steer-held','running'));
- await rpc('ReadExtensionData', channel, { input: [
+ await sendFixture(home, channel, { input: [
    { msgid: 'steer-peer', from: 'alice', roomid: 'chat-a', room_type: 'direct', msgtype: 'text', text: { content: 'first in batch' } },
    { msgid: 'steer-follow', from: 'bob', roomid: 'chat-a', msgtype: 'text', text: { content: 'release-agent' }, ...channelMetadata },
  ] });
@@ -367,16 +367,16 @@ async function checkRealRoomAgents() {
  check('Room write failure is logged without starting a task or blocking the next publish',
    fs.readFileSync(path.join(home,'logs','aicat.log'),'utf8').includes('msg="room message write failed"') &&
    !(await messages('chat-a')).some(message=>message.msgid==='write-failed'));
- const beforeLegacy=await messages('chat-a');
- const replayData={...storedTrigger,msgid:'legacy-room-record'};
- fs.appendFileSync(roomLog,JSON.stringify({...replayData,raw_content:legacyPayload})+'\n');
+ const beforeReplay=await messages('chat-a');
+ const replayData={...storedTrigger,msgid:'replayed-room-record'};
+ fs.appendFileSync(roomLog,JSON.stringify(replayData)+'\n');
  const replayEvent={specversion:'1.0',id:replayData.msgid,source:a.source,type:'org.aicat.message.received.v1',datacontenttype:'application/json'};
  const receive=data=>fetch(base+'/api/messages/receive/'+channel,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({...replayEvent,data})});
  const replay=await receive(replayData);assert.equal(replay.status,200);assert.equal((await replay.json()).status,'duplicate');
  const conflict=await receive({...replayData,text:{content:'changed'}});assert.equal(conflict.status,400);
- const legacyRows=await (await fetch(base+'/api/rooms/'+channel+'/chat-a')).json();
- assert.deepEqual(legacyRows.messages.find(m=>m.msgid===replayData.msgid),replayData);
- check('legacy rows with raw payload deduplicate without replaying tasks and still reject changed content',(await messages('chat-a')).length===beforeLegacy.length+1&&!(await tasks('chat-a')).some(t=>t.trigger.msgid===replayData.msgid));
+ const replayedRows=await (await fetch(base+'/api/rooms/'+channel+'/chat-a')).json();
+ assert.deepEqual(replayedRows.messages.find(m=>m.msgid===replayData.msgid),replayData);
+ check('stored messages deduplicate without replaying tasks and still reject changed content',(await messages('chat-a')).length===beforeReplay.length+1&&!(await tasks('chat-a')).some(t=>t.trigger.msgid===replayData.msgid));
  const invalidSettings={...(await room('chat-a')).settings,model:'bad\nmodel'};await assert.rejects(rpc('UpdateRoomSettings',a.id,invalidSettings));
  const unknownSettings=await fetch(base+'/api/rooms/'+a.id+'/settings',{method:'PUT',headers:{'Content-Type':'application/json'},body:JSON.stringify({...a.settings,source:'forged'})});assert.equal(unknownSettings.status,400);
  check('invalid Room settings and source mutation are rejected without saving',(await room('chat-a')).settings.model==='');
@@ -448,7 +448,7 @@ async function checkRealRoomAgents() {
  await wait(() => completed('chat-a', 'proactive-mention'));
  await emit('chat-a', 'proactive-hold', 'hold-agent', group);
  await wait(() => completed('chat-a', 'proactive-hold', 'running'));
- await rpc('ReadExtensionData', channel, { input: [
+ await sendFixture(home, channel, { input: [
   { msgid: 'proactive-steer-plain', from: 'alice', roomid: 'chat-a', msgtype: 'text', text: { content: 'side chatter' }, ...group },
   { msgid: 'proactive-steer-mention', from: 'bob', roomid: 'chat-a', msgtype: 'text', text: { content: 'release-agent' }, ...group, mention_ids: ['account-a'] },
  ] });
@@ -514,70 +514,36 @@ async function checkRealRoomAgents() {
  const before = (await messages('chat-a')).length;
  await defaults({prompt:'PERSISTED_ACCOUNT_PROFILE'});
  const sentBeforeRestart = sent().length;
- const staleConversation = 'stale-v1';
- const staleID = hash(channel + '\0' + a.source + '\0' + staleConversation);
- const staleDir = path.join(home, 'rooms', staleID);
- const oldRecord = {version:1,id:staleID,channel,source:a.source,conversation:staleConversation,createdAt:'2026-11-17T00:00:00Z',settings:{automatic:true,prompt:'archived prompt'},runtime:{threadId:'stale-thread'}};
- const oldLog = '{"msgid":"old"}\n';
- fs.mkdirSync(path.join(staleDir, 'context'), {recursive:true});
- fs.mkdirSync(path.join(staleDir, 'outbound'));
- fs.writeFileSync(path.join(staleDir, 'room.json'), JSON.stringify(oldRecord));
- fs.writeFileSync(path.join(staleDir, 'context', 'messages.log'), oldLog);
- fs.writeFileSync(path.join(staleDir, 'outbound', 'old.json'), '{"status":"unknown"}');
- const detachedID = hash('detached legacy Room');
- const detachedDir = path.join(home, 'rooms', detachedID);
- fs.mkdirSync(detachedDir);
- fs.writeFileSync(path.join(detachedDir, 'settings.json'), '{"mode":"snapshot"}');
  await stop();
  const bRecordPath = path.join(home, 'rooms', b.id, 'room.json');
  const savedB = JSON.parse(fs.readFileSync(bRecordPath, 'utf8'));
- const { threadId, instructionsHash, model } = savedB.runtime;
- savedB.runtime = { threadId, instructionsHash, model };
- fs.writeFileSync(bRecordPath, JSON.stringify(savedB));
+ const { threadId } = savedB.runtime;
  await start();
  await wait(async()=> (await rpc('State')).messageChannels[channel].phase === 'connected');
- const archiveRoot = path.join(home, 'room-archive');
- const archivesFound = () => fs.readdirSync(archiveRoot).map(name => path.join(archiveRoot, name));
- const archiveDirs = archivesFound();
- const storedArchive = archiveDirs.find(dir => fs.existsSync(path.join(dir, staleID)));
- const configArchive = archiveDirs.find(dir => fs.existsSync(path.join(dir, 'room-config.yaml')));
- assert(storedArchive && configArchive);
- const archivedRoom = path.join(storedArchive, staleID);
- assert.deepEqual(JSON.parse(fs.readFileSync(path.join(archivedRoom, 'room.json'), 'utf8')), oldRecord);
- assert.equal(fs.readFileSync(path.join(archivedRoom, 'context', 'messages.log'), 'utf8'), oldLog);
- assert.equal(fs.readFileSync(path.join(archivedRoom, 'outbound', 'old.json'), 'utf8'), '{"status":"unknown"}');
- assert.equal(fs.readFileSync(path.join(storedArchive, detachedID, 'settings.json'), 'utf8'), '{"mode":"snapshot"}');
- assert.match(fs.readFileSync(path.join(configArchive, 'room-config.yaml'), 'utf8'), /legacy YAML prompt/);
- assert.doesNotMatch(fs.readFileSync(path.join(home, 'aicat.yaml'), 'utf8'), /legacy YAML prompt/);
- check('restart archives complete pre-v2 Room directories and old YAML settings without listing them', !fs.existsSync(staleDir) && !fs.existsSync(detachedDir) && !(await list()).some(item => item.id === staleID));
  check('restart restores account defaults without triggering or replacing explicit Room settings',(await room('profile-room')).settings.prompt==='PERSISTED_ACCOUNT_PROFILE');
- check('restart retains v2 Room settings and history, discards tasks, and never resends', (await messages('chat-a')).length === before && (await tasks('chat-a')).length === 0 && (await room(groupRoom)).settings.prompt === 'UPDATED_ROOM_PROMPT' && sent().length === sentBeforeRestart);
+ check('restart retains Room settings and history, discards tasks, and never resends', (await messages('chat-a')).length === before && (await tasks('chat-a')).length === 0 && (await room(groupRoom)).settings.prompt === 'UPDATED_ROOM_PROMPT' && sent().length === sentBeforeRestart);
  check('MCP-selected model survives restart', (await room('model-room')).settings.model==='room-b');
  const beforeResume = trace().length;
- await emit(groupRoom, 'resume-legacy-context');
- await wait(() => completed(groupRoom, 'resume-legacy-context'));
+ await emit(groupRoom, 'resume-current-context');
+ await wait(() => completed(groupRoom, 'resume-current-context'));
  await emit(groupRoom, 'resume-follow');
  await wait(() => completed(groupRoom, 'resume-follow'));
  const resumed = trace().slice(beforeResume);
  const resume = resumed.find(frame => frame.method === 'thread/resume' && frame.params.threadId === threadId);
  assert.equal(resume.params.developerInstructions.split('\n')[0], 'roomid: ' + b.id);
- const firstResumedTurn = resumed.findIndex(frame => frame.method === 'turn/start' && frame.params.clientUserMessageId === 'resume-legacy-context');
+ const firstResumedTurn = resumed.findIndex(frame => frame.method === 'turn/start' && frame.params.clientUserMessageId === 'resume-current-context');
  assert(firstResumedTurn >= 0);
  const beforeResumedTurn = resumed.slice(0, firstResumedTurn);
  const instructionUpdate = beforeResumedTurn.filter(frame => frame.method === 'thread/inject_items' && frame.params.threadId === threadId)
    .flatMap(frame => frame.params.items).filter(item => item.role === 'developer');
  assert.equal(instructionUpdate.length, 1);
  assert(instructionUpdate[0].content[0].text.includes('UPDATED_ROOM_PROMPT'));
- assert.deepEqual(contexts(threadId, beforeResumedTurn), [{ seat: 'B' }]);
- assert.deepEqual(contexts(threadId, resumed), [{ seat: 'B' }]);
- check('resuming an older Room initializes its configured context once and retains the stable Room ID');
- await emit(staleConversation, 'fresh-v2');
- const freshRoom = await room(staleConversation);
- check('the next message creates a fresh Room at the same stable ID with defaults and fresh history', freshRoom.id === staleID && !freshRoom.settings.automatic && freshRoom.settings.prompt==='PERSISTED_ACCOUNT_PROFILE' && (await messages(staleConversation)).map(row => row.msgid).join() === 'fresh-v2');
+ assert.deepEqual(contexts(threadId, beforeResumedTurn), []);
+ assert.deepEqual(contexts(threadId, resumed), []);
+ check('resuming a Room updates changed instructions and preserves its saved context and stable ID');
  await stop();
  await start();
  await wait(async()=> (await rpc('State')).messageChannels[channel].phase === 'connected');
- check('restarting again keeps the archive and the fresh Room without repeat archiving', archivesFound().length === archiveDirs.length && (await messages(staleConversation)).length === 1 && fs.existsSync(archivedRoom));
  const beforeSecondResume = trace().length;
  await emit(groupRoom, 'resume-saved-context');
  await wait(() => completed(groupRoom, 'resume-saved-context'));

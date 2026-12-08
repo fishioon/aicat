@@ -7,7 +7,6 @@ import (
 	"fmt"
 	"io"
 	"net/http"
-	"net/url"
 	"sync"
 	"sync/atomic"
 
@@ -86,10 +85,6 @@ func (h *Host) Known(id string) (known, needsTrust bool) {
 	if it == nil {
 		return false, false
 	}
-	if it.PackageFormat == "aicat" {
-		m, err := h.plugins.Manifest(id)
-		return true, err == nil && len(m.Capabilities.Intercepts) > 0
-	}
 	return true, it.NeedsTrust
 }
 
@@ -130,7 +125,6 @@ func (h *Host) List() []State {
 				descriptor.AutomaticSetup = manifest.HasOpenConfiguration()
 				descriptor.ConfigFields = manifest.Fields
 				descriptor.StatusMessages = manifest.StatusMessages
-				descriptor.NeedsTrust = len(manifest.Capabilities.Intercepts) > 0
 			}
 		}
 		builtin := it.Package == ""
@@ -354,14 +348,6 @@ func (h *Host) SendMessage(ctx context.Context, channel string, event messages.E
 // decrypted.
 func (h *Host) Intercepts(r *http.Request) bool {
 	for _, it := range h.registered() {
-		if it.on.Load() && it.PackageFormat == "aicat" {
-			if channel, ok := it.parts.Messages.(gatewayChannel); ok {
-				u, err := url.Parse("https://" + r.Host)
-				if err == nil && matchesGatewayHosts(channel.GatewayCapabilities().Intercepts, u) {
-					return true
-				}
-			}
-		}
 		if it.parts.Intercepts != nil && it.on.Load() && it.parts.Intercepts(r) {
 			return true
 		}
@@ -401,16 +387,17 @@ func (g gatedHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 // Addons are the extensions' gateway addons, each called only while its
 // extension is on.
 func (h *Host) Addons() []proxy.Addon {
-	out := []proxy.Addon{&nativeGateway{host: h}}
+	var out []proxy.Addon
 	for _, it := range h.registered() {
 		if it.parts.Addon != nil {
-			out = append(out, gatedAddon{it.parts.Addon, &it.on})
+			out = append(out, &gatedAddon{a: it.parts.Addon, on: &it.on})
 		}
 	}
 	return out
 }
 
 type gatedAddon struct {
+	proxy.BaseAddon
 	a  proxy.Addon
 	on *atomic.Bool
 }
@@ -475,31 +462,6 @@ func (g gatedAddon) StreamResponseModifier(f *proxy.Flow, in io.Reader) io.Reade
 func (g gatedAddon) AccessProxyServer(r *http.Request, w http.ResponseWriter) {
 	if g.on.Load() {
 		g.a.AccessProxyServer(r, w)
-	}
-}
-func (g gatedAddon) WebSocketStart(f *proxy.Flow) {
-	if g.on.Load() {
-		g.a.WebSocketStart(f)
-	}
-}
-func (g gatedAddon) WebSocketMessage(f *proxy.Flow) {
-	if g.on.Load() {
-		g.a.WebSocketMessage(f)
-	}
-}
-func (g gatedAddon) WebSocketMessageReceived(f *proxy.Flow, msg *proxy.WebSocketMessage) {
-	if !g.on.Load() {
-		return
-	}
-	if observer, ok := g.a.(proxy.WebSocketMessageObserver); ok {
-		observer.WebSocketMessageReceived(f, msg)
-	} else {
-		g.a.WebSocketMessage(f)
-	}
-}
-func (g gatedAddon) WebSocketEnd(f *proxy.Flow) {
-	if g.on.Load() {
-		g.a.WebSocketEnd(f)
 	}
 }
 func (g gatedAddon) SSEStart(f *proxy.Flow) {

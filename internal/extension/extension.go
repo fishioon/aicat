@@ -66,7 +66,6 @@ type Env struct {
 
 // Parts is what an extension adds to aicat. Every part is optional.
 type Parts struct {
-	ReadData      func(context.Context, map[string]any) (map[string]any, error)
 	Configuration Configuration
 	Messages      MessageChannel
 	// Addon runs in the gateway, before traffic capture.

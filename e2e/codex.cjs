@@ -510,21 +510,17 @@ function collect(resolve) {
     assert.equal(good.context_window, 272000);
     assert.deepEqual(
       good.supported_reasoning_levels.map((l) => l.effort),
-      ["low", "medium", "high"],
+      ["low", "medium", "high", "max"],
     );
     assert.equal(good.default_reasoning_level, "medium");
     assert.deepEqual(good.input_modalities, ["text", "image"]);
-    const providerPrompt = fs.readFileSync(
-      path.join(__dirname, "../internal/codex/prompt.md"),
-      "utf8",
-    );
+    fs.writeFileSync(path.join(root, "provider-models.json"), JSON.stringify({ models: listed.slice(1) }, null, 2));
     assert.equal(listed[0].base_instructions, "Native model instructions.");
     for (const model of listed.slice(1)) {
-      assert.equal(model.base_instructions, providerPrompt);
+      assert(model.model_messages.instructions_template.length > 0);
+      assert.equal(model.base_instructions, undefined);
     }
-    check(
-      "native model keeps backend instructions and each provider model gets the embedded prompt",
-    );
+    check("native instructions are preserved; provider models supply the required instruction template without legacy fields");
     assert.equal(listed[2].display_name, "chat-only · Compat");
     assert.equal(vision.display_name, "Vision X · Compat");
     assert.equal(vision.context_window, 64000);

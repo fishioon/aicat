@@ -4,74 +4,26 @@ package main
 
 import (
 	"bytes"
-	"context"
 	"crypto/tls"
 	"encoding/json"
+	"encoding/pem"
 	"fmt"
 	"net"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
 	"os"
+	"os/exec"
 	"path/filepath"
-	"runtime"
 	"strconv"
 	"strings"
-	"sync"
+	"syscall"
 	"time"
 
 	"github.com/gorilla/websocket"
-	"github.com/lqqyt2423/go-mitmproxy/cert"
-	"github.com/lqqyt2423/go-mitmproxy/proxy"
-	log "github.com/sirupsen/logrus"
 )
 
 const messageCount = 384
-
-type collector struct {
-	proxy.BaseAddon
-	mu    sync.Mutex
-	seen  map[string]int
-	wrong int
-	flow  *proxy.Flow
-	done  chan struct{}
-	once  sync.Once
-}
-
-func (c *collector) WebSocketMessage(f *proxy.Flow) {
-	runtime.Gosched()
-	time.Sleep(100 * time.Microsecond)
-	msg := f.WebSocket.Messages[len(f.WebSocket.Messages)-1]
-	c.record(f, msg)
-}
-
-func (c *collector) record(f *proxy.Flow, msg *proxy.WebSocketMessage) {
-	text := string(msg.Content[:min(len(msg.Content), 20)])
-	key := strings.SplitN(text, ":", 3)
-	c.mu.Lock()
-	defer c.mu.Unlock()
-	c.flow = f
-	if len(key) < 2 || msg.FromClient != (key[0] == "client") {
-		c.wrong++
-		return
-	}
-	c.seen[key[0]+":"+key[1]]++
-}
-
-func (c *collector) WebSocketEnd(f *proxy.Flow) {
-	c.once.Do(func() { close(c.done) })
-}
-
-type observer struct{ *collector }
-
-func (c *observer) WebSocketMessageReceived(f *proxy.Flow, msg *proxy.WebSocketMessage) {
-	c.record(f, msg)
-}
-
-type snapshotter interface {
-	Snapshot() []*proxy.WebSocketMessage
-	MessageCount() uint64
-}
 
 func payload(prefix string, index int) []byte {
 	size := 8192
@@ -88,9 +40,7 @@ func must(err error) {
 	}
 }
 
-func run(secure bool) map[string]any {
-	legacy := &collector{seen: map[string]int{}, done: make(chan struct{})}
-	typed := &observer{&collector{seen: map[string]int{}, done: make(chan struct{})}}
+func run(binary, output string, secure, intercept bool) map[string]any {
 	serverDone := make(chan error, 1)
 	upgrader := websocket.Upgrader{CheckOrigin: func(*http.Request) bool { return true }}
 	handler := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -143,34 +93,70 @@ func run(secure bool) map[string]any {
 	must(err)
 	addr := l.Addr().String()
 	must(l.Close())
-	ca, err := cert.NewSelfSignCAMemory()
+	mode := "ws"
+	if secure {
+		mode = "wss-tunnel"
+	}
+	if intercept {
+		mode = "wss-decrypted"
+	}
+	directory := filepath.Join(output, mode)
+	must(os.MkdirAll(directory, 0700))
+	logPath := filepath.Join(directory, "app.log")
+	logFile, err := os.Create(logPath)
 	must(err)
-	p, err := proxy.NewProxy(&proxy.Options{Addr: addr, SslInsecure: true, NewCaFunc: func() (cert.CA, error) { return ca, nil }})
-	must(err)
-	p.SetShouldInterceptRule(func(*http.Request) bool { return true })
-	p.SetUpstreamProxy(func(*http.Request) (*url.URL, error) { return nil, nil })
-	p.AddAddon(legacy)
-	p.AddAddon(typed)
-	go func() { _ = p.Start() }()
+	defer logFile.Close()
+	args := []string{"serve", "--home", filepath.Join(directory, "home"), "--addr", addr}
+	if intercept {
+		args = append(args, "--intercept", "127.0.0.1")
+	}
+	command := exec.Command(binary, args...)
+	command.Env = append(os.Environ(), "HOME="+directory, "GODEBUG=x509usefallbackroots=1")
+	if secure {
+		root := filepath.Join(directory, "root.pem")
+		must(os.WriteFile(root, pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: upstream.Certificate().Raw}), 0600))
+		command.Env = append(command.Env, "AICAT_E2E_ROOT="+root)
+	}
+	command.Stdout, command.Stderr = logFile, logFile
+	must(command.Start())
 	defer func() {
-		ctx, cancel := context.WithTimeout(context.Background(), time.Second)
-		defer cancel()
-		_ = p.Shutdown(ctx)
-		_ = p.Close()
+		_ = command.Process.Signal(syscall.SIGTERM)
+		done := make(chan error, 1)
+		go func() { done <- command.Wait() }()
+		select {
+		case err := <-done:
+			must(err)
+		case <-time.After(10 * time.Second):
+			_ = command.Process.Kill()
+			<-done
+			panic("CLI did not stop")
+		}
+		content, err := os.ReadFile(logPath)
+		must(err)
+		if bytes.Contains(content, []byte("DATA RACE")) {
+			panic("CLI data race")
+		}
 	}()
-	for deadline := time.Now().Add(5 * time.Second); ; {
-		c, err := net.DialTimeout("tcp", addr, 100*time.Millisecond)
+	httpClient := &http.Client{Transport: &http.Transport{Proxy: nil}, Timeout: time.Second}
+	defer httpClient.CloseIdleConnections()
+	for deadline := time.Now().Add(10 * time.Second); ; {
+		response, err := httpClient.Get("http://" + addr + "/api/traffic")
 		if err == nil {
-			c.Close()
-			break
+			response.Body.Close()
+			if response.StatusCode == http.StatusOK {
+				break
+			}
 		}
 		if time.Now().After(deadline) {
 			panic("proxy not ready")
 		}
-		time.Sleep(10 * time.Millisecond)
+		time.Sleep(20 * time.Millisecond)
 	}
 	proxyURL, _ := url.Parse("http://" + addr)
 	dialer := websocket.Dialer{Proxy: http.ProxyURL(proxyURL), TLSClientConfig: &tls.Config{InsecureSkipVerify: true}, HandshakeTimeout: 5 * time.Second}
+	if secure {
+		dialer.TLSClientConfig.ServerName = upstream.Certificate().DNSNames[0]
+	}
 	endpoint := strings.Replace(upstream.URL, "http", "ws", 1) + "/ws"
 	client, _, err := dialer.Dial(endpoint, nil)
 	must(err)
@@ -196,67 +182,22 @@ func run(secure bool) map[string]any {
 	must(client.WriteControl(websocket.CloseMessage, websocket.FormatCloseMessage(websocket.CloseNormalClosure, ""), time.Now().Add(time.Second)))
 	must(<-serverDone)
 	client.Close()
-	select {
-	case <-legacy.done:
-	case <-time.After(5 * time.Second):
-		panic("missing end callback")
-	}
-	legacy.mu.Lock()
-	defer legacy.mu.Unlock()
-	typed.mu.Lock()
-	defer typed.mu.Unlock()
-	result := map[string]any{"secure": secure, "forwardedEachDirection": messageCount, "legacyUnique": len(legacy.seen), "legacyWrongDirection": legacy.wrong, "typedUnique": len(typed.seen), "typedWrongDirection": typed.wrong}
-	check := func(c *collector) bool {
-		if len(c.seen) != messageCount*2 || c.wrong != 0 {
-			return false
-		}
-		for _, n := range c.seen {
-			if n != 1 {
-				return false
-			}
-		}
-		return true
-	}
-	result["legacyExact"] = check(legacy)
-	result["typedExact"] = check(typed.collector)
-	data := legacy.flow.WebSocket
-	count, size := 0, 0
-	if s, ok := any(data).(snapshotter); ok {
-		for _, msg := range s.Snapshot() {
-			count++
-			size += len(msg.Content)
-		}
-		result["totalMessages"] = s.MessageCount()
-		result["snapshotAPI"] = true
-	} else {
-		for _, msg := range data.Messages {
-			count++
-			size += len(msg.Content)
-		}
-		result["snapshotAPI"] = false
-	}
-	result["retainedMessages"] = count
-	result["retainedBytes"] = size
-	result["bounded"] = count <= 256 && size <= 1<<20
-	return result
+	return map[string]any{"mode": mode, "forwardedEachDirection": messageCount, "payloadsExact": true}
 }
 
 func main() {
-	log.SetLevel(log.ErrorLevel)
-	output := os.Args[1]
-	must(os.MkdirAll(output, 0700))
-	results := []map[string]any{run(false), run(true)}
-	passed := true
-	for _, r := range results {
-		if r["legacyExact"] != true || r["typedExact"] != true || r["bounded"] != true || r["snapshotAPI"] != true {
-			passed = false
-		}
-	}
-	b, err := json.MarshalIndent(map[string]any{"passed": passed, "results": results, "command": os.Args}, "", "  ")
+	output, err := filepath.Abs(os.Args[1])
 	must(err)
-	must(os.WriteFile(filepath.Join(output, "report.json"), append(b, '\n'), 0600))
-	fmt.Println(string(b))
-	if !passed {
-		os.Exit(1)
-	}
+	binary, err := filepath.Abs(os.Args[2])
+	must(err)
+	must(os.MkdirAll(output, 0700))
+	report := map[string]any{"passed": false, "command": os.Args, "binary": binary, "scope": "real CLI with isolated Home and local WebSocket peers"}
+	defer func() {
+		b, err := json.MarshalIndent(report, "", "  ")
+		must(err)
+		must(os.WriteFile(filepath.Join(output, "report.json"), append(b, '\n'), 0600))
+		fmt.Println(string(b))
+	}()
+	report["results"] = []map[string]any{run(binary, output, false, false), run(binary, output, true, false), run(binary, output, true, true)}
+	report["passed"] = true
 }

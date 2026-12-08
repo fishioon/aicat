@@ -78,7 +78,6 @@ export interface DesktopState {
   messageChannels: Record<string, MessagesState>;
   recording: boolean;
   captureStarted: boolean;
-  navigationPins: string[];
   pinnedDomains: string[];
   gateway: Status;
   addresses: string[];
@@ -294,7 +293,6 @@ export interface MessagesRecord {
 }
 
 export interface MessagesState {
-  dropped: number;
   accountId: string;
   configured: boolean;
   validated: boolean;
@@ -396,7 +394,6 @@ export interface ProviderModel {
   id: string;
   name?: string;
   context?: number;
-  output?: number;
   efforts?: string[];
   /** Images is the vendor's answer on image input; nil when it didn't say. */
   images?: boolean;
@@ -644,7 +641,6 @@ export const Desktop = {
   openMessageLogs: bind<[string], void>("Desktop.OpenMessageLogs", (id: string) => [id]),
   parseExtensionSource: bind<[SourceRequest], Source>("Desktop.ParseExtensionSource", (request: SourceRequest) => [request]),
   readExtensionConfig: bind<[string], Record<string, unknown>>("Desktop.ReadExtensionConfig", (id: string) => [id]),
-  readExtensionData: bind<[string, Record<string, unknown>], Record<string, unknown>>("Desktop.ReadExtensionData", (id: string, query: Record<string, unknown>) => [id, query]),
   readRoom: bind<[string, string], Record<string, unknown>>("Desktop.ReadRoom", (id: string, room: string) => [id, room]),
   readRoomByID: bind<[string], RoomSummary>("Desktop.ReadRoomByID", (id: string) => [id]),
   recheckCertificate: bind<[], void>("Desktop.RecheckCertificate", () => []),
@@ -670,7 +666,6 @@ export const Desktop = {
   setExtensionEnabled: bind<[string, boolean], void>("Desktop.SetExtensionEnabled", (id: string, enabled: boolean) => [id, enabled]),
   setListener: bind<[string], void>("Desktop.SetListener", (address: string) => [address]),
   setMCPServiceEnabled: bind<[string, boolean], void>("Desktop.SetMCPServiceEnabled", (name: string, enabled: boolean) => [name, enabled]),
-  setNavigationPins: bind<[string[]], void>("Desktop.SetNavigationPins", (values: string[]) => [values]),
   /** SetPreferences persists language and theme before applying either. */
   setPreferences: bind<[Preferences], void>("Desktop.SetPreferences", (p: Preferences) => [p]),
   /**

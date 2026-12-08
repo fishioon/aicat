@@ -76,10 +76,7 @@ type Config struct {
 	RoomDefaults     RoomDefaults        `yaml:"roomDefaults"`
 	Schedules        map[string]Schedule `yaml:"schedules,omitempty"`
 	UI               Preferences         `yaml:"ui"`
-	Navigation       struct {
-		Pinned []string `yaml:"pinned"`
-	} `yaml:"navigation"`
-	SystemProxy struct {
+	SystemProxy      struct {
 		Enabled bool `yaml:"enabled"`
 	} `yaml:"systemProxy"`
 	Extensions map[string]Extension `yaml:"extensions"`
@@ -115,7 +112,6 @@ func (c Config) ExtensionEnabled(id string) bool { return c.Extensions[id].Enabl
 func Load(home string) (Config, error) {
 	var c Config
 	c.UI = Preferences{Language: "system", Theme: "system"}
-	c.Navigation.Pinned = []string{"traffic"}
 	c.Extensions = map[string]Extension{"traffic": {Enabled: true}}
 	c.RoomDefaults = DefaultRoomDefaults()
 	c.Gateway.Addr = "127.0.0.1:9981"
@@ -138,18 +134,6 @@ func Load(home string) (Config, error) {
 	}
 	if err != nil {
 		return c, fmt.Errorf("read %s: %w", path, err)
-	}
-	var legacy struct {
-		Rewrite struct {
-			Enabled bool        `yaml:"enabled"`
-			Rules   []yaml.Node `yaml:"rules"`
-		} `yaml:"rewrite"`
-	}
-	if err := yaml.Unmarshal(data, &legacy); err != nil {
-		return c, fmt.Errorf("read %s: %w", path, err)
-	}
-	if legacy.Rewrite.Enabled || len(legacy.Rewrite.Rules) > 0 {
-		return c, fmt.Errorf("%s: script rewrite is no longer supported; remove the rewrite settings before starting", path)
 	}
 	if _, ok := c.Extensions["traffic"]; !ok {
 		if c.Extensions == nil {
