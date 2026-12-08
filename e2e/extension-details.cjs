@@ -37,16 +37,6 @@ async function verify({ page, root, current, wait, proxyPort }) {
   checks.push(
     "逐项点击当前登记扩展，保持无重复页签的详情结构，未安装条目只提供安装，启用入口符合实际就绪状态",
   );
-  await page.locator("#extensions-all").click();
-  await page.locator("#extension-search").fill("codex");
-  assert.equal(await page.locator(".ext-dir-row").count(), 1);
-  await page.locator("#extension-search").fill("no-such-extension-20261113");
-  assert.equal(await page.locator(".ext-dir-row").count(), 0);
-  await page.locator(".ext-dir-empty").waitFor();
-  await page.locator("#extension-search").fill("");
-  assert.equal(await page.locator(".ext-dir-row").count(), extensions.length);
-  checks.push("扩展搜索可缩小目录，无匹配时有空状态，清空后恢复全部条目");
-
   await page.locator("#extension-codex").click();
   const disabled = await page.locator(".xd-status").innerText();
   assert(disabled.includes("openai_base_url"));

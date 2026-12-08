@@ -7,7 +7,6 @@ import (
 	"log/slog"
 	"path/filepath"
 	"slices"
-	"strings"
 	"sync"
 	"time"
 
@@ -214,7 +213,7 @@ func (d *Dispatcher) process(dir string) {
 			return
 		}
 		d.saveTasks(tasks, "running", nil)
-		thread, err := d.thread(dir, tasks[0].task)
+		session, err := d.session(dir, tasks[0].task)
 		if err != nil {
 			d.saveTasks(tasks, "failed", err)
 			continue
@@ -224,7 +223,7 @@ func (d *Dispatcher) process(dir string) {
 		started := make(chan struct{})
 		first := tasks[0].task
 		go func() {
-			done <- d.runner.TurnWithModel(ctx, thread, first.Trigger.ID, triggerPrompt(tasks, d.options.SelfID), first.Settings.Model, started)
+			done <- session.Turn(ctx, first.Trigger.ID, triggerPrompt(tasks, d.options.SelfID), started)
 		}()
 		ready := false
 		finished := false
@@ -238,7 +237,8 @@ func (d *Dispatcher) process(dir string) {
 				default:
 				}
 			case <-wake:
-				if !ready {
+				steerable, canSteer := session.(agent.Steerable)
+				if !ready || !canSteer {
 					continue
 				}
 				next := d.pending(dir)
@@ -254,7 +254,7 @@ func (d *Dispatcher) process(dir string) {
 					continue
 				}
 				d.saveTasks(next, "running", nil)
-				err = d.runner.Steer(ctx, thread, triggerPrompt(next, d.options.SelfID))
+				err = steerable.Steer(ctx, triggerPrompt(next, d.options.SelfID))
 				if err == nil {
 					tasks = append(tasks, next...)
 					d.Signal()
@@ -276,12 +276,13 @@ func (d *Dispatcher) process(dir string) {
 			}
 		}
 		cancel()
+		session.Close()
 	}
 }
 
-func (d *Dispatcher) thread(dir string, task Task) (string, error) {
+func (d *Dispatcher) session(dir string, task Task) (agent.Session, error) {
 	stableRoomID := filepath.Base(dir)
-	instructions := "roomid: " + stableRoomID + "\n" + agentInstructions
+	instructions := "roomid: " + stableRoomID + "\n" + agentInstructions(task.Settings.Agent)
 	if task.Settings.Trigger.Proactive.Enabled {
 		instructions += "\n" + proactiveInstructions
 	}
@@ -290,108 +291,49 @@ func (d *Dispatcher) thread(dir string, task Task) (string, error) {
 	}
 	cfg, err := config.Load(d.rooms.home)
 	if err != nil {
-		return "", err
+		return nil, err
 	}
-	binary := cfg.MessageExecution.CodexBinary
 	record, err := readRoomRecord(d.rooms.home, stableRoomID)
 	if err != nil {
-		return "", err
+		return nil, err
 	}
-	state := roomRuntimeState{}
+	var previous agent.SessionState
 	if record.Runtime != nil {
-		state = *record.Runtime
+		previous = *record.Runtime
 	}
-	if state.ThreadID != "" && state.Model != task.Settings.Model {
-		if err = d.runner.Unsubscribe(d.ctx, state.ThreadID); err != nil {
-			return "", err
-		}
-		state = roomRuntimeState{}
-	}
-	threadConfig := roomThreadConfig(d.rooms.home, stableRoomID, d.options.SelfID, record, cfg.RoomHeaderServerNames(), task.Trigger)
-	id, err := d.runner.Thread(d.ctx, binary, dir, state.ThreadID, agent.ThreadOptions{Instructions: instructions, Model: task.Settings.Model, Config: threadConfig})
+	session, next, err := d.runner.Open(d.ctx, cfg.MessageExecution, agent.RoomSession{
+		Workspace: dir, Agent: task.Settings.Agent, Model: task.Settings.Model, Instructions: instructions,
+		Context: roomContextInput(task.Settings.Context), HasContext: len(task.Settings.Context) > 0,
+		HeaderServers: cfg.RoomHeaderServerNames(), Headers: roomHeaders(record, task.Trigger),
+	}, previous)
 	if err != nil {
-		return "", err
+		return nil, err
 	}
-	roomContext := roomContextInput(task.Settings.Context)
-	next := roomRuntimeState{
-		ThreadID: id, Model: task.Settings.Model,
-		InstructionsHash: digest([]byte(instructions)),
-		ContextHash:      digest([]byte(roomContext)),
-	}
-	if state == next {
-		return id, nil
-	}
-	if state.ThreadID != "" && state.InstructionsHash != next.InstructionsHash {
-		if err = d.runner.InjectText(d.ctx, id, "developer", instructions); err != nil {
-			return "", err
+	if previous != next {
+		if _, err = d.rooms.updateRecord(stableRoomID, func(record *RoomRecord) error { record.Runtime = &next; return nil }); err != nil {
+			session.Close()
+			return nil, err
 		}
 	}
-	if state.ContextHash != next.ContextHash && (state.ThreadID != "" || len(task.Settings.Context) > 0) {
-		if err = d.runner.InjectText(d.ctx, id, "user", roomContext); err != nil {
-			return "", err
-		}
-	}
-	if _, err = d.rooms.updateRecord(stableRoomID, func(record *RoomRecord) error {
-		record.Runtime = &next
-		return nil
-	}); err != nil {
-		return "", err
-	}
-
-	return id, nil
+	return session, nil
 }
 
-func roomThreadConfig(home, stableRoomID, selfID string, record RoomRecord, servers []string, trigger Message) map[string]any {
-	if len(servers) == 0 {
-		return nil
+func roomHeaders(record RoomRecord, trigger Message) map[string]string {
+	headers := map[string]string{
+		"X-Aicat-Room":          record.ID,
+		"X-Aicat-Room-Kind":     trigger.RoomType,
+		"X-Aicat-Channel":       record.Channel,
+		"X-Aicat-Scope":         record.Source,
+		"X-Aicat-Peer":          "",
+		"X-Aicat-Peer-Identity": "",
 	}
-	kind := ""
-	if p, err := readPresentation(home, stableRoomID); err == nil {
-		kind = p.Kind
-	}
-	peer := ""
-	if strings.HasPrefix(record.Conversation, "S:") {
-		if a, b, ok := strings.Cut(strings.TrimPrefix(record.Conversation, "S:"), "_"); ok && a != "" && b != "" {
-			if selfID != "" && a == selfID && b != selfID {
-				kind, peer = "direct", b
-			} else if selfID != "" && b == selfID && a != selfID {
-				kind, peer = "direct", a
-			}
-		}
-	} else if kind == "direct" {
-		peer = record.Conversation
-	}
-	if kind == "" {
-		kind = "group"
-	}
-	result := map[string]any{}
-	seen := map[string]struct{}{}
-	for _, server := range servers {
-		server = strings.TrimSpace(server)
-		if server == "" {
-			continue
-		}
-		if _, ok := seen[server]; ok {
-			continue
-		}
-		seen[server] = struct{}{}
-		prefix := "mcp_servers." + server + ".http_headers."
-		result[prefix+"X-Aicat-Room"] = stableRoomID
-		result[prefix+"X-Aicat-Room-Kind"] = kind
-		result[prefix+"X-Aicat-Channel"] = record.Channel
-		result[prefix+"X-Aicat-Scope"] = record.Source
-		if kind == "direct" && peer != "" {
-			result[prefix+"X-Aicat-Peer"] = peer
-			result[prefix+"X-Aicat-Peer-Identity"] = ""
-			if identity := trigger.SenderIdentity; trigger.From == peer && identity != nil {
-				result[prefix+"X-Aicat-Peer-Identity"] = identity.Authority + "/" + identity.Subject
-			}
+	if trigger.RoomType == "direct" && !trigger.Self && trigger.From != "" {
+		headers["X-Aicat-Peer"] = trigger.From
+		if identity := trigger.SenderIdentity; identity != nil {
+			headers["X-Aicat-Peer-Identity"] = identity.Authority + "/" + identity.Subject
 		}
 	}
-	if len(result) == 0 {
-		return nil
-	}
-	return result
+	return headers
 }
 
 func (d *Dispatcher) Close() {

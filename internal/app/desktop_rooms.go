@@ -12,11 +12,22 @@ import (
 	"github.com/fishioon/aicat/internal/scheduler"
 )
 
-func (d *Desktop) ListRoomModels(ctx context.Context) ([]agent.Model, error) {
+func (d *Desktop) ListRoomModels(ctx context.Context, id string) ([]agent.Model, error) {
 	if !d.app.ready.Load() || d.app.quitting.Load() {
 		return nil, errors.New("应用尚未就绪或正在退出")
 	}
-	return messages.ListRoomModels(ctx, d.app.r.home)
+	return messages.ListRoomModels(ctx, d.app.r.home, id)
+}
+
+func (d *Desktop) ListRoomAgents(ctx context.Context) ([]config.MessageAgent, error) {
+	if !d.app.ready.Load() || d.app.quitting.Load() {
+		return nil, errors.New("应用尚未就绪或正在退出")
+	}
+	cfg, err := config.Load(d.app.r.home)
+	if err != nil {
+		return nil, err
+	}
+	return cfg.MessageExecution.Agents(), nil
 }
 
 func (d *Desktop) ListRooms(ctx context.Context) ([]messages.RoomSummary, error) {

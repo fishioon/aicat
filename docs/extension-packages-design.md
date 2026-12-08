@@ -37,15 +37,15 @@
 }
 ```
 
-入口及可选 prepare 都必须是包内常规文件，解析符号链接后不能越界。fields 支持 string/directory/boolean/secret；公开字段存 extensions.<id>.settings，secret 保存在私有 credentials.<values>，空值保留现有凭据。声明 `prepared: true` 的字段由 prepare 写入：保存配置时不要求必填，界面放在高级设置中，启用前由 prepare 补齐后再按必填校验；声明 prepared 需要包同时提供 prepare。身份字段只能引用必填公开文本字段。
+入口必须是包内常规文件，解析符号链接后不能越界。fields 支持 string/directory/boolean/secret；公开字段存 extensions.<id>.settings，secret 保存在私有 credentials.<values>，空值保留现有凭据。声明 `prepared: true` 的字段可以在保存设置时留空。插件在 `open()` 成功时以 `{values: {...}}` 返回这些字段，宿主合并已保存配置并执行完整校验。身份字段只能引用必填公开文本字段。
 
 Room 默认模板可以描述业务 prompt、上下文及 Chat、规则匹配与自己发送三项触发的默认值，但不能自行开启自动处理或外发。模板只在读取 Room 有效配置时叠加到 `roomDefaults`，不写入 `aicat.yaml`，也不覆盖 Room 已保存的覆盖项。
 
 ## 宿主协议
 
-每渠道独立 Bun 进程和 state/<channel>，通过 stdio JSONL 的 channel_open/close/send/observe、channel_status、message_push 与 message_publish 交接；凭据通过 stdin，session 与 source 由 Go 绑定。createChannel(api) 返回 open、close 与可选 send/observe。api 包含 configuration、stateDirectory、signal、status、publish、updateRoom、updateDefaults 及 native 环境路径（userHome、sqliteLibrary）。
+每渠道独立 Bun 进程和 state/<channel>，通过 stdio JSONL 的 channel_open/close/send/observe、channel_status、message_push 与 message_publish 交接；凭据通过 stdin，session 与 source 由 Go 绑定。createChannel(api) 返回 open、close 与可选 send/observe。api 包含 configuration、stateDirectory、signal、status、publish、updateRoom、updateDefaults 及 native 环境路径（userHome）。
 
-原生渠道统一声明 `aicat.api: 3`，调用 `publish(messages)` 提交 1 至 500 条有序消息。单条消息使用 `publish([message])`。每条事件上限 256 KiB，同一批可包含多个 Room。全部 Room 落盘后，每个命中触发规则的 Room 调度一次。插件收到成功回执后保存本批游标。调用失败返回错误，读取进度由插件维护。
+原生渠道统一声明 `aicat.api: 3`，调用 `publish(messages)` 提交 1 至 500 条有序消息。单条消息使用 `publish([message])`。每条事件上限 256 KiB，同一批可包含多个 Room。各 Room 写入成功后独立调度，日志写入失败时宿主记录错误并跳过该 Room 的调度。插件收到成功回执后保存本批游标，读取进度由插件维护。
 
 `updateRoom` 通过持久待确认队列提交会话名称、头像、类型和成员展示信息，独立于 `publish` 的聊天消息；不触发 Agent，不覆盖用户设置。数据字段与持久化语义见[消息接入规范](message-ingress-standard.md)。
 
@@ -63,8 +63,8 @@ Room 默认模板可以描述业务 prompt、上下文及 Chat、规则匹配与
 
 - Send 为可选平台外发，仍需 Room 允许且渠道启用。
 - Hosts/Intercepts 精确声明代理观测与解密域名，Page 声明页面请求与响应观测，Routes 声明位于 /.aicat/<id>/ 的采集入口，两者相互独立；WebSocket 声明帧观测。统一 gateway addon 转交包入口，按大小/时间/队列上限交接；停用或无效采集路径本地拒绝，不转发给平台。
-- prepare 是可选的启用前准备入口，由包自行决定内容，常用于在渠道打开前确定身份字段。宿主在用户启用时以 Bun 运行一次，经 stdin 交入当前配置并提供真实 HOME 与 AICAT_SQLITE3MC_LIBRARY，按返回的 values 写回字段与凭据；失败不启用。同一渠道的 prepare 在本机用户内互斥。
-- 宿主向原生渠道提供真实用户目录（`userHome`）与应用共享的原版 SQLite3MC 库路径（`sqliteLibrary`）；目标客户端、目录或数据库是否可用由插件自行检查并报错。平台 Profile、查询、数据库解析、发送脚本均随 NPM 包维护；宿主仅提供运行环境与进程生命周期。
+- 生命周期只有 `open()` 和 `close()`。用户首次启用时等待打开成功才保存启用状态。恢复和重连使用同一个 open，沿用已保存的账号。`api.userInitiated` 仅在用户手动启用的首次打开时为 true，需要用户参与的授权操作由插件在这次打开中处理。自动发现账号的插件在 open 内完成验证并返回 values，可以启动后台轮询；宿主确认绑定后才放行该会话的数据。不要在返回动态字段前等待发布回执。没有动态字段的插件继续使用当前来源，可以在 open 中等待发布。停用或正常退出时 close 停止轮询并释放资源。
+- 宿主向原生渠道提供真实用户目录（`userHome`）；目标客户端、目录或数据库是否可用由插件自行检查并报错。平台原生库、Profile、查询、数据库解析和发送脚本均随 NPM 包维护；宿主仅提供运行环境与进程生命周期。
 
 `statusMessages` 可按界面语言声明状态码提示，例如 `{"zh-Hans":{"READ_FAILED":"读取失败，请检查来源。"},"en":{"READ_FAILED":"Cannot read the source."}}`。文案随扩展包维护；宿主只校验声明并按当前界面语言显示，缺少翻译时保留原始状态码。最多 8 种语言、每种 128 条提示，单条文本最多 1024 字节。
 

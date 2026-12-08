@@ -18,11 +18,11 @@ import (
 
 var ErrTurnEnded = errors.New("Codex turn 已结束")
 
-var ErrUnknown = errors.New("Codex 任务结果不明")
+var ErrUnknown = errors.New("Agent 任务结果不明")
 
-type Runner struct {
+type codexRunner struct {
 	mu               sync.Mutex
-	client           *codexClient
+	client           *rpcClient
 	sessions         map[string]*turnSession
 	closed           bool
 	loaded           map[string]bool
@@ -45,10 +45,8 @@ type Options struct {
 	PublishDirectory string
 }
 
-func New() *Runner { return NewWithMCP(Options{}) }
-
-func NewWithMCP(options Options) *Runner {
-	return &Runner{sessions: make(map[string]*turnSession), loaded: map[string]bool{}, mcpURL: options.MCPURL, mcpTokenFile: options.MCPTokenFile, mcpServers: options.MCPServers, publishDirectory: options.PublishDirectory}
+func newCodex(options Options) *codexRunner {
+	return &codexRunner{sessions: make(map[string]*turnSession), loaded: map[string]bool{}, mcpURL: options.MCPURL, mcpTokenFile: options.MCPTokenFile, mcpServers: options.MCPServers, publishDirectory: options.PublishDirectory}
 }
 
 func executable(binary string) (string, error) {
@@ -66,7 +64,7 @@ func executable(binary string) (string, error) {
 	return "", errors.New("未找到 Codex，请安装 Codex 或配置可执行文件路径")
 }
 
-func (r *Runner) connect(binary, workspace string) (*codexClient, error) {
+func (r *codexRunner) connect(binary, workspace string) (*rpcClient, error) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	if r.closed {
@@ -89,7 +87,7 @@ func (r *Runner) connect(binary, workspace string) (*codexClient, error) {
 	return client, nil
 }
 
-func (r *Runner) route(client *codexClient) {
+func (r *codexRunner) route(client *rpcClient) {
 	for {
 		select {
 		case <-client.done:
@@ -133,7 +131,7 @@ type ThreadOptions struct {
 	Config       map[string]any
 }
 
-func (r *Runner) Thread(ctx context.Context, binary, workspace, threadID string, options ThreadOptions) (string, error) {
+func (r *codexRunner) Thread(ctx context.Context, binary, workspace, threadID string, options ThreadOptions) (string, error) {
 	client, err := r.connect(binary, filepath.Dir(workspace))
 	if err != nil {
 		return "", err
@@ -190,7 +188,7 @@ func (r *Runner) Thread(ctx context.Context, binary, workspace, threadID string,
 	return response.Thread.ID, nil
 }
 
-func (r *Runner) Unsubscribe(ctx context.Context, threadID string) error {
+func (r *codexRunner) Unsubscribe(ctx context.Context, threadID string) error {
 	r.mu.Lock()
 	client := r.client
 	delete(r.loaded, threadID)
@@ -204,7 +202,7 @@ func (r *Runner) Unsubscribe(ctx context.Context, threadID string) error {
 	return err
 }
 
-func (r *Runner) InjectText(ctx context.Context, threadID, role, text string) error {
+func (r *codexRunner) InjectText(ctx context.Context, threadID, role, text string) error {
 	r.mu.Lock()
 	client := r.client
 	r.mu.Unlock()
@@ -217,11 +215,7 @@ func (r *Runner) InjectText(ctx context.Context, threadID, role, text string) er
 	return err
 }
 
-func (r *Runner) Turn(ctx context.Context, threadID, taskID, prompt string, started chan<- struct{}) error {
-	return r.TurnWithModel(ctx, threadID, taskID, prompt, "", started)
-}
-
-func (r *Runner) TurnWithModel(ctx context.Context, threadID, taskID, prompt, model string, started chan<- struct{}) error {
+func (r *codexRunner) TurnWithModel(ctx context.Context, threadID, taskID, prompt, model string, started chan<- struct{}) error {
 	r.mu.Lock()
 	client := r.client
 	if client == nil || client.isDone() || r.closed {
@@ -309,7 +303,7 @@ func (r *Runner) TurnWithModel(ctx context.Context, threadID, taskID, prompt, mo
 	}
 }
 
-func (r *Runner) Steer(ctx context.Context, threadID, prompt string) error {
+func (r *codexRunner) Steer(ctx context.Context, threadID, prompt string) error {
 	r.mu.Lock()
 	client := r.client
 	turn := ""
@@ -329,7 +323,7 @@ func (r *Runner) Steer(ctx context.Context, threadID, prompt string) error {
 	return err
 }
 
-func (r *Runner) Close() {
+func (r *codexRunner) Close() {
 	r.mu.Lock()
 	r.closed = true
 	client := r.client

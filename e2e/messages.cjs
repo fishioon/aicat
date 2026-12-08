@@ -440,7 +440,7 @@ async function screenshot(name) {
     await memberTiles.getByText("成员乙（已同步）", { exact: true }).click();
     await page.unroute("**/rpc", orderRoomMembers);
     check("Room members keep their positions and selection when refreshed data arrives in a different order");
-    assert.deepEqual(await model.locator("option").allTextContents(), ["Codex 默认模型", "room-a", "room-b"]);
+    assert.deepEqual(await model.locator("option").allTextContents(), ["跟随 Agent 默认模型", "room-a", "room-b"]);
     assert.equal(await currentModelLabel(), "room-a");
     await page.locator("#room-drawer-toggle[aria-expanded=true]").click();
     await openRoom(orders.id);

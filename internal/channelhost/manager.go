@@ -15,7 +15,6 @@ import (
 	"strings"
 	"sync"
 	"sync/atomic"
-	"syscall"
 	"time"
 
 	"github.com/fishioon/aicat/internal/channelplugin"
@@ -27,6 +26,7 @@ type StatusHandler func(string, string)
 var ErrInvalidAttachment = errors.New("无效图片附件")
 
 type Binding struct {
+	UserInitiated       bool                            `json:"userInitiated,omitempty"`
 	AttachmentDirectory string                          `json:"attachmentDirectory,omitempty"`
 	MediaPull           *channelplugin.MediaPullOptions `json:"-"`
 	SendImage           bool                            `json:"-"`
@@ -47,14 +47,15 @@ type Manager struct {
 }
 
 type process struct {
-	cmd      *exec.Cmd
-	in       io.WriteCloser
-	writeMu  sync.Mutex
-	mu       sync.Mutex
-	pending  map[string]chan response
-	accounts map[string]*Account
-	done     chan struct{}
-	next     atomic.Uint64
+	cmd        *exec.Cmd
+	in         io.WriteCloser
+	writeMu    sync.Mutex
+	mu         sync.Mutex
+	pending    map[string]chan response
+	accounts   map[string]*Account
+	done       chan struct{}
+	closeInput func() *time.Timer
+	next       atomic.Uint64
 }
 
 type response struct {
@@ -65,6 +66,8 @@ type response struct {
 }
 
 type Account struct {
+	OpenValues map[string]any
+	active     atomic.Bool
 	Binding
 	p        *process
 	onEvent  EventHandler
@@ -106,7 +109,7 @@ func (m *Manager) Open(ctx context.Context, binding Binding, onEvent EventHandle
 			stateName = binding.AccountID
 		}
 		state := filepath.Join(m.home, "state", stateName)
-		if err = os.MkdirAll(state, 0700); err != nil {
+		if err = os.MkdirAll(filepath.Join(state, "tmp"), 0700); err != nil {
 			return nil, err
 		}
 		entry, err := channelplugin.New(m.home).Entry(binding.AccountID)
@@ -114,7 +117,6 @@ func (m *Manager) Open(ctx context.Context, binding Binding, onEvent EventHandle
 			return nil, err
 		}
 		cmd := exec.Command(filepath.Join(dir, "bun"), filepath.Join(dir, script), state, entry)
-		cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
 		cmd.Dir = dir
 		cmd.Env = []string{"HOME=" + state, "TMPDIR=" + filepath.Join(state, "tmp"), "PATH=" + dir, "LANG=en_US.UTF-8"}
 		stdout, err := cmd.StdoutPipe()
@@ -125,11 +127,17 @@ func (m *Manager) Open(ctx context.Context, binding Binding, onEvent EventHandle
 		if err != nil {
 			return nil, err
 		}
-		cmd.Stderr = io.Discard
 		p := &process{cmd: cmd, in: in, pending: make(map[string]chan response), accounts: make(map[string]*Account), done: make(chan struct{})}
 		if err = cmd.Start(); err != nil {
 			return nil, errors.New("应用内置 Bun 无法启动，请修复应用")
 		}
+		p.closeInput = sync.OnceValue(func() *time.Timer {
+			_ = in.Close()
+			return time.AfterFunc(5*time.Second, func() {
+				_ = cmd.Process.Kill()
+				_ = stdout.Close()
+			})
+		})
 		m.process = p
 		go p.read(stdout, script == "native.mjs")
 	}
@@ -140,9 +148,20 @@ func (m *Manager) Open(ctx context.Context, binding Binding, onEvent EventHandle
 		p.mu.Unlock()
 		return nil, errors.New("账号已打开")
 	}
+	a.active.Store(binding.Source != "")
 	p.accounts[binding.AccountID] = a
 	p.mu.Unlock()
-	_, openErr := p.call(ctx, "channel_open", binding)
+	raw, openErr := p.call(ctx, "channel_open", binding)
+	if openErr == nil && binding.Source == "" {
+		var result struct {
+			Values map[string]any `json:"values"`
+		}
+		if json.Unmarshal(raw, &result) != nil || result.Values == nil {
+			openErr = errors.New("渠道未返回打开后的账号配置，请更新渠道扩展")
+		} else {
+			a.OpenValues = result.Values
+		}
+	}
 	if err := openErr; err != nil {
 		p.mu.Lock()
 		delete(p.accounts, binding.AccountID)
@@ -234,7 +253,13 @@ func (p *process) read(stdout io.ReadCloser, native bool) {
 		}
 		batch := native && frame.Method == "message_publish"
 		if frame.Method == "message_push" || batch {
-			result, err := a.onEvent(frame.Params.Event, batch)
+			var result any
+			var err error
+			if a.active.Load() {
+				result, err = a.onEvent(frame.Params.Event, batch)
+			} else {
+				err = errors.New("渠道尚未完成绑定")
+			}
 			if err == nil {
 				_ = p.write(map[string]any{"jsonrpc": "2.0", "id": frame.ID, "result": result})
 			} else {
@@ -247,25 +272,14 @@ func (p *process) read(stdout io.ReadCloser, native bool) {
 		}
 	}
 	_ = stdout.Close()
-	_ = syscall.Kill(-p.cmd.Process.Pid, syscall.SIGKILL)
+	timer := p.closeInput()
 	_ = p.cmd.Wait()
+	timer.Stop()
 	close(p.done)
 }
 
 func (p *process) stop() {
-	_ = p.in.Close()
-	select {
-	case <-p.done:
-		return
-	case <-time.After(5 * time.Second):
-	}
-	_ = syscall.Kill(-p.cmd.Process.Pid, syscall.SIGTERM)
-	select {
-	case <-p.done:
-		return
-	case <-time.After(2 * time.Second):
-	}
-	_ = syscall.Kill(-p.cmd.Process.Pid, syscall.SIGKILL)
+	p.closeInput()
 	<-p.done
 }
 
@@ -286,6 +300,17 @@ func (m *Manager) Close(a *Account) {
 			m.process = nil
 		}
 	}
+}
+
+func (a *Account) Activate(ctx context.Context) error {
+	if a.active.Load() {
+		return nil
+	}
+	a.active.Store(true)
+	ctx, cancel := context.WithTimeout(ctx, 5*time.Second)
+	defer cancel()
+	_, err := a.p.call(ctx, "channel_bound", map[string]any{"accountId": a.AccountID, "session": a.Session, "source": a.Source, "attachmentDirectory": a.AttachmentDirectory})
+	return err
 }
 
 func (a *Account) Done() <-chan struct{} { return a.p.done }

@@ -3,6 +3,7 @@ package extension
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"net/http"
@@ -98,7 +99,6 @@ type State struct {
 	Enabled          bool                    `json:"enabled"`
 	Installed        bool                    `json:"installed"`
 	Builtin          bool                    `json:"builtin"`
-	CanPrepare       bool                    `json:"canPrepare"`
 	Ready            bool                    `json:"ready"`
 	InstalledVersion string                  `json:"installedVersion"`
 	UpdateAvailable  bool                    `json:"updateAvailable"`
@@ -127,7 +127,7 @@ func (h *Host) List() []State {
 		}
 		if descriptor.PackageFormat == "aicat" {
 			if manifest, err := h.plugins.Manifest(it.ID); err == nil {
-				descriptor.AutomaticSetup = manifest.Prepare != ""
+				descriptor.AutomaticSetup = manifest.HasOpenConfiguration()
 				descriptor.ConfigFields = manifest.Fields
 				descriptor.StatusMessages = manifest.StatusMessages
 				descriptor.NeedsTrust = len(manifest.Capabilities.Intercepts) > 0
@@ -140,7 +140,7 @@ func (h *Host) List() []State {
 		if current, err := h.plugins.Current(it.ID); err == nil {
 			installedVersion = current.Version
 		}
-		out = append(out, State{CanPrepare: it.parts.Prepare != nil, Operation: h.plugins.Operation(it.ID), Extension: descriptor, Enabled: it.on.Load(), Installed: installed, Builtin: builtin, Ready: ready, InstalledVersion: installedVersion, UpdateAvailable: installed && !builtin && (installedVersion != descriptor.Version || descriptor.PackageSource != "registry"), PackagePresent: !builtin && h.plugins.Present(it.ID)})
+		out = append(out, State{Operation: h.plugins.Operation(it.ID), Extension: descriptor, Enabled: it.on.Load(), Installed: installed, Builtin: builtin, Ready: ready, InstalledVersion: installedVersion, UpdateAvailable: installed && !builtin && (installedVersion != descriptor.Version || descriptor.PackageSource != "registry"), PackagePresent: !builtin && h.plugins.Present(it.ID)})
 	}
 	return out
 }
@@ -154,7 +154,7 @@ func (h *Host) Set(id string, on bool) error {
 	}
 	it.mu.Lock()
 	defer it.mu.Unlock()
-	return h.set(it, on)
+	return h.set(it, on, false)
 }
 
 func (h *Host) Enabled(id string) bool {
@@ -169,54 +169,104 @@ func (h *Host) SetEnabled(id string, on bool) error {
 	}
 	it.mu.Lock()
 	defer it.mu.Unlock()
-	if on {
-		if err := h.CanEnable(id); err != nil {
-			return err
-		}
-	}
-	if on && !it.on.Load() && it.parts.Prepare != nil {
-		if err := it.parts.Prepare(h.ctx); err != nil {
-			return err
-		}
-	}
-	if err := config.SetExtensionEnabled(h.home, id, on); err != nil {
-		return err
-	}
-	return h.set(it, on)
+	return h.set(it, on, true)
 }
 
-func (h *Host) set(it *item, on bool) error {
+func (h *Host) set(it *item, on, persist bool) error {
 	if it.on.Load() == on {
+		if persist {
+			return config.SetExtensionEnabled(h.home, it.ID, on)
+		}
 		return nil
 	}
 	if on {
 		if err := h.CanEnable(it.ID); err != nil {
 			return err
 		}
-	}
-	if on {
 		if preparer, ok := it.parts.Messages.(interface{ PrepareRooms() error }); ok {
 			if err := preparer.PrepareRooms(); err != nil {
 				return err
 			}
 		}
+		if persist && it.parts.Messages != nil {
+			return it.start(h.ctx, func(activate func() error) error {
+				if err := h.ctx.Err(); err != nil {
+					return err
+				}
+				if err := config.SetExtensionEnabled(h.home, it.ID, true); err != nil {
+					return err
+				}
+				it.on.Store(true)
+				if err := activate(); err != nil {
+					it.on.Store(false)
+					return errors.Join(err, config.SetExtensionEnabled(h.home, it.ID, false))
+				}
+				return nil
+			})
+		}
+		it.start(h.ctx, nil)
+	}
+	if persist {
+		if err := config.SetExtensionEnabled(h.home, it.ID, on); err != nil {
+			if on {
+				it.stop()
+			}
+			return err
+		}
 	}
 	it.on.Store(on)
-	if on {
-		if it.parts.Run != nil {
-			ctx, cancel := context.WithCancel(h.ctx)
-			done := make(chan struct{})
-			it.cancel, it.done = cancel, done
-			go func() { defer close(done); it.parts.Run(ctx) }()
-		}
+	if !on {
+		it.stop()
+	}
+	return nil
+}
+
+func (it *item) start(ctx context.Context, first func(activate func() error) error) error {
+	if it.parts.Messages == nil && it.parts.Run == nil {
 		return nil
 	}
+	ctx, it.cancel = context.WithCancel(ctx)
+	it.done = make(chan struct{})
+	if first == nil {
+		go func() {
+			defer close(it.done)
+			if it.parts.Messages != nil {
+				it.parts.Messages.Run(ctx, nil)
+			} else {
+				it.parts.Run(ctx)
+			}
+		}()
+		return nil
+	}
+	opened := make(chan error, 1)
+	go func() {
+		defer close(it.done)
+		confirmed := false
+		err := it.parts.Messages.Run(ctx, func(activate func() error) error {
+			if err := first(activate); err != nil {
+				return err
+			}
+			confirmed = true
+			opened <- nil
+			return nil
+		})
+		if !confirmed {
+			opened <- err
+		}
+	}()
+	if err := <-opened; err != nil {
+		it.stop()
+		return err
+	}
+	return nil
+}
+
+func (it *item) stop() {
 	if it.cancel != nil {
 		it.cancel()
 		<-it.done
 		it.cancel, it.done = nil, nil
 	}
-	return nil
 }
 
 // Close turns every extension off.
@@ -529,7 +579,13 @@ func (h *Host) CanEnable(id string) error {
 	if it == nil {
 		return fmt.Errorf("没有这个扩展：%s", id)
 	}
-	if it.parts.Prepare == nil && it.parts.Messages != nil && !it.parts.Messages.Validated() {
+	if it.PackageFormat == "aicat" && it.parts.Messages != nil {
+		if !it.parts.Messages.Installed() {
+			return fmt.Errorf("请先安装渠道插件")
+		}
+		return nil
+	}
+	if it.parts.Messages != nil && !it.parts.Messages.Validated() {
 		return fmt.Errorf("请先完成消息渠道配置和验证")
 	}
 	return nil

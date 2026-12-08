@@ -10,6 +10,7 @@ type roomOverrides struct {
 	Name      *string               `json:"name,omitempty"`
 	Automatic *bool                 `json:"automatic,omitempty"`
 	Prompt    *string               `json:"prompt,omitempty"`
+	Agent     *string               `json:"agent,omitempty"`
 	Model     *string               `json:"model,omitempty"`
 	Context   *map[string]string    `json:"context,omitempty"`
 	Trigger   *roomTriggerOverrides `json:"trigger,omitempty"`
@@ -61,6 +62,22 @@ func (s *roomStore) writeSettings(id string, settings config.RoomSettings) error
 	if err != nil {
 		return err
 	}
+	if settings.Agent == "" {
+		current, err := effectiveRoomSettings(defaults, record.Settings)
+		if err != nil {
+			return err
+		}
+		settings.Agent = current.Agent
+	}
+	cfg, err := config.Load(s.home)
+	if err != nil {
+		return err
+	}
+	if settings.Agent != config.DefaultMessageAgent {
+		if _, err = cfg.MessageExecution.ACPCommand(settings.Agent); err != nil {
+			return err
+		}
+	}
 	overrides := diffRoomOverrides(defaults, settings)
 	_, err = s.updateRecord(id, func(record *RoomRecord) error {
 		record.Settings = overrides
@@ -79,7 +96,11 @@ func applyRoomOverrides(settings *config.RoomSettings, overrides roomOverrides) 
 	if overrides.Prompt != nil {
 		settings.Prompt = *overrides.Prompt
 	}
-	if overrides.Model != nil {
+	if overrides.Agent != nil && settings.Agent != *overrides.Agent {
+		settings.Agent = *overrides.Agent
+		settings.Model = ""
+	}
+	if overrides.Model != nil && (overrides.Agent != nil || settings.Agent == config.DefaultMessageAgent) {
 		settings.Model = *overrides.Model
 	}
 	if overrides.Context != nil {
@@ -102,13 +123,20 @@ func diffRoomOverrides(defaults, settings config.RoomSettings) *roomOverrides {
 	result.Name = changedString(defaults.Name, settings.Name)
 	result.Automatic = changedBool(defaults.Automatic, settings.Automatic)
 	result.Prompt = changedString(defaults.Prompt, settings.Prompt)
+	result.Agent = changedString(defaults.Agent, settings.Agent)
+	if result.Agent != nil {
+		defaults.Model = ""
+	}
 	result.Model = changedString(defaults.Model, settings.Model)
+	if result.Model != nil {
+		result.Agent = &settings.Agent
+	}
 	if !maps.Equal(defaults.Context, settings.Context) {
 		context := cloneStringMap(settings.Context)
 		result.Context = &context
 	}
 	result.Trigger = diffRoomTrigger(defaults.Trigger, settings.Trigger)
-	if result.Name == nil && result.Automatic == nil && result.Prompt == nil && result.Model == nil && result.Context == nil && result.Trigger == nil {
+	if result.Agent == nil && result.Name == nil && result.Automatic == nil && result.Prompt == nil && result.Model == nil && result.Context == nil && result.Trigger == nil {
 		return nil
 	}
 	return &result

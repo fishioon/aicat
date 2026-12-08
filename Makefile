@@ -32,7 +32,7 @@ frontend-e2e: ui/node_modules/.aicat-install bindings
 	npm --prefix ui run check
 	npm --prefix ui run build:e2e
 
-bin/channel-host/.ready: $(wildcard runtime/channel-host/sqlite3mc/*) runtime/channel-host/host.mjs runtime/channel-host/native.mjs runtime/channel-host/validate.mjs runtime/channel-host/prepare.mjs runtime/channel-host/shim/sdk.mjs runtime/channel-host/shim/text.mjs runtime/channel-host/shim/package.json
+bin/channel-host/.ready: runtime/channel-host/host.mjs runtime/channel-host/native.mjs runtime/channel-host/validate.mjs runtime/channel-host/prepare.mjs runtime/channel-host/shim/sdk.mjs runtime/channel-host/shim/text.mjs runtime/channel-host/shim/package.json
 	node runtime/channel-host/prepare.mjs
 
 build: tray-icons frontend bin/channel-host/.ready
@@ -85,31 +85,8 @@ frontend-check: ui/node_modules/.aicat-install bindings channel-check
 	npm --prefix ui run check
 	npm --prefix ui run lint:translations
 	npm --prefix ui run format:check
-	node --check e2e/desktop.cjs
-	node --check e2e/design.cjs
-	node --check e2e/icons.cjs
-	node --check e2e/app-tree.cjs
-	node --check e2e/list-selection.cjs
-	node --check e2e/traffic-default.cjs
-	node --check e2e/system-proxy.cjs
-	node --check e2e/tray.cjs
-	node --check e2e/tray-assets.cjs
-	node --check e2e/tunnel.cjs
-	node --check e2e/codex.cjs
 	@for script in e2e/*.cjs e2e/fixtures/*.cjs; do node --check "$$script" || exit 1; done
-	node --check e2e/design-shots.cjs
-	node --check e2e/branding.cjs
-	node --check e2e/titlebar-navigation.cjs
-	node --check e2e/rooms.cjs
-	node --check e2e/messages.cjs
-	node --check e2e/wecom.cjs
-	node --check e2e/wecom-live.cjs
-	node --check e2e/channel-install-failure.cjs
-	node --check e2e/extension-lifecycle.cjs
-	node --check e2e/settings-navigation.cjs
-	node --check e2e/extension-categories.cjs
-	node --check e2e/extension-icons.cjs
-	python3 -m py_compile e2e/prototype.py runtime/channel-host/sqlite3mc/build.py
+	python3 -m py_compile e2e/prototype.py
 
 verify: frontend-check fmt-check vet build cli app
 	$(GO) test ./...

@@ -141,7 +141,6 @@ export interface ExtensionState {
   enabled: boolean;
   installed: boolean;
   builtin: boolean;
-  canPrepare: boolean;
   ready: boolean;
   installedVersion: string;
   updateAvailable: boolean;
@@ -279,6 +278,11 @@ export interface Message {
   voiptext?: unknown;
   qydiskfile?: unknown;
   meeting_notification?: unknown;
+}
+
+export interface MessageAgent {
+  id: string;
+  name: string;
 }
 
 export interface MessagesRecord {
@@ -455,6 +459,7 @@ export interface RoomSettings {
   name: string;
   automatic: boolean;
   prompt: string;
+  agent: string;
   model: string;
   context: Record<string, string>;
   trigger: RoomTrigger;
@@ -624,8 +629,9 @@ export const Desktop = {
   installChannelPackage: bind<[Descriptor], void>("Desktop.InstallChannelPackage", (descriptor: Descriptor) => [descriptor]),
   installExtension: bind<[string], void>("Desktop.InstallExtension", (id: string) => [id]),
   installExtensionSource: bind<[SourceRequest], string>("Desktop.InstallExtensionSource", (request: SourceRequest) => [request]),
+  listRoomAgents: bind<[], MessageAgent[]>("Desktop.ListRoomAgents", () => []),
   listRoomMessages: bind<[string, number], Message[]>("Desktop.ListRoomMessages", (id: string, limit: number) => [id, limit]),
-  listRoomModels: bind<[], Model[]>("Desktop.ListRoomModels", () => []),
+  listRoomModels: bind<[string], Model[]>("Desktop.ListRoomModels", (id: string) => [id]),
   listRooms: bind<[], RoomSummary[]>("Desktop.ListRooms", () => []),
   listSchedules: bind<[], View[]>("Desktop.ListSchedules", () => []),
   mcpServices: bind<[], MCPServiceState[]>("Desktop.MCPServices", () => []),

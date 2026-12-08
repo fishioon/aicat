@@ -11,6 +11,7 @@ type RoomSettings struct {
 	Name      string            `yaml:"name,omitempty" json:"name"`
 	Automatic bool              `yaml:"automatic" json:"automatic"`
 	Prompt    string            `yaml:"prompt" json:"prompt"`
+	Agent     string            `yaml:"agent,omitempty" json:"agent"`
 	Model     string            `yaml:"model" json:"model"`
 	Context   map[string]string `yaml:"context,omitempty" json:"context"`
 	Trigger   RoomTrigger       `yaml:"trigger" json:"trigger"`
@@ -19,6 +20,7 @@ type RoomSettings struct {
 type RoomDefaults struct {
 	Automatic bool              `yaml:"automatic" json:"automatic"`
 	Prompt    string            `yaml:"prompt" json:"prompt"`
+	Agent     string            `yaml:"agent,omitempty" json:"agent"`
 	Model     string            `yaml:"model" json:"model"`
 	Context   map[string]string `yaml:"context,omitempty" json:"context"`
 	Trigger   RoomTrigger       `yaml:"trigger" json:"trigger"`
@@ -82,7 +84,12 @@ func DefaultRoomSettings() RoomSettings {
 }
 
 func (d RoomDefaults) Settings() RoomSettings {
+	agent := d.Agent
+	if agent == "" {
+		agent = DefaultMessageAgent
+	}
 	return RoomSettings{
+		Agent:     agent,
 		Automatic: d.Automatic,
 		Prompt:    d.Prompt,
 		Model:     d.Model,

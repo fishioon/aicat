@@ -19,6 +19,7 @@ const saving = ref(false);
 const modelsLoading = ref(false);
 const modelError = ref("");
 const models = ref<Awaited<ReturnType<typeof host.listRoomModels>>>([]);
+const agents = ref<Awaited<ReturnType<typeof host.listRoomAgents>>>([]);
 const membersExpanded = ref(false);
 const selectedMember = ref("");
 const modal = ref<"" | "rules" | "prompt" | "context" | "schedule">("");
@@ -82,16 +83,21 @@ function scheduleSpec(item: View) {
   return item.schedule.at || "";
 }
 
+let modelRequest = 0;
 async function loadModels() {
-  if (modelsLoading.value || models.value.length) return;
+  const room = props.room.id;
+  const request = ++modelRequest;
+  const current = () => request === modelRequest;
   modelsLoading.value = true;
+  models.value = [];
   modelError.value = "";
   try {
-    models.value = await host.listRoomModels();
+    const result = await host.listRoomModels(room);
+    if (current()) models.value = result;
   } catch (e) {
-    modelError.value = String(e);
+    if (current()) modelError.value = String(e);
   } finally {
-    modelsLoading.value = false;
+    if (current()) modelsLoading.value = false;
   }
 }
 
@@ -145,6 +151,15 @@ function toggleProactive() {
     },
     nextVal ? t("已开启主动模式") : t("已关闭主动模式"),
   );
+}
+
+function changeAgent(event: Event) {
+  if (!(event.target instanceof HTMLSelectElement)) return;
+  const agent = event.target.value;
+  void patchSettings((s) => {
+    s.agent = agent;
+    s.model = "";
+  }, t("Agent 设置已保存"));
 }
 
 function changeModel(event: Event) {
@@ -265,7 +280,16 @@ async function saveContext() {
   if (ok) closeModal();
 }
 
-onMounted(loadModels);
+onMounted(async () => {
+  try {
+    agents.value = await host.listRoomAgents();
+  } catch (e) {
+    problem(e);
+  }
+});
+watch([() => props.room.id, () => settings.value.agent], loadModels, {
+  immediate: true,
+});
 watch(
   () => props.room.id,
   () => {
@@ -430,6 +454,20 @@ watch(
       <section class="room-drawer-section">
         <h2 class="room-drawer-heading">{{ t("高级配置") }}</h2>
         <div class="room-drawer-row">
+          <label for="room-agent">Agent</label>
+          <select
+            id="room-agent"
+            class="room-drawer-select"
+            :value="settings.agent"
+            :disabled="saving"
+            @change="changeAgent"
+          >
+            <option v-for="agent in agents" :key="agent.id" :value="agent.id">
+              {{ agent.name }}
+            </option>
+          </select>
+        </div>
+        <div class="room-drawer-row">
           <label for="room-model">{{ t("模型") }}</label>
           <select
             id="room-model"
@@ -438,7 +476,7 @@ watch(
             :disabled="saving || modelsLoading"
             @change="changeModel"
           >
-            <option value="">{{ t("Codex 默认模型") }}</option>
+            <option value="">{{ t("跟随 Agent 默认模型") }}</option>
             <option v-if="modelMissing" :value="settings.model">
               {{ settings.model }}
             </option>

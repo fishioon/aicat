@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"maps"
 	"os"
 	"path/filepath"
 	"strings"
@@ -24,6 +25,13 @@ func (c *Channel) nativeSource() string {
 		return ""
 	}
 	settings, _ := values["settings"].(map[string]any)
+	return c.sourceForSettings(*m, settings)
+}
+
+func (c *Channel) sourceForSettings(m channelplugin.Manifest, settings map[string]any) string {
+	if len(m.IdentityFields) == 0 {
+		return "aicat-channel://" + c.id + "/local"
+	}
 	identity := []string{}
 	for _, key := range m.IdentityFields {
 		value, _ := settings[key].(string)
@@ -176,7 +184,34 @@ func validateNativeSettings(m channelplugin.Manifest, settings map[string]any, d
 	return nil
 }
 
-func (c *Channel) configureNative(patch map[string]any, prepared bool) error {
+func (c *Channel) bindOpenConfiguration(m channelplugin.Manifest, current, patch map[string]any, previousSource string) (string, error) {
+	fields := map[string]bool{}
+	for _, field := range m.Fields {
+		fields[field.Key] = field.Prepared
+	}
+	settings := maps.Clone(current)
+	for key, value := range patch {
+		if !fields[key] {
+			return "", errors.New("渠道打开时返回了未声明的自动配置字段")
+		}
+		settings[key] = value
+	}
+	if err := validateNativeSettings(m, settings, false); err != nil {
+		return "", err
+	}
+	source := c.sourceForSettings(m, settings)
+	if previousSource != "" && source != previousSource {
+		return "", errors.New("渠道账号已变化，请重新启用")
+	}
+	if !maps.Equal(settings, current) {
+		if err := c.saveNativeSettings(m, settings); err != nil {
+			return "", err
+		}
+	}
+	return source, nil
+}
+
+func (c *Channel) configureNative(patch map[string]any) error {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	if c.account != nil || c.state.Phase == "connecting" {
@@ -186,37 +221,27 @@ func (c *Channel) configureNative(patch map[string]any, prepared bool) error {
 	if err != nil {
 		return err
 	}
-	current, err := config.ReadExtension(c.home, c.id)
+	settings, err := c.nativeValues(false)
 	if err != nil {
 		return err
 	}
-	settings := map[string]any{}
-	if previous, ok := current["settings"].(map[string]any); ok {
-		for key, value := range previous {
-			settings[key] = value
+	patch = maps.Clone(patch)
+	for _, field := range m.Fields {
+		if value, ok := patch[field.Key].(string); field.Type == "secret" && ok && value == "" {
+			delete(patch, field.Key)
 		}
 	}
-	account, err := c.credentials()
-	if err != nil {
+	maps.Copy(settings, patch)
+	if err := validateNativeSettings(m, settings, true); err != nil {
 		return err
 	}
-	for key, value := range account.Values {
-		settings[key] = value
-	}
+	return c.saveNativeSettings(m, settings)
+}
+
+func (c *Channel) saveNativeSettings(m channelplugin.Manifest, settings map[string]any) error {
 	secrets := map[string]bool{}
 	for _, field := range m.Fields {
-		if field.Type == "secret" {
-			secrets[field.Key] = true
-		}
-	}
-	for key, value := range patch {
-		if text, ok := value.(string); secrets[key] && ok && text == "" {
-			continue
-		}
-		settings[key] = value
-	}
-	if err = validateNativeSettings(m, settings, !prepared); err != nil {
-		return err
+		secrets[field.Key] = field.Type == "secret"
 	}
 	public, private := map[string]any{}, map[string]any{}
 	for key, value := range settings {
@@ -230,10 +255,10 @@ func (c *Channel) configureNative(patch map[string]any, prepared bool) error {
 	if previousErr != nil && !os.IsNotExist(previousErr) {
 		return previousErr
 	}
-	if err = writeJSON(c.credentialPath(), AccountConfig{AccountID: "local", Values: private}); err != nil {
+	if err := writeJSON(c.credentialPath(), AccountConfig{AccountID: "local", Values: private}); err != nil {
 		return err
 	}
-	err = config.UpdateExtension(c.home, c.id, map[string]any{"settings": public}, nil)
+	err := config.UpdateExtension(c.home, c.id, map[string]any{"settings": public}, nil)
 	if err != nil {
 		if os.IsNotExist(previousErr) {
 			return errors.Join(err, os.Remove(c.credentialPath()))

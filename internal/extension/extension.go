@@ -66,7 +66,6 @@ type Env struct {
 
 // Parts is what an extension adds to aicat. Every part is optional.
 type Parts struct {
-	Prepare       func(context.Context) error
 	ReadData      func(context.Context, map[string]any) (map[string]any, error)
 	Configuration Configuration
 	Messages      MessageChannel
@@ -88,6 +87,7 @@ type Configuration interface {
 }
 
 type MessageChannel interface {
+	Run(context.Context, func(activate func() error) error) error
 	Snapshot() messages.State
 	OnChange(func())
 	Configure(messages.AccountConfig) error

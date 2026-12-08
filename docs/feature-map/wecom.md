@@ -6,7 +6,7 @@
 
 平台会话按绑定账号和会话ID映射到Room，私聊或群聊各自隔离，同一群内不同发送者进入同一Room。支持SDK提供的单聊/群聊文本和图片。GIF 经官方 SDK 下载、解密后以原字节保存到 Room。Chat 模式认私聊或群聊中结构化 `@` 当前账号，其他群消息可使用 Room 的规则匹配。消息先同步写Room再确认，断线待确认队列恢复；最近200条相同内容重推不重复追加或执行，冲突拒绝。其余未支持的消息保存元数据，历史与过期消息不触发；自己发送的消息只由 Room 的「自己发送的消息」规则匹配。
 
-在「消息」Room 管理页选择Room，设置自动处理、触发、Room prompt、context与model。固定Codex app-server，普通聊天复用thread/steer，任务重启不重跑。固定Agent prompt始终与Room prompt组合。
+在「消息」Room 管理页选择Room，设置自动处理、触发、Room prompt、context、Agent 与 model。普通聊天复用 Room 所选 Agent 的会话，任务重启不重跑。固定Agent prompt始终与Room prompt组合。
 
 Agent通过messages_send MCP指定目标Room并交原插件sendText发送，结果写运行日志并返回，不写入Room消息历史；长文本由渠道兼容层按 4000 字节在 UTF-8 字符边界分段依次发送，任一段失败即停止且整次回执为 unknown，超时或断线为unknown、不自动重发。sent仅代表渠道确认，不代表已读。
 

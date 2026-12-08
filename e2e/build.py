@@ -78,7 +78,9 @@ state.certificate.Trusted;
         report['checks'].append('generated methods reject wrong arguments, ad-hoc commands and old DTO casing')
         bundle = Path('build/desktop/aicat.app')
         runtime = bundle / 'Contents/Resources/channel-host'
-        assert (runtime / 'bun').is_file() and (runtime / 'sqlite3mc/libsqlite3mc.dylib').is_file()
+        assert (runtime / 'bun').is_file()
+        assert not list(bundle.rglob('*sqlite3mc*'))
+        assert 'sqlite3mc' not in json.loads((runtime / 'manifest.json').read_text())
         assert not (runtime / 'packages').exists()
         assert not (runtime / 'packages.json').exists()
         assert not list(bundle.rglob('*.tgz')), 'NPM extension archives shipped in app'

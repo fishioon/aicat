@@ -41,9 +41,9 @@
 
 `reply_to` 是可选的同 Room 原始消息 `msgid`。aicat 将它保存到 Room 日志并传给触发 Agent，引用的正文和媒体由 Agent 按原消息 ID 查找。
 
-`rooms/<稳定ID>/context/messages.log` 只保存渠道提交的平台原始消息，不写入 Agent 外发、定时触发或其他 aicat 内部事件。先追加并 fsync，再提交内存调度，成功后才确认。落盘失败不确认、不执行；接收确认不代表 Agent 完成。旧待确认事件、OpenClaw 适配器和 HTTP 接收入口在最近可读 200 条内按消息 ID 比较正文，相同内容重推确认但不重复写入或触发，冲突拒绝；超窗不保证永久去重。历史、过期或明显未来的消息只保存。
+`rooms/<稳定ID>/context/messages.log` 只保存渠道提交的平台原始消息，不写入 Agent 外发、定时触发或其他 aicat 内部事件。Room 日志先追加并 fsync，再提交内存调度。旧待确认事件、OpenClaw 适配器和 HTTP 接收入口在落盘后确认，失败时不确认、不调度；在最近可读 200 条内按消息 ID 比较正文，相同内容重推确认但不重复写入或触发，冲突拒绝。历史、过期或明显未来的消息只保存。
 
-原生包使用 stdio JSONL。API 3 的 `publish(messages)` 一次接收 1 至 500 条有序消息。AICat 按 Room 追加日志，每个 Room 同步落盘一次。整批落盘成功后，各 Room 将命中的消息按提交顺序作为一次 Agent 输入交给后台执行，然后接口返回。任一 Room 写入失败，整批返回错误并跳过调度。此前已写入的行保留，再次提交可能产生重复。
+原生包使用 stdio JSONL。API 3 的 `publish(messages)` 一次接收 1 至 500 条有序消息。每个 Room 的日志写入一次，成功后将命中的消息按提交顺序作为一次 Agent 输入交给后台执行。日志写入失败时记一条运行日志，跳过该 Room 的调度，继续处理本批其他 Room。处理完本批后，`publish` 返回，插件继续推进游标。
 
 单条调用使用 `publish([message])`。调用失败由插件保留游标。断线或超时后重新提交可能重复写入和触发。HTTP `POST /api/messages/receive/{channel}` 复用相同服务，只允许本机 peer、拒绝浏览器 Origin。
 
@@ -115,14 +115,16 @@ roomDefaults:
 }
 ```
 
-固定 Agent prompt 与 Room prompt 一起传给 Agent。固定 prompt 约束数据、身份、权限和不可信输入，要求 `messages_send` 的文本默认使用适合手机微信阅读的简洁中文且链接输出裸 URL（不使用 Markdown 链接语法），并要求耗时任务先发简短进度提示再委派后台子线程执行、由后台子线程完成后直接调用 `messages_send` 回复以保持主线程响应。Room prompt 描述会话业务并可覆盖默认回复风格。用户明确要求详细说明或指定回复语言时，按要求回复。工具参数、返回状态和确认语义由 MCP 工具描述提供，不写入总 prompt。个人座位等事实放 Room context，不写源码。Agent 固定使用共享 Codex app-server；model 由其真实 `model/list` 提供，每 Room 选择，空值使用 Codex 默认。模型不可用时这一轮显示失败；Codex 把这一轮改派到其他模型时照常完成，并在运行日志中记录 Room 模型与实际模型。
+固定 Agent prompt 与 Room prompt 一起传给 Agent。固定 prompt 约束数据、身份、权限和不可信输入，要求 `messages_send` 的文本默认使用适合手机微信阅读的简洁中文且链接输出裸 URL（不使用 Markdown 链接语法），耗时任务先发简短进度提示。Codex 可委派后台子线程完成并直接回复，ACP Agent 在本轮完成工作后显式发送结果。Room prompt 描述会话业务并可覆盖默认回复风格。用户明确要求详细说明或指定回复语言时，按要求回复。工具参数、返回状态和确认语义由 MCP 工具描述提供，不写入总 prompt。个人座位等事实放 Room context，不写源码。Room 配置选择 Agent 和可选模型。Codex 通过 `model/list` 提供模型；ACP 使用所选 Agent 会话返回的模型。空值跟随该 Agent 的默认模型。模型不可用时这一轮显示失败；Codex 把这一轮改派到其他模型时照常完成，并在运行日志中记录 Room 模型与实际模型。
 
-Room 复用持久 thread。普通消息可在相同配置版本下通过 `turn/steer` 追加。配置变化从后续任务生效。创建或恢复 thread 时，aicat 把稳定 `roomid` 写入 developerInstructions。若在 `aicat.yaml` 的 `messageExecution.roomHeaderServers` 配置了外部 MCP server 名称，aicat 会在 `thread/start` 和 `thread/resume` 时通过该线程的 `config` 为这些 server 注入 `X-Aicat-Room`、`X-Aicat-Room-Kind`、`X-Aicat-Channel`、`X-Aicat-Scope`，以及私聊专属的 `X-Aicat-Peer` HTTP 头，由 Codex 传输层随请求发送。非空业务上下文在新 thread 的首个 turn 前通过 `thread/inject_items` 注入一条 user 消息（`{"room_context":{…}}`）。修改或清空时写入完整的新值，清空传空对象。
-企微私聊的企业成员身份通过固定 `X-Aicat-Peer-Identity` Header 传递，值为 `<authority>/<subject>`，由插件核实的私聊对端身份生成，在创建或恢复 thread 时写入 MCP 配置。身份不依赖回合元数据或消息条数；不向 MCP 传递原始消息编号，也不承诺原消息重投去重。
+ACP 在每轮创建或恢复 Room 会话，使用 `mcpServers` 传入带 Room 身份的 HTTP MCP 服务，在提示中传入有效指令、room_context 与 trigger_messages。运行中抵达的消息留到下一轮。
+
+Codex 复用持久 thread。普通消息可在相同配置版本下通过 `turn/steer` 追加。配置变化从后续任务生效。创建或恢复 thread 时，aicat 把稳定 `roomid` 写入 developerInstructions。若在 `aicat.yaml` 的 `messageExecution.roomHeaderServers` 配置了外部 MCP server 名称，aicat 会在 `thread/start` 和 `thread/resume` 时通过该线程的 `config` 为这些 server 注入 `X-Aicat-Room`、`X-Aicat-Room-Kind`、`X-Aicat-Channel`、`X-Aicat-Scope`，以及私聊专属的 `X-Aicat-Peer` HTTP 头，由 Codex 传输层随请求发送。非空业务上下文在新 thread 的首个 turn 前通过 `thread/inject_items` 注入一条 user 消息（`{"room_context":{…}}`）。修改或清空时写入完整的新值，清空传空对象。
+宿主用触发消息的 `room_type` 填写会话类型。对方发来的私聊消息以 `from` 填写 `X-Aicat-Peer`，如有 `sender_identity`，则将其以 `<authority>/<subject>` 填写 `X-Aicat-Peer-Identity`。没有对方发送者的触发消息时，对端请求头为空。平台会话 ID 原样用于 Room 绑定。
 
 请求头随 `thread/start` 或实际的 `thread/resume` 设置；已加载线程直接复用，后续 `turn/start` 和 `turn/steer` 不重新设置请求头。当前按会话内身份固定处理，不支持会话运行期间自动刷新备注对应的身份。
 
-任务只保存在内存，重启不恢复、不从日志重放。model 变化会重新建立 thread；Room prompt 变化向持久 thread 更新指令。Agent 的普通 commentary/final output 不进入 Room 消息链路，也不自动发送。
+任务只保存在内存，重启不恢复、不从日志重放。Agent 或 model 变化会重新建立会话；Room prompt 变化向持久 thread 更新指令。Agent 的普通 commentary/final output 不进入 Room 消息链路，也不自动发送。
 
 ## 渠道默认配置更新
 
@@ -152,6 +154,6 @@ Agent 通过真实 HTTP `/mcp` 及 Bearer 认证调用工具。普通 commentary
 
 ## 验收
 
-接入须有可独立执行的后台 E2E，以实际包、传输和公共服务证明消息→落盘→调度→MCP发送，并在有外发能力时证明授权和渠道调用。覆盖账号/会话隔离、落盘失败不确认、不执行、历史过滤、自己发送的消息按 self 规则触发、普通输出不发送、跨Room目标解析、停用、重启与业务关联。
+接入须有可独立执行的后台 E2E，以实际包、传输和公共服务证明消息→落盘→调度→MCP发送，并在有外发能力时证明授权和渠道调用。覆盖账号/会话隔离、落盘失败的 Room 不调度、历史过滤、自己发送的消息按 self 规则触发、普通输出不发送、跨Room目标解析、停用、重启与业务关联。
 
 模型或平台替身必须在报告标明，不作为真实送达证明。保留命令、二进制摘要、报告、日志、协议轨迹与截图。整轮开发结束集中运行 `make e2e`；定向入口见[功能地图](feature-map/README.md)。后台方式遵守 [AGENTS.md](../AGENTS.md)。

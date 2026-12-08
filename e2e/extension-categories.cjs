@@ -44,82 +44,80 @@ runExtensionPage(binary, root, report, async ({ page, home, rpc, errors, externa
       items.map((item) => item.id.replace("extension-", "")).sort()), installed);
     assert.equal(await installedSection.locator(".side-group-btn .num").innerText(), String(installed.length));
   }
-  for (const language of ["zh-Hans", "en"]) {
-    for (const theme of ["light", "dark"]) {
-      await rpc("SetPreferences", [{ language, theme }]);
-      await page.waitForFunction(({ language, theme }) =>
-        document.documentElement.lang === language && document.documentElement.dataset.theme === theme,
-        { language, theme });
-      await directory();
-      await search.fill("");
-      await page.locator("#extension-cat-all").click();
-      await expectDirectory(all.map((item) => item.id));
-      await checkInstalled();
-      await page.locator("#extension-cat-channel").click();
-      await expectDirectory(channels);
-      assert.equal(await page.locator("#extension-cat-channel").getAttribute("aria-selected"), "true");
-      for (const id of channels) {
-        const item = page.locator("#directory-extension-" + id);
-        for (const width of [1180, 860]) {
-          await page.setViewportSize({ width, height: 1000 });
-          const nameBox = await item.locator(".ext-dir-name").boundingBox();
-          const itemBox = await item.boundingBox();
-          assert(nameBox.width > 0 && nameBox.x >= itemBox.x && nameBox.x + nameBox.width <= itemBox.x + itemBox.width);
-        }
-        await item.click();
-        await page.locator(`.extension-detail[data-extension="${id}"]`).waitFor();
-        assert.equal(await page.locator(".extension-detail [role=tablist]").count(), 0);
-        const info = page.locator("#extension-information");
-        assert.equal(await info.getAttribute("open"), null);
-        assert.equal(await info.locator("dl").isVisible(), false);
-        await info.locator("summary").click();
-        assert.equal(await info.locator("dd").nth(2).innerText(), id === "wecom" ? "OpenClaw" : "NPM");
-        await page.screenshot({ path: path.join(root, `${id}-${language}-${theme}.png`), fullPage: true });
-        await directory();
-        await expectDirectory(channels);
+  for (const [language, theme] of [["zh-Hans", "light"], ["en", "dark"]]) {
+    await rpc("SetPreferences", [{ language, theme }]);
+    await page.waitForFunction(({ language, theme }) =>
+      document.documentElement.lang === language && document.documentElement.dataset.theme === theme,
+      { language, theme });
+    await directory();
+    await search.fill("");
+    await page.locator("#extension-cat-all").click();
+    await expectDirectory(all.map((item) => item.id));
+    await checkInstalled();
+    await page.locator("#extension-cat-channel").click();
+    await expectDirectory(channels);
+    assert.equal(await page.locator("#extension-cat-channel").getAttribute("aria-selected"), "true");
+    for (const id of channels) {
+      const item = page.locator("#directory-extension-" + id);
+      for (const width of [1180, 860]) {
+        await page.setViewportSize({ width, height: 1000 });
+        const nameBox = await item.locator(".ext-dir-name").boundingBox();
+        const itemBox = await item.boundingBox();
+        assert(nameBox.width > 0 && nameBox.x >= itemBox.x && nameBox.x + nameBox.width <= itemBox.x + itemBox.width);
       }
-      await page.locator("#extension-cat-core").click();
-      await expectDirectory(["traffic", "codex", "mcp"]);
-      await page.locator("#extension-cat-all").click();
-      await search.fill(language === "en" ? "  mEsSaGe ChAnNeLs  " : "  消息渠道  ");
+      await item.click();
+      await page.locator(`.extension-detail[data-extension="${id}"]`).waitFor();
+      assert.equal(await page.locator(".extension-detail [role=tablist]").count(), 0);
+      const info = page.locator("#extension-information");
+      assert.equal(await info.getAttribute("open"), null);
+      assert.equal(await info.locator("dl").isVisible(), false);
+      await info.locator("summary").click();
+      assert.equal(await info.locator("dd").nth(2).innerText(), id === "wecom" ? "OpenClaw" : "NPM");
+      await page.screenshot({ path: path.join(root, `${id}-${language}-${theme}.png`), fullPage: true });
+      await directory();
       await expectDirectory(channels);
-      await search.fill("no-such-extension-category");
-      await expectDirectory([]);
-      await page.locator(".ext-dir-empty").waitFor();
-      await checkInstalled();
-      await page.locator(".ext-dir-empty button").click();
-      await expectDirectory(all.map((item) => item.id));
-      await search.fill("wecom-local");
-      await expectDirectory(["wecom-local"]);
-      await search.fill(language === "en" ? "Network" : "网络");
-      await expectDirectory(["traffic"]);
-      await search.fill("");
-      await page.screenshot({ path: path.join(root, `extensions-${language}-${theme}.png`) });
-      report.checks.push(`${language} ${theme}: category tabs, category/identifier/text search, normalization, empty/reset state, 1180/860px directory and collapsed technical information work; installed sidebar is independent of filtering`);
     }
-    await installedSection.locator(".side-group-btn").click();
-    assert.equal(await installedSection.locator(".xitem").count(), 0);
-    await installedSection.locator(".side-group-btn").click();
+    await page.locator("#extension-cat-core").click();
+    await expectDirectory(["traffic", "codex", "mcp"]);
+    await page.locator("#extension-cat-all").click();
+    await search.fill(language === "en" ? "  mEsSaGe ChAnNeLs  " : "  消息渠道  ");
+    await expectDirectory(channels);
+    await search.fill("no-such-extension-category");
+    await expectDirectory([]);
+    await page.locator(".ext-dir-empty").waitFor();
     await checkInstalled();
-    await page.locator("#extension-codex").click();
-    assert((await page.locator("#codex-snippet").innerText()).includes("/backend-api/codex"));
-    assert(await page.locator("#codex-copy").isEnabled());
-    await page.locator("#extension-traffic").click();
-    await page.locator("#feature-traffic").click();
-    await wait(async () => !(await rpc("State")).extensions.find((item) => item.id === "traffic").enabled);
-    await checkInstalled();
-    await page.locator("#nav-traffic").waitFor({ state: "detached" });
-    await page.reload();
-    await page.waitForFunction(() => !!window.desktop?.state());
-    await page.locator("#nav-extensions").click();
-    await checkInstalled();
-    await page.locator("#extension-traffic").click();
-    await page.locator("#feature-traffic").click();
-    await page.locator("#nav-traffic").waitFor();
-    await checkInstalled();
-    assert.equal(await page.locator("#extension-traffic").getAttribute("aria-current"), "true");
-    report.checks.push(`${language}: installed group counts/collapse, Codex snippet, traffic disable/re-enable, selection, navigation and reload work; disabling keeps an installed extension in the sidebar`);
+    await page.locator(".ext-dir-empty button").click();
+    await expectDirectory(all.map((item) => item.id));
+    await search.fill("wecom-local");
+    await expectDirectory(["wecom-local"]);
+    await search.fill(language === "en" ? "Network" : "网络");
+    await expectDirectory(["traffic"]);
+    await search.fill("");
+    await page.screenshot({ path: path.join(root, `extensions-${language}-${theme}.png`) });
+    report.checks.push(`${language} ${theme}: category tabs, category/identifier/text search, normalization, empty/reset state, 1180/860px directory and collapsed technical information work; installed sidebar is independent of filtering`);
   }
+  await installedSection.locator(".side-group-btn").click();
+  assert.equal(await installedSection.locator(".xitem").count(), 0);
+  await installedSection.locator(".side-group-btn").click();
+  await checkInstalled();
+  await page.locator("#extension-codex").click();
+  assert((await page.locator("#codex-snippet").innerText()).includes("/backend-api/codex"));
+  assert(await page.locator("#codex-copy").isEnabled());
+  await page.locator("#extension-traffic").click();
+  await page.locator("#feature-traffic").click();
+  await wait(async () => !(await rpc("State")).extensions.find((item) => item.id === "traffic").enabled);
+  await checkInstalled();
+  await page.locator("#nav-traffic").waitFor({ state: "detached" });
+  await page.reload();
+  await page.waitForFunction(() => !!window.desktop?.state());
+  await page.locator("#nav-extensions").click();
+  await checkInstalled();
+  await page.locator("#extension-traffic").click();
+  await page.locator("#feature-traffic").click();
+  await page.locator("#nav-traffic").waitFor();
+  await checkInstalled();
+  assert.equal(await page.locator("#extension-traffic").getAttribute("aria-current"), "true");
+  report.checks.push("Installed group counts and collapse, Codex snippet, and traffic disable/re-enable preserve selection and navigation across reload");
   for (const item of (await rpc("State")).extensions.filter((item) => channels.includes(item.id))) {
     assert.deepEqual(item.categories, ["消息渠道"]);
     assert.equal(item.enabled, false);

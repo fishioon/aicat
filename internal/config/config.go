@@ -63,17 +63,20 @@ func validateHTTPURL(field, raw string) error {
 	return nil
 }
 
+type MessageExecution struct {
+	ACPAgents         map[string]ACPCommand `yaml:"acpAgents,omitempty"`
+	CodexBinary       string                `yaml:"codexBinary,omitempty"`
+	TriggerMaxAge     string                `yaml:"triggerMaxAge,omitempty"`
+	RoomHeaderServers []string              `yaml:"roomHeaderServers,omitempty"`
+	MCPServers        map[string]MCPServer  `yaml:"mcpServers,omitempty"`
+}
+
 type Config struct {
-	MessageExecution struct {
-		CodexBinary       string               `yaml:"codexBinary,omitempty"`
-		TriggerMaxAge     string               `yaml:"triggerMaxAge,omitempty"`
-		RoomHeaderServers []string             `yaml:"roomHeaderServers,omitempty"`
-		MCPServers        map[string]MCPServer `yaml:"mcpServers,omitempty"`
-	} `yaml:"messageExecution,omitempty"`
-	RoomDefaults RoomDefaults        `yaml:"roomDefaults"`
-	Schedules    map[string]Schedule `yaml:"schedules,omitempty"`
-	UI           Preferences         `yaml:"ui"`
-	Navigation   struct {
+	MessageExecution MessageExecution    `yaml:"messageExecution,omitempty"`
+	RoomDefaults     RoomDefaults        `yaml:"roomDefaults"`
+	Schedules        map[string]Schedule `yaml:"schedules,omitempty"`
+	UI               Preferences         `yaml:"ui"`
+	Navigation       struct {
 		Pinned []string `yaml:"pinned"`
 	} `yaml:"navigation"`
 	SystemProxy struct {
@@ -161,6 +164,9 @@ func Load(home string) (Config, error) {
 		return c, err
 	}
 	if _, err := c.TriggerMaxAge(); err != nil {
+		return c, err
+	}
+	if err := c.validateMessageAgents(); err != nil {
 		return c, err
 	}
 	if err := c.validateMCPServers(); err != nil {

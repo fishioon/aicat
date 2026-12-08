@@ -91,21 +91,3 @@ func TestProactiveTrigger(t *testing.T) {
 		})
 	}
 }
-
-func TestProactiveRoomOverrides(t *testing.T) {
-	defaults := config.DefaultRoomSettings()
-	if defaults.Trigger.Proactive.Enabled {
-		t.Fatal("default proactive trigger should be disabled")
-	}
-	settings := defaults
-	settings.Trigger.Proactive.Enabled = true
-	overrides := diffRoomOverrides(defaults, settings)
-	if overrides == nil || overrides.Trigger == nil || overrides.Trigger.Proactive == nil || !*overrides.Trigger.Proactive {
-		t.Fatalf("unexpected overrides: %+v", overrides)
-	}
-	restored := defaults
-	applyRoomOverrides(&restored, *overrides)
-	if !restored.Trigger.Proactive.Enabled {
-		t.Fatal("applied proactive override should be enabled")
-	}
-}

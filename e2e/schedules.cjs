@@ -90,7 +90,7 @@ async function agentActions(conversation,id,actions){await emit(conversation,id,
  assert.equal((await schedules(a.id))[0].schedule.name,once.name);assert.equal((await schedules(b.id)).length,0);
  const started=trace().find(x=>x.method==='thread/start');assert(!('dynamicTools' in started.params));const agentCalls=trace().filter(x=>x.method==='mcp_tool_call');for(const name of ['schedules_set','schedules_list'])assert(agentCalls.some(x=>x.name===name));
  check('Room Agent creates and lists schedules through the aicat MCP connection with explicit Room identity');
- await agentActions('chat-a','forged-room',[{name:'schedules_set',arguments:{room_id:b.id,id:'forged',schedule:spec('forged')}}]);assert.equal((await schedules(b.id)).length,0);
+ await agentActions('chat-a','forged-room',[{name:'schedules_set',arguments:{room_id:b.id,id:'forged',schedule:{...spec('forged'),enabled:false}}}]);assert.equal((await schedules(b.id)).length,0);
  await configure('chat-a',{trigger:{chat:{enabled:true},regex:{enabled:false,pattern:''}}});
  await wait(()=>delivered('chat-a','once'));const onceMessage=(await occurrences('chat-a','once'))[0];
  const onceTask=await trigger('chat-a',onceMessage.msgid);assert.equal(onceTask.trigger.sender_kind,'system');assert.equal(onceTask.trigger.from,'aicat://scheduler');assert.equal(new Date(onceTask.trigger.schedule.scheduled_for).getTime(),new Date(once.at).getTime());assert.equal(new Date(onceMessage.scheduled_for).getTime(),new Date(once.at).getTime());assert(!Object.hasOwn(onceTask,'triggerReason'));

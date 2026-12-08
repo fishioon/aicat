@@ -43,7 +43,7 @@
 | `make e2e` | 构建后并发运行完整后台验收：无头浏览器、HTTP/TLS、MCP、扩展生命周期与消息 fixture，不操作真实桌面或账号 |
 | `make design-shots` | 渲染 `aicat-redesign.html` 各场景的浅深色截图到 `build/design-shots/`，`SCENES="overview traffic"` 只渲染指定场景；用于标注评审 |
 
-`runtime/channel-host/` 保存宿主及共享 SDK shim 源文件，prepare.mjs 在构建阶段复制源码和 Bun 1.4.5，无需安装宿主运行依赖；同时用 Python 3.9+ 和 clang 从锁定源码构建原版 SQLite3 Multiple Ciphers 2.7.1，构建缓存位于 build/sqlite3mc-stock/。首次构建需下载归档，可用 AICAT_SQLITE3MC_SOURCE 指定同 SHA-256 的本地归档；成品无需 Python、编译器或网络下载。`make channel-check` 检查通用宿主与共享适配层的 JavaScript 语法。NPM 扩展的源码、类型依赖、打包和专属 E2E 在独立仓库维护，主工程构建不访问这些仓库，也不把扩展归档放入成品。产物在 bin/channel-host/；make app 将其放入 Contents/Resources/channel-host/。宿主修改后重新构建。官方渠道插件由用户点击安装时用应用内 Bun 下载，禁用安装脚本；用户启动或启用时不安装依赖。
+`runtime/channel-host/` 保存宿主及共享 SDK shim 源文件，prepare.mjs 在构建阶段复制源码和 Bun 1.4.5，无需安装宿主运行依赖。`make channel-check` 检查通用宿主与共享适配层的 JavaScript 语法。NPM 扩展的源码、类型依赖、打包和专属 E2E 在独立仓库维护，主工程构建不访问这些仓库，也不把扩展归档放入成品。产物在 bin/channel-host/；make app 将其放入 Contents/Resources/channel-host/。宿主修改后重新构建。官方渠道插件由用户点击安装时用应用内 Bun 下载，禁用安装脚本；用户启动或启用时不安装依赖。
 
 开发时可在一个终端运行 `npm --prefix ui run dev`，另一个终端运行 `MYGO_DEV_URL=http://127.0.0.1:5173 make run`，或使用构建后的 `MYGO_DEV_URL=http://127.0.0.1:5173 bin/aicat-dev --home <隔离目录>`，在 WebView 中使用 Vite 热更新。首次先执行 `make bindings`。开发 URL 仅对开发二进制生效；生产链接标记优先于 `MYGO_ENV` 和 `MYGO_DEV_URL`。官方 CLI 的 `dev -lang` 或显式设置的 `MYGO_LOCALE` 只覆盖当次界面语言。正常启动按 `aicat.yaml` 中的语言设置运行。
 
@@ -208,12 +208,11 @@ designated => identifier "ai.netcat.aicat" and certificate leaf = H"57bf8fa4bb71
 
 1. 完成本轮构建和验收，将 `build/desktop/aicat.app` 复制到本次独立的 `build/install-<run>/aicat.app`。保留待签名原产物和旧应用备份，不重新运行整套 E2E 来代替安装校验。
 2. 使用 `security find-identity -v -p codesigning` 确认固定 SHA-1 的身份可用。对已安装应用执行 `codesign --verify --deep --strict` 和 `codesign -d -r-`，核对其完整性和固定 requirement；校验失败则停止覆盖。
-3. 从内到外签名 SQLite3MC 动态库、Bun 和整个应用。以下命令中的 `signing_app` 必须指向本次待安装副本：
+3. 从内到外签名 Bun 和整个应用。以下命令中的 `signing_app` 必须指向本次待安装副本：
 
 ```sh
 signing_app="$PWD/build/install-<run>/aicat.app"
 signing_identity=57BF8FA4BB71891C5F9E5655112190280F97E8B7
-codesign --force --sign "$signing_identity" --timestamp=none "$signing_app/Contents/Resources/channel-host/sqlite3mc/libsqlite3mc.dylib"
 codesign --force --sign "$signing_identity" --timestamp=none "$signing_app/Contents/Resources/channel-host/bun"
 codesign --force --sign "$signing_identity" --timestamp=none --identifier ai.netcat.aicat "$signing_app"
 codesign --verify --deep --strict --verbose=2 "$signing_app"

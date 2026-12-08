@@ -15,7 +15,6 @@ const ChannelAPI = 3
 
 type Manifest struct {
 	StatusMessages map[string]map[string]string `json:"statusMessages,omitempty"`
-	Prepare        string                       `json:"prepare"`
 	IdentityFields []string                     `json:"identityFields"`
 	SelfField      string                       `json:"selfField"`
 	API            int                          `json:"api"`
@@ -24,6 +23,15 @@ type Manifest struct {
 	Capabilities   Capabilities                 `json:"capabilities"`
 	Room           *config.RoomTemplate         `json:"room,omitempty"`
 	Fields         []Field                      `json:"fields"`
+}
+
+func (m Manifest) HasOpenConfiguration() bool {
+	for _, field := range m.Fields {
+		if field.Prepared {
+			return true
+		}
+	}
+	return false
 }
 
 type Capabilities struct {
@@ -104,9 +112,6 @@ func inspectManifest(packageDir string, d Descriptor) (Manifest, string, error) 
 		if field.Key == "" || strings.ContainsAny(field.Key, ". /\\\x00\r\n") || len(field.Key) > 128 || len(field.Label) > 256 || seen[field.Key] || (field.Type != "string" && field.Type != "directory" && field.Type != "boolean" && field.Type != "secret") {
 			return Manifest{}, "", errors.New("渠道配置字段无效")
 		}
-		if field.Prepared && m.Prepare == "" {
-			return Manifest{}, "", errors.New("由准备入口写入的字段需要声明准备入口")
-		}
 		seen[field.Key] = true
 	}
 	identitySeen := map[string]bool{}
@@ -126,11 +131,6 @@ func inspectManifest(packageDir string, d Descriptor) (Manifest, string, error) 
 		}
 		if !valid {
 			return Manifest{}, "", errors.New("渠道身份字段必须是必填的公开文本字段")
-		}
-	}
-	if m.Prepare != "" {
-		if _, err = safeEntry(packageDir, m.Prepare); err != nil {
-			return Manifest{}, "", err
 		}
 	}
 	for _, host := range m.Capabilities.Intercepts {

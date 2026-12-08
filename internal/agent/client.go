@@ -14,7 +14,6 @@ import (
 	"strings"
 	"sync"
 	"sync/atomic"
-	"syscall"
 	"time"
 
 	"github.com/fishioon/aicat/internal/config"
@@ -34,12 +33,12 @@ type rpcMessage struct {
 	Error  *rpcError       `json:"error,omitempty"`
 }
 
-type codexClient struct {
+type rpcClient struct {
 	command *exec.Cmd
 	stdin   io.WriteCloser
 	events  chan rpcMessage
 	done    chan struct{}
-	wait    chan error
+	version string
 
 	writeMu sync.Mutex
 	stateMu sync.Mutex
@@ -49,7 +48,7 @@ type codexClient struct {
 	nextID  atomic.Uint64
 }
 
-func startCodexClient(binary, workspace, mcpURL, mcpTokenFile string, mcpServers map[string]config.MCPServer) (*codexClient, error) {
+func startCodexClient(binary, workspace, mcpURL, mcpTokenFile string, mcpServers map[string]config.MCPServer) (*rpcClient, error) {
 	args := []string{"app-server", "--stdio", "-c", `permissions.aicat-room={filesystem={":project_roots"="write",":root"="read",":tmpdir"="write",":slash_tmp"="write"},network={enabled=true}}`, "-c", `default_permissions="aicat-room"`}
 	env := os.Environ()
 	customEnv := false
@@ -108,33 +107,11 @@ func startCodexClient(binary, workspace, mcpURL, mcpTokenFile string, mcpServers
 		command.Env = env
 	}
 	command.Dir = workspace
-	command.Stdin = nil
 	command.Stderr = io.Discard
-	command.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
-	stdin, err := command.StdinPipe()
+	client, err := startRPC(command, "")
 	if err != nil {
-		return nil, fmt.Errorf("open codex app-server stdin: %w", err)
+		return nil, err
 	}
-	stdout, err := command.StdoutPipe()
-	if err != nil {
-		return nil, fmt.Errorf("open codex app-server stdout: %w", err)
-	}
-	if err := command.Start(); err != nil {
-		return nil, fmt.Errorf("start %s app-server --stdio: %w", binary, err)
-	}
-	client := &codexClient{
-		command: command,
-		stdin:   stdin,
-		events:  make(chan rpcMessage, 1024),
-		done:    make(chan struct{}),
-		wait:    make(chan error, 1),
-		pending: make(map[uint64]chan rpcMessage),
-	}
-	client.nextID.Store(1)
-	go client.readLoop(stdout)
-	go func() {
-		client.wait <- command.Wait()
-	}()
 
 	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
 	defer cancel()
@@ -159,7 +136,31 @@ func startCodexClient(binary, workspace, mcpURL, mcpTokenFile string, mcpServers
 	return client, nil
 }
 
-func (client *codexClient) request(ctx context.Context, method string, params any) (json.RawMessage, error) {
+func startRPC(command *exec.Cmd, version string) (*rpcClient, error) {
+	stdin, err := command.StdinPipe()
+	if err != nil {
+		return nil, fmt.Errorf("open Agent stdin: %w", err)
+	}
+	stdout, err := command.StdoutPipe()
+	if err != nil {
+		return nil, fmt.Errorf("open Agent stdout: %w", err)
+	}
+	if err := command.Start(); err != nil {
+		return nil, fmt.Errorf("start %s: %w", command.Path, err)
+	}
+	client := &rpcClient{
+		command: command, version: version,
+		stdin:   stdin,
+		events:  make(chan rpcMessage, 1024),
+		done:    make(chan struct{}),
+		pending: make(map[uint64]chan rpcMessage),
+	}
+	client.nextID.Store(1)
+	go client.readLoop(stdout)
+	return client, nil
+}
+
+func (client *rpcClient) request(ctx context.Context, method string, params any) (json.RawMessage, error) {
 	id := client.nextID.Add(1) - 1
 	response := make(chan rpcMessage, 1)
 	client.stateMu.Lock()
@@ -175,7 +176,7 @@ func (client *codexClient) request(ctx context.Context, method string, params an
 		return rpcResult(method, message)
 	case <-ctx.Done():
 		client.removePending(id)
-		return nil, fmt.Errorf("codex %s: %w", method, ctx.Err())
+		return nil, fmt.Errorf("%s: %w", method, ctx.Err())
 	case <-client.done:
 		client.removePending(id)
 		select {
@@ -183,25 +184,28 @@ func (client *codexClient) request(ctx context.Context, method string, params an
 			return rpcResult(method, message)
 		default:
 		}
-		return nil, fmt.Errorf("codex %s: %w", method, client.terminalError())
+		return nil, fmt.Errorf("%s: %w", method, client.terminalError())
 	}
 }
 
 func rpcResult(method string, message rpcMessage) (json.RawMessage, error) {
 	if message.Error != nil {
-		return nil, fmt.Errorf("codex %s failed (%d): %s", method, message.Error.Code, message.Error.Message)
+		return nil, fmt.Errorf("%s failed (%d): %s", method, message.Error.Code, message.Error.Message)
 	}
 	return message.Result, nil
 }
 
-func (client *codexClient) notify(method string, params any) error {
+func (client *rpcClient) notify(method string, params any) error {
 	return client.write(map[string]any{"method": method, "params": params})
 }
 
-func (client *codexClient) write(message any) error {
+func (client *rpcClient) write(message map[string]any) error {
+	if client.version != "" {
+		message["jsonrpc"] = client.version
+	}
 	encoded, err := json.Marshal(message)
 	if err != nil {
-		return fmt.Errorf("encode codex app-server message: %w", err)
+		return fmt.Errorf("encode Agent message: %w", err)
 	}
 	encoded = append(encoded, '\n')
 	client.writeMu.Lock()
@@ -212,19 +216,19 @@ func (client *codexClient) write(message any) error {
 	default:
 	}
 	if _, err := client.stdin.Write(encoded); err != nil {
-		return fmt.Errorf("write codex app-server message: %w", err)
+		return fmt.Errorf("write Agent message: %w", err)
 	}
 	return nil
 }
 
-func (client *codexClient) readLoop(stdout io.Reader) {
+func (client *rpcClient) readLoop(stdout io.Reader) {
 	scanner := bufio.NewScanner(stdout)
 	scanner.Buffer(make([]byte, 64*1024), 16*1024*1024)
 	var readErr error
 	for scanner.Scan() {
 		var message rpcMessage
 		if err := json.Unmarshal(scanner.Bytes(), &message); err != nil {
-			readErr = fmt.Errorf("decode codex app-server JSONL: %w", err)
+			readErr = fmt.Errorf("decode Agent JSONL: %w", err)
 			break
 		}
 		if message.Method != "" {
@@ -249,12 +253,12 @@ func (client *codexClient) readLoop(stdout io.Reader) {
 		}
 	}
 	if readErr == nil && scanner.Err() != nil {
-		readErr = fmt.Errorf("read codex app-server stdout: %w", scanner.Err())
+		readErr = fmt.Errorf("read Agent stdout: %w", scanner.Err())
 	}
 	if readErr != nil {
-		_ = syscall.Kill(-client.command.Process.Pid, syscall.SIGKILL)
+		_ = client.command.Process.Kill()
 	}
-	processErr := <-client.wait
+	processErr := client.command.Wait()
 	if readErr != nil {
 		client.finish(readErr)
 	} else if processErr != nil {
@@ -264,7 +268,7 @@ func (client *codexClient) readLoop(stdout io.Reader) {
 	}
 }
 
-func (client *codexClient) rejectServerRequest(message rpcMessage) error {
+func (client *rpcClient) rejectServerRequest(message rpcMessage) error {
 	var id any
 	if err := json.Unmarshal(message.ID, &id); err != nil {
 		return err
@@ -278,13 +282,13 @@ func (client *codexClient) rejectServerRequest(message rpcMessage) error {
 	})
 }
 
-func (client *codexClient) removePending(id uint64) {
+func (client *rpcClient) removePending(id uint64) {
 	client.stateMu.Lock()
 	delete(client.pending, id)
 	client.stateMu.Unlock()
 }
 
-func (client *codexClient) finish(err error) {
+func (client *rpcClient) finish(err error) {
 	client.endOnce.Do(func() {
 		if err == nil {
 			err = io.EOF
@@ -296,34 +300,30 @@ func (client *codexClient) finish(err error) {
 	})
 }
 
-func (client *codexClient) terminalError() error {
+func (client *rpcClient) terminalError() error {
 	client.stateMu.Lock()
 	defer client.stateMu.Unlock()
 	if client.endErr == nil {
-		return errors.New("codex app-server stopped")
+		return errors.New("Agent process stopped")
 	}
 	return client.endErr
 }
 
-func (client *codexClient) stop() {
-	if client == nil || client.command == nil || client.command.Process == nil {
-		return
-	}
+func (client *rpcClient) stop() {
 	_ = client.stdin.Close()
-	_ = syscall.Kill(-client.command.Process.Pid, syscall.SIGINT)
 	select {
 	case <-client.done:
 		return
 	case <-time.After(5 * time.Second):
 	}
-	_ = syscall.Kill(-client.command.Process.Pid, syscall.SIGKILL)
+	_ = client.command.Process.Kill()
 	select {
 	case <-client.done:
 	case <-time.After(time.Second):
 	}
 }
 
-func (client *codexClient) isDone() bool {
+func (client *rpcClient) isDone() bool {
 	select {
 	case <-client.done:
 		return true

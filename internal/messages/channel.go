@@ -85,7 +85,7 @@ func (c *Channel) Snapshot() State {
 
 func (c *Channel) Configure(account AccountConfig) error {
 	if c.nativePackage() {
-		return c.configureNative(account.Values, false)
+		return c.configureNative(account.Values)
 	}
 	c.mu.Lock()
 	defer c.mu.Unlock()
@@ -146,88 +146,99 @@ func (c *Channel) status(phase, err string) {
 	c.changed()
 }
 
-func (c *Channel) Run(ctx context.Context) {
+func (c *Channel) Run(ctx context.Context, first func(activate func() error) error) error {
 	ctx, stop := context.WithCancel(ctx)
-	defer stop()
-	dispatcher := newDispatcher(ctx, c)
 	c.mu.Lock()
-	c.dispatcher = dispatcher
 	c.failures = make(chan channelFailure, 1)
 	manifest := c.manifest
 	c.mu.Unlock()
-	var mediaPull *channelplugin.MediaPullOptions
-	if manifest != nil {
-		mediaPull = manifest.Capabilities.GetMedia
+
+	var dispatcher *Dispatcher
+	startDispatcher := func() {
+		dispatcher = newDispatcher(ctx, c)
+		c.mu.Lock()
+		c.dispatcher = dispatcher
+		c.mu.Unlock()
+		go dispatcher.Run()
+	}
+	dynamic := manifest != nil && manifest.HasOpenConfiguration()
+	if !dynamic {
+		startDispatcher()
 	}
 	defer func() {
 		stop()
-		dispatcher.Close()
+		if dispatcher != nil {
+			dispatcher.Close()
+		}
 		c.mu.Lock()
 		c.dispatcher = nil
 		c.failures = nil
-		c.mu.Unlock()
-	}()
-	if c.nativePackage() {
-		done := make(chan struct{})
-		go func() { defer close(done); c.observeLoop(ctx) }()
-		defer func() { stop(); <-done }()
-	}
-	go dispatcher.Run()
-
-	defer func() {
-		c.mu.Lock()
 		c.account = nil
 		c.state.PID = 0
 		c.state.Phase = "stopped"
 		c.mu.Unlock()
 		c.changed()
 	}()
+	if c.nativePackage() {
+		done := make(chan struct{})
+		go func() { defer close(done); c.observeLoop(ctx) }()
+		defer func() { stop(); <-done }()
+	}
 	for attempt := 0; ctx.Err() == nil; attempt++ {
 		credentials, err := c.credentials()
 		if err != nil || credentials.AccountID == "" || (credentials.Secret == "" && !c.nativePackage()) {
-			c.status("unconfigured", "请填写 Bot ID 和 Secret")
-			<-ctx.Done()
-			return
+			if err == nil {
+				err = errors.New("请填写 Bot ID 和 Secret")
+			}
+			c.status("unconfigured", err.Error())
+			if first == nil {
+				<-ctx.Done()
+			}
+			return err
 		}
-		source := c.source(credentials.AccountID)
 		select {
 		case <-c.failures:
 		default:
 		}
 		c.status("connecting", "")
 		configuration := map[string]any{}
-		var attachmentDirectory string
 		if c.nativePackage() {
-			configuration, err = c.nativeConfiguration()
+			configuration, err = c.nativeValues(!dynamic)
 			if err != nil {
 				c.status("unconfigured", err.Error())
-				return
+				return err
 			}
 		}
-		attachmentDirectory = filepath.Join(c.home, "state", c.id, digest([]byte(c.id)), "attachments", digest([]byte(source)))
-		nativeContext, err := c.nativeContext()
-		if err != nil {
-			c.status("error", err.Error())
-			return
-		}
-		openCtx, cancel := context.WithTimeout(ctx, 30*time.Second)
-		a, err := c.host.Open(openCtx, channelhost.Binding{AttachmentDirectory: attachmentDirectory, MediaPull: mediaPull, SendImage: manifest != nil && manifest.Capabilities.SendImage, NativeContext: nativeContext, Configuration: configuration, AccountID: c.id, Session: newID(), BotID: credentials.AccountID, Secret: credentials.Secret, Source: source, Endpoint: c.endpoint},
-			func(raw json.RawMessage, batch bool) (any, error) {
-				return c.receive(source, attachmentDirectory, raw, batch)
-			}, c.status)
-		cancel()
+		a, err := c.open(ctx, credentials, manifest, configuration, first != nil)
 		if err == nil {
+			if dispatcher == nil {
+				startDispatcher()
+			}
 			c.mu.Lock()
 			c.account = a
 			c.state.PID = a.PID()
 			c.mu.Unlock()
-			dispatcher.Signal()
-			c.changed()
+			activate := func() error {
+				activateCtx, cancel := context.WithTimeout(ctx, 30*time.Second)
+				defer cancel()
+				return a.Activate(activateCtx)
+			}
+			if first != nil {
+				err = first(activate)
+			} else {
+				err = activate()
+			}
 			failure := channelFailure{retry: true, message: "渠道宿主异常退出"}
-			select {
-			case <-ctx.Done():
-			case <-a.Done():
-			case failure = <-c.failures:
+			if err == nil {
+				first = nil
+				dispatcher.Signal()
+				c.changed()
+				select {
+				case <-ctx.Done():
+				case <-a.Done():
+				case failure = <-c.failures:
+				}
+				err = errors.New(failure.message)
 			}
 			c.host.Close(a)
 			c.mu.Lock()
@@ -235,22 +246,76 @@ func (c *Channel) Run(ctx context.Context) {
 			c.state.PID = 0
 			c.mu.Unlock()
 			if ctx.Err() != nil {
-				return
+				return ctx.Err()
 			}
-			err = errors.New(failure.message)
 			if !failure.retry {
 				c.status("error", failure.message)
 				<-ctx.Done()
-				return
+				return err
 			}
 		}
 		c.status("error", err.Error())
+		if first != nil {
+			return err
+		}
 		select {
 		case <-ctx.Done():
-			return
+			return ctx.Err()
 		case <-time.After(time.Duration(1<<min(attempt, 5)) * time.Second):
 		}
 	}
+	return ctx.Err()
+}
+
+func (c *Channel) open(ctx context.Context, credentials AccountConfig, manifest *channelplugin.Manifest, configuration map[string]any, userInitiated bool) (*channelhost.Account, error) {
+	nativeContext, err := c.nativeContext()
+	if err != nil {
+		return nil, err
+	}
+	source := c.source(credentials.AccountID)
+	directory := filepath.Join(c.home, "state", c.id, digest([]byte(c.id)), "attachments", digest([]byte(source)))
+	binding := channelhost.Binding{
+		AccountID: c.id, Session: newID(), BotID: credentials.AccountID, Secret: credentials.Secret,
+		NativeContext: nativeContext, Configuration: configuration, UserInitiated: userInitiated,
+		Source: source, AttachmentDirectory: directory, Endpoint: c.endpoint,
+	}
+	timeout := 30 * time.Second
+	if manifest != nil {
+		binding.MediaPull = manifest.Capabilities.GetMedia
+		binding.SendImage = manifest.Capabilities.SendImage
+		if manifest.HasOpenConfiguration() {
+			timeout = 90 * time.Second
+			binding.Source, binding.AttachmentDirectory = "", ""
+
+		}
+	}
+	openCtx, cancel := context.WithTimeout(ctx, timeout)
+	defer cancel()
+	account, err := c.host.Open(openCtx, binding, func(raw json.RawMessage, batch bool) (any, error) {
+		return c.receive(source, directory, raw, batch)
+	}, c.status)
+	if err != nil {
+		return nil, err
+	}
+	if err := ctx.Err(); err != nil {
+		c.host.Close(account)
+		return nil, err
+	}
+	if account.OpenValues != nil {
+		previous := source
+		if userInitiated {
+			previous = ""
+		}
+		source, err = c.bindOpenConfiguration(*manifest, configuration, account.OpenValues, previous)
+		if err != nil {
+			c.host.Close(account)
+			return nil, err
+		}
+		directory = filepath.Join(c.home, "state", c.id, digest([]byte(c.id)), "attachments", digest([]byte(source)))
+		account.Source, account.AttachmentDirectory = source, directory
+		account.OpenValues = nil
+	}
+	return account, nil
 }
 
 func (c *Channel) source(identity string) string {

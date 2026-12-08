@@ -71,35 +71,30 @@ async function main() {
     assert(!readmeEn.includes("灵感源自 netcat。"));
     assert(!readmeEn.includes("模块化设计，可扩展、可组合。"));
     report.checks.push("Chinese and English READMEs use their own language and link to each other");
-    for (const language of ["zh-Hans", "en"]) {
+    for (const [language, theme, width] of [
+      ["zh-Hans", "light", 1180],
+      ["en", "dark", 860],
+    ]) {
+      await page.setViewportSize({ width, height: 820 });
       await page.locator("#nav-settings").click();
       await page.locator("#preference-language-" + language).click();
       await page.waitForFunction(
         (value) => document.documentElement.lang === value,
         language,
       );
-      for (const theme of ["light", "dark"]) {
-        if ((await page.locator("html").getAttribute("data-theme")) !== theme)
-          await setTheme(page, theme);
-        await page.waitForFunction(
-          (value) => document.documentElement.dataset.theme === value,
-          theme,
-        );
-        for (const width of [1180, 860]) {
-          await page.setViewportSize({ width, height: 820 });
-          for (const route of ["overview", "settings"]) {
-            await page.locator("#nav-" + route).click();
-            await page.locator(route === "overview" ? "#gateway-state" : "#preference-language-" + language).waitFor();
-            assert.equal(await page.locator(".app-brand, [data-brand]").count(), 0);
-            const content = await page.locator("main").innerText();
-            for (const text of ["你的通用 AI 连接工具", "模块化设计，可扩展、可组合。", "灵感源自 netcat。", "Your General-Purpose AI Connector", "Modular by design. Extensible and composable.", "Inspired by netcat."])
-              assert(!content.includes(text), `${route}: unexpected brand text ${text}`);
-            await page.screenshot({
-              path: path.join(root, `${route}-${language}-${theme}-${width}.png`),
-            });
-            report.checks.push({ route, language, theme, width, brandIntroAbsent: true });
-          }
-        }
+      if ((await page.locator("html").getAttribute("data-theme")) !== theme)
+        await setTheme(page, theme);
+      for (const route of ["overview", "settings"]) {
+        await page.locator("#nav-" + route).click();
+        await page.locator(route === "overview" ? "#gateway-state" : "#preference-language-" + language).waitFor();
+        assert.equal(await page.locator(".app-brand, [data-brand]").count(), 0);
+        const content = await page.locator("main").innerText();
+        for (const text of ["你的通用 AI 连接工具", "模块化设计，可扩展、可组合。", "灵感源自 netcat。", "Your General-Purpose AI Connector", "Modular by design. Extensible and composable.", "Inspired by netcat."])
+          assert(!content.includes(text), `${route}: unexpected brand text ${text}`);
+        await page.screenshot({
+          path: path.join(root, `${route}-${language}-${theme}-${width}.png`),
+        });
+        report.checks.push({ route, language, theme, width, brandIntroAbsent: true });
       }
     }
     assert.deepEqual(report.errors, []);

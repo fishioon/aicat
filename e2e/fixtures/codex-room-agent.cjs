@@ -9,6 +9,7 @@ const trace = (value) =>
     JSON.stringify({ ...value, pid: process.pid }) + "\n",
   );
 const emit = (value) => process.stdout.write(JSON.stringify(value) + "\n");
+process.on("exit", (code) => trace({ method: "process/exit", code }));
 const threads = new Map(),
   active = new Map();
 let seq = 0,

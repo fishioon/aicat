@@ -10,7 +10,19 @@ Room 显示名优先使用渠道同步的名称，缺失时使用平台会话标
 
 ## Room 设置
 
-会话设置浮卡默认收起，从顶栏打开。平台寻址由渠道插件自行完成，Room 设置不包含外发名称。高级配置包含 model、Room prompt 和文本 JSON context。打开浮卡时从实际执行入口读取可用模型，加载完成后可选择，失败时可重试。选择器显示模型 ID，空值使用 Codex 默认。
+会话设置浮卡默认收起，从顶栏打开。平台寻址由渠道插件自行完成，Room 设置不包含外发名称。高级配置包含 Agent、model、Room prompt 和文本 JSON context。打开浮卡时从实际执行入口读取可用模型，加载完成后可选择，失败时可重试。选择器显示模型 ID，空值跟随当前 Agent 默认模型。切换 Agent 会清空已选模型，新消息从下一独立回合开始交给新 Agent；已有 Room 缺省使用 Codex。
+
+内置执行入口为 Codex、Claude Code（需安装 `claude-agent-acp`）、Gemini CLI（`gemini --acp`）及 DeepSeek Harness（`dsh acp`）。使用对应 CLI 的本机认证和配置。ACP Agent 需支持 HTTP MCP，并提供 `session/load` 或 `session/resume`。运行中的追加消息按原序留到下一轮。模型查询读取 Agent 在 Room 工作目录下返回的可选项。
+
+在 `aicat.yaml` 中用 `roomDefaults.agent` 设置默认 Agent。用 `messageExecution.acpAgents` 覆盖启动命令或登记其他 ACP Agent，Room 只保存对应的 ID。启动程序必须能从桌面进程的 PATH 找到，也可以配置绝对路径。例如：
+
+```yaml
+messageExecution:
+  acpAgents:
+    opencode:
+      command: /opt/homebrew/bin/opencode
+      args: [acp]
+```
 
 浮卡的成员按稳定成员 ID 排序。刷新成员资料时，返回字段的顺序不影响成员位置，选中状态跟随成员 ID。
 
@@ -39,3 +51,7 @@ Room 显示名优先使用渠道同步的名称，缺失时使用平台会话标
 `node e2e/rooms.cjs bin/aicat-e2e build/rooms-<run>` 额外覆盖完整 Room 调度、触发、配置、权限和账号隔离，以及 MCP 模型切换、错误不落盘、旧回合确认、下一轮新模型、重复切换与重启保留。平台与模型夹具不代表真实送达或真实模型能力；这些入口均不操作真实桌面或账号。
 
 `node e2e/room-attachments.cjs bin/aicat-e2e build/room-attachments-<run>` 通过真实 Codex app-server 和本地 Responses 夹具验收渠道附件落盘、重推、无效输入、主线程文本输入和子线程读取原图，覆盖纯文本续轮和追问复看。追加 `real-model` 使用当前已登录的 Codex 对合成图读取两处随机数字，并与合成渠道完成 MCP 回复。
+
+定向验收 `node e2e/rooms.cjs bin/aicat-e2e build/room-agents-<run> agents` 从桌面切换 Agent 和模型，以本地 ACP 协议夹具验证会话恢复、运行中排队和实际 HTTP MCP 渠道回复。
+
+本机已安装上述三个 ACP 入口时，使用 `node e2e/rooms.cjs bin/aicat-e2e build/room-agents-cli-<run> agents-cli` 验证真实 CLI。该入口使用隔离的 CLI Home、本地模型响应和合成渠道，逐个检查实际模型列表、会话恢复和两次 MCP 回复。Claude 验收使用逐次确认模式，aicat 根据 CLI 提供的工具来源确认本次调用。

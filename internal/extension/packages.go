@@ -14,10 +14,9 @@ func packageExtension(descriptor channelplugin.Descriptor) Extension {
 		Build: func(env Env) (Parts, error) {
 			channel := messages.New(env.Home, descriptor.ID, platformEndpoint(), channelhost.New(env.Home))
 			channel.SetRunner(env.AgentRunner)
-			parts := Parts{Messages: channel, Configuration: channel, Run: channel.Run}
+			parts := Parts{Messages: channel, Configuration: channel}
 			if descriptor.Format == "aicat" {
 				parts.ReadData = channel.ReadNativeData
-				parts.Prepare = channel.PrepareNative
 			}
 			return parts, nil
 		}}

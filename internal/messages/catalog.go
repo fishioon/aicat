@@ -12,6 +12,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/fishioon/aicat/internal/agent"
 	"github.com/fishioon/aicat/internal/config"
 )
 
@@ -26,21 +27,14 @@ type RoomIdentity struct {
 const roomRecordVersion = 2
 
 type RoomRecord struct {
-	Version      int               `json:"version"`
-	ID           string            `json:"id"`
-	Channel      string            `json:"channel"`
-	Source       string            `json:"source"`
-	Conversation string            `json:"conversation"`
-	CreatedAt    string            `json:"createdAt"`
-	Settings     *roomOverrides    `json:"settings,omitempty"`
-	Runtime      *roomRuntimeState `json:"runtime,omitempty"`
-}
-
-type roomRuntimeState struct {
-	ThreadID         string `json:"threadId,omitempty"`
-	InstructionsHash string `json:"instructionsHash,omitempty"`
-	ContextHash      string `json:"contextHash,omitempty"`
-	Model            string `json:"model,omitempty"`
+	Version      int                 `json:"version"`
+	ID           string              `json:"id"`
+	Channel      string              `json:"channel"`
+	Source       string              `json:"source"`
+	Conversation string              `json:"conversation"`
+	CreatedAt    string              `json:"createdAt"`
+	Settings     *roomOverrides      `json:"settings,omitempty"`
+	Runtime      *agent.SessionState `json:"runtime,omitempty"`
 }
 
 type RoomSummary struct {

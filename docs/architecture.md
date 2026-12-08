@@ -54,7 +54,7 @@ flowchart TB
 | `internal/channelhost` | 应用内 Bun 宿主的 stdio、账号会话、子进程启停 | 不依赖 UI 或具体平台协议 |
 | `internal/messages` | 账号凭据、CloudEvent 校验、Room 目录、配置、平台消息日志、内存调度与外发调用 | 不依赖 MyGo 或具体渠道，复用 channelhost |
 | `internal/scheduler` | 定时规则管理，周期使用 robfig/cron，单次使用 time.AfterFunc，触发时投递 Room 触发 | 不依赖渠道、Agent 或 UI，由 app 注入 Room 校验与触发投递 |
-| `internal/agent` | Codex app-server 子进程、JSONL 协议、Room thread 与 MCP 连接 | 不依赖消息渠道或 UI |
+| `internal/agent` | 按 Room 建立或恢复 Agent 会话、发起回合、可选的运行中追加；Codex app-server 与 ACP stdio 适配 | 不依赖消息渠道或 UI |
 | `internal/channelconfig` | 渠道配置类型与字段校验 | 调用 config 的通用扩展存储，不承载宿主生命周期 |
 | `internal/channelplugin` | 通用 NPM manifest、匿名安装来源解析、推荐与动态目录、安装暂存、包声明校验、当前版本记录、手动更新与卸载 | 不依赖 UI、消息处理或具体平台通信 |
 | `internal/certificate` | 根证书身份、当前用户信任的检测与管理 | 不属于 gateway |
@@ -156,11 +156,11 @@ UI、HTTP API 与 MCP 读取同一个服务实例；`Recorder` 是只交给代�
 
 流量与 Codex 模型路由在 Go 内运行；企业微信 BOT 经 OpenClaw 兼容适配加载官方包；所有 NPM 扩展的实现、打包和专属验收位于独立仓库，应用资源不附带其源码或归档。企业微信客户端由 [aicat-wecom-local](https://github.com/fishioon/aicat-wecom-local) 维护，Linux 微信由 [aicat-wechat-linux](https://github.com/fishioon/aicat-wechat-linux) 维护。通用包宿主不依赖平台SDK。声明、生命周期、动态登记及能力边界见[NPM 渠道包](extension-packages-design.md)。
 
-统一 gateway addon 将声明的 HTTP/页面/WebSocket 观测交给包，限制域名、路径、大小、队列及时间；包实现采集、解析与原生准备。企业微信客户端的Profile、密钥协议、只读SQLite/WAL和发送脚本由包维护，宿主提供实际用户Home、原版SQLite3MC库与准备进程管理。
+统一 gateway addon 将声明的 HTTP/页面/WebSocket 观测交给包，限制域名、路径、大小、队列及时间；包实现采集、解析与原生准备。企业微信客户端的Profile、密钥协议、只读SQLite/WAL和发送脚本由包维护，宿主管理渠道进程，在 open 成功后绑定账号并完成启用，在停用或正常退出时调用 close。
 
 消息经 Inbox.ReceiveAndDispatch 校验来源、同步落盘，再调度并确认。Room 按渠道、来源和平台会话隔离，room.json 保存绑定、设置覆盖和 thread 运行状态，aicat.yaml 的 roomDefaults 提供节点默认行为。messages.log 只保存渠道提交的平台原始消息，渠道把当前账号发出的消息标记为 `self: true`。Room 管理页经typed Desktop服务列出全部渠道的Room，支持名称/渠道/标识搜索并编辑设置；Agent 外发、定时触发与任务执行只写入 `logs/aicat.log`。
 
-所有消息渠道共享同一个固定Codex app-server和Agent配置。Dispatcher 使用固定Agent prompt和有效Room prompt，业务context作为数据；有效配置依次应用全局roomDefaults、渠道静态模板、绑定来源的动态默认快照及Room覆盖项。动态快照通过原渠道持久确认链路提交，按source隔离，不增加身份专用加载器或权限。model按Room选择并从model/list读取，桌面与MCP共用查询服务。MCP `rooms_model_set` 按宿主注入的Room上下文核对渠道和来源，校验模型列表后仅更新模型覆盖项，不中断当前回合。Room复用持久thread及相同配置下的steer。任务重启不恢复。配置版本影响后续任务，模型改变重新建thread。app-server启动时通过`mcp_servers.aicat`直接注入aicat的MCP地址和Bearer凭据，Agent自行发现Room、消息、定时与流量工具；普通Agent output不进入Room，也不自动发送。
+所有渠道复用同一个 Agent 执行服务，Dispatcher 按 Room 选择 Agent。Dispatcher 使用固定Agent prompt和有效Room prompt，业务context作为数据；有效配置依次应用全局roomDefaults、渠道静态模板、绑定来源的动态默认快照及Room覆盖项。动态快照通过原渠道持久确认链路提交，按source隔离，不增加身份专用加载器或权限。桌面与 MCP 按 Room 查询可选模型。Codex 使用 model/list，ACP 从会话配置读取模型。MCP `rooms_model_set` 按宿主注入的Room上下文核对渠道和来源，校验模型列表后仅更新模型覆盖项，不中断当前回合。Room 持久化 Agent 与会话 ID。相同配置下 Codex 可以追加到当前回合，ACP 的新消息留在队列中，由下一轮恢复原会话。任务重启不恢复。配置版本影响后续任务，模型或 Agent 改变后建立新会话。Codex 通过 `mcp_servers.aicat`、ACP 通过会话的 `mcpServers` 接收 MCP 地址、Bearer 凭据与 Room 身份，Agent自行发现Room、消息、定时与流量工具；普通Agent output不进入Room，也不自动发送。
 
 定时规则通过 MCP 管理，定义保存于 aicat.yaml 的 schedules。周期规则直接注册到 robfig/cron，单次规则使用 time.AfterFunc；只注册未来时间，进程重启不补跑错过的触发。单次到点先持久停用规则再投递，周期失败只记日志并等下一个 cron 时间，不重试；无独立交付状态文件。系统触发写一条运行日志后直接进入原 Dispatcher，不写入 messages.log；账号绑定、自动处理和渠道状态不符时跳过本次，触发条件不筛掉定时触发。现有内存 Task 表示一次 Agent 处理。修改和删除规则会取消尚未触发的注册，不撤回已投递的消息。
 

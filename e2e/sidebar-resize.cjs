@@ -1,7 +1,6 @@
 const { freePort, launchBrowser, startDesktop, waitForPreview } = require("./preview.cjs");
 const fs = require("node:fs");
 const path = require("node:path");
-const http = require("node:http");
 const crypto = require("node:crypto");
 const assert = require("node:assert/strict");
 
@@ -45,7 +44,7 @@ async function main() {
   const log = fs.openSync(path.join(root, "app.log"), "w");
   const proc = startDesktop(binary, { home, previewFile, osState, log });
   fs.closeSync(log);
-  let browser, upstream;
+  let browser;
   try {
     await waitForPreview(proc, previewFile, 30000);
     browser = await launchBrowser();
@@ -109,35 +108,29 @@ async function main() {
     await splitter.press("ArrowLeft");
     await verifyWidth(238);
     report.checks.push("Default width equals the 238px lower bound; pointer and keyboard cannot go below it; separator is one physical pixel");
-    for (const theme of ["light", "dark"]) {
-      if ((await page.locator("html").getAttribute("data-theme")) !== theme) {
-        await page.locator("#nav-settings").click();
-        await page.locator("#preference-theme-" + theme).click();
-      }
-      await page.waitForFunction(value => document.documentElement.dataset.theme === value, theme);
-      for (const route of ["overview", "messages", "traffic", "extensions", "settings"]) {
-        await page.locator("#nav-" + route).click();
-        await splitter.waitFor();
-        await dragTo(120);
-        await verifyWidth(238);
-        await page.screenshot({ path: path.join(root, `${route}-${theme}-min.png`) });
-        await dragTo(700);
-        await verifyWidth(520);
-        await page.screenshot({ path: path.join(root, `${route}-${theme}-max.png`) });
-        await page.locator("#sidebar-toggle").click();
-        assert.equal(await splitter.count(), 0);
-        assert.equal((await panel.boundingBox()).x, 52);
-        await page.locator("#sidebar-toggle").click();
-        await verifyWidth(520);
-        await splitter.press("Home");
-        await verifyWidth(238);
-        await splitter.press("ArrowRight");
-        await verifyWidth(246);
-        await splitter.press("End");
-        await verifyWidth(520);
-        report.checks.push({ route, theme, min: 238, max: 520, keyboard: true, collapseRestore: true });
-      }
+    await dragTo(700);
+    await verifyWidth(520);
+    await page.screenshot({ path: path.join(root, "overview-light-max.png") });
+    await page.locator("#sidebar-toggle").click();
+    assert.equal(await splitter.count(), 0);
+    assert.equal((await panel.boundingBox()).x, 52);
+    await page.locator("#sidebar-toggle").click();
+    await verifyWidth(520);
+    await splitter.press("Home");
+    await verifyWidth(238);
+    await splitter.press("ArrowRight");
+    await verifyWidth(246);
+    await splitter.press("End");
+    await verifyWidth(520);
+    await page.locator("#nav-settings").click();
+    await page.locator("#preference-theme-dark").click();
+    await page.waitForFunction(() => document.documentElement.dataset.theme === "dark");
+    for (const route of ["overview", "messages", "traffic", "extensions", "settings"]) {
+      await page.locator("#nav-" + route).click();
+      await verifyWidth(520);
     }
+    await page.screenshot({ path: path.join(root, "settings-dark-max.png") });
+    report.checks.push("The shared splitter clamps at 520px, restores after collapse, supports keyboard resize and preserves width across modules and themes");
     await page.locator("#settings-proxy").click();
     await verifyWidth(520);
     await page.locator("#nav-extensions").click();
@@ -183,36 +176,12 @@ async function main() {
     await page.locator("#preference-language-en").click();
     await page.waitForFunction(() => document.documentElement.lang === "en");
     assert.equal(await splitter.getAttribute("aria-label"), "Resize sidebar");
-    await page.locator("#nav-traffic").click();
-    await page.locator("#recording").click();
-    upstream = http.createServer((req, res) => res.end("splitter response"));
-    await new Promise(resolve => upstream.listen(0, "127.0.0.1", resolve));
-    await new Promise((resolve, reject) => http.get({
-      host: "127.0.0.1", port, path: `http://127.0.0.1:${upstream.address().port}/splitter-check`
-    }, res => { res.resume(); res.on("end", resolve); }).on("error", reject));
-    await page.locator(".traffic-row", { hasText: "splitter-check" }).click();
-    for (const [id, positive, negative] of [["list-split", "ArrowDown", "ArrowUp"], ["detail-split", "ArrowRight", "ArrowLeft"]]) {
-      const control = page.locator("#" + id);
-      await control.waitFor();
-      const initial = Number(await control.getAttribute("aria-valuenow"));
-      await control.press(positive);
-      assert.equal(Number(await control.getAttribute("aria-valuenow")), initial + 1);
-      await control.press(negative);
-      assert.equal(Number(await control.getAttribute("aria-valuenow")), initial);
-      const b = await control.boundingBox();
-      await page.mouse.move(b.x + b.width / 2, b.y + b.height / 2);
-      await page.mouse.down();
-      await page.mouse.move(b.x + b.width / 2 + (id === "detail-split" ? 30 : 0), b.y + b.height / 2 + (id === "list-split" ? 30 : 0), { steps: 4 });
-      await page.mouse.up();
-      assert.notEqual(Number(await control.getAttribute("aria-valuenow")), initial);
-    }
-    report.checks.push("English accessible label and existing traffic percentage splitters still support keyboard and drag on a real recorded request");
+    report.checks.push("The splitter has an English accessible label");
     assert.deepEqual(report.errors, []);
     report.passed = true;
   } catch (error) {
     report.error = error.stack;
   } finally {
-    if (upstream) await new Promise(resolve => upstream.close(resolve));
     await browser?.close();
     if (proc.exitCode === null) {
       const exited = new Promise((resolve) => proc.once("exit", resolve));

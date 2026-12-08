@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"github.com/fishioon/aicat/internal/config"
 	"time"
 )
 
@@ -13,7 +14,7 @@ type Model struct {
 	IsDefault   bool   `json:"isDefault"`
 }
 
-func (r *Runner) Models(ctx context.Context, binary, workspace string) ([]Model, error) {
+func (r *codexRunner) Models(ctx context.Context, binary, workspace string) ([]Model, error) {
 	client, err := r.connect(binary, workspace)
 	if err != nil {
 		return nil, err
@@ -55,4 +56,22 @@ func (r *Runner) Models(ctx context.Context, binary, workspace string) ([]Model,
 		cursor = response.NextCursor
 	}
 	return nil, errors.New("Codex 模型列表超过分页上限")
+}
+
+func ListModels(ctx context.Context, execution config.MessageExecution, id, workspace string) ([]Model, error) {
+	if id == config.DefaultMessageAgent {
+		r := newCodex(Options{})
+		defer r.Close()
+		return r.Models(ctx, execution.CodexBinary, workspace)
+	}
+	cmd, err := execution.ACPCommand(id)
+	if err != nil {
+		return nil, err
+	}
+	s, err := openACP(ctx, cmd, Options{}, RoomSession{Workspace: workspace}, "")
+	if err != nil {
+		return nil, err
+	}
+	defer s.Close()
+	return s.selection.models, nil
 }

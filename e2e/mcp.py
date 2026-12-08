@@ -117,7 +117,10 @@ def main():
     def tool(name, arguments):
         code, result = rpc('tools/call', {'name': name, 'arguments': arguments})
         assert code == 200 and 'error' not in result and not result['result'].get('isError'), result
-        return result['result']['structuredContent']
+        payload = result['result']
+        if 'structuredContent' in payload:
+            return payload['structuredContent']
+        return json.loads(payload['content'][0]['text'])
 
     def stop():
         nonlocal process

@@ -28,7 +28,7 @@ Preconditions:
 
 - **账号入口。** `await page.locator('#account-menu').click()`，再点击 `page.locator('#popup').getByRole('menuitem', { name: '设置', exact: true })`；主面板显示代理页。另起一步按 `await page.keyboard.press('Meta+,')`，应显示通用页，不能以第一次进入设置代替快捷键验证。
 - **语言。** 点击 `#preference-language-en`，等待 `html[lang="en"]`；设置标签和连接文案变为英文。选择 `zh-Hans` 后恢复中文。只读检查 `aicat.yaml` 的 `ui.language`，重启同一 Home 后再次核对。
-- **品牌介绍。** 独立后台运行 `node e2e/branding.cjs bin/aicat-e2e build/branding-<run>`，经主页与通用设置入口确认不显示品牌介绍，覆盖浅深色与 1180/860 宽度，保存报告、日志和截图；同时检查默认英文 `README.md` 和中文 `README_CN.md` 分别使用对应语言，并提供互相切换的链接。此场景不覆盖真实 WKWebView 窗口。
+- **品牌介绍。** 独立后台运行 `node e2e/branding.cjs bin/aicat-e2e build/branding-<run>`，用中文浅色 1180px 和英文深色 860px 各查一次主页与通用设置，确认不显示品牌介绍。同时检查英文 `README.md` 和中文 `README_CN.md` 的文案与互相切换的链接。报告、日志和截图保存在输出目录。
 - **主题。** `await page.locator('#preference-theme-dark').click()`，等待 `html[data-theme="dark"]`；切换 light 和 system，检查按钮的 `aria-pressed` 与实际系统外观。再点 `#theme` 验证快速切换，并检查配置与重启后的外观。
 - **布局。** 五个模块的侧栏默认和最小宽度均为 238px。拖动右边界 `#sidebar-split` 调整宽度，上限 520px；窄窗口时上限收紧，给主区至少保留 320px。方向键每次调整 8px，Home/End 到达最小/最大宽度。点击标题栏 `#sidebar-toggle`，`aria-expanded` 变为 false 且侧栏隐藏，再点击恢复；切换栏目、前进/后退后仍保持当前宽度与折叠状态，不清空搜索、所选条目或未保存的表单。主页、供应商和接入 Agent 共用同一侧栏。在流量页用鼠标拖动 `#list-split` 和 `#detail-split`，核对两侧尺寸变化及内容可用，保留前后截图。
 - **托盘菜单状态。** `node e2e/tray.cjs bin/aicat-e2e build/tray-headless-<run>` 在 headless 浏览器与隐藏应用下，读取真实原生菜单模型，调用采集回调与菜单栏点击共用的处理入口，核对固定名称/对号、代理独立状态、两态图标、往返帧、重复点击、中途状态变化、退出取消、显式刷新、代理直接切换和恢复、中英文；保存菜单 JSON、图标帧轨迹及浏览器截图。实际调用原生 SetIcon，但不弹出或点击原生菜单，不计为 macOS 菜单栏像素或指针验收。

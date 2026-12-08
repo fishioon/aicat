@@ -453,7 +453,11 @@ function detailStateLabel(x: ExtensionState) {
 function toggleDisabled(x: ExtensionState) {
   const xInstalling =
     x.operation?.status === "running" || submitting.value === x.id;
-  return busy.value || xInstalling || (!x.enabled && !x.ready && !x.canPrepare);
+  return (
+    busy.value ||
+    xInstalling ||
+    (!x.enabled && !x.ready && x.packageFormat !== "aicat")
+  );
 }
 
 async function set(x: ExtensionState, on: boolean) {

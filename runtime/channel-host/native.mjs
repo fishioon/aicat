@@ -53,7 +53,7 @@ function removePending(key) {
 
 function pushStored(record) {
   const account = accounts.get(record.accountId);
-  if (!account || account.closing || account.binding.source !== record.event.source) return;
+  if (!account || !account.active || account.closing || account.binding.source !== record.event.source) return;
   emit({ id: record.event.id, method: "message_push", params: {
     accountId: record.accountId, session: account.binding.session, event: record.event,
   } });
@@ -84,16 +84,29 @@ async function publishOnce(account, event) {
 }
 
 async function open(binding) {
-  if (!binding.accountId || !binding.session || !binding.source || accounts.has(binding.accountId))
+  if (!binding.accountId || !binding.session || accounts.has(binding.accountId))
     throw Error("INVALID_ACCOUNT_BINDING");
   const account = { binding, closing: false, controller: new AbortController() };
   accounts.set(binding.accountId, account);
   const directory = path.join(root, crypto.createHash("sha256").update(binding.accountId).digest("hex"));
   fs.mkdirSync(directory, { recursive: true, mode: 0o700 });
-  const attachmentDirectory = binding.attachmentDirectory;
+  let attachmentDirectory = binding.attachmentDirectory;
+  const dynamic = !binding.source;
+  let activated;
+  const ready = dynamic && new Promise(resolve => { activated = resolve; });
+  account.activate = dynamic ? (source, directory) => {
+    if (!source || !directory || account.active) throw Error("INVALID_ACCOUNT_BINDING");
+    fs.mkdirSync(directory, {recursive:true, mode:0o700});
+    binding.source = source;
+    attachmentDirectory = directory;
+    account.active = true;
+    activated();
+  } : undefined;
+  account.active = !dynamic;
+  account.controller.signal.addEventListener("abort", () => activated?.(), {once:true});
   if (attachmentDirectory) fs.mkdirSync(attachmentDirectory, { recursive: true, mode: 0o700 });
   const status = (phase, error = "") => {
-    if (!account.closing) emit({ method: "channel_status", params: {
+    if (!account.closing && account.active) emit({ method: "channel_status", params: {
       accountId: binding.accountId, session: binding.session, phase, error,
     } });
   };
@@ -184,8 +197,9 @@ async function open(binding) {
   try {
     const module = await import(pathToFileURL(entry).href);
     if (typeof module.createChannel !== "function") throw Error("INVALID_CHANNEL_ENTRY");
-    account.plugin = await module.createChannel({
-      stateDirectory: directory, attachmentDirectory, signal: account.controller.signal,
+    const api = {
+      stateDirectory: directory, get attachmentDirectory() { return attachmentDirectory; }, userInitiated: !!binding.userInitiated,
+      signal: account.controller.signal,
       configuration: binding.configuration ?? {}, native: binding.nativeContext ?? {}, status,
       updateDefaults(template) {
         if (account.closing || closing || !template || Array.isArray(template) || typeof template !== "object" || template.automatic === true)
@@ -218,16 +232,20 @@ async function open(binding) {
         const events = messages.map(messageEvent);
         return publishOnce(account, { id: crypto.randomUUID(), source: binding.source, events });
       },
-    });
+    };
+    if (dynamic) {
+      for (const name of ["publish", "updateRoom", "updateRooms", "updateDefaults"]) {
+        const deliver = api[name];
+        api[name] = (...args) => account.active ? deliver(...args) : ready.then(() => deliver(...args));
+      }
+    }
+    account.plugin = await module.createChannel(api);
     if (!account.plugin || typeof account.plugin.open !== "function") throw Error("INVALID_CHANNEL_LIFECYCLE");
     const result = await account.plugin.open();
-    status("connected");
+    if (!dynamic) status("connected");
     return result ?? { opened: true };
   } catch (error) {
-    account.closing = true;
-    account.controller.abort();
-    await account.plugin?.close?.();
-    accounts.delete(binding.accountId);
+    await close(account).catch(() => {});
     throw error;
   }
 }
@@ -253,6 +271,11 @@ async function handle(method, params) {
   const account = accounts.get(params.accountId);
   if (!account || account.closing || account.binding.session !== params.session)
     throw Error("ACCOUNT_SESSION_CLOSED");
+  if (method === "channel_bound" && account.activate) {
+    account.activate(params.source, params.attachmentDirectory);
+    emit({ method: "channel_status", params: { accountId:params.accountId, session:params.session, phase:"connected" } });
+    return { accepted:true };
+  }
   if (method === "channel_close") { await close(account); return { closed: true }; }
   if (method === "channel_send") {
     if (typeof account.plugin.send !== "function") throw Error("CHANNEL_SEND_UNSUPPORTED");
@@ -309,7 +332,7 @@ lines.on("line", (line) => {
     Promise.resolve(handle(request.method, request.params ?? {})).then(
       (result) => emit({ id: request.id, result }),
       (error) => emit({ id: request.id, error: { code: -32000, message:
-        /^[A-Z_]+$/.test(error.message) ? error.message : "CHANNEL_OPERATION_FAILED" } }),
+        (/^[A-Z_]+$/.test(error.message) || (request.method === "channel_open" && typeof error.message === "string" && error.message.length <= 512 && /[\u3400-\u9fff]/.test(error.message))) ? error.message : "CHANNEL_OPERATION_FAILED" } }),
     );
   } catch { emit({ id: request?.id ?? null, error: { code: -32700, message: "INVALID_FRAME" } }); }
 });
