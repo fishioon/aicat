@@ -2,6 +2,7 @@ package messages
 
 import (
 	"context"
+	"encoding/base64"
 	"encoding/json"
 	"errors"
 	"log/slog"
@@ -308,13 +309,20 @@ func (d *Dispatcher) thread(dir string, task Task) (string, error) {
 		state = roomRuntimeState{}
 	}
 	threadConfig := roomThreadConfig(d.rooms.home, stableRoomID, d.options.SelfID, record, cfg.RoomHeaderServerNames(), task.Trigger)
+	rawHeaders, _ := json.Marshal(threadConfig)
+	headersHash := digest(rawHeaders)
+	if state.ThreadID != "" && state.HeadersHash != headersHash {
+		if err = d.runner.Unsubscribe(d.ctx, state.ThreadID); err != nil {
+			return "", err
+		}
+	}
 	id, err := d.runner.Thread(d.ctx, binary, dir, state.ThreadID, agent.ThreadOptions{Instructions: instructions, Model: task.Settings.Model, Config: threadConfig})
 	if err != nil {
 		return "", err
 	}
 	roomContext := roomContextInput(task.Settings.Context)
 	next := roomRuntimeState{
-		ThreadID: id, Model: task.Settings.Model,
+		ThreadID: id, Model: task.Settings.Model, HeadersHash: headersHash,
 		InstructionsHash: digest([]byte(instructions)),
 		ContextHash:      digest([]byte(roomContext)),
 	}
@@ -345,10 +353,8 @@ func roomThreadConfig(home, stableRoomID, selfID string, record RoomRecord, serv
 	if len(servers) == 0 {
 		return nil
 	}
-	kind := ""
-	if p, err := readPresentation(home, stableRoomID); err == nil {
-		kind = p.Kind
-	}
+	presentation, _ := readPresentation(home, stableRoomID)
+	kind := presentation.Kind
 	peer := ""
 	if strings.HasPrefix(record.Conversation, "S:") {
 		if a, b, ok := strings.Cut(strings.TrimPrefix(record.Conversation, "S:"), "_"); ok && a != "" && b != "" {
@@ -358,8 +364,8 @@ func roomThreadConfig(home, stableRoomID, selfID string, record RoomRecord, serv
 				kind, peer = "direct", a
 			}
 		}
-	} else if kind == "direct" {
-		peer = record.Conversation
+	} else if kind == "direct" && !trigger.Self {
+		peer = trigger.From
 	}
 	if kind == "" {
 		kind = "group"
@@ -380,8 +386,15 @@ func roomThreadConfig(home, stableRoomID, selfID string, record RoomRecord, serv
 		result[prefix+"X-Aicat-Room-Kind"] = kind
 		result[prefix+"X-Aicat-Channel"] = record.Channel
 		result[prefix+"X-Aicat-Scope"] = record.Source
+		result[prefix+"X-Aicat-Peer"] = ""
+		result[prefix+"X-Aicat-Peer-Identity"] = ""
+		result[prefix+"X-Aicat-Peer-Profile"] = ""
 		if kind == "direct" && peer != "" {
 			result[prefix+"X-Aicat-Peer"] = peer
+			if person, ok := presentation.Members[peer]; ok && trigger.From == peer {
+				raw, _ := json.Marshal(person)
+				result[prefix+"X-Aicat-Peer-Profile"] = base64.RawURLEncoding.EncodeToString(raw)
+			}
 			result[prefix+"X-Aicat-Peer-Identity"] = ""
 			if identity := trigger.SenderIdentity; trigger.From == peer && identity != nil {
 				result[prefix+"X-Aicat-Peer-Identity"] = identity.Authority + "/" + identity.Subject

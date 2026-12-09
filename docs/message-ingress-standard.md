@@ -55,7 +55,7 @@
 
 ## 会话展示信息
 
-原生渠道可调用 `api.updateRoom({roomid,name,avatar,kind,members})`，其中 `members` 按平台成员 ID 提供 `{name,avatar}`；`kind` 为 direct/group/system。插件负责解析联系人备注、群名、群昵称和头像地址，aicat 不解析平台数据库。名称与头像属于展示数据，不作为寻址、授权或 Agent 指令。
+原生渠道可调用 `api.updateRoom({roomid,name,avatar,kind,members})`，其中 `members` 按平台成员 ID 提供 `{name,username,avatar}`；`kind` 为 direct/group/system。插件负责解析联系人备注、群名、群昵称和头像地址，aicat 不解析平台数据库。名称与头像属于展示数据，不作为寻址、授权或 Agent 指令。
 
 原生渠道也可用 `api.updateRooms(rooms)` 提交 1 至 64 个不同 Room 的完整展示资料，整批事件上限为 256 KiB。宿主将整批写入待确认队列，校验全部资料后按 Room 并发同步写盘，全部成功后返回一次确认并通知界面。写入失败时保留待确认批次，已经写入的资料可以安全重放。没有等待确认的旧快照可由覆盖全部相同 Room 的新快照替换，单条与批量更新遵循同一规则。Linux 微信收到资料确认后才发布消息，收到消息确认后再推进游标。连接旧宿主时使用 `updateRoom`。
 
@@ -155,3 +155,5 @@ Agent 通过真实 HTTP `/mcp` 及 Bearer 认证调用工具。普通 commentary
 接入须有可独立执行的后台 E2E，以实际包、传输和公共服务证明消息→落盘→调度→MCP发送，并在有外发能力时证明授权和渠道调用。覆盖账号/会话隔离、落盘失败不确认、不执行、历史过滤、自己发送的消息按 self 规则触发、普通输出不发送、跨Room目标解析、停用、重启与业务关联。
 
 模型或平台替身必须在报告标明，不作为真实送达证明。保留命令、二进制摘要、报告、日志、协议轨迹与截图。整轮开发结束集中运行 `make e2e`；定向入口见[功能地图](feature-map/README.md)。后台方式遵守 [AGENTS.md](../AGENTS.md)。
+
+私聊绑定的账号 ID 来自当前入站发送者，不使用会话 ID；固定请求头中的 `X-Aicat-Peer-Profile` 是对应 `members[peer]` 的 UTF-8 JSON 经无填充 base64url 编码。身份资料变化后恢复原线程以应用新请求头，昵称和头像不参与身份判断。

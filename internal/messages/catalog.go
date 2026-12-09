@@ -37,6 +37,7 @@ type RoomRecord struct {
 }
 
 type roomRuntimeState struct {
+	HeadersHash      string `json:"headersHash,omitempty"`
 	ThreadID         string `json:"threadId,omitempty"`
 	InstructionsHash string `json:"instructionsHash,omitempty"`
 	ContextHash      string `json:"contextHash,omitempty"`

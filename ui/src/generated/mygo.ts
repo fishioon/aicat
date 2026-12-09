@@ -343,6 +343,7 @@ export interface Operation {
 
 export interface PersonPresentation {
   name: string;
+  username?: string;
   avatar: string;
 }
 
