@@ -16,8 +16,9 @@ const PresentationUpdated = "org.aicat.room.presentation.updated.v1"
 const presentationsUpdated = "org.aicat.room.presentations.updated.v1"
 
 type PersonPresentation struct {
-	Name   string `json:"name"`
-	Avatar string `json:"avatar"`
+	Name     string `json:"name"`
+	Username string `json:"username,omitempty"`
+	Avatar   string `json:"avatar"`
 }
 
 type RoomPresentation struct {
@@ -45,7 +46,7 @@ func (value RoomPresentation) validate() error {
 		return errors.New("无效会话展示信息")
 	}
 	for id, person := range value.Members {
-		if id == "" || !validDisplayText(id, 256) || !validDisplayText(person.Name, 1024) || !validAvatar(person.Avatar) {
+		if id == "" || !validDisplayText(id, 256) || !validDisplayText(person.Name, 1024) || !validDisplayText(person.Username, 256) || !validAvatar(person.Avatar) {
 			return errors.New("无效会话成员信息")
 		}
 	}

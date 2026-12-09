@@ -3,12 +3,14 @@ package agent
 import (
 	"context"
 	"crypto/sha256"
+	"encoding/json"
 	"fmt"
 
 	"github.com/fishioon/aicat/internal/config"
 )
 
 type SessionState struct {
+	HeadersHash      string `json:"headersHash,omitempty"`
 	Agent            string `json:"agent,omitempty"`
 	ThreadID         string `json:"threadId,omitempty"`
 	InstructionsHash string `json:"instructionsHash,omitempty"`
@@ -57,7 +59,17 @@ func (r *Runner) Open(ctx context.Context, execution config.MessageExecution, ro
 		}
 		previous = SessionState{}
 	}
-	next := SessionState{Agent: room.Agent, Model: room.Model, InstructionsHash: fmt.Sprintf("%x", sha256.Sum256([]byte(room.Instructions))), ContextHash: fmt.Sprintf("%x", sha256.Sum256([]byte(room.Context)))}
+	rawHeaders, _ := json.Marshal(struct {
+		Headers map[string]string
+		Servers []string
+	}{room.Headers, room.HeaderServers})
+	headersHash := fmt.Sprintf("%x", sha256.Sum256(rawHeaders))
+	if previous.ThreadID != "" && previous.Agent == config.DefaultMessageAgent && previous.HeadersHash != headersHash {
+		if err := r.codex.Unsubscribe(ctx, previous.ThreadID); err != nil {
+			return nil, SessionState{}, err
+		}
+	}
+	next := SessionState{HeadersHash: headersHash, Agent: room.Agent, Model: room.Model, InstructionsHash: fmt.Sprintf("%x", sha256.Sum256([]byte(room.Instructions))), ContextHash: fmt.Sprintf("%x", sha256.Sum256([]byte(room.Context)))}
 	if room.Agent != config.DefaultMessageAgent {
 		cmd, err := execution.ACPCommand(room.Agent)
 		if err != nil {

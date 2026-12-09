@@ -39,6 +39,7 @@ type roomHeaders struct {
 	Scope        string
 	Peer         string
 	PeerIdentity string
+	PeerProfile  string
 }
 
 func withRoomHeaders(ctx context.Context, h http.Header) context.Context {
@@ -49,6 +50,7 @@ func withRoomHeaders(ctx context.Context, h http.Header) context.Context {
 		Scope:        strings.TrimSpace(h.Get("X-Aicat-Scope")),
 		Peer:         strings.TrimSpace(h.Get("X-Aicat-Peer")),
 		PeerIdentity: strings.TrimSpace(h.Get("X-Aicat-Peer-Identity")),
+		PeerProfile:  strings.TrimSpace(h.Get("X-Aicat-Peer-Profile")),
 	})
 }
 
@@ -222,6 +224,7 @@ func (u *wecomUploader) fetchAccessToken(ctx context.Context, headers roomHeader
 	req.Header.Set("X-Aicat-Channel", headers.Channel)
 	req.Header.Set("X-Aicat-Scope", headers.Scope)
 	req.Header.Set("X-Aicat-Peer", headers.Peer)
+	req.Header.Set("X-Aicat-Peer-Profile", headers.PeerProfile)
 	if headers.PeerIdentity != "" {
 		req.Header.Set("X-Aicat-Peer-Identity", headers.PeerIdentity)
 	}

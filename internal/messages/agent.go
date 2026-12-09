@@ -2,6 +2,7 @@ package messages
 
 import (
 	"context"
+	"encoding/base64"
 	"encoding/json"
 	"errors"
 	"log/slog"
@@ -301,10 +302,14 @@ func (d *Dispatcher) session(dir string, task Task) (agent.Session, error) {
 	if record.Runtime != nil {
 		previous = *record.Runtime
 	}
+	presentation, err := readPresentation(d.rooms.home, stableRoomID)
+	if err != nil {
+		return nil, err
+	}
 	session, next, err := d.runner.Open(d.ctx, cfg.MessageExecution, agent.RoomSession{
 		Workspace: dir, Agent: task.Settings.Agent, Model: task.Settings.Model, Instructions: instructions,
 		Context: roomContextInput(task.Settings.Context), HasContext: len(task.Settings.Context) > 0,
-		HeaderServers: cfg.RoomHeaderServerNames(), Headers: roomHeaders(record, task.Trigger),
+		HeaderServers: cfg.RoomHeaderServerNames(), Headers: roomHeaders(record, task.Trigger, presentation),
 	}, previous)
 	if err != nil {
 		return nil, err
@@ -318,7 +323,7 @@ func (d *Dispatcher) session(dir string, task Task) (agent.Session, error) {
 	return session, nil
 }
 
-func roomHeaders(record RoomRecord, trigger Message) map[string]string {
+func roomHeaders(record RoomRecord, trigger Message, presentation RoomPresentation) map[string]string {
 	headers := map[string]string{
 		"X-Aicat-Room":          record.ID,
 		"X-Aicat-Room-Kind":     trigger.RoomType,
@@ -326,9 +331,14 @@ func roomHeaders(record RoomRecord, trigger Message) map[string]string {
 		"X-Aicat-Scope":         record.Source,
 		"X-Aicat-Peer":          "",
 		"X-Aicat-Peer-Identity": "",
+		"X-Aicat-Peer-Profile":  "",
 	}
 	if trigger.RoomType == "direct" && !trigger.Self && trigger.From != "" {
 		headers["X-Aicat-Peer"] = trigger.From
+		if person, ok := presentation.Members[trigger.From]; ok {
+			raw, _ := json.Marshal(person)
+			headers["X-Aicat-Peer-Profile"] = base64.RawURLEncoding.EncodeToString(raw)
+		}
 		if identity := trigger.SenderIdentity; identity != nil {
 			headers["X-Aicat-Peer-Identity"] = identity.Authority + "/" + identity.Subject
 		}
