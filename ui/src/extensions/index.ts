@@ -42,15 +42,25 @@ export function uiOf(x?: ExtensionState): ExtensionUI {
   if (x.packageFormat !== "aicat" && uis[x.id]) return uis[x.id];
   if (!x.package) return {};
   const iconID = x.id === "wecom-local" ? "wecom" : x.id;
+  const automaticOnly =
+    x.automaticSetup && x.configFields.every((field) => field.prepared);
+  const settings =
+    x.packageFormat === "aicat" ? NativeSettings : ChannelSettings;
   return {
     iconImage: channelIcons[`./${iconID}/assets/${iconID}.png`],
-    Settings: x.packageFormat === "aicat" ? NativeSettings : ChannelSettings,
+    Settings: automaticOnly ? undefined : settings,
     Diagnostics: ChannelDiagnostics,
-    workArea: () => ({
-      label: "消息",
-      icon: "messages",
-      run: () => navigate("messages"),
-    }),
-    status: () => ({ id: x.id + "-status", text: channelStatus(x) }),
+    workArea: () => {
+      if (!x.enabled && !automaticOnly) return;
+      return {
+        label: automaticOnly ? "打开消息" : "消息",
+        icon: "messages",
+        run: () => navigate("messages"),
+      };
+    },
+    status: () => {
+      if (automaticOnly && !state.value?.messageChannels[x.id]?.error) return;
+      return { id: x.id + "-status", text: channelStatus(x) };
+    },
   };
 }

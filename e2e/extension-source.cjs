@@ -513,7 +513,14 @@ async function main() {
       "认证失败在表单内明确提示；慢下载期间可导航，返回后显示真实进度和取消；重复提交拒绝，取消后可重试且暂存清理",
     );
 
-    await install(registry + "/wecom-local.tgz", "wecom-local");
+    await page.locator("#extensions-all").click();
+    await page.locator("#directory-install-wecom-local").click();
+    await page.getByRole("button", { name: "从其他来源安装" }).click();
+    await page.locator("#custom-source").fill(registry + "/wecom-local.tgz");
+    await page.locator("#custom-install").click();
+    await page.locator('.extension-detail[data-extension="wecom-local"]').waitFor();
+    assert.equal((await extension("wecom-local")).installed, true);
+    assert.equal(await page.locator("#extension-install-status").count(), 0);
     assert.equal(
       (await state()).extensions.filter((x) => x.id === "wecom-local").length,
       1,

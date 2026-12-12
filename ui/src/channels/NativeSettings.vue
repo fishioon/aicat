@@ -14,12 +14,8 @@ import ChannelField from "./ChannelField.vue";
 
 const id = computed(() => shell.extension);
 const fields = computed(() => extension.value?.configFields ?? []);
-const groups = computed(() => {
-  const folded = fields.value.filter((field) => field.prepared);
-  if (!folded.length && extension.value?.automaticSetup)
-    return { open: [], folded: fields.value };
-  return { open: fields.value.filter((field) => !field.prepared), folded };
-});
+const entered = computed(() => fields.value.filter((field) => !field.prepared));
+const prepared = computed(() => fields.value.filter((field) => field.prepared));
 const disabled = computed(() => !!extension.value?.enabled || busy.value);
 const primary = computed(
   () => !extension.value?.ready && !extension.value?.automaticSetup,
@@ -85,30 +81,25 @@ watch(
     <p v-if="error" role="alert">{{ error }}</p>
     <form v-if="fields.length" class="form" @submit.prevent="save">
       <ChannelField
-        v-for="field in groups.open"
+        v-for="field in entered"
         :key="field.key"
         :field="field"
         v-model="values[field.key]"
         :disabled="disabled"
       />
-      <details v-if="groups.folded.length" class="wide">
+      <details v-if="prepared.length" class="wide">
         <summary>{{ t("高级设置") }}</summary>
         <div class="form">
           <ChannelField
-            v-for="field in groups.folded"
+            v-for="field in prepared"
             :key="field.key"
             :field="field"
             v-model="values[field.key]"
             :disabled="disabled"
           />
-          <div v-if="!groups.open.length" class="acts wide">
-            <button class="btn" :class="{ primary }" :disabled="disabled">
-              {{ t("保存渠道配置") }}
-            </button>
-          </div>
         </div>
       </details>
-      <div v-if="groups.open.length" class="acts wide">
+      <div class="acts wide">
         <button class="btn" :class="{ primary }" :disabled="disabled">
           {{ t("保存渠道配置") }}
         </button>

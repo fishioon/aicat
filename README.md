@@ -103,3 +103,5 @@ traffic:
 Traffic records are held in bounded memory. Records may be evicted or truncated when limits are reached and are cleared on exit. These limits do not affect forwarding. Provider keys are stored separately in `providers.json` under the data directory with permissions `0600`, rather than in `aicat.yaml`.
 
 This repository contains the desktop application, built-in extensions, and the shared extension host. NPM extension source and acceptance tests live in a separate repository: [aicat-wecom-local](https://github.com/fishioon/aicat-wecom-local). Its package is not bundled with the app and has not yet been published to the public NPM registry.
+
+To install the WeCom desktop extension, go to **Extensions → Add**, paste the full local path to a trusted `.tgz` or `.tar.gz` package, and select **Install**. If installation from the catalog failed, choose **Install from another source**. AiCat saves the path and reads the file again for updates and reinstalls. If you move it, use **Add** to specify its new path.

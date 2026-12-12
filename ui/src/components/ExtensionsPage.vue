@@ -839,7 +839,7 @@ function openExtensionMenu(event: MouseEvent, x: ExtensionState) {
                       </button>
                     </div>
                     <span v-else class="xd-state-muted">{{ t("未安装") }}</span>
-                    <template v-if="enabled && workArea">
+                    <template v-if="workArea">
                       <span class="xd-sep" aria-hidden="true">·</span>
                       <button
                         type="button"
@@ -895,7 +895,7 @@ function openExtensionMenu(event: MouseEvent, x: ExtensionState) {
                   class="btn"
                   @click="navigate('extensions', { extension: current.id })"
                 >
-                  {{ t("配置") }}
+                  {{ t(ui.Settings ? "配置" : "扩展") }}
                 </button>
                 <button
                   v-if="current.installed || current.packagePresent"
