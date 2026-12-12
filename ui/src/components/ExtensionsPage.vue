@@ -3,6 +3,8 @@ import MainHeader from "./MainHeader.vue";
 import { computed, onUnmounted, reactive, ref, watch } from "vue";
 import {
   state,
+  currentExtension as current,
+  extensionOf,
   shell,
   navigate,
   popup,
@@ -16,15 +18,12 @@ import {
   refresh,
   problem,
 } from "../state/desktop";
-import type {
-  ExtensionCategory,
-  ExtensionSourceFilter,
-} from "../state/desktop";
+import type { MenuEntry, ExtensionSourceFilter } from "../state/desktop";
 import { copy } from "../state/traffic";
 import { host } from "../host";
 import { t } from "../i18n";
-import { extensionList, uiOf } from "../extensions";
-import type { ExtensionState, Source } from "../generated/mygo";
+import { uiOf } from "../extensions";
+import type { ExtensionState, Operation, Source } from "../generated/mygo";
 import SidebarPanel from "./SidebarPanel.vue";
 import SidebarItem from "./SidebarItem.vue";
 import SidebarGroup from "./SidebarGroup.vue";
@@ -33,12 +32,6 @@ import ToggleSwitch from "./ToggleSwitch.vue";
 import Icon from "./Icon.vue";
 import ExtensionIcon from "./ExtensionIcon.vue";
 
-const packageForm = computed({
-  get: () => shell.customInstallOpen,
-  set: (value: boolean) => {
-    shell.customInstallOpen = value;
-  },
-});
 const sourceInfo = ref<Source | null>(null);
 const sourceHint = computed(() =>
   sourceInfo.value
@@ -117,17 +110,6 @@ const sourceFailureText = computed(() => {
       })
     : t(sourceFailure.value);
 });
-const sourceElapsed = computed(() => {
-  const started = Date.parse(sourceOperation.value?.startedAt ?? "");
-  const end =
-    sourceOperation.value?.status === "running"
-      ? now.value
-      : Date.parse(sourceOperation.value?.finishedAt ?? "");
-  return Number.isFinite(started) && Number.isFinite(end)
-    ? Math.max(0, Math.floor((end - started) / 1000))
-    : 0;
-});
-
 async function addSource() {
   if (installingSource.value || !sourceInfo.value) return;
   sourceError.value = "";
@@ -141,36 +123,22 @@ async function addSource() {
           : shell.customInstallVersion.trim(),
     });
     await refresh();
-    if (active && shell.route === "extensions" && packageForm.value) choose(id);
+    if (active && shell.route === "extensions" && shell.customInstallOpen)
+      choose(id);
     say(t("插件已安装，请配置并验证账号"));
   } catch (e) {
-    await refresh();
+    await refresh().catch(problem);
     if (sourceOperation.value?.status !== "cancelled")
       sourceError.value = e instanceof Error ? e.message : String(e);
   } finally {
     submittingSource.value = false;
-    await refresh();
   }
 }
 
-async function cancelSource() {
-  try {
-    await host.cancelExtensionSourceInstallation();
-    await refresh();
-  } catch (error) {
-    problem(error);
-  }
-}
-
-const sections = reactive({ installed: true });
-const current = computed(() =>
-  shell.extension
-    ? extensionList().find((x) => x.id === shell.extension)
-    : undefined,
-);
-const ui = computed(() => uiOf(current.value?.id ?? ""));
-const installedExtensions = computed(() =>
-  extensionList().filter((x) => x.installed),
+const installedOpen = ref(true);
+const ui = computed(() => uiOf(current.value));
+const installedExtensions = computed(
+  () => state.value?.extensions.filter((x) => x.installed) ?? [],
 );
 const submitting = ref("");
 const enabling = ref("");
@@ -185,21 +153,20 @@ onUnmounted(() => {
 });
 
 const operation = computed(() => current.value?.operation);
-const installing = computed(
-  () =>
-    operation.value?.status === "running" ||
-    submitting.value === current.value?.id,
-);
-const elapsed = computed(() => {
-  const started = Date.parse(operation.value?.startedAt ?? "");
+function isInstalling(x: ExtensionState) {
+  return x.operation?.status === "running" || submitting.value === x.id;
+}
+const installing = computed(() => current.value && isInstalling(current.value));
+function elapsed(operation?: Operation) {
+  const start = Date.parse(operation?.startedAt ?? "");
   const end =
-    operation.value?.status === "running"
+    operation?.status === "running"
       ? now.value
-      : Date.parse(operation.value?.finishedAt ?? "");
-  return Number.isFinite(started) && Number.isFinite(end)
-    ? Math.max(0, Math.floor((end - started) / 1000))
+      : Date.parse(operation?.finishedAt ?? "");
+  return Number.isFinite(start) && Number.isFinite(end)
+    ? Math.max(0, Math.floor((end - start) / 1000))
     : 0;
-});
+}
 const installationPhase = (stage?: string) =>
   t(
     (
@@ -245,9 +212,7 @@ async function packageAction(
 ) {
   const x = target ?? current.value;
   if (!x) return;
-  const xInstalling =
-    x.operation?.status === "running" || submitting.value === x.id;
-  if (xInstalling) return;
+  if (isInstalling(x)) return;
   submitting.value = x.id;
   try {
     await (action === "update"
@@ -263,36 +228,29 @@ async function packageAction(
     );
   } catch (error) {
     await refresh().catch(() => {});
-    const op = state.value?.extensions.find(
-      (item) => item.id === x.id,
-    )?.operation;
+    const op = extensionOf(x.id)?.operation;
     if (op?.status !== "failed" && op?.status !== "cancelled") problem(error);
   } finally {
     submitting.value = "";
   }
 }
 
-const install = () => packageAction("install");
-const update = () => packageAction("update");
-
 function installFromDirectory(x: ExtensionState) {
   choose(x.id);
   void packageAction("install", x);
 }
 
-async function cancelInstall() {
-  if (!current.value) return;
+async function cancelInstall(id?: string) {
   try {
-    await host.cancelExtensionInstallation(current.value.id);
+    if (id) await host.cancelExtensionInstallation(id);
+    else await host.cancelExtensionSourceInstallation();
     await refresh();
   } catch (error) {
     problem(error);
   }
 }
 
-function uninstall(target?: ExtensionState) {
-  const x = target ?? current.value;
-  if (!x) return;
+function uninstall(x: ExtensionState) {
   confirmDestructive(
     "卸载扩展",
     "删除扩展安装包，保留配置、凭据和消息数据。",
@@ -309,16 +267,8 @@ function uninstall(target?: ExtensionState) {
 
 const diagnostics = computed(() => shell.route === "extension-diagnostics");
 const enabled = computed(() => !!current.value?.enabled);
-const status = computed(() => {
-  const own = ui.value.status?.();
-  if (own) return own;
-  return undefined;
-});
-const workAreas = computed(() => ui.value.workAreas?.() ?? []);
-
-function isChannel(x: ExtensionState) {
-  return x.categories.includes("消息渠道");
-}
+const status = computed(() => ui.value.status?.());
+const workArea = computed(() => ui.value.workArea?.());
 
 function sourceOf(x: ExtensionState): ExtensionSourceFilter {
   if (x.builtin) return "builtin";
@@ -326,111 +276,83 @@ function sourceOf(x: ExtensionState): ExtensionSourceFilter {
   return "recommended";
 }
 
-function matchesSearchAndSource(x: ExtensionState) {
-  if (
-    shell.extensionSource !== "all" &&
-    sourceOf(x) !== shell.extensionSource
-  ) {
-    return false;
-  }
-  const terms = shell.extensionQuery
-    .trim()
-    .toLowerCase()
-    .split(/\s+/)
-    .filter(Boolean);
-  const tags = terms.filter((term) => term.startsWith("tag:"));
-  const words = terms.filter((term) => !term.startsWith("tag:"));
-  if (!tags.every((tag) => tag === "tag:channel" && isChannel(x))) {
-    return false;
-  }
-  const text = [
-    t(x.name),
-    x.id,
-    "aicat",
-    t(x.summary),
-    ...x.categories.map((c) => t(c)),
-  ]
-    .join(" ")
-    .toLowerCase();
-  return words.every((word) => text.includes(word));
-}
-
-const baseMatches = computed(() =>
-  extensionList().filter(matchesSearchAndSource),
-);
-const categoryCounts = computed(() => ({
-  all: baseMatches.value.length,
-  core: baseMatches.value.filter((x) => !isChannel(x)).length,
-  channel: baseMatches.value.filter((x) => isChannel(x)).length,
-}));
-const matches = computed(() =>
-  baseMatches.value.filter((x) => {
-    if (shell.extensionCategory === "core") return !isChannel(x);
-    if (shell.extensionCategory === "channel") return isChannel(x);
-    return true;
-  }),
-);
-const directoryGroups = computed(() =>
-  [
-    {
-      key: "core",
-      title: t("核心能力"),
-      items: matches.value.filter((x) => !isChannel(x)),
-    },
-    {
-      key: "channel",
-      title: t("消息渠道"),
-      items: matches.value.filter((x) => isChannel(x)),
-    },
-  ].filter((g) => g.items.length > 0),
-);
-
-const sourceFilterLabel = computed(
-  () =>
-    (
-      ({
-        all: t("全部来源"),
-        builtin: t("内置"),
-        recommended: t("官方推荐"),
-        custom: t("自定义"),
-      }) as Record<ExtensionSourceFilter, string>
-    )[shell.extensionSource],
-);
+const sources = {
+  all: "全部来源",
+  builtin: "内置",
+  recommended: "官方推荐",
+  custom: "自定义",
+} as const;
 
 function openSourceFilter(event: MouseEvent) {
-  const options: { key: ExtensionSourceFilter; label: string }[] = [
-    { key: "all", label: "全部来源" },
-    { key: "builtin", label: "内置" },
-    { key: "recommended", label: "官方推荐" },
-    { key: "custom", label: "自定义" },
-  ];
+  const keys = Object.keys(sources) as ExtensionSourceFilter[];
   popup(
     event.currentTarget as Element,
-    options.map((item) => ({
-      label: item.label,
+    keys.map((key) => ({
+      label: sources[key],
       run: () => {
-        shell.extensionSource = item.key;
+        shell.extensionSource = key;
       },
     })),
   );
 }
 
-function setCategory(cat: ExtensionCategory) {
-  shell.extensionCategory = cat;
-}
-
-function openDirectory() {
-  packageForm.value = false;
-  navigate("extensions", { extension: "" });
-}
+const categories = computed(() => {
+  const terms = shell.extensionQuery.toLowerCase().split(/\s+/).filter(Boolean);
+  const core: ExtensionState[] = [];
+  const channel: ExtensionState[] = [];
+  for (const x of state.value?.extensions ?? []) {
+    if (
+      shell.extensionSource !== "all" &&
+      sourceOf(x) !== shell.extensionSource
+    )
+      continue;
+    const isChannel = x.categories.includes("消息渠道");
+    const text = [
+      t(x.name),
+      x.id,
+      "aicat",
+      t(x.summary),
+      ...x.categories.map((c) => t(c)),
+    ]
+      .join(" ")
+      .toLowerCase();
+    if (
+      terms.every((term) =>
+        term.startsWith("tag:")
+          ? term === "tag:channel" && isChannel
+          : text.includes(term),
+      )
+    )
+      (isChannel ? channel : core).push(x);
+  }
+  return [
+    { key: "core", title: t("核心能力"), items: core },
+    { key: "channel", title: t("消息渠道"), items: channel },
+  ] as const;
+});
+const tabs = computed(() => [
+  {
+    key: "all" as const,
+    title: t("全部"),
+    count: categories.value.reduce((n, g) => n + g.items.length, 0),
+  },
+  ...categories.value.map((g) => ({
+    key: g.key,
+    title: g.title,
+    count: g.items.length,
+  })),
+]);
+const directoryGroups = computed(() =>
+  categories.value.filter(
+    (g) =>
+      g.items.length &&
+      (shell.extensionCategory === "all" || shell.extensionCategory === g.key),
+  ),
+);
 
 function choose(id: string) {
-  packageForm.value = false;
+  shell.customInstallOpen = false;
   navigate("extensions", { extension: id });
-}
-
-function openCustomInstall() {
-  packageForm.value = true;
 }
 
 function resetFilters() {
@@ -451,11 +373,9 @@ function detailStateLabel(x: ExtensionState) {
 }
 
 function toggleDisabled(x: ExtensionState) {
-  const xInstalling =
-    x.operation?.status === "running" || submitting.value === x.id;
   return (
     busy.value ||
-    xInstalling ||
+    isInstalling(x) ||
     (!x.enabled && !x.ready && x.packageFormat !== "aicat")
   );
 }
@@ -487,9 +407,7 @@ async function set(x: ExtensionState, on: boolean) {
   );
 }
 
-function toggle(target?: ExtensionState) {
-  const x = target ?? current.value;
-  if (!x) return;
+function toggle(x: ExtensionState) {
   if (x.enabled) return set(x, false);
   if (!x.needsTrust) return set(x, true);
   if (showCertificateRecovery()) return;
@@ -513,56 +431,36 @@ function toggle(target?: ExtensionState) {
   };
 }
 
-function openExtensionMenu(event: MouseEvent, target?: ExtensionState) {
-  const x = target ?? current.value;
-  if (!x) return;
-  const xui = uiOf(x.id);
-  const inDirectory = !current.value || current.value.id !== x.id;
-  const xInstalling =
-    x.operation?.status === "running" || submitting.value === x.id;
-  popup(event.currentTarget as Element, [
-    ...(inDirectory
-      ? [
-          {
-            label: "配置与详情",
-            run: () => choose(x.id),
-          },
-        ]
-      : []),
-    ...(!diagnostics.value && x.installed && xui.Diagnostics
-      ? [
-          {
-            label: "诊断",
-            id: "extension-menu-diagnostics",
-            run: () => navigate("extension-diagnostics", { extension: x.id }),
-          },
-        ]
-      : []),
-    ...(inDirectory && x.installed
-      ? [
-          {
-            label: x.enabled ? "停用" : "启用",
-            disabled: toggleDisabled(x),
-            run: () => toggle(x),
-          },
-        ]
-      : []),
-    ...(x.packagePresent
-      ? [
-          {
-            label: "卸载扩展",
-            id: "extension-menu-uninstall",
-            disabled: x.enabled || busy.value || xInstalling,
-            run: () => uninstall(x),
-          },
-        ]
-      : []),
-    ...(xui.menu?.() ?? []),
-    {
-      label: "复制扩展标识符",
-      run: () => copy("extension-id", x.id),
-    },
-  ]);
+function openExtensionMenu(event: MouseEvent, x: ExtensionState) {
+  const xui = uiOf(x);
+  const inDirectory = current.value?.id !== x.id;
+  const entries: MenuEntry[] = [];
+  if (inDirectory)
+    entries.push({ label: "配置与详情", run: () => choose(x.id) });
+  if (!diagnostics.value && x.installed && xui.Diagnostics)
+    entries.push({
+      label: "诊断",
+      id: "extension-menu-diagnostics",
+      run: () => navigate("extension-diagnostics", { extension: x.id }),
+    });
+  if (inDirectory && x.installed)
+    entries.push({
+      label: x.enabled ? "停用" : "启用",
+      disabled: toggleDisabled(x),
+      run: () => toggle(x),
+    });
+  if (x.packagePresent)
+    entries.push({
+      label: "卸载扩展",
+      id: "extension-menu-uninstall",
+      disabled: x.enabled || busy.value || isInstalling(x),
+      run: () => uninstall(x),
+    });
+  entries.push(...(xui.menu?.() ?? []), {
+    label: "复制扩展标识符",
+    run: () => copy("extension-id", x.id),
+  });
+  popup(event.currentTarget as Element, entries);
 }
 </script>
 
@@ -576,19 +474,19 @@ function openExtensionMenu(event: MouseEvent, target?: ExtensionState) {
       <SidebarItem
         id="extensions-all"
         class="xitem"
-        :current="!packageForm && !current"
+        :current="!shell.customInstallOpen && !current"
         :label="t('全部扩展')"
-        @click="openDirectory"
+        @click="choose('')"
       >
         <template #icon><Icon name="extensions" /></template>
-        <span class="side-count num">{{ extensionList().length }}</span>
+        <span class="side-count num">{{ state.extensions.length }}</span>
       </SidebarItem>
       <SidebarGroup
         button-id="extensions-installed"
         :label="t('已安装')"
-        :expanded="sections.installed"
+        :expanded="installedOpen"
         :count="installedExtensions.length"
-        @toggle="sections.installed = !sections.installed"
+        @toggle="installedOpen = !installedOpen"
       >
         <ul class="side-group-list">
           <li v-for="x in installedExtensions" :key="x.id">
@@ -596,11 +494,11 @@ function openExtensionMenu(event: MouseEvent, target?: ExtensionState) {
               :id="'extension-' + x.id"
               class="xitem"
               :class="{ muted: !x.enabled }"
-              :current="!packageForm && current?.id === x.id"
+              :current="!shell.customInstallOpen && current?.id === x.id"
               :label="t(x.name)"
               @click="choose(x.id)"
             >
-              <template #icon><ExtensionIcon :name="x.id" /></template>
+              <template #icon><ExtensionIcon :extension="x" /></template>
               <span
                 v-if="x.enabled"
                 class="ext-status-dot"
@@ -616,7 +514,7 @@ function openExtensionMenu(event: MouseEvent, target?: ExtensionState) {
       <MainHeader class="mh-borderless">
         <template #leading>
           <nav
-            v-if="packageForm || current"
+            v-if="shell.customInstallOpen || current"
             class="ext-crumb"
             id="breadcrumb"
             :aria-label="t('当前位置')"
@@ -625,12 +523,12 @@ function openExtensionMenu(event: MouseEvent, target?: ExtensionState) {
               type="button"
               id="extension-back-directory"
               class="ext-crumb-btn"
-              @click="openDirectory"
+              @click="choose('')"
             >
               {{ t("扩展") }}
             </button>
             <span class="ext-crumb-sep" aria-hidden="true">/</span>
-            <template v-if="packageForm">
+            <template v-if="shell.customInstallOpen">
               <span class="ext-crumb-cur">{{ t("自定义安装") }}</span>
             </template>
             <template v-else-if="current && diagnostics">
@@ -653,11 +551,15 @@ function openExtensionMenu(event: MouseEvent, target?: ExtensionState) {
       </MainHeader>
 
       <div class="main-scroll">
-        <div v-if="packageForm" class="xd">
+        <div v-if="shell.customInstallOpen" class="xd">
           <header class="xd-head-below">
             <h1 class="xd-page-title">{{ t("自定义安装") }}</h1>
             <p class="lede">
-              {{ t("填写 NPM 包名、公开 GitHub 仓库、下载地址或本地安装包的完整路径（.tgz 或 .tar.gz）。") }}
+              {{
+                t(
+                  "填写 NPM 包名、公开 GitHub 仓库、下载地址或本地安装包的完整路径（.tgz 或 .tar.gz）。",
+                )
+              }}
             </p>
           </header>
           <section class="extension-panel">
@@ -736,14 +638,18 @@ function openExtensionMenu(event: MouseEvent, target?: ExtensionState) {
                     :aria-label="installationPhase(sourceOperation?.stage)"
                   ></progress>
                   <p>
-                    {{ t("已用 {seconds} 秒", { seconds: sourceElapsed }) }}
+                    {{
+                      t("已用 {seconds} 秒", {
+                        seconds: elapsed(sourceOperation),
+                      })
+                    }}
                   </p>
                   <button
                     v-if="sourceOperation?.cancellable"
                     class="btn"
                     id="custom-install-cancel"
                     type="button"
-                    @click="cancelSource"
+                    @click="cancelInstall()"
                   >
                     {{ t("取消安装") }}
                   </button>
@@ -760,7 +666,11 @@ function openExtensionMenu(event: MouseEvent, target?: ExtensionState) {
                 </p>
               </section>
               <div class="acts wide">
-                <button class="btn" type="button" @click="packageForm = false">
+                <button
+                  class="btn"
+                  type="button"
+                  @click="shell.customInstallOpen = false"
+                >
                   {{ t("返回扩展") }}
                 </button>
               </div>
@@ -790,14 +700,14 @@ function openExtensionMenu(event: MouseEvent, target?: ExtensionState) {
                 aria-haspopup="menu"
                 @click="openSourceFilter"
               >
-                <span>{{ sourceFilterLabel }}</span>
+                <span>{{ t(sources[shell.extensionSource]) }}</span>
                 <Icon name="chev" class="ext-chev-down" />
               </button>
               <button
                 id="channel-package-add"
                 type="button"
                 class="btn primary ext-pill-btn"
-                @click="openCustomInstall"
+                @click="shell.customInstallOpen = true"
               >
                 <Icon name="plus" />
                 <span>{{ t("添加") }}</span>
@@ -811,39 +721,17 @@ function openExtensionMenu(event: MouseEvent, target?: ExtensionState) {
             :aria-label="t('扩展分类')"
           >
             <button
-              id="extension-cat-all"
+              v-for="tab in tabs"
+              :key="tab.key"
+              :id="'extension-cat-' + tab.key"
               type="button"
               class="ext-pill-tab"
-              :class="{ active: shell.extensionCategory === 'all' }"
-              :aria-selected="shell.extensionCategory === 'all'"
-              @click="setCategory('all')"
+              :class="{ active: shell.extensionCategory === tab.key }"
+              :aria-selected="shell.extensionCategory === tab.key"
+              @click="shell.extensionCategory = tab.key"
             >
-              <span>{{ t("全部") }}</span>
-              <span class="ext-pill-count num">{{ categoryCounts.all }}</span>
-            </button>
-            <button
-              id="extension-cat-core"
-              type="button"
-              class="ext-pill-tab"
-              :class="{ active: shell.extensionCategory === 'core' }"
-              :aria-selected="shell.extensionCategory === 'core'"
-              @click="setCategory('core')"
-            >
-              <span>{{ t("核心能力") }}</span>
-              <span class="ext-pill-count num">{{ categoryCounts.core }}</span>
-            </button>
-            <button
-              id="extension-cat-channel"
-              type="button"
-              class="ext-pill-tab"
-              :class="{ active: shell.extensionCategory === 'channel' }"
-              :aria-selected="shell.extensionCategory === 'channel'"
-              @click="setCategory('channel')"
-            >
-              <span>{{ t("消息渠道") }}</span>
-              <span class="ext-pill-count num">{{
-                categoryCounts.channel
-              }}</span>
+              <span>{{ tab.title }}</span>
+              <span class="ext-pill-count num">{{ tab.count }}</span>
             </button>
           </div>
 
@@ -869,7 +757,7 @@ function openExtensionMenu(event: MouseEvent, target?: ExtensionState) {
                   @click="choose(x.id)"
                   @keydown.enter.self="choose(x.id)"
                 >
-                  <ExtensionIcon :name="x.id" class="ext-dir-icon" />
+                  <ExtensionIcon :extension="x" class="ext-dir-icon" />
                   <div class="ext-dir-info">
                     <div class="ext-dir-name-line">
                       <span class="ext-dir-name">{{ t(x.name) }}</span>
@@ -928,7 +816,7 @@ function openExtensionMenu(event: MouseEvent, target?: ExtensionState) {
           <header class="xd-head-below">
             <div class="xd-head-top">
               <div class="xd-identity">
-                <ExtensionIcon class="extension-emblem" :name="current.id" />
+                <ExtensionIcon class="extension-emblem" :extension="current" />
                 <div class="xd-title-wrap">
                   <h1 class="xd-page-title">{{ t(current.name) }}</h1>
                   <div class="xd-meta-row">
@@ -939,29 +827,27 @@ function openExtensionMenu(event: MouseEvent, target?: ExtensionState) {
                         :checked="enabled"
                         :label="t(enabled ? '停用' : '启用')"
                         :disabled="toggleDisabled(current)"
-                        @change="toggle()"
+                        @change="toggle(current)"
                       />
                       <button
                         type="button"
                         class="xd-state-text"
                         :disabled="toggleDisabled(current)"
-                        @click="toggle()"
+                        @click="toggle(current)"
                       >
                         {{ detailStateLabel(current) }}
                       </button>
                     </div>
                     <span v-else class="xd-state-muted">{{ t("未安装") }}</span>
-                    <template v-if="enabled && workAreas.length">
+                    <template v-if="enabled && workArea">
                       <span class="xd-sep" aria-hidden="true">·</span>
                       <button
-                        v-for="area in workAreas"
-                        :key="area.label"
                         type="button"
                         class="xd-module-tag"
-                        @click="area.run()"
+                        @click="workArea.run()"
                       >
-                        <Icon :name="area.icon" />
-                        <span>{{ t(area.label) }}</span>
+                        <Icon :name="workArea.icon" />
+                        <span>{{ t(workArea.label) }}</span>
                       </button>
                     </template>
                   </div>
@@ -975,7 +861,7 @@ function openExtensionMenu(event: MouseEvent, target?: ExtensionState) {
                   type="button"
                   class="btn primary ext-pill-btn"
                   :disabled="busy || installing"
-                  @click="install"
+                  @click="packageAction('install')"
                 >
                   {{
                     installing
@@ -992,7 +878,7 @@ function openExtensionMenu(event: MouseEvent, target?: ExtensionState) {
                   type="button"
                   class="btn"
                   :disabled="enabled || busy || installing"
-                  @click="update"
+                  @click="packageAction('update')"
                 >
                   {{
                     installing
@@ -1040,7 +926,7 @@ function openExtensionMenu(event: MouseEvent, target?: ExtensionState) {
               <template v-if="installing">
                 <progress :aria-label="phase"></progress>
                 <p class="muted">
-                  {{ t("已用 {seconds} 秒", { seconds: elapsed }) }}
+                  {{ t("已用 {seconds} 秒", { seconds: elapsed(operation) }) }}
                   <template v-if="operation?.stage === 'downloading'">
                     · {{ t("下载受网络影响，最长等待 3 分钟。") }}</template
                   >
@@ -1050,7 +936,7 @@ function openExtensionMenu(event: MouseEvent, target?: ExtensionState) {
                   id="extension-install-cancel"
                   type="button"
                   class="btn"
-                  @click="cancelInstall"
+                  @click="cancelInstall(current.id)"
                 >
                   {{ t("取消安装") }}
                 </button>
@@ -1063,7 +949,7 @@ function openExtensionMenu(event: MouseEvent, target?: ExtensionState) {
                 "
                 type="button"
                 class="btn"
-                @click="openCustomInstall"
+                @click="shell.customInstallOpen = true"
               >
                 {{ t("从其他来源安装") }}
               </button>

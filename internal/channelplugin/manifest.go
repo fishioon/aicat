@@ -155,18 +155,13 @@ func safeEntry(packageDir, entry string) (string, error) {
 }
 
 func (s *Store) Manifest(id string) (Manifest, error) {
-	d, ok := s.find(id)
+	d, ok := s.Descriptor(id)
 	if !ok || d.Format != "aicat" {
 		return Manifest{}, errors.New("不是 aicat 渠道包")
 	}
-	installed, err := s.Current(id)
+	files, err := s.verified(d)
 	if err != nil {
 		return Manifest{}, err
 	}
-	if _, err = s.installationEntry(id); err != nil {
-		return Manifest{}, err
-	}
-	d.Version = installed.Version
-	m, _, err := inspectManifest(filepath.Join(s.Directory(id), "node_modules", filepath.FromSlash(d.Package)), d)
-	return m, err
+	return files.manifest, nil
 }

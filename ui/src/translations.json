@@ -812,7 +812,6 @@
   "接入 Codex": "Connect Codex",
   "启用系统代理，或将以下配置加入 ~/.codex/config.toml，然后重启 Codex。": "Enable the system proxy, or add the following to ~/.codex/config.toml, then restart Codex.",
   "停用后，移除上述配置并重启 Codex。": "After disabling, remove the configuration above and restart Codex.",
-  "启用后，请重新建立平台连接或重新加载页面。": "After enabling, reconnect the platform or reload the page.",
   "搜索会话": "Search conversations",
   "会话筛选": "Conversation filter",
   "当前会话": "Current conversation",

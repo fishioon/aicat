@@ -23,7 +23,10 @@ func (s *roomStore) defaultSettings(source string) (config.RoomSettings, error) 
 	if err != nil {
 		return config.RoomSettings{}, err
 	}
-	settings := cfg.RoomDefaults.Settings()
+	return s.channelSettings(source, cfg.RoomDefaults.Settings())
+}
+
+func (s *roomStore) channelSettings(source string, settings config.RoomSettings) (config.RoomSettings, error) {
 	if manifest, err := channelplugin.New(s.home).Manifest(s.channel); err == nil {
 		settings = config.ApplyRoomTemplate(settings, manifest.Room)
 	}

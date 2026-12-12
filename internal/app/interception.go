@@ -64,10 +64,6 @@ func (p *interception) enabled(host string) bool {
 
 func (p *interception) shouldIntercept(r *http.Request) bool { return p.enabled(r.Host) }
 
-func (p *interception) enable(host string) error {
-	return p.set(host, true)
-}
-
 func (p *interception) list() []string {
 	p.mu.RLock()
 	defer p.mu.RUnlock()

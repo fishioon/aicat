@@ -5,7 +5,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"io"
 	"net/http"
 	"sync"
 	"sync/atomic"
@@ -59,8 +58,8 @@ func New(ctx context.Context, env Env, extensions []Extension) (*Host, error) {
 		if err != nil {
 			return nil, fmt.Errorf("extension %s: %w", e.ID, err)
 		}
-		if preparer, ok := parts.Messages.(interface{ PrepareRooms() error }); ok {
-			if err := preparer.PrepareRooms(); err != nil {
+		if channel := parts.Messages; channel != nil {
+			if err := channel.PrepareRooms(); err != nil {
 				return nil, fmt.Errorf("extension %s rooms: %w", e.ID, err)
 			}
 		}
@@ -70,7 +69,9 @@ func New(ctx context.Context, env Env, extensions []Extension) (*Host, error) {
 }
 
 func (h *Host) find(id string) *item {
-	for _, it := range h.registered() {
+	h.itemsMu.RLock()
+	defer h.itemsMu.RUnlock()
+	for _, it := range h.items {
 		if it.ID == id {
 			return it
 		}
@@ -103,9 +104,14 @@ type State struct {
 
 // List is every registered extension, in the order they were registered.
 func (h *Host) List() []State {
-	out := []State{}
-	for _, it := range h.registered() {
+	items := h.registered()
+	out := make([]State, 0, len(items))
+	for _, it := range items {
 		descriptor := it.Extension
+		if it.Package == "" {
+			out = append(out, State{Extension: descriptor, Enabled: it.on.Load(), Builtin: true, Installed: true, Ready: true})
+			continue
+		}
 		if d, ok := h.plugins.Descriptor(it.ID); ok {
 			descriptor.Version = d.Version
 			descriptor.Name, descriptor.Summary, descriptor.Lede = d.Name, d.Summary, d.Summary
@@ -117,24 +123,30 @@ func (h *Host) List() []State {
 				}
 			}
 		}
-		if sender, ok := it.parts.Messages.(interface{ CanSend() bool }); ok {
-			descriptor.CanSend = sender.CanSend()
-		}
+		installed := false
 		if descriptor.PackageFormat == "aicat" {
 			if manifest, err := h.plugins.Manifest(it.ID); err == nil {
+				installed = true
+				descriptor.CanSend = manifest.Capabilities.Send
 				descriptor.AutomaticSetup = manifest.HasOpenConfiguration()
 				descriptor.ConfigFields = manifest.Fields
 				descriptor.StatusMessages = manifest.StatusMessages
 			}
+		} else if channel := it.parts.Messages; channel != nil {
+			descriptor.CanSend = channel.CanSend()
+			installed = channel.Installed()
 		}
-		builtin := it.Package == ""
-		installed := builtin || it.parts.Messages != nil && it.parts.Messages.Installed()
 		ready := it.parts.Messages == nil || it.parts.Messages.Validated()
 		installedVersion := ""
 		if current, err := h.plugins.Current(it.ID); err == nil {
 			installedVersion = current.Version
 		}
-		out = append(out, State{Operation: h.plugins.Operation(it.ID), Extension: descriptor, Enabled: it.on.Load(), Installed: installed, Builtin: builtin, Ready: ready, InstalledVersion: installedVersion, UpdateAvailable: installed && !builtin && (installedVersion != descriptor.Version || descriptor.PackageSource != "registry"), PackagePresent: !builtin && h.plugins.Present(it.ID)})
+		out = append(out, State{
+			Extension: descriptor, Enabled: it.on.Load(), Installed: installed, Ready: ready,
+			Operation: h.plugins.Operation(it.ID), PackagePresent: h.plugins.Present(it.ID),
+			InstalledVersion: installedVersion,
+			UpdateAvailable:  installed && (installedVersion != descriptor.Version || descriptor.PackageSource != "registry"),
+		})
 	}
 	return out
 }
@@ -142,13 +154,7 @@ func (h *Host) List() []State {
 // Set turns an extension on or off. Turning one off stops its background work
 // and waits for it.
 func (h *Host) Set(id string, on bool) error {
-	it := h.find(id)
-	if it == nil {
-		return fmt.Errorf("没有这个扩展：%s", id)
-	}
-	it.mu.Lock()
-	defer it.mu.Unlock()
-	return h.set(it, on, false)
+	return h.set(id, on, false)
 }
 
 func (h *Host) Enabled(id string) bool {
@@ -157,16 +163,16 @@ func (h *Host) Enabled(id string) bool {
 }
 
 func (h *Host) SetEnabled(id string, on bool) error {
+	return h.set(id, on, true)
+}
+
+func (h *Host) set(id string, on, persist bool) error {
 	it := h.find(id)
 	if it == nil {
 		return fmt.Errorf("没有这个扩展：%s", id)
 	}
 	it.mu.Lock()
 	defer it.mu.Unlock()
-	return h.set(it, on, true)
-}
-
-func (h *Host) set(it *item, on, persist bool) error {
 	if it.on.Load() == on {
 		if persist {
 			return config.SetExtensionEnabled(h.home, it.ID, on)
@@ -177,8 +183,8 @@ func (h *Host) set(it *item, on, persist bool) error {
 		if err := h.CanEnable(it.ID); err != nil {
 			return err
 		}
-		if preparer, ok := it.parts.Messages.(interface{ PrepareRooms() error }); ok {
-			if err := preparer.PrepareRooms(); err != nil {
+		if channel := it.parts.Messages; channel != nil {
+			if err := channel.PrepareRooms(); err != nil {
 				return err
 			}
 		}
@@ -314,29 +320,21 @@ func (h *Host) SendMessage(ctx context.Context, channel string, event messages.E
 	if it == nil || it.parts.Messages == nil || !it.on.Load() {
 		return messages.Receipt{}, fmt.Errorf("消息渠道未启用")
 	}
-	capability, ok := it.parts.Messages.(interface{ CanSend() bool })
-	if !ok || !capability.CanSend() {
+	if !it.parts.Messages.CanSend() {
 		return messages.Receipt{}, fmt.Errorf("这个渠道不支持外部发送")
 	}
-	binding, ok := it.parts.Messages.(interface{ BoundSource() (string, error) })
-	if !ok {
-		return messages.Receipt{}, fmt.Errorf("渠道缺少 Room 来源绑定")
-	}
-	source, err := binding.BoundSource()
+	source, err := it.parts.Messages.BoundSource()
 	if err != nil {
 		return messages.Receipt{}, err
 	}
-	if err = messages.CheckRoomBinding(channel, source, event); err != nil {
-		return messages.Receipt{}, err
-	}
-	receipt, err := messages.Deliver(ctx, h.home, channel, source, event, func(ctx context.Context, _ string, outbound messages.Event) (messages.Receipt, error) {
+	receipt, err := it.parts.Messages.Deliver(ctx, source, event, func() error {
 		if !it.on.Load() {
-			return messages.Receipt{}, fmt.Errorf("消息渠道已停用")
+			return fmt.Errorf("消息渠道已停用")
 		}
 		if h.changed != nil {
 			h.changed()
 		}
-		return it.parts.Messages.Send(ctx, outbound)
+		return nil
 	})
 	if h.changed != nil {
 		h.changed()
@@ -398,43 +396,13 @@ func (h *Host) Addons() []proxy.Addon {
 
 type gatedAddon struct {
 	proxy.BaseAddon
-	a  proxy.Addon
+	a  HeaderAddon
 	on *atomic.Bool
 }
 
-func (g gatedAddon) ClientConnected(c *proxy.ClientConn) {
-	if g.on.Load() {
-		g.a.ClientConnected(c)
-	}
-}
-func (g gatedAddon) ClientDisconnected(c *proxy.ClientConn) {
-	if g.on.Load() {
-		g.a.ClientDisconnected(c)
-	}
-}
-func (g gatedAddon) ServerConnected(c *proxy.ConnContext) {
-	if g.on.Load() {
-		g.a.ServerConnected(c)
-	}
-}
-func (g gatedAddon) ServerDisconnected(c *proxy.ConnContext) {
-	if g.on.Load() {
-		g.a.ServerDisconnected(c)
-	}
-}
-func (g gatedAddon) TlsEstablishedServer(c *proxy.ConnContext) {
-	if g.on.Load() {
-		g.a.TlsEstablishedServer(c)
-	}
-}
 func (g gatedAddon) Requestheaders(f *proxy.Flow) {
 	if g.on.Load() {
 		g.a.Requestheaders(f)
-	}
-}
-func (g gatedAddon) Request(f *proxy.Flow) {
-	if g.on.Load() {
-		g.a.Request(f)
 	}
 }
 func (g gatedAddon) Responseheaders(f *proxy.Flow) {
@@ -442,69 +410,22 @@ func (g gatedAddon) Responseheaders(f *proxy.Flow) {
 		g.a.Responseheaders(f)
 	}
 }
-func (g gatedAddon) Response(f *proxy.Flow) {
-	if g.on.Load() {
-		g.a.Response(f)
-	}
-}
-func (g gatedAddon) StreamRequestModifier(f *proxy.Flow, in io.Reader) io.Reader {
-	if g.on.Load() {
-		return g.a.StreamRequestModifier(f, in)
-	}
-	return in
-}
-func (g gatedAddon) StreamResponseModifier(f *proxy.Flow, in io.Reader) io.Reader {
-	if g.on.Load() {
-		return g.a.StreamResponseModifier(f, in)
-	}
-	return in
-}
-func (g gatedAddon) AccessProxyServer(r *http.Request, w http.ResponseWriter) {
-	if g.on.Load() {
-		g.a.AccessProxyServer(r, w)
-	}
-}
-func (g gatedAddon) SSEStart(f *proxy.Flow) {
-	if g.on.Load() {
-		g.a.SSEStart(f)
-	}
-}
-func (g gatedAddon) SSEMessage(f *proxy.Flow) {
-	if g.on.Load() {
-		g.a.SSEMessage(f)
-	}
-}
-func (g gatedAddon) SSEEnd(f *proxy.Flow) {
-	if g.on.Load() {
-		g.a.SSEEnd(f)
-	}
-}
-func (g gatedAddon) RequestError(f *proxy.Flow, err error) {
-	if g.on.Load() {
-		g.a.RequestError(f, err)
-	}
-}
-func (g gatedAddon) HTTPConnectError(f *proxy.Flow, err error) {
-	if g.on.Load() {
-		g.a.HTTPConnectError(f, err)
-	}
-}
 
 func (h *Host) Install(ctx context.Context, id string) error {
-	return h.changePackage(ctx, id, "install")
+	return h.changePackage(ctx, id, h.plugins.Install)
 }
 
 func (h *Host) Update(ctx context.Context, id string) error {
-	return h.changePackage(ctx, id, "update")
+	return h.changePackage(ctx, id, h.plugins.Update)
 }
 
 func (h *Host) Uninstall(ctx context.Context, id string) error {
-	return h.changePackage(ctx, id, "uninstall")
+	return h.changePackage(ctx, id, h.plugins.Uninstall)
 }
 
 func (h *Host) CancelInstallation(id string) error { return h.plugins.Cancel(id) }
 
-func (h *Host) changePackage(ctx context.Context, id, operation string) error {
+func (h *Host) changePackage(ctx context.Context, id string, operation func(context.Context, string) error) error {
 	it := h.find(id)
 	if it == nil || it.Package == "" {
 		return fmt.Errorf("没有可安装的渠道插件：%s", id)
@@ -525,15 +446,7 @@ func (h *Host) changePackage(ctx context.Context, id, operation string) error {
 	operationCtx, cancel := context.WithCancel(ctx)
 	stop := context.AfterFunc(h.ctx, cancel)
 	defer func() { stop(); cancel() }()
-	switch operation {
-	case "install":
-		return h.plugins.Install(operationCtx, id)
-	case "update":
-		return h.plugins.Update(operationCtx, id)
-	case "uninstall":
-		return h.plugins.Uninstall(operationCtx, id)
-	}
-	return fmt.Errorf("未知包操作")
+	return operation(operationCtx, id)
 }
 
 func (h *Host) CanEnable(id string) error {

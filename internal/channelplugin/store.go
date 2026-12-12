@@ -13,6 +13,7 @@ import (
 	"path/filepath"
 	"regexp"
 	"runtime"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -73,26 +74,21 @@ func RuntimeDir() (string, error) {
 	return filepath.Join(dir, "channel-host"), nil
 }
 
-func Find(id string) (Descriptor, bool) {
-	for _, d := range Catalog {
-		if d.ID == id {
-			return d, true
-		}
-	}
-	return Descriptor{}, false
-}
-
 func (s *Store) root(id string) string {
 	return filepath.Join(s.home, "extensions", id)
 }
 
 func (s *Store) Current(id string) (Installation, error) {
-	d, ok := s.find(id)
+	d, ok := s.Descriptor(id)
 	if !ok {
 		return Installation{}, errors.New("未知渠道插件")
 	}
+	return s.current(d)
+}
+
+func (s *Store) current(d Descriptor) (Installation, error) {
 	var installed Installation
-	raw, err := os.ReadFile(filepath.Join(s.root(id), "current.json"))
+	raw, err := os.ReadFile(filepath.Join(s.root(d.ID), "current.json"))
 	if err != nil {
 		return installed, errors.New("请先安装渠道插件")
 	}
@@ -108,14 +104,6 @@ func validVersion(version string) bool {
 	return len(version) <= 128 && fixedVersion.MatchString(version)
 }
 
-func (s *Store) Directory(id string) string {
-	installed, err := s.Current(id)
-	if err != nil {
-		return ""
-	}
-	return filepath.Join(s.root(id), installationDirectory(installed))
-}
-
 func installationDirectory(installed Installation) string {
 	if installed.Directory != "" {
 		return installed.Directory
@@ -124,70 +112,74 @@ func installationDirectory(installed Installation) string {
 }
 
 func (s *Store) Present(id string) bool {
-	if _, ok := s.find(id); !ok {
+	if _, ok := s.Descriptor(id); !ok {
 		return false
 	}
 	_, err := os.Stat(s.root(id))
 	return err == nil
 }
 
-func (s *Store) installationEntry(id string) (string, error) {
-	d, ok := s.find(id)
-	if !ok {
-		return "", errors.New("未知渠道插件")
-	}
-	installed, err := s.Current(id)
+type pluginFiles struct {
+	dir, version, entry string
+	manifest            Manifest
+}
+
+func (s *Store) verified(d Descriptor) (pluginFiles, error) {
+	installed, err := s.current(d)
 	if err != nil {
-		return "", err
+		return pluginFiles{}, err
 	}
-	dir := filepath.Join(s.root(id), installationDirectory(installed))
+	dir := filepath.Join(s.root(d.ID), installationDirectory(installed))
 	var stamp Installation
 	raw, err := os.ReadFile(filepath.Join(dir, "installation.json"))
 	if err != nil || json.Unmarshal(raw, &stamp) != nil || stamp != installed {
-		return "", errors.New("渠道插件安装记录不一致，请重新安装")
+		return pluginFiles{}, errors.New("渠道插件安装记录不一致，请重新安装")
 	}
 	lock, err := os.ReadFile(filepath.Join(dir, "bun.lock"))
 	if err != nil {
-		return "", errors.New("渠道插件依赖锁缺失，请重新安装")
+		return pluginFiles{}, errors.New("渠道插件依赖锁缺失，请重新安装")
 	}
 	sum := sha256.Sum256(lock)
 	if installed.LockSHA256 != hex.EncodeToString(sum[:]) {
-		return "", errors.New("渠道插件依赖锁已变更，请重新安装")
+		return pluginFiles{}, errors.New("渠道插件依赖锁已变更，请重新安装")
 	}
 	d.Version = installed.Version
 	return inspect(dir, d)
 }
 
 func (s *Store) Entry(id string) (string, error) {
-	entry, err := s.installationEntry(id)
-	if err != nil {
-		return "", err
+	d, ok := s.Descriptor(id)
+	if !ok {
+		return "", errors.New("未知渠道插件")
 	}
-	if d, ok := s.find(id); ok && d.Format == "aicat" {
-		return entry, nil
+	files, err := s.verified(d)
+	if err != nil || d.Format == "aicat" {
+		return files.entry, err
 	}
 	runtime, err := RuntimeDir()
 	if err != nil {
 		return "", err
 	}
-	if !runtimeBound(s.Directory(id), runtime) {
+	if !runtimeBound(files.dir, runtime) {
 		return "", errors.New("渠道兼容层需要更新，请重新安装")
 	}
-	return entry, nil
+	return files.entry, nil
 }
 
 func (s *Store) RefreshRuntime(id string) error {
-	if d, ok := s.find(id); ok && d.Format == "aicat" {
+	d, ok := s.Descriptor(id)
+	if !ok || d.Format == "aicat" {
 		return nil
 	}
-	if _, err := s.installationEntry(id); err != nil {
+	files, err := s.verified(d)
+	if err != nil {
 		return nil
 	}
 	runtime, err := RuntimeDir()
 	if err != nil {
 		return err
 	}
-	return bindRuntime(s.Directory(id), runtime)
+	return bindRuntime(files.dir, runtime)
 }
 
 func runtimeBound(dir, directory string) bool {
@@ -265,24 +257,30 @@ func replacePath(target, next string) error {
 	return fileio.SyncDir(parent)
 }
 
-func inspect(dir string, d Descriptor) (string, error) {
+func inspect(dir string, d Descriptor) (pluginFiles, error) {
 	packageDir := filepath.Join(dir, "node_modules", filepath.FromSlash(d.Package))
 	root, err := filepath.EvalSymlinks(dir)
 	if err != nil {
-		return "", err
+		return pluginFiles{}, err
 	}
 	resolvedPackage, err := filepath.EvalSymlinks(packageDir)
 	if err != nil {
-		return "", err
+		return pluginFiles{}, err
 	}
 	relative, err := filepath.Rel(root, resolvedPackage)
 	if err != nil || relative == ".." || strings.HasPrefix(relative, ".."+string(filepath.Separator)) {
-		return "", errors.New("渠道包目录越界")
+		return pluginFiles{}, errors.New("渠道包目录越界")
 	}
+	files := pluginFiles{dir: dir, version: d.Version}
 	if d.Format == "aicat" {
-		_, entry, err := inspectManifest(packageDir, d)
-		return entry, err
+		files.manifest, files.entry, err = inspectManifest(packageDir, d)
+	} else {
+		files.entry, err = inspectOpenClaw(packageDir, d)
 	}
+	return files, err
+}
+
+func inspectOpenClaw(packageDir string, d Descriptor) (string, error) {
 	var manifest struct {
 		Name     string `json:"name"`
 		Version  string `json:"version"`
@@ -308,13 +306,7 @@ func inspect(dir string, d Descriptor) (string, error) {
 	if err != nil || json.Unmarshal(raw, &plugin) != nil || plugin.ID == "" {
 		return "", errors.New("渠道插件 manifest 无效")
 	}
-	matched := false
-	for _, channel := range plugin.Channels {
-		if channel == d.ID {
-			matched = true
-		}
-	}
-	if !matched {
+	if !slices.Contains(plugin.Channels, d.ID) {
 		return "", errors.New("渠道插件未声明目标渠道")
 	}
 	entry := filepath.Join(packageDir, manifest.OpenClaw.Extensions[0])
@@ -338,11 +330,11 @@ func inspect(dir string, d Descriptor) (string, error) {
 
 func (s *Store) Install(ctx context.Context, id string) error {
 	return s.operate(ctx, id, "install", func(ctx context.Context) error {
-		d, ok := s.find(id)
+		d, ok := s.Descriptor(id)
 		if !ok {
 			return errors.New("未知渠道插件")
 		}
-		if _, err := s.installationEntry(id); err == nil {
+		if files, err := s.verified(d); err == nil {
 			runtime, err := RuntimeDir()
 			if err != nil {
 				return err
@@ -350,7 +342,7 @@ func (s *Store) Install(ctx context.Context, id string) error {
 			if d.Format == "aicat" {
 				return nil
 			}
-			return bindRuntime(s.Directory(id), runtime)
+			return bindRuntime(files.dir, runtime)
 		}
 		if d.Source != "" {
 			return s.updateSource(ctx, id, d)
@@ -361,21 +353,18 @@ func (s *Store) Install(ctx context.Context, id string) error {
 
 func (s *Store) Update(ctx context.Context, id string) error {
 	return s.operate(ctx, id, "update", func(ctx context.Context) error {
-		d, ok := s.find(id)
+		d, ok := s.Descriptor(id)
 		if !ok {
 			return errors.New("未知渠道插件")
 		}
 		if d.Source != "" {
 			return s.updateSource(ctx, id, d)
 		}
-		if _, err := s.installationEntry(id); err != nil {
-			return err
-		}
-		installed, err := s.Current(id)
+		installed, err := s.verified(d)
 		if err != nil {
 			return err
 		}
-		if installed.Version == d.Version {
+		if installed.version == d.Version {
 			return nil
 		}
 		return s.prepare(ctx, d)
@@ -385,7 +374,7 @@ func (s *Store) Update(ctx context.Context, id string) error {
 func (s *Store) Uninstall(ctx context.Context, id string) error {
 	return s.operate(ctx, id, "uninstall", func(ctx context.Context) error {
 		s.stage(id, "removing")
-		if _, ok := s.find(id); !ok {
+		if _, ok := s.Descriptor(id); !ok {
 			return errors.New("未知渠道插件")
 		}
 		if err := os.Remove(filepath.Join(s.root(id), "current.json")); err != nil && !os.IsNotExist(err) {
@@ -492,20 +481,5 @@ func (s *Store) commitInstallation(ctx context.Context, id, operation, stage str
 	if err = replacePath(filepath.Join(parent, installationDirectory(installed)), stage); err != nil {
 		return err
 	}
-	f, err := os.CreateTemp(parent, ".current-")
-	if err != nil {
-		return err
-	}
-	defer os.Remove(f.Name())
-	_, err = f.Write(raw)
-	if err == nil {
-		err = f.Sync()
-	}
-	if err = errors.Join(err, f.Close()); err != nil {
-		return err
-	}
-	if err = os.Rename(f.Name(), filepath.Join(parent, "current.json")); err != nil {
-		return err
-	}
-	return fileio.SyncDir(parent)
+	return fileio.WriteAtomic(filepath.Join(parent, "current.json"), raw)
 }

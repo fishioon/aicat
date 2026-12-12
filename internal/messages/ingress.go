@@ -103,7 +103,7 @@ func (s *Inbox) prepareRecord(source, attachmentDirectory string, incoming Event
 }
 
 func (s *Inbox) findDuplicate(source string, incoming Event) (*Record, error) {
-	rows, err := s.Read(source, incoming.Data.RoomID, 200)
+	rows, err := s.rooms.readMessages(source, incoming.Data.RoomID, 200)
 	if err != nil {
 		return nil, err
 	}
@@ -129,16 +129,16 @@ func (s *Inbox) findDuplicate(source string, incoming Event) (*Record, error) {
 	return nil, nil
 }
 
-func (s *Inbox) Read(source, room string, limit int) ([]Message, error) {
+func (s *roomStore) readMessages(source, room string, limit int) ([]Message, error) {
 	if room == "" || len(room) > 256 {
 		return nil, errors.New("无效 Room")
 	}
 	if limit < 1 || limit > 200 {
 		limit = 50
 	}
-	s.rooms.logMu.Lock()
-	defer s.rooms.logMu.Unlock()
-	f, err := os.Open(filepath.Join(s.rooms.directory(source, room), "context", "messages.log"))
+	s.logMu.Lock()
+	defer s.logMu.Unlock()
+	f, err := os.Open(filepath.Join(s.directory(source, room), "context", "messages.log"))
 	if os.IsNotExist(err) {
 		return []Message{}, nil
 	}
@@ -193,12 +193,12 @@ func (s *Inbox) Read(source, room string, limit int) ([]Message, error) {
 }
 
 func (s *Inbox) Room(source, room string) (map[string]any, error) {
-	rows, err := s.Read(source, room, 100)
+	rows, err := s.rooms.readMessages(source, room, 100)
 	if err != nil {
 		return nil, err
 	}
 	tasks := []Task{}
-	for _, t := range s.Tasks(source) {
+	for _, t := range s.rooms.tasks.list(source) {
 		if t.Room == room {
 			tasks = append(tasks, t)
 		}

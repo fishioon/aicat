@@ -33,7 +33,7 @@ def main():
             assert runtime['platform'] == 'win32'
             assert runtime['arch'] == {'amd64': 'x64', 'arm64': 'arm64'}[arch]
             assert not any(name.endswith(('.dylib', '.tgz', '/bun')) for name in bundle.namelist())
-            for name in ['host.mjs', 'native.mjs', 'validate.mjs', 'shim/package.json', 'shim/sdk.mjs', 'shim/text.mjs']:
+            for name in ['host.mjs', 'native.mjs', 'state.mjs', 'validate.mjs', 'shim/package.json', 'shim/sdk.mjs', 'shim/text.mjs']:
                 assert bundle.read('aicat/channel-host/' + name), name
             report['checks'].append('Windows runtime manifest and both channel hosts are present; no macOS Bun or plugin binaries')
             report.update(passed=True, target=manifest['target'], version=manifest['version'], runtime=runtime,

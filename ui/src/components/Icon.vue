@@ -1,15 +1,10 @@
 <script setup lang="ts">
-import { computed } from "vue";
-import { iconComponent, svg } from "../icons";
-
-const props = defineProps<{ name: string; geometry?: string }>();
-const markup = computed(() => (props.geometry ? svg(props.geometry) : ""));
-const component = computed(() => iconComponent(props.name));
+import { iconComponent } from "../icons";
+defineProps<{ name: string }>();
 </script>
 <template>
-  <span v-if="props.geometry" class="icon" v-html="markup"></span>
-  <span v-else class="icon lucide-icon" aria-hidden="true">
-    <component :is="component" :stroke-width="2" />
+  <span class="icon lucide-icon" aria-hidden="true">
+    <component :is="iconComponent(name)" :stroke-width="2" />
   </span>
 </template>
 <style scoped>

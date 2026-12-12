@@ -65,52 +65,32 @@ func (c *Channel) nativePackage() bool {
 	return ok && d.Format == "aicat"
 }
 
-func (c *Channel) nativeConfiguration() (map[string]any, error) {
-	return c.nativeValues(true)
-}
-
-func (c *Channel) validateNativeDraft() error {
-	m, err := channelplugin.New(c.home).Manifest(c.id)
+func (c *Channel) validateNative(deferPrepared bool) error {
+	m, values, err := c.nativeValues()
 	if err != nil {
 		return err
 	}
-	values, err := c.nativeValues(false)
-	if err != nil {
-		return err
-	}
-	return validateNativeSettings(m, values, true)
+	return validateNativeSettings(m, values, deferPrepared)
 }
 
-func (c *Channel) nativeValues(validate bool) (map[string]any, error) {
+func (c *Channel) nativeValues() (channelplugin.Manifest, map[string]any, error) {
 	m, err := channelplugin.New(c.home).Manifest(c.id)
 	if err != nil {
-		return nil, err
+		return m, nil, err
 	}
 	values, err := config.ReadExtension(c.home, c.id)
 	if err != nil {
-		return nil, err
-	}
-	settings, _ := values["settings"].(map[string]any)
-	if settings == nil {
-		settings = map[string]any{}
-	}
-	merged := map[string]any{}
-	for key, value := range settings {
-		merged[key] = value
+		return m, nil, err
 	}
 	account, err := c.credentials()
 	if err != nil {
-		return nil, err
+		return m, nil, err
 	}
-	for key, value := range account.Values {
-		merged[key] = value
-	}
-	if validate {
-		if err = validateNativeSettings(m, merged, false); err != nil {
-			return nil, err
-		}
-	}
-	return merged, nil
+	settings, _ := values["settings"].(map[string]any)
+	merged := map[string]any{}
+	maps.Copy(merged, settings)
+	maps.Copy(merged, account.Values)
+	return m, merged, nil
 }
 
 func validateNativeSettings(m channelplugin.Manifest, settings map[string]any, deferPrepared bool) error {
@@ -181,11 +161,7 @@ func (c *Channel) configureNative(patch map[string]any) error {
 	if c.account != nil || c.state.Phase == "connecting" {
 		return errors.New("请先停用渠道再修改配置")
 	}
-	m, err := channelplugin.New(c.home).Manifest(c.id)
-	if err != nil {
-		return err
-	}
-	settings, err := c.nativeValues(false)
+	m, settings, err := c.nativeValues()
 	if err != nil {
 		return err
 	}

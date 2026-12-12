@@ -1,20 +1,15 @@
 <script setup lang="ts">
-import { computed, onMounted, ref, watch } from "vue";
+import { computed, ref, watch } from "vue";
 import {
-  Desktop,
   type MCPServiceInput,
   type MCPServiceProbe,
   type MCPServiceState,
 } from "../../generated/mygo";
 import { t } from "../../i18n";
-import { state } from "../../state/desktop";
+import { host } from "../../host";
+import { extensionOf } from "../../state/desktop";
 
-const enabled = computed(
-  () =>
-    state.value?.extensions.some(
-      (extension) => extension.id === "mcp" && extension.enabled,
-    ) ?? false,
-);
+const enabled = computed(() => !!extensionOf("mcp")?.enabled);
 const targets = ref<MCPServiceState[]>([]);
 const draft = ref<MCPServiceInput>();
 const transport = ref<"http" | "stdio">("http");
@@ -24,7 +19,7 @@ const problem = ref("");
 const probe = ref<MCPServiceProbe>();
 
 async function refresh() {
-  targets.value = await Desktop.mcpServices();
+  targets.value = await host.mcpServices();
 }
 
 async function act(action: () => Promise<void>) {
@@ -57,27 +52,20 @@ function edit(target?: MCPServiceState) {
 }
 
 function request(input: MCPServiceInput): MCPServiceInput {
-  return transport.value === "http"
-    ? {
-        ...input,
-        name: input.name.trim(),
-        url: input.url.trim(),
-        command: "",
-        args: [],
-      }
-    : {
-        ...input,
-        name: input.name.trim(),
-        url: "",
-        token: "",
-        command: input.command.trim(),
-        args: args.value ? args.value.split("\n") : [],
-      };
+  const http = transport.value === "http";
+  return {
+    ...input,
+    name: input.name.trim(),
+    url: http ? input.url.trim() : "",
+    token: http ? input.token : "",
+    command: http ? "" : input.command.trim(),
+    args: !http && args.value ? args.value.split("\n") : [],
+  };
 }
 
 function test(input: MCPServiceInput) {
   void act(async () => {
-    const result = await Desktop.testMCPService(request(input));
+    const result = await host.testMCPService(request(input));
     probe.value = result;
     if (!input.name.trim()) input.name = result.name;
     input.tools = input.tools.filter((tool) => result.tools.includes(tool));
@@ -86,7 +74,7 @@ function test(input: MCPServiceInput) {
 
 function save(input: MCPServiceInput) {
   void act(async () => {
-    await Desktop.saveMCPService(request(input));
+    await host.saveMCPService(request(input));
     draft.value = undefined;
     await refresh();
   });
@@ -94,21 +82,20 @@ function save(input: MCPServiceInput) {
 
 function toggle(target: MCPServiceState, next: boolean) {
   void act(async () => {
-    await Desktop.setMCPServiceEnabled(target.name, next);
+    await host.setMCPServiceEnabled(target.name, next);
     await refresh();
   });
 }
 
 function remove(target: MCPServiceInput) {
   void act(async () => {
-    await Desktop.deleteMCPService(target.previous);
+    await host.deleteMCPService(target.previous);
     draft.value = undefined;
     await refresh();
   });
 }
 
-onMounted(() => void act(refresh));
-watch(enabled, () => void act(refresh));
+watch(enabled, () => void act(refresh), { immediate: true });
 </script>
 
 <template>

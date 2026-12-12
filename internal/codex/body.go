@@ -73,15 +73,6 @@ func modelOf(body []byte) string {
 	return q.Model
 }
 
-func withModel(body []byte, model string) ([]byte, error) {
-	var q map[string]json.RawMessage
-	if err := json.Unmarshal(body, &q); err != nil || q == nil {
-		return nil, errors.New("invalid JSON object")
-	}
-	q["model"], _ = json.Marshal(model)
-	return marshal(q)
-}
-
 // compacting reports whether Codex asks for the conversation to be compacted
 // in this turn: a compaction_trigger among its input.
 func compacting(body []byte) bool {

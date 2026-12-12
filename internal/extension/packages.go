@@ -4,7 +4,6 @@ import (
 	"context"
 	"errors"
 
-	"github.com/fishioon/aicat/internal/channelhost"
 	"github.com/fishioon/aicat/internal/channelplugin"
 	"github.com/fishioon/aicat/internal/messages"
 )
@@ -12,9 +11,8 @@ import (
 func packageExtension(descriptor channelplugin.Descriptor) Extension {
 	return Extension{PackageSource: "registry", PackageFormat: descriptor.Format, ID: descriptor.ID, Name: descriptor.Name, Summary: descriptor.Summary, Lede: descriptor.Summary, Categories: []string{"消息渠道"}, Registry: descriptor.Registry, Package: descriptor.Package, Version: descriptor.Version, Publisher: descriptor.Publisher,
 		Build: func(env Env) (Parts, error) {
-			channel := messages.New(env.Home, descriptor.ID, platformEndpoint(), channelhost.New(env.Home))
-			channel.SetRunner(env.AgentRunner)
-			return Parts{Messages: channel, Configuration: channel}, nil
+			channel := messages.New(env.Home, descriptor.ID, platformEndpoint(), env.AgentRunner)
+			return Parts{Messages: channel}, nil
 		}}
 }
 
@@ -65,17 +63,9 @@ func (h *Host) InstallSource(ctx context.Context, request channelplugin.SourceRe
 		return "", err
 	}
 	if h.find(d.ID) == nil {
-		e := packageExtension(d)
-		parts, err := e.Build(h.env)
-		if err != nil {
+		if err := h.addChannel(d); err != nil {
 			return "", err
 		}
-		if h.changed != nil {
-			parts.Messages.OnChange(h.changed)
-		}
-		h.itemsMu.Lock()
-		h.items = append(h.items, &item{Extension: e, parts: parts})
-		h.itemsMu.Unlock()
 	}
 	if h.changed != nil {
 		h.changed()
@@ -91,21 +81,34 @@ func (h *Host) InstallChannelPackage(ctx context.Context, descriptor channelplug
 		return errors.New("正在登记其他渠道包")
 	}
 	defer h.packageMu.Unlock()
-	if it := h.find(descriptor.ID); it != nil {
+	it := h.find(descriptor.ID)
+	if it != nil {
 		if it.on.Load() {
 			return errors.New("请先停用渠道插件")
 		}
-		if err := h.plugins.Register(descriptor); err != nil {
-			return err
+		if it.parts.Messages == nil {
+			return errors.New("扩展标识已被内置扩展占用")
 		}
-		if !it.parts.Messages.Installed() {
-			return h.Install(ctx, descriptor.ID)
-		}
-		return h.Update(ctx, descriptor.ID)
 	}
 	if err := h.plugins.Register(descriptor); err != nil {
 		return err
 	}
+	if it != nil {
+		if it.parts.Messages.Installed() {
+			return h.Update(ctx, descriptor.ID)
+		}
+		return h.Install(ctx, descriptor.ID)
+	}
+	if err := h.addChannel(descriptor); err != nil {
+		return err
+	}
+	if h.changed != nil {
+		h.changed()
+	}
+	return h.Install(ctx, descriptor.ID)
+}
+
+func (h *Host) addChannel(descriptor channelplugin.Descriptor) error {
 	e := packageExtension(descriptor)
 	parts, err := e.Build(h.env)
 	if err != nil {
@@ -117,8 +120,5 @@ func (h *Host) InstallChannelPackage(ctx context.Context, descriptor channelplug
 	h.itemsMu.Lock()
 	h.items = append(h.items, &item{Extension: e, parts: parts})
 	h.itemsMu.Unlock()
-	if h.changed != nil {
-		h.changed()
-	}
-	return h.Install(ctx, descriptor.ID)
+	return nil
 }

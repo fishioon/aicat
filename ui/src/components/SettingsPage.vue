@@ -100,6 +100,13 @@ async function install(replace = false) {
     installing.value = false;
   }
 }
+function deleteCertificate() {
+  confirmDestructive(
+    "删除本机根证书",
+    "撤销当前用户信任，并删除本机根证书与私钥。HTTPS 恢复直通。",
+    () => run(() => host.deleteCertificate()),
+  );
+}
 function replaceCertificate() {
   confirmDestructive(
     "更换过期证书",
@@ -250,13 +257,7 @@ const day = (value: string) => (value ? value.slice(0, 10) : "");
                     id="certificate-delete"
                     :disabled="busy"
                     class="btn danger"
-                    @click="
-                      confirmDestructive(
-                        '删除本机根证书',
-                        '撤销当前用户信任，并删除本机根证书与私钥。HTTPS 恢复直通。',
-                        () => run(() => host.deleteCertificate()),
-                      )
-                    "
+                    @click="deleteCertificate"
                   >
                     {{ t("重试删除") }}
                   </button></template
@@ -345,13 +346,7 @@ const day = (value: string) => (value ? value.slice(0, 10) : "");
                       id="certificate-delete"
                       :disabled="busy"
                       class="btn danger"
-                      @click="
-                        confirmDestructive(
-                          '删除本机根证书',
-                          '撤销当前用户信任，并删除本机根证书与私钥。HTTPS 恢复直通。',
-                          () => run(() => host.deleteCertificate()),
-                        )
-                      "
+                      @click="deleteCertificate"
                     >
                       {{ t("删除证书") }}
                     </button>

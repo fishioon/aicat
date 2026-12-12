@@ -94,29 +94,28 @@ func (m *Manager) Open(ctx context.Context, binding Binding, onEvent EventHandle
 		if err != nil {
 			return nil, err
 		}
-		script := "host.mjs"
-		if d, ok := channelplugin.New(m.home).Descriptor(binding.AccountID); ok && d.Format == "aicat" {
-			script = "native.mjs"
-
+		plugins := channelplugin.New(m.home)
+		d, ok := plugins.Descriptor(binding.AccountID)
+		native := ok && d.Format == "aicat"
+		script, stateName := "host.mjs", "channel-host"
+		if native {
+			script, stateName = "native.mjs", binding.AccountID
 		}
-		for _, file := range []string{filepath.Base(channelplugin.BunPath(dir)), script} {
-			if _, err = os.Stat(filepath.Join(dir, file)); err != nil {
+		bun := channelplugin.BunPath(dir)
+		for _, file := range []string{bun, filepath.Join(dir, script), filepath.Join(dir, "state.mjs")} {
+			if _, err = os.Stat(file); err != nil {
 				return nil, errors.New("应用渠道运行资源不完整，请重新构建或修复应用")
 			}
-		}
-		stateName := "channel-host"
-		if script == "native.mjs" {
-			stateName = binding.AccountID
 		}
 		state := filepath.Join(m.home, "state", stateName)
 		if err = os.MkdirAll(filepath.Join(state, "tmp"), 0700); err != nil {
 			return nil, err
 		}
-		entry, err := channelplugin.New(m.home).Entry(binding.AccountID)
+		entry, err := plugins.Entry(binding.AccountID)
 		if err != nil {
 			return nil, err
 		}
-		cmd := exec.Command(channelplugin.BunPath(dir), filepath.Join(dir, script), state, entry)
+		cmd := exec.Command(bun, filepath.Join(dir, script), state, entry)
 		configureHostProcess(cmd)
 		cmd.Dir = dir
 		cmd.Env = channelplugin.RuntimeEnv(dir, state, filepath.Join(state, "tmp"))
@@ -140,7 +139,7 @@ func (m *Manager) Open(ctx context.Context, binding Binding, onEvent EventHandle
 			})
 		})
 		m.process = p
-		go p.read(stdout, script == "native.mjs")
+		go p.read(stdout, native)
 	}
 	p := m.process
 	a := &Account{Binding: binding, p: p, onEvent: onEvent, onStatus: onStatus}

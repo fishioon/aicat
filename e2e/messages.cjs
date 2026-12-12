@@ -29,6 +29,7 @@ const report = {
       "internal/messages/presentation.go",
       "internal/messages/catalog.go",
       "runtime/channel-host/native.mjs",
+      "runtime/channel-host/state.mjs",
       "ui/src/app.css",
       "internal/messages/triggers.go",
       "e2e/messages.cjs",

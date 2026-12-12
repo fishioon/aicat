@@ -295,25 +295,7 @@ func (m *Manager) save(s snapshot) error {
 	if err != nil {
 		return err
 	}
-	f, err := os.CreateTemp(filepath.Dir(m.path), ".proxy-*")
-	if err != nil {
-		return err
-	}
-	defer os.Remove(f.Name())
-	if _, err = f.Write(b); err == nil {
-		err = f.Sync()
-	}
-	closeErr := f.Close()
-	if err != nil {
-		return err
-	}
-	if closeErr != nil {
-		return closeErr
-	}
-	if err = os.Rename(f.Name(), m.path); err != nil {
-		return err
-	}
-	return fileio.SyncDir(filepath.Dir(m.path))
+	return fileio.WriteAtomic(m.path, b)
 }
 
 func clone(value map[string]any) map[string]any {

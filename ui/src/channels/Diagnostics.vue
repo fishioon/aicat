@@ -1,16 +1,16 @@
 <script setup lang="ts">
 import { computed, ref, watch } from "vue";
 import { host } from "../host";
-import { busy, run, shell, state } from "../state/desktop";
+import {
+  busy,
+  run,
+  shell,
+  state,
+  currentExtension as extension,
+} from "../state/desktop";
 import { t } from "../i18n";
 const id = computed(() => shell.extension);
-const extension = computed(() =>
-  state.value?.extensions.find((x) => x.id === id.value),
-);
 const channel = computed(() => state.value?.messageChannels[id.value]);
-const enabled = computed(
-  () => !!state.value?.extensions.find((x) => x.id === id.value)?.enabled,
-);
 const recipient = ref("");
 const text = ref("");
 const request = ref<{
@@ -21,13 +21,13 @@ const request = ref<{
 }>();
 const result = ref("");
 const uncertain = ref(false);
-const blocked = computed(
+const matchesRequest = computed(
   () =>
-    uncertain.value &&
     request.value?.channel === id.value &&
-    request.value?.room === recipient.value.trim() &&
-    request.value?.text === text.value,
+    request.value.room === recipient.value.trim() &&
+    request.value.text === text.value,
 );
+const blocked = computed(() => uncertain.value && matchesRequest.value);
 watch([recipient, text], () => (result.value = ""), { flush: "sync" });
 function deliveryStatus(status: string, self = false) {
   const labels: Record<string, string> = {
@@ -46,12 +46,7 @@ function preview(value: string) {
 async function send() {
   if (busy.value || blocked.value) return;
   const room = recipient.value.trim();
-  if (
-    !request.value ||
-    request.value.channel !== id.value ||
-    request.value.room !== room ||
-    request.value.text !== text.value
-  ) {
+  if (!request.value || !matchesRequest.value) {
     request.value = {
       id: crypto.randomUUID(),
       room,
@@ -123,7 +118,7 @@ async function send() {
             :disabled="
               busy ||
               blocked ||
-              !enabled ||
+              !extension.enabled ||
               channel?.phase !== 'connected' ||
               !recipient.trim() ||
               !text.trim()

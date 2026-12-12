@@ -35,7 +35,7 @@ if (goos === 'windows') {
 }
 fs.mkdirSync(output, {recursive: true});
 fs.rmSync(path.join(output, '.ready'), {force: true});
-for (const name of ['host.mjs', 'native.mjs', 'validate.mjs', 'shim']) {
+for (const name of ['host.mjs', 'native.mjs', 'state.mjs', 'validate.mjs', 'shim']) {
   fs.rmSync(path.join(output, name), {recursive: true, force: true});
   fs.cpSync(path.join(source, name), path.join(output, name), {recursive: true, dereference: true});
 }

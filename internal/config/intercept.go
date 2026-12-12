@@ -9,12 +9,6 @@ import (
 	"gopkg.in/yaml.v3"
 )
 
-// EnableIntercept edits only gateway.interceptHosts, preserving other settings
-// and comments. All config updates share the same atomic write path.
-func EnableIntercept(home, host string) error {
-	return SetInterceptEnabled(home, host, true)
-}
-
 // InterceptHost canonicalizes one decryption entry: an exact hostname or IP, or
 // a leading wildcard such as *.example.com, which covers every subdomain of
 // example.com at any depth but not example.com itself.

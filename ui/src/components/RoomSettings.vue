@@ -13,7 +13,7 @@ const props = defineProps<{
   schedules: View[];
   selfId?: string;
 }>();
-const emit = defineEmits<{ saved: []; schedulesChanged: [] }>();
+const emit = defineEmits<{ saved: [] }>();
 
 const saving = ref(false);
 const modelsLoading = ref(false);
@@ -26,10 +26,15 @@ const modal = ref<"" | "rules" | "prompt" | "context" | "schedule">("");
 const modalSchedule = ref<View | null>(null);
 const modalError = ref("");
 
-const draftRegexEnabled = ref(false);
-const draftRegexPattern = ref("");
-const draftSelfEnabled = ref(false);
-const draftSelfPattern = ref("");
+const rules = [
+  { key: "regex", label: "规则匹配", help: "正则匹配别人发送的消息。" },
+  {
+    key: "self",
+    label: "自己发送的消息",
+    help: "正则匹配当前账号发出的消息。Agent 的回复也属于自己发送的消息，请确保回复不会匹配。",
+  },
+] as const;
+const draftRules = ref<Pick<RoomSettings["trigger"], "regex" | "self">>();
 const draftPrompt = ref("");
 const draftContext = ref("{}");
 
@@ -108,8 +113,7 @@ async function patchSettings(
   if (saving.value) return false;
   saving.value = true;
   try {
-    const current = (await host.readRoomByID(props.room.id)).settings;
-    const next: RoomSettings = JSON.parse(JSON.stringify(current));
+    const { settings: next } = await host.readRoomByID(props.room.id);
     mutate(next);
     await host.updateRoomSettings(props.room.id, next);
     say(message);
@@ -123,8 +127,7 @@ async function patchSettings(
   }
 }
 
-function toggleAutomatic() {
-  const nextVal = !settings.value.automatic;
+function toggleAutomatic(nextVal: boolean) {
   void patchSettings(
     (s) => {
       s.automatic = nextVal;
@@ -133,8 +136,7 @@ function toggleAutomatic() {
   );
 }
 
-function toggleChat() {
-  const nextVal = !settings.value.trigger.chat.enabled;
+function toggleChat(nextVal: boolean) {
   void patchSettings(
     (s) => {
       s.trigger.chat.enabled = nextVal;
@@ -143,8 +145,7 @@ function toggleChat() {
   );
 }
 
-function toggleProactive() {
-  const nextVal = !settings.value.trigger.proactive.enabled;
+function toggleProactive(nextVal: boolean) {
   void patchSettings(
     (s) => {
       s.trigger.proactive.enabled = nextVal;
@@ -180,7 +181,7 @@ async function toggleSchedule(item: View) {
     );
     if (modalSchedule.value?.id === item.id) modalSchedule.value = updated;
     say(updated.schedule.enabled ? t("定时规则已启用") : t("定时规则已停用"));
-    emit("schedulesChanged");
+    emit("saved");
   } catch (e) {
     problem(e);
   } finally {
@@ -198,7 +199,7 @@ function removeSchedule(item: View) {
         modal.value = "";
         modalSchedule.value = null;
         say(t("定时规则已删除"));
-        emit("schedulesChanged");
+        emit("saved");
       } catch (e) {
         problem(e);
       }
@@ -207,10 +208,8 @@ function removeSchedule(item: View) {
 }
 
 function openRulesModal() {
-  draftRegexEnabled.value = settings.value.trigger.regex.enabled;
-  draftRegexPattern.value = settings.value.trigger.regex.pattern;
-  draftSelfEnabled.value = settings.value.trigger.self.enabled;
-  draftSelfPattern.value = settings.value.trigger.self.pattern;
+  const { regex, self } = settings.value.trigger;
+  draftRules.value = { regex: { ...regex }, self: { ...self } };
   modalError.value = "";
   modal.value = "rules";
 }
@@ -242,10 +241,7 @@ function closeModal() {
 async function saveRules() {
   modalError.value = "";
   const ok = await patchSettings((s) => {
-    s.trigger.regex.enabled = draftRegexEnabled.value;
-    s.trigger.regex.pattern = draftRegexPattern.value;
-    s.trigger.self.enabled = draftSelfEnabled.value;
-    s.trigger.self.pattern = draftSelfPattern.value;
+    Object.assign(s.trigger, draftRules.value);
   }, t("匹配规则已保存"));
   if (ok) closeModal();
 }
@@ -287,17 +283,7 @@ onMounted(async () => {
     problem(e);
   }
 });
-watch([() => props.room.id, () => settings.value.agent], loadModels, {
-  immediate: true,
-});
-watch(
-  () => props.room.id,
-  () => {
-    membersExpanded.value = false;
-    selectedMember.value = "";
-    closeModal();
-  },
-);
+watch(() => settings.value.agent, loadModels, { immediate: true });
 </script>
 
 <template>
@@ -577,47 +563,26 @@ watch(
             {{ modalError }}
           </p>
 
-          <template v-if="modal === 'rules'">
-            <label class="room-check-row">
-              <span>{{ t("规则匹配") }}</span>
+          <template v-if="modal === 'rules' && draftRules">
+            <template v-for="rule in rules" :key="rule.key">
+              <label class="room-check-row">
+                <span>{{ t(rule.label) }}</span>
+                <input
+                  :id="'room-trigger-' + rule.key"
+                  type="checkbox"
+                  v-model="draftRules[rule.key].enabled"
+                />
+              </label>
+              <p class="room-help">{{ t(rule.help) }}</p>
               <input
-                id="room-trigger-regex"
-                type="checkbox"
-                v-model="draftRegexEnabled"
+                :id="'room-' + rule.key + '-pattern'"
+                class="field code"
+                v-model="draftRules[rule.key].pattern"
+                :placeholder="t('正则表达式')"
+                autocomplete="off"
+                spellcheck="false"
               />
-            </label>
-            <p class="room-help">{{ t("正则匹配别人发送的消息。") }}</p>
-            <input
-              id="room-regex-pattern"
-              class="field code"
-              v-model="draftRegexPattern"
-              :placeholder="t('正则表达式')"
-              autocomplete="off"
-              spellcheck="false"
-            />
-            <label class="room-check-row">
-              <span>{{ t("自己发送的消息") }}</span>
-              <input
-                id="room-trigger-self"
-                type="checkbox"
-                v-model="draftSelfEnabled"
-              />
-            </label>
-            <p class="room-help">
-              {{
-                t(
-                  "正则匹配当前账号发出的消息。Agent 的回复也属于自己发送的消息，请确保回复不会匹配。",
-                )
-              }}
-            </p>
-            <input
-              id="room-self-pattern"
-              class="field code"
-              v-model="draftSelfPattern"
-              :placeholder="t('正则表达式')"
-              autocomplete="off"
-              spellcheck="false"
-            />
+            </template>
           </template>
 
           <template v-else-if="modal === 'prompt'">

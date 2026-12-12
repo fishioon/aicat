@@ -4,24 +4,11 @@ import readline from "node:readline";
 import crypto from "node:crypto";
 import { pathToFileURL } from "node:url";
 
+import { openHost } from "./state.mjs";
+
 const root = path.resolve(process.argv[2]);
 const entry = process.argv[3];
-const output = process.stdout.write.bind(process.stdout);
-process.stdout.write = process.stderr.write.bind(process.stderr);
-const emit = (value) => output(JSON.stringify({ jsonrpc: "2.0", ...value }) + "\n");
-fs.mkdirSync(root, { recursive: true, mode: 0o700 });
-const lockFile=path.join(root,"host.lock");
-if(fs.existsSync(lockFile)) {
-  const pid=Number(fs.readFileSync(lockFile,"utf8"));
-  if(!Number.isInteger(pid) || pid<1) throw Error("INVALID_HOST_LOCK");
-  try {process.kill(pid,0);throw Error("HOST_ALREADY_RUNNING");}
-  catch(error) {if(error.code!=="ESRCH") throw error;fs.unlinkSync(lockFile);}
-}
-const lock=fs.openSync(lockFile,"wx",0o600);
-fs.writeFileSync(lock,String(process.pid));
-const pendingFile = path.join(root, "unconfirmed.json");
-const pending = fs.existsSync(pendingFile)
-  ? JSON.parse(fs.readFileSync(pendingFile, "utf8")) : {};
+const { emit, pending, savePending, release } = openHost(root);
 const messageReceived = "org.aicat.message.received.v1";
 const presentationUpdated = "org.aicat.room.presentation.updated.v1";
 const presentationsUpdated = "org.aicat.room.presentations.updated.v1";
@@ -30,18 +17,6 @@ const accounts = new Map();
 const waiters = new Map();
 const publishCalls = new Map();
 let closing = false;
-
-function savePending() {
-  const file = pendingFile + ".next";
-  const fd = fs.openSync(file, "w", 0o600);
-  try { fs.writeFileSync(fd, JSON.stringify(pending)); fs.fsyncSync(fd); }
-  finally { fs.closeSync(fd); }
-  fs.renameSync(file, pendingFile);
-  if (process.platform !== "win32") {
-    const dir = fs.openSync(root, "r");
-    try { fs.fsyncSync(dir); } finally { fs.closeSync(dir); }
-  }
-}
 
 function removePending(key) {
   const record = pending[key];
@@ -338,8 +313,7 @@ function shutdown() {
     for (const list of waiters.values()) for (const waiter of list) waiter.reject(Error("HOST_CLOSING"));
     waiters.clear();
     await Promise.allSettled([...accounts.values()].map(close));
-    fs.closeSync(lock);
-    if(fs.existsSync(lockFile) && fs.readFileSync(lockFile,"utf8")===String(process.pid)) fs.unlinkSync(lockFile);
+    release();
     process.exit(0);
   })();
 }

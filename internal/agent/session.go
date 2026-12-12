@@ -45,9 +45,8 @@ type Runner struct {
 	options Options
 }
 
-func New() *Runner                       { return NewWithMCP(Options{}) }
-func NewWithMCP(options Options) *Runner { return &Runner{newCodex(options), options} }
-func (r *Runner) Close()                 { r.codex.Close() }
+func New(options Options) *Runner { return &Runner{newCodex(options), options} }
+func (r *Runner) Close()          { r.codex.Close() }
 
 func (r *Runner) Open(ctx context.Context, execution config.MessageExecution, room RoomSession, previous SessionState) (Session, SessionState, error) {
 	if room.Agent == config.DefaultMessageAgent {

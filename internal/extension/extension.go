@@ -9,7 +9,6 @@ import (
 	"net/http"
 
 	"github.com/fishioon/aicat/internal/agent"
-	"github.com/fishioon/aicat/internal/channelhost"
 	"github.com/fishioon/aicat/internal/channelplugin"
 	"github.com/fishioon/aicat/internal/messages"
 	"github.com/fishioon/aicat/internal/provider"
@@ -55,7 +54,6 @@ type Extension struct {
 type Env struct {
 	Home        string
 	AgentRunner *agent.Runner
-	ChannelHost *channelhost.Manager
 	Providers   *provider.Store
 	// Forward is the model endpoint: a request sent through it goes to the
 	// provider its model names, with the provider's key.
@@ -66,10 +64,9 @@ type Env struct {
 
 // Parts is what an extension adds to aicat. Every part is optional.
 type Parts struct {
-	Configuration Configuration
-	Messages      MessageChannel
+	Messages *messages.Channel
 	// Addon runs in the gateway, before traffic capture.
-	Addon proxy.Addon
+	Addon HeaderAddon
 	// Intercepts names CONNECT targets to decrypt beyond the user's list.
 	Intercepts func(*http.Request) bool
 	// Routes are path patterns served on aicat's listener, local peers
@@ -80,18 +77,8 @@ type Parts struct {
 	Run func(ctx context.Context)
 }
 
-type Configuration interface {
-	ReadConfig() (map[string]any, error)
-	UpdateConfig(map[string]any) error
-}
-
-type MessageChannel interface {
-	Run(context.Context, func(activate func() error) error) error
-	Snapshot() messages.State
-	OnChange(func())
-	Configure(messages.AccountConfig) error
-	Validate(context.Context) error
-	Installed() bool
-	Validated() bool
-	Send(context.Context, messages.Event) (messages.Receipt, error)
+// HeaderAddon receives only the gateway events supported by built-in extensions.
+type HeaderAddon interface {
+	Requestheaders(*proxy.Flow)
+	Responseheaders(*proxy.Flow)
 }

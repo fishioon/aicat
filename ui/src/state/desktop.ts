@@ -45,10 +45,6 @@ export const shell = reactive({
   query: "",
   selected: 0,
   room: "",
-  roomTitle: "",
-  roomConversation: "",
-  roomMode: "" as "" | "proactive" | "automatic" | "paused",
-  roomSearch: "",
   roomDrawerOpen: false,
   schedulesOpen: false,
   extensionQuery: "",
@@ -64,6 +60,11 @@ export const shell = reactive({
   historyAt: -1,
   history: [] as Location[],
 });
+export const extensionOf = (id: string) =>
+  state.value?.extensions.find((item) => item.id === id);
+export const currentExtension = computed(() => extensionOf(shell.extension));
+export const channelName = (id: string) => extensionOf(id)?.name ?? id;
+
 export const sidebarId = computed(() =>
   shell.route === "traffic" ? "traffic-sidebar" : "module-sidebar",
 );
@@ -87,31 +88,18 @@ export function say(text: string) {
   show(text, "", 2600);
 }
 function snapshot(): Location {
-  const {
-    route,
-    trafficFilter,
-    query,
-    extensionQuery,
-    extensionCategory,
-    extensionSource,
-    selected,
-    extension,
-    provider,
-    room,
-    schedulesOpen,
-  } = shell;
   return {
-    route,
-    trafficFilter,
-    query,
-    extensionQuery,
-    extensionCategory,
-    extensionSource,
-    selected,
-    extension,
-    provider,
-    room,
-    schedulesOpen,
+    route: shell.route,
+    trafficFilter: shell.trafficFilter,
+    query: shell.query,
+    extensionQuery: shell.extensionQuery,
+    extensionCategory: shell.extensionCategory,
+    extensionSource: shell.extensionSource,
+    selected: shell.selected,
+    extension: shell.extension,
+    provider: shell.provider,
+    room: shell.room,
+    schedulesOpen: shell.schedulesOpen,
   };
 }
 export function navigate(
@@ -122,22 +110,10 @@ export function navigate(
   if (!state.value) return;
   if (route === "traffic" && !state.value.trafficEnabled) route = "extensions";
   if (record) {
-    if (shell.historyAt >= 0) shell.history[shell.historyAt] = snapshot();
+    const current = snapshot();
+    if (shell.historyAt >= 0) shell.history[shell.historyAt] = current;
     shell.history.splice(shell.historyAt + 1);
-    shell.history.push({
-      route,
-      trafficFilter: null,
-      query: shell.query,
-      extensionQuery: shell.extensionQuery,
-      extensionCategory: shell.extensionCategory,
-      extensionSource: shell.extensionSource,
-      selected: shell.selected,
-      room: shell.room,
-      schedulesOpen: shell.schedulesOpen,
-      extension: shell.extension,
-      provider: shell.provider,
-      ...filter,
-    });
+    shell.history.push({ ...current, route, trafficFilter: null, ...filter });
     shell.historyAt++;
   }
   Object.assign(shell, record ? shell.history[shell.historyAt] : filter, {
@@ -195,14 +171,12 @@ export async function run(operation: () => Promise<unknown>): Promise<boolean> {
   }
 }
 const dark = matchMedia("(prefers-color-scheme: dark)");
-export const theme = shallowRef<"light" | "dark">("light");
 function applyTheme() {
   const preference = state.value?.preferences.theme ?? "system";
-  theme.value =
+  document.documentElement.dataset.theme =
     preference === "dark" || (preference === "system" && dark.matches)
       ? "dark"
       : "light";
-  document.documentElement.dataset.theme = theme.value;
 }
 watch(state, applyTheme);
 dark.addEventListener("change", applyTheme);

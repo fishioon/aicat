@@ -599,18 +599,6 @@ select.field {
   color: var(--ink-3);
   white-space: nowrap;
 }
-.mh-sub-title {
-  font-size: var(--t14);
-  font-weight: 500;
-  color: var(--ink-2);
-  white-space: nowrap;
-}
-.mh-chev {
-  width: 12px;
-  height: 12px;
-  color: var(--ink-3);
-  flex: none;
-}
 .mh-right {
   display: flex;
   align-items: center;
@@ -822,23 +810,6 @@ select.field {
   display: flex;
   flex-direction: column;
   overflow: hidden;
-}
-.room-header {
-  flex: none;
-  padding: 16px 20px;
-  border-bottom: 1px solid var(--line);
-}
-.room-header h1 {
-  font-size: var(--t15);
-  font-weight: 500;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-.room-header p {
-  margin-top: 4px;
-  font-size: var(--t11);
-  color: var(--ink-3);
 }
 .follow-latest {
   display: inline-flex;
@@ -1726,23 +1697,6 @@ button.side-group-btn:hover {
 .ov .lede {
   color: var(--ink-2);
   max-width: 60ch;
-}
-.ov-head {
-  display: flex;
-  align-items: center;
-  gap: 12px;
-}
-.ov-head h1 {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  font-size: var(--t20);
-  font-weight: 600;
-  line-height: 1.3;
-}
-.ov-head p {
-  color: var(--ink-2);
-  margin-top: 4px;
 }
 .ov-state::before {
   content: "";
@@ -2754,12 +2708,6 @@ pre.body {
 .tunnel .btn {
   margin-top: 8px;
 }
-.detail-empty {
-  display: grid;
-  place-items: center;
-  flex: 1;
-  color: var(--ink-3);
-}
 .foot {
   display: flex;
   gap: 16px;
@@ -2820,11 +2768,6 @@ pre.body {
   --sidebar-divider-color: var(--action-line);
 }
 
-.xnote {
-  padding: 2px var(--side-row-padding) 8px var(--side-label-start);
-  font-size: var(--t12);
-  color: var(--ink-3);
-}
 .xicon {
   display: grid;
   place-items: center;

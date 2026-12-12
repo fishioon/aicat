@@ -4,10 +4,10 @@ import Settings from "./Settings.vue";
 
 const ui: ExtensionUI = {
   Settings,
-  workAreas: () =>
+  workArea: () =>
     state.value?.trafficEnabled
-      ? [{ label: "流量", icon: "traffic", run: () => navigate("traffic") }]
-      : [],
+      ? { label: "流量", icon: "traffic", run: () => navigate("traffic") }
+      : undefined,
   menu: () => [
     {
       label: "打开流量",

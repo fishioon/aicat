@@ -74,7 +74,7 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	agent := usage.AgentOf(r.Header)
 	r.Header.Del(usage.AgentHeader)
 	if r.Method == http.MethodGet && r.URL.Path == "/v1/models" {
-		h.models(w, r)
+		h.models(w)
 		return
 	}
 	api := apiOf(r.URL.Path)
@@ -148,7 +148,7 @@ func askUsage(q map[string]json.RawMessage) bool {
 
 // models answers all enabled provider models, each named
 // "<provider ID>/<model>". The shape reads as both vendors' lists do.
-func (h *Handler) models(w http.ResponseWriter, r *http.Request) {
+func (h *Handler) models(w http.ResponseWriter) {
 	type row struct {
 		ID          string `json:"id"`
 		Object      string `json:"object"`

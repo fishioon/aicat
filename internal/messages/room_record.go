@@ -15,26 +15,22 @@ func (s *roomStore) writeRecord(record RoomRecord) error {
 		if err != nil {
 			return err
 		}
-		applyRoomOverrides(&settings, *record.Settings)
-		if err := settings.Validate(); err != nil {
+		if _, err := effectiveRoomSettings(settings, record.Settings); err != nil {
 			return err
 		}
 	}
 	return writeJSON(filepath.Join(s.home, "rooms", record.ID, "room.json"), record)
 }
 
-func (s *roomStore) updateRecord(id string, edit func(*RoomRecord) error) (RoomRecord, error) {
+func (s *roomStore) updateRecord(id string, edit func(*RoomRecord) error) error {
 	roomCatalogMu.Lock()
 	defer roomCatalogMu.Unlock()
 	record, err := readRoomRecord(s.home, id)
 	if err != nil {
-		return RoomRecord{}, err
+		return err
 	}
 	if err = edit(&record); err != nil {
-		return RoomRecord{}, err
+		return err
 	}
-	if err = s.writeRecord(record); err != nil {
-		return RoomRecord{}, err
-	}
-	return record, nil
+	return s.writeRecord(record)
 }

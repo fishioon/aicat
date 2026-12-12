@@ -1,54 +1,19 @@
-const { freePort, launchBrowser, startDesktop, waitForPreview } = require("./preview.cjs");
-const fs = require("node:fs");
+const { runPreview } = require("./preview.cjs");
 const path = require("node:path");
-const crypto = require("node:crypto");
 const assert = require("node:assert/strict");
 
-const binary = path.resolve(process.argv[2] || "bin/aicat-e2e");
-const root = path.resolve(
-  process.argv[3] || "build/titlebar-navigation-" + Date.now(),
-);
-const pause = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
-const sha256 = (file) =>
-  crypto.createHash("sha256").update(fs.readFileSync(file)).digest("hex");
-
-async function main() {
-  const home = path.join(root, "home");
-  fs.mkdirSync(home, { recursive: true, mode: 0o700 });
-  const previewFile = path.join(root, "preview-url");
-  const osState = path.join(root, "os-state.json");
-  const port = await freePort();
-  fs.writeFileSync(
-    path.join(home, "aicat.yaml"),
-    `gateway:\n  addr: 127.0.0.1:${port}\nextensions:\n  traffic:\n    enabled: true\nui:\n  language: zh-Hans\n  theme: light\n`,
-  );
-  fs.writeFileSync(osState, JSON.stringify({ services: [], trusted: false }));
-  const report = {
-    passed: false,
-    command: process.argv,
-    coverage:
-      "Headless Chromium with real Desktop service and hidden native app; no native window acceptance",
-    hashes: Object.fromEntries(
-      [
-        binary,
-        "ui/src/App.vue",
-        "ui/src/app.css",
-        "ui/src/components/SidebarPanel.vue",
-        "ui/src/components/SidebarToggle.vue",
-        "ui/src/state/desktop.ts",
-        "e2e/titlebar-navigation.cjs",
-      ].map((file) => [file, sha256(file)]),
-    ),
-    checks: [],
-    errors: [],
-  };
-  const log = fs.openSync(path.join(root, "app.log"), "w");
-  const proc = startDesktop(binary, { home, previewFile, osState, log });
-  fs.closeSync(log);
-  let browser;
-  try {
-    await waitForPreview(proc, previewFile, 30000);
-    browser = await launchBrowser();
+runPreview(
+  {
+    config: "extensions:\n  traffic:\n    enabled: true\n",
+    files: [
+      "ui/src/App.vue",
+      "ui/src/app.css",
+      "ui/src/components/SidebarPanel.vue",
+      "ui/src/components/SidebarToggle.vue",
+      "ui/src/state/desktop.ts",
+    ],
+  },
+  async ({ browser, url, root, report }) => {
     const page = await browser.newPage({
       viewport: { width: 1180, height: 820 },
       deviceScaleFactor: 2,
@@ -57,7 +22,6 @@ async function main() {
     await page.addInitScript(() => {
       Object.defineProperty(navigator, "platform", { value: "MacIntel" });
     });
-    const url = fs.readFileSync(previewFile, "utf8");
     await page.goto(url);
     await page.locator("#overview").waitFor();
     assert.equal(await page.locator(".window-brand").count(), 0);
@@ -203,27 +167,8 @@ async function main() {
     report.checks.push(
       "Windows layout at 900×600 keeps the brand and a single accessible toggle, restores keyboard focus and clears the header in all five modules",
     );
-    assert.deepEqual(report.errors, []);
-    report.passed = true;
-  } catch (error) {
-    report.error = error.stack;
-  } finally {
-    await browser?.close();
-    if (proc.exitCode === null) {
-      const exited = new Promise((resolve) => proc.once("exit", resolve));
-      proc.kill("SIGTERM");
-      await Promise.race([exited, pause(5000)]);
-      if (proc.exitCode === null) proc.kill("SIGKILL");
-    }
-    fs.writeFileSync(
-      path.join(root, "report.json"),
-      JSON.stringify(report, null, 2) + "\n",
-    );
-    console.log(JSON.stringify({ root, ...report }, null, 2));
-    process.exitCode = report.passed ? 0 : 1;
-  }
-}
-main().catch((error) => {
+  },
+).catch((error) => {
   console.error(error);
   process.exitCode = 1;
 });

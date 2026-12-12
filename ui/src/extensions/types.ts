@@ -8,11 +8,9 @@ export interface ExtensionWorkArea {
 }
 
 export interface ExtensionUI {
-  icon?: string;
   iconImage?: string;
-  iconImageDark?: string;
   status?(): { text: string; id?: string } | undefined;
-  workAreas?(): ExtensionWorkArea[];
+  workArea?(): ExtensionWorkArea | undefined;
   menu?(): MenuEntry[];
   Body?: Component;
   Settings?: Component;

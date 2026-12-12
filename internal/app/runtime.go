@@ -5,7 +5,6 @@ import (
 	"errors"
 	"github.com/fishioon/aicat/internal/agent"
 	"github.com/fishioon/aicat/internal/certificate"
-	"github.com/fishioon/aicat/internal/channelhost"
 	"github.com/fishioon/aicat/internal/config"
 	"github.com/fishioon/aicat/internal/extension"
 	"github.com/fishioon/aicat/internal/gateway"
@@ -124,7 +123,7 @@ func start(ctx context.Context, o Options) (result *runtime, startErr error) {
 		calls.Close()
 		return nil, err
 	}
-	messageRunner := agent.NewWithMCP(agent.Options{
+	messageRunner := agent.New(agent.Options{
 		ModelBaseURL:     "http://" + listenaddr.ClientAddress(cfg.Gateway.Addr) + "/v1",
 		Providers:        providers,
 		MCPURL:           "http://" + listenaddr.ClientAddress(cfg.Gateway.Addr) + "/mcp",
@@ -133,7 +132,7 @@ func start(ctx context.Context, o Options) (result *runtime, startErr error) {
 		PublishDirectory: publishDirectory,
 	})
 	mcpGateway := mcphub.New(o.Home)
-	extensions, err := extension.New(runCtx, extension.Env{Home: o.Home, AgentRunner: messageRunner, ChannelHost: channelhost.New(o.Home), Providers: providers, Forward: models, Recorder: service.Recorder(), Recording: addon.Recording}, builtinExtensions(mcpGateway))
+	extensions, err := extension.New(runCtx, extension.Env{Home: o.Home, AgentRunner: messageRunner, Providers: providers, Forward: models, Recorder: service.Recorder(), Recording: addon.Recording}, builtinExtensions(mcpGateway))
 	if err != nil {
 		messageRunner.Close()
 		cancel()

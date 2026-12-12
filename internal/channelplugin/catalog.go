@@ -15,25 +15,30 @@ import (
 var catalogMu sync.Mutex
 
 func (s *Store) Descriptors() ([]Descriptor, error) {
+	all, _, err := s.readCatalog()
+	return all, err
+}
+
+func (s *Store) readCatalog() ([]Descriptor, []Descriptor, error) {
 	result := append([]Descriptor{}, Catalog...)
 	raw, err := os.ReadFile(filepath.Join(s.home, "channel-catalog.json"))
 	if os.IsNotExist(err) {
-		return result, nil
+		return result, nil, nil
 	}
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	var added []Descriptor
 	if json.Unmarshal(raw, &added) != nil {
-		return nil, errors.New("已登记渠道包目录损坏")
+		return nil, nil, errors.New("已登记渠道包目录损坏")
 	}
 	seen := map[string]bool{}
 	for _, d := range added {
 		if err = validateDescriptor(d); err != nil {
-			return nil, err
+			return nil, nil, err
 		}
 		if seen[d.ID] {
-			return nil, errors.New("渠道包标识重复")
+			return nil, nil, errors.New("渠道包标识重复")
 		}
 		seen[d.ID] = true
 		merged := false
@@ -42,7 +47,7 @@ func (s *Store) Descriptors() ([]Descriptor, error) {
 				continue
 			}
 			if d.Source == "" || d.Package != builtin.Package || d.Format != builtin.Format {
-				return nil, errors.New("不能改变推荐渠道的包身份或格式")
+				return nil, nil, errors.New("不能改变推荐渠道的包身份或格式")
 			}
 			result[i], merged = d, true
 		}
@@ -50,10 +55,10 @@ func (s *Store) Descriptors() ([]Descriptor, error) {
 			result = append(result, d)
 		}
 	}
-	return result, nil
+	return result, added, nil
 }
 
-func (s *Store) find(id string) (Descriptor, bool) {
+func (s *Store) Descriptor(id string) (Descriptor, bool) {
 	descriptors, err := s.Descriptors()
 	if err != nil {
 		return Descriptor{}, false
@@ -65,8 +70,6 @@ func (s *Store) find(id string) (Descriptor, bool) {
 	}
 	return Descriptor{}, false
 }
-
-func (s *Store) Descriptor(id string) (Descriptor, bool) { return s.find(id) }
 
 func validateDescriptor(d Descriptor) error {
 	if len(d.ID) < 1 || len(d.ID) > 128 || d.ID == "." || d.ID == ".." || strings.Trim(d.ID, "abcdefghijklmnopqrstuvwxyz0123456789._-") != "" || !validVersion(d.Version) || (d.Format != "aicat" && d.Format != "openclaw") {
@@ -104,7 +107,7 @@ func (s *Store) register(d Descriptor, source bool) error {
 	}
 	catalogMu.Lock()
 	defer catalogMu.Unlock()
-	_, err := s.Descriptors()
+	_, added, err := s.readCatalog()
 	if err != nil {
 		return err
 	}
@@ -115,14 +118,6 @@ func (s *Store) register(d Descriptor, source bool) error {
 			}
 			d.Name, d.Summary, d.Publisher = builtin.Name, builtin.Summary, builtin.Publisher
 		}
-	}
-	added := []Descriptor{}
-	raw, err := os.ReadFile(filepath.Join(s.home, "channel-catalog.json"))
-	if err != nil && !os.IsNotExist(err) {
-		return err
-	}
-	if len(raw) > 0 && json.Unmarshal(raw, &added) != nil {
-		return errors.New("已登记渠道包目录损坏")
 	}
 	found := false
 	for i, current := range added {
@@ -139,21 +134,5 @@ func (s *Store) register(d Descriptor, source bool) error {
 	if err = os.MkdirAll(s.home, 0700); err != nil {
 		return err
 	}
-	f, err := os.CreateTemp(s.home, ".channel-catalog-*")
-	if err != nil {
-		return err
-	}
-	defer os.Remove(f.Name())
-	err = json.NewEncoder(f).Encode(added)
-	if err == nil {
-		err = f.Sync()
-	}
-	err = errors.Join(err, f.Close())
-	if err != nil {
-		return err
-	}
-	if err = os.Rename(f.Name(), filepath.Join(s.home, "channel-catalog.json")); err != nil {
-		return err
-	}
-	return fileio.SyncDir(s.home)
+	return fileio.WriteJSONAtomic(filepath.Join(s.home, "channel-catalog.json"), added)
 }

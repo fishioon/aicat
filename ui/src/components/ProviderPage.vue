@@ -14,7 +14,6 @@ import {
 } from "../state/desktop";
 import { host } from "../host";
 import { t, locale } from "../i18n";
-import Icon from "./Icon.vue";
 import ProviderIcon from "./ProviderIcon.vue";
 
 const saved = computed(() =>

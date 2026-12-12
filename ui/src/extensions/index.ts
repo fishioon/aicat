@@ -1,6 +1,5 @@
 import { state, navigate } from "../state/desktop";
 import type { ExtensionState } from "../generated/mygo";
-import NativeBody from "../channels/NativeBody.vue";
 import NativeSettings from "../channels/NativeSettings.vue";
 import ChannelSettings from "../channels/Settings.vue";
 import ChannelDiagnostics from "../channels/Diagnostics.vue";
@@ -19,68 +18,39 @@ const channelIcons = import.meta.glob<string>("./*/assets/*.png", {
   query: "?url",
   import: "default",
 });
-const channelIconAliases: Record<string, string> = {
-  "wecom-local": "wecom",
-};
-const channelUI = (id: string): ExtensionUI => {
-  const iconID = channelIconAliases[id] ?? id;
+function channelStatus(x: ExtensionState) {
+  const channel = state.value?.messageChannels[x.id];
+  if (channel?.error) {
+    const message =
+      x.statusMessages?.[locale.value]?.[channel.error] ?? channel.error;
+    if (message) return message;
+  }
+  if (!x.installed) return t("请先安装插件");
+  if (x.enabled)
+    return t(channel?.phase === "connected" ? "已连接" : "正在连接");
+  if (!channel?.validated)
+    return t(x.automaticSetup ? "启用时自动准备账号" : "请配置并验证账号");
+  return t(
+    x.packageFormat === "aicat"
+      ? "配置完成，可以启用"
+      : "配置验证通过，可以启用",
+  );
+}
+
+export function uiOf(x?: ExtensionState): ExtensionUI {
+  if (!x) return {};
+  if (x.packageFormat !== "aicat" && uis[x.id]) return uis[x.id];
+  if (!x.package) return {};
+  const iconID = x.id === "wecom-local" ? "wecom" : x.id;
   return {
     iconImage: channelIcons[`./${iconID}/assets/${iconID}.png`],
-    Settings:
-      state.value?.extensions.find((x) => x.id === id)?.packageFormat ===
-      "aicat"
-        ? NativeSettings
-        : ChannelSettings,
+    Settings: x.packageFormat === "aicat" ? NativeSettings : ChannelSettings,
     Diagnostics: ChannelDiagnostics,
-    workAreas: () =>
-      state.value?.extensions.some((x) => x.id === id && x.enabled)
-        ? [{ label: "消息", icon: "messages", run: () => navigate("messages") }]
-        : [],
-    Body: state.value?.extensions.some(
-      (x) => x.id === id && x.enabled && x.needsTrust,
-    )
-      ? NativeBody
-      : undefined,
-    status: () => {
-      const x = state.value?.extensions.find((x) => x.id === id);
-      const channel = state.value?.messageChannels[id];
-      return {
-        id: id + "-status",
-        text:
-          (channel?.error
-            ? (x?.statusMessages?.[locale.value]?.[channel.error] ??
-              channel.error)
-            : "") ||
-          t(
-            !x?.installed
-              ? "请先安装插件"
-              : x.enabled
-                ? channel?.phase === "connected"
-                  ? "已连接"
-                  : "正在连接"
-                : !channel?.validated
-                  ? x?.automaticSetup
-                    ? "启用时自动准备账号"
-                    : "请配置并验证账号"
-                  : x.packageFormat === "aicat"
-                    ? "配置完成，可以启用"
-                    : "配置验证通过，可以启用",
-          ),
-      };
-    },
+    workArea: () => ({
+      label: "消息",
+      icon: "messages",
+      run: () => navigate("messages"),
+    }),
+    status: () => ({ id: x.id + "-status", text: channelStatus(x) }),
   };
-};
-export const uiOf = (id: string): ExtensionUI =>
-  (state.value?.extensions.find((x) => x.id === id)?.packageFormat === "aicat"
-    ? channelUI(id)
-    : uis[id]) ??
-  (state.value?.extensions.find((x) => x.id === id)?.package
-    ? channelUI(id)
-    : {});
-
-// The extensions the backend registered, in its order.
-export const extensionList = (): ExtensionState[] =>
-  state.value?.extensions ?? [];
-
-export const extensionOf = (id: string): ExtensionState | undefined =>
-  extensionList().find((x) => x.id === id);
+}

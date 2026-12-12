@@ -33,9 +33,13 @@ type Channel struct {
 	manifest           *channelplugin.Manifest
 }
 
-func New(home, id, endpoint string, host *channelhost.Manager) *Channel {
+func New(home, id, endpoint string, runner *agent.Runner) *Channel {
 	rooms := newRoomStore(home, id)
-	return &Channel{home: home, id: id, endpoint: endpoint, host: host, rooms: rooms, inbox: &Inbox{rooms: rooms}, state: State{Phase: "stopped", Records: []Record{}, RoomDir: filepath.Join(home, "rooms")}}
+	return &Channel{
+		home: home, id: id, endpoint: endpoint, host: channelhost.New(home), runner: runner,
+		rooms: rooms, inbox: &Inbox{rooms: rooms},
+		state: State{Phase: "stopped", Records: []Record{}, RoomDir: filepath.Join(home, "rooms")},
+	}
 }
 
 func (c *Channel) OnChange(fn func()) { c.mu.Lock(); c.onChange = fn; c.mu.Unlock() }
@@ -71,13 +75,14 @@ func (c *Channel) Snapshot() State {
 		s.Configured = account.AccountID != "" && account.Secret != ""
 	}
 	if c.nativePackage() {
-		_, e := c.nativeConfiguration()
-		s.Configured = e == nil
+		s.Validated = c.validateNative(false) == nil
+		s.Configured = s.Validated
 		if account := c.selfID(); account != "" {
 			s.AccountID = account
 		}
+	} else {
+		s.Validated = c.Validated()
 	}
-	s.Validated = c.Validated()
 	s.Tasks = c.rooms.tasks.list(c.source(s.AccountID))
 	return s
 }
@@ -197,7 +202,11 @@ func (c *Channel) Run(ctx context.Context, first func(activate func() error) err
 		c.status("connecting", "")
 		configuration := map[string]any{}
 		if c.nativePackage() {
-			configuration, err = c.nativeValues(!dynamic)
+			var current channelplugin.Manifest
+			current, configuration, err = c.nativeValues()
+			if err == nil && !dynamic {
+				err = validateNativeSettings(current, configuration, false)
+			}
 			if err != nil {
 				c.status("unconfigured", err.Error())
 				return err
@@ -440,8 +449,7 @@ func (c *Channel) validationKey() string {
 }
 func (c *Channel) Validated() bool {
 	if c.nativePackage() {
-		_, err := c.nativeConfiguration()
-		return err == nil
+		return c.validateNative(false) == nil
 	}
 	if !c.Installed() {
 		return false
@@ -451,7 +459,7 @@ func (c *Channel) Validated() bool {
 }
 func (c *Channel) Validate(ctx context.Context) error {
 	if c.nativePackage() {
-		return c.validateNativeDraft()
+		return c.validateNative(true)
 	}
 	account, err := c.credentials()
 	if err != nil {
@@ -473,5 +481,3 @@ func (c *Channel) Validate(ctx context.Context) error {
 	c.mu.Unlock()
 	return nil
 }
-
-func (c *Channel) SetRunner(runner *agent.Runner) { c.runner = runner }

@@ -162,7 +162,7 @@ func (a *Authority) Export(path string) error {
 	if rel, e := filepath.Rel(dir, filepath.Join(parent, filepath.Base(path))); e != nil || rel == "." || (rel != ".." && !bytes.HasPrefix([]byte(rel), []byte(".."+string(os.PathSeparator)))) {
 		return errors.New("请选择证书目录以外的导出位置")
 	}
-	return writePublic(path, b)
+	return fileio.WriteAtomic(path, b)
 }
 
 func (a *Authority) Create() error {
@@ -193,7 +193,7 @@ func (a *Authority) Delete(ctx context.Context, disconnect func()) error {
 	if err != nil {
 		return err
 	}
-	if err = writePublic(a.tombstone(), []byte(fmt.Sprintf("%X\n", sha256.Sum256(root.Raw)))); err != nil {
+	if err = fileio.WriteAtomic(a.tombstone(), []byte(fmt.Sprintf("%X\n", sha256.Sum256(root.Raw)))); err != nil {
 		return err
 	}
 	a.mu.Lock()
@@ -202,7 +202,7 @@ func (a *Authority) Delete(ctx context.Context, disconnect func()) error {
 	disconnect()
 	// Keep a public copy available for an OS removal retry after a partial file
 	// cleanup. This never recreates or reloads the private identity.
-	if err = writePublic(a.PublicPath(), b); err != nil {
+	if err = fileio.WriteAtomic(a.PublicPath(), b); err != nil {
 		return err
 	}
 	if err = Remove(ctx, a.PublicPath()); err != nil {
@@ -240,24 +240,4 @@ func (a *Authority) Delete(ctx context.Context, disconnect func()) error {
 	a.root, a.pending = nil, false
 	a.mu.Unlock()
 	return nil
-}
-
-func writePublic(path string, data []byte) error {
-	f, err := os.CreateTemp(filepath.Dir(path), ".certificate-*")
-	if err != nil {
-		return err
-	}
-	defer os.Remove(f.Name())
-	_, err = f.Write(data)
-	if err == nil {
-		err = f.Sync()
-	}
-	err = errors.Join(err, f.Close())
-	if err != nil {
-		return err
-	}
-	if err = os.Rename(f.Name(), path); err != nil {
-		return err
-	}
-	return fileio.SyncDir(filepath.Dir(path))
 }

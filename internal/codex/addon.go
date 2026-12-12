@@ -12,7 +12,6 @@ import (
 )
 
 type door struct {
-	proxy.BaseAddon
 	h         *Handler
 	authority string
 }

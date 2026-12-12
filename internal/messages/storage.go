@@ -51,23 +51,7 @@ func writeJSON(file string, value any) error {
 	if err := prepareDir(dir); err != nil {
 		return err
 	}
-	f, err := os.CreateTemp(dir, ".save-*")
-	if err != nil {
-		return err
-	}
-	defer os.Remove(f.Name())
-	err = json.NewEncoder(f).Encode(value)
-	if err == nil {
-		err = f.Sync()
-	}
-	err = errors.Join(err, f.Close())
-	if err != nil {
-		return err
-	}
-	if err = os.Rename(f.Name(), file); err != nil {
-		return err
-	}
-	return fileio.SyncDir(dir)
+	return fileio.WriteJSONAtomic(file, value)
 }
 
 func appendJSONL(file string, records []*Record) error {

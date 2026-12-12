@@ -1,61 +1,25 @@
-const { freePort, launchBrowser, startDesktop, waitForPreview } = require("./preview.cjs");
+const { runPreview } = require("./preview.cjs");
 const { setTheme } = require("./fixtures/appearance.cjs");
-const fs = require("node:fs");
 const path = require("node:path");
-const crypto = require("node:crypto");
 const assert = require("node:assert/strict");
 
-const binary = path.resolve(process.argv[2] || "bin/aicat-e2e");
-const root = path.resolve(
-  process.argv[3] || "build/branding-" + Date.now(),
-);
-const pause = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
-const sha256 = (file) =>
-  crypto.createHash("sha256").update(fs.readFileSync(file)).digest("hex");
-
-async function main() {
-  const home = path.join(root, "home");
-  fs.mkdirSync(home, { recursive: true, mode: 0o700 });
-  const previewFile = path.join(root, "preview-url");
-  const osState = path.join(root, "os-state.json");
-  const port = await freePort();
-  fs.writeFileSync(
-    path.join(home, "aicat.yaml"),
-    `gateway:\n  addr: 127.0.0.1:${port}\nui:\n  language: zh-Hans\n  theme: light\n`,
-  );
-  fs.writeFileSync(osState, JSON.stringify({ services: [], trusted: false }));
-  const report = {
-    passed: false,
-    command: process.argv,
-    coverage:
-      "Headless Chromium with real Desktop service and hidden native app; no native window acceptance",
-    hashes: Object.fromEntries(
-      [
-        binary,
-        "README.md",
-        "README_CN.md",
-        "ui/src/components/OverviewPage.vue",
-        "ui/src/components/SettingsPage.vue",
-        "ui/src/translations.json",
-        "ui/src/app.css",
-        "e2e/branding.cjs",
-      ].map((file) => [file, sha256(file)]),
-    ),
-    checks: [],
-    errors: [],
-  };
-  const log = fs.openSync(path.join(root, "app.log"), "w");
-  const proc = startDesktop(binary, { home, previewFile, osState, log });
-  fs.closeSync(log);
-  let browser;
-  try {
-    await waitForPreview(proc, previewFile, 30000);
-    browser = await launchBrowser();
+runPreview(
+  {
+    files: [
+      "README.md",
+      "README_CN.md",
+      "ui/src/components/OverviewPage.vue",
+      "ui/src/components/SettingsPage.vue",
+      "ui/src/translations.json",
+      "ui/src/app.css",
+    ],
+  },
+  async ({ browser, url, root, report }) => {
     const page = await browser.newPage({
       viewport: { width: 1180, height: 820 },
     });
     page.on("pageerror", (error) => report.errors.push(error.message));
-    await page.goto(fs.readFileSync(previewFile, "utf8"));
+    await page.goto(url);
     await page.locator("#overview").waitFor();
     page.setDefaultTimeout(15000);
     for (const [language, theme, width] of [
@@ -84,27 +48,8 @@ async function main() {
         report.checks.push({ route, language, theme, width, brandIntroAbsent: true });
       }
     }
-    assert.deepEqual(report.errors, []);
-    report.passed = true;
-  } catch (error) {
-    report.error = error.stack;
-  } finally {
-    await browser?.close();
-    if (proc.exitCode === null) {
-      const exited = new Promise((resolve) => proc.once("exit", resolve));
-      proc.kill("SIGTERM");
-      await Promise.race([exited, pause(5000)]);
-      if (proc.exitCode === null) proc.kill("SIGKILL");
-    }
-    fs.writeFileSync(
-      path.join(root, "report.json"),
-      JSON.stringify(report, null, 2) + "\n",
-    );
-    console.log(JSON.stringify({ root, ...report }, null, 2));
-    process.exitCode = report.passed ? 0 : 1;
-  }
-}
-main().catch((error) => {
+  },
+).catch((error) => {
   console.error(error);
   process.exitCode = 1;
 });

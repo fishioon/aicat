@@ -55,40 +55,40 @@ func effectiveRoomSettings(settings config.RoomSettings, overrides *roomOverride
 	return settings, nil
 }
 
-func (s *roomStore) writeSettings(id string, settings config.RoomSettings) error {
-	if err := settings.Validate(); err != nil {
+func UpdateRoomSettings(ctx context.Context, home, id string, settings config.RoomSettings) error {
+	if err := ctx.Err(); err != nil {
 		return err
 	}
-	record, err := readRoomRecord(s.home, id)
+	record, err := readRoomRecord(home, id)
 	if err != nil {
 		return err
 	}
-	defaults, err := s.defaultSettings(record.Source)
+	if err := settings.Validate(); err != nil {
+		return err
+	}
+	cfg, err := config.Load(home)
+	if err != nil {
+		return err
+	}
+	store := newRoomStore(home, record.Channel)
+	defaults, err := store.channelSettings(record.Source, cfg.RoomDefaults.Settings())
+	if err != nil {
+		return err
+	}
+	current, err := effectiveRoomSettings(defaults, record.Settings)
 	if err != nil {
 		return err
 	}
 	if settings.Agent == "" {
-		current, err := effectiveRoomSettings(defaults, record.Settings)
-		if err != nil {
-			return err
-		}
 		settings.Agent = current.Agent
-	}
-	cfg, err := config.Load(s.home)
-	if err != nil {
-		return err
 	}
 	if settings.Agent != config.DefaultMessageAgent {
 		if _, err = cfg.MessageExecution.ACPCommand(settings.Agent); err != nil {
 			return err
 		}
 	}
-	current, err := effectiveRoomSettings(defaults, record.Settings)
-	if err != nil {
-		return err
-	}
 	if settings.Agent == config.DefaultMessageAgent && settings.Model != "" && (settings.Agent != current.Agent || settings.Model != current.Model) {
-		models, err := agent.ListModels(context.Background(), s.home, cfg.MessageExecution, settings.Agent, filepath.Join(s.home, "rooms", id))
+		models, err := agent.ListModels(ctx, home, cfg.MessageExecution, settings.Agent, filepath.Join(home, "rooms", id))
 		if err != nil {
 			return err
 		}
@@ -97,11 +97,10 @@ func (s *roomStore) writeSettings(id string, settings config.RoomSettings) error
 		}
 	}
 	overrides := diffRoomOverrides(defaults, settings)
-	_, err = s.updateRecord(id, func(record *RoomRecord) error {
+	return store.updateRecord(id, func(record *RoomRecord) error {
 		record.Settings = overrides
 		return nil
 	})
-	return err
 }
 
 func applyRoomOverrides(settings *config.RoomSettings, overrides roomOverrides) {
@@ -138,14 +137,14 @@ func applyRoomOverrides(settings *config.RoomSettings, overrides roomOverrides) 
 
 func diffRoomOverrides(defaults, settings config.RoomSettings) *roomOverrides {
 	result := roomOverrides{}
-	result.Name = changedString(defaults.Name, settings.Name)
-	result.Automatic = changedBool(defaults.Automatic, settings.Automatic)
-	result.Prompt = changedString(defaults.Prompt, settings.Prompt)
-	result.Agent = changedString(defaults.Agent, settings.Agent)
+	result.Name = changed(defaults.Name, settings.Name)
+	result.Automatic = changed(defaults.Automatic, settings.Automatic)
+	result.Prompt = changed(defaults.Prompt, settings.Prompt)
+	result.Agent = changed(defaults.Agent, settings.Agent)
 	if result.Agent != nil {
 		defaults.Model = ""
 	}
-	result.Model = changedString(defaults.Model, settings.Model)
+	result.Model = changed(defaults.Model, settings.Model)
 	if result.Model != nil {
 		result.Agent = &settings.Agent
 	}
@@ -154,7 +153,7 @@ func diffRoomOverrides(defaults, settings config.RoomSettings) *roomOverrides {
 		result.Context = &context
 	}
 	result.Trigger = diffRoomTrigger(defaults.Trigger, settings.Trigger)
-	if result.Agent == nil && result.Name == nil && result.Automatic == nil && result.Prompt == nil && result.Model == nil && result.Context == nil && result.Trigger == nil {
+	if result == (roomOverrides{}) {
 		return nil
 	}
 	return &result
@@ -162,11 +161,11 @@ func diffRoomOverrides(defaults, settings config.RoomSettings) *roomOverrides {
 
 func diffRoomTrigger(defaults, settings config.RoomTrigger) *roomTriggerOverrides {
 	result := roomTriggerOverrides{}
-	result.Chat = changedBool(defaults.Chat.Enabled, settings.Chat.Enabled)
-	result.Proactive = changedBool(defaults.Proactive.Enabled, settings.Proactive.Enabled)
+	result.Chat = changed(defaults.Chat.Enabled, settings.Chat.Enabled)
+	result.Proactive = changed(defaults.Proactive.Enabled, settings.Proactive.Enabled)
 	result.Regex = diffPatternTrigger(defaults.Regex, settings.Regex)
 	result.Self = diffPatternTrigger(defaults.Self, settings.Self)
-	if result.Chat == nil && result.Proactive == nil && result.Regex == nil && result.Self == nil {
+	if result == (roomTriggerOverrides{}) {
 		return nil
 	}
 	return &result
@@ -185,21 +184,14 @@ func applyPatternOverrides(trigger *config.RoomPatternTrigger, overrides *roomPa
 }
 
 func diffPatternTrigger(defaults, settings config.RoomPatternTrigger) *roomPatternOverrides {
-	result := roomPatternOverrides{Enabled: changedBool(defaults.Enabled, settings.Enabled), Pattern: changedString(defaults.Pattern, settings.Pattern)}
-	if result.Enabled == nil && result.Pattern == nil {
+	result := roomPatternOverrides{Enabled: changed(defaults.Enabled, settings.Enabled), Pattern: changed(defaults.Pattern, settings.Pattern)}
+	if result == (roomPatternOverrides{}) {
 		return nil
 	}
 	return &result
 }
 
-func changedString(before, after string) *string {
-	if before == after {
-		return nil
-	}
-	return &after
-}
-
-func changedBool(before, after bool) *bool {
+func changed[T comparable](before, after T) *T {
 	if before == after {
 		return nil
 	}
@@ -210,9 +202,5 @@ func cloneStringMap(value map[string]string) map[string]string {
 	if value == nil {
 		return map[string]string{}
 	}
-	result := make(map[string]string, len(value))
-	for key, item := range value {
-		result[key] = item
-	}
-	return result
+	return maps.Clone(value)
 }

@@ -75,8 +75,5 @@ const icons: Record<string, Component> = {
   schedule: Clock,
 };
 
-export const svg = (geometry: string) =>
-  `<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${geometry}</svg>`;
-
 export const iconComponent = (name: string): Component =>
   icons[name] ?? icons.extensions;

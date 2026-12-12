@@ -1,16 +1,21 @@
 <script setup lang="ts">
-import { ref } from "vue";
+import { computed, ref } from "vue";
 import { host } from "../host";
-import { confirmDestructive, problem, say, state } from "../state/desktop";
-import { locale, t } from "../i18n";
+import {
+  channelName,
+  confirmDestructive,
+  extensionOf,
+  problem,
+  say,
+} from "../state/desktop";
+import { shortDateTime } from "../state/format";
+import { t } from "../i18n";
 import Icon from "./Icon.vue";
 import type { RoomSummary, View } from "../generated/mygo";
 
 const props = defineProps<{
   items: View[];
-  rooms?: RoomSummary[];
-  room?: RoomSummary;
-  showRoom?: boolean;
+  rooms: RoomSummary[];
 }>();
 const emit = defineEmits<{
   changed: [];
@@ -23,40 +28,25 @@ function keyOf(item: View) {
   return `${item.room_id}/${item.id}`;
 }
 
-function resolveRoom(roomId: string) {
-  if (props.room?.id === roomId) return props.room;
-  return props.rooms?.find((item) => item.id === roomId);
-}
+const roomsByID = computed(
+  () => new Map(props.rooms.map((room) => [room.id, room])),
+);
 
-function roomLabel(roomId: string) {
-  return resolveRoom(roomId)?.displayName ?? roomId;
-}
-
-function channelName(id: string) {
-  return state.value?.extensions.find((item) => item.id === id)?.name ?? id;
-}
-
-function skipWarning(item: View) {
+function skipWarning(item: View, target?: RoomSummary) {
   if (!item.schedule.enabled) return "";
-  const target = resolveRoom(item.room_id);
   if (!target) return t("所属 Room 不存在，到点将跳过。");
-  const ext = state.value?.extensions.find((x) => x.id === target.channel);
+  const ext = extensionOf(target.channel);
   if (ext && !ext.enabled) return t("消息渠道未启用，到点将跳过。");
   if (!target.settings.automatic) return t("Room 未开启自动处理，到点将跳过。");
   return "";
 }
 
-function formatTime(value: string) {
-  const date = new Date(value);
-  if (Number.isNaN(date.getTime())) return value;
-  return date.toLocaleString(locale.value, {
-    month: "numeric",
-    day: "numeric",
-    hour: "2-digit",
-    minute: "2-digit",
-    hour12: false,
-  });
-}
+const entries = computed(() =>
+  props.items.map((item) => {
+    const room = roomsByID.value.get(item.room_id);
+    return { item, room, warning: skipWarning(item, room) };
+  }),
+);
 
 function preview(text: string) {
   const single = text.replace(/\s+/g, " ").trim();
@@ -111,7 +101,7 @@ function remove(item: View) {
 <template>
   <div class="room-schedule-list" @input.stop @change.stop>
     <article
-      v-for="item in items"
+      v-for="{ item, room, warning } in entries"
       :key="keyOf(item)"
       class="room-schedule-item"
       :data-schedule-id="item.id"
@@ -120,15 +110,15 @@ function remove(item: View) {
         <div class="room-schedule-title">
           <strong>{{ item.schedule.name }}</strong>
           <button
-            v-if="showRoom && resolveRoom(item.room_id)"
+            v-if="room"
             class="link room-schedule-room"
             type="button"
             @click="emit('openRoom', item.room_id)"
           >
-            {{ roomLabel(item.room_id) }} ·
-            {{ channelName(resolveRoom(item.room_id)!.channel) }}
+            {{ room.displayName }} ·
+            {{ channelName(room.channel) }}
           </button>
-          <span v-else-if="showRoom" class="room-schedule-room">
+          <span v-else class="room-schedule-room">
             {{ item.room_id }}
           </span>
         </div>
@@ -162,17 +152,17 @@ function remove(item: View) {
           </span>
         </template>
         <template v-else-if="item.schedule.at">
-          {{ t("单次 {time}", { time: formatTime(item.schedule.at) }) }}
+          {{ t("单次 {time}", { time: shortDateTime(item.schedule.at) }) }}
         </template>
         <template v-if="item.schedule.enabled && item.next_run">
-          · {{ t("下次 {time}", { time: formatTime(item.next_run) }) }}
+          · {{ t("下次 {time}", { time: shortDateTime(item.next_run) }) }}
         </template>
         <template v-else-if="!item.schedule.enabled">
           · {{ t("已停用") }}
         </template>
       </p>
-      <p v-if="skipWarning(item)" class="room-schedule-warn">
-        {{ skipWarning(item) }}
+      <p v-if="warning" class="room-schedule-warn">
+        {{ warning }}
       </p>
       <details class="room-schedule-detail">
         <summary>{{ preview(item.schedule.prompt) }}</summary>
@@ -182,10 +172,7 @@ function remove(item: View) {
         </p>
       </details>
     </article>
-    <p
-      v-if="!items.length"
-      :class="showRoom ? 'room-empty-state' : 'room-help'"
-    >
+    <p v-if="!items.length" class="room-empty-state">
       {{ t("暂无定时规则。") }}
     </p>
   </div>

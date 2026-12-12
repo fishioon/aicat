@@ -1,12 +1,9 @@
 import { computed } from "vue";
-import { state, navigate } from "../../state/desktop";
+import { state, navigate, extensionOf } from "../../state/desktop";
 import { t } from "../../i18n";
 import type { ExtensionUI } from "../types";
 import Body from "./Body.vue";
 import iconImage from "./assets/codex.png";
-
-const enabled = () =>
-  !!state.value?.extensions.find((x) => x.id === "codex")?.enabled;
 
 const models = computed(
   () => state.value?.providers.reduce((n, p) => n + p.enabled.length, 0) ?? 0,
@@ -27,7 +24,7 @@ const ui: ExtensionUI = {
     },
   ],
   status: () =>
-    enabled()
+    extensionOf("codex")?.enabled
       ? {
           id: "codex-status",
           text: t("提供 {n} 个供应商模型。更改后请重启 Codex。", {

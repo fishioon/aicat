@@ -41,7 +41,7 @@ frontend: frontend-typecheck
 frontend-e2e: frontend-typecheck
 	npm --prefix ui run build:e2e
 
-bin/channel-host/.ready: runtime/channel-host/host.mjs runtime/channel-host/native.mjs runtime/channel-host/validate.mjs runtime/channel-host/prepare.mjs runtime/channel-host/bun.json runtime/channel-host/shim/sdk.mjs runtime/channel-host/shim/text.mjs runtime/channel-host/shim/package.json
+bin/channel-host/.ready: runtime/channel-host/host.mjs runtime/channel-host/native.mjs runtime/channel-host/state.mjs runtime/channel-host/validate.mjs runtime/channel-host/prepare.mjs runtime/channel-host/bun.json runtime/channel-host/shim/sdk.mjs runtime/channel-host/shim/text.mjs runtime/channel-host/shim/package.json
 	node runtime/channel-host/prepare.mjs
 
 build: tray-icons frontend bin/channel-host/.ready
@@ -139,6 +139,7 @@ clean:
 channel-check:
 	node --check runtime/channel-host/host.mjs
 	node --check runtime/channel-host/native.mjs
+	node --check runtime/channel-host/state.mjs
 	node --check runtime/channel-host/prepare.mjs
 	node --check runtime/channel-host/validate.mjs
 	node --check runtime/channel-host/shim/sdk.mjs

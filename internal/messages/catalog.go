@@ -139,39 +139,23 @@ func ListRooms(ctx context.Context, home string) ([]RoomSummary, error) {
 		if err != nil {
 			return nil, fmt.Errorf("Room %s: %w", entry.Name(), err)
 		}
-		identity := record.identity()
-		info, err := os.Stat(filepath.Join(home, "rooms", identity.ID, "context", "messages.log"))
-		if os.IsNotExist(err) {
-			info, err = os.Stat(filepath.Join(home, "rooms", identity.ID, "room.json"))
-		}
-		if err != nil {
-			return nil, err
-		}
-		store := stores[identity.Channel]
+		store := stores[record.Channel]
 		if store == nil {
-			store = newRoomStore(home, identity.Channel)
-			stores[identity.Channel] = store
+			store = newRoomStore(home, record.Channel)
+			stores[record.Channel] = store
 		}
-		binding := [2]string{identity.Channel, identity.Source}
+		binding := [2]string{record.Channel, record.Source}
 		base, ok := defaults[binding]
 		if !ok {
-			base, err = store.defaultSettings(identity.Source)
+			base, err = store.defaultSettings(record.Source)
 			if err != nil {
 				return nil, err
 			}
 			defaults[binding] = base
 		}
-		settings, err := effectiveRoomSettings(base, record.Settings)
+		summary, err := store.summary(record, base)
 		if err != nil {
-			return nil, fmt.Errorf("Room %s: %w", identity.ID, err)
-		}
-		rows, err := (&Inbox{rooms: store}).Read(identity.Source, identity.Conversation, 1)
-		if err != nil {
-			return nil, err
-		}
-		summary, err := summarizeRoom(home, identity, settings, info.ModTime().UTC(), rows)
-		if err != nil {
-			return nil, fmt.Errorf("Room %s: %w", identity.ID, err)
+			return nil, fmt.Errorf("Room %s: %w", record.ID, err)
 		}
 		result = append(result, summary)
 	}
@@ -188,35 +172,41 @@ func ReadRoom(ctx context.Context, home, id string) (RoomSummary, error) {
 	if err := ctx.Err(); err != nil {
 		return RoomSummary{}, err
 	}
-	identity, err := readRoomIdentity(home, id)
+	record, err := readRoomRecord(home, id)
 	if err != nil {
 		return RoomSummary{}, err
 	}
-	store := newRoomStore(home, identity.Channel)
-	settings, err := store.readSettings(id)
+	store := newRoomStore(home, record.Channel)
+	base, err := store.defaultSettings(record.Source)
 	if err != nil {
 		return RoomSummary{}, err
 	}
-	rows, err := (&Inbox{rooms: store}).Read(identity.Source, identity.Conversation, 1)
-	if err != nil {
-		return RoomSummary{}, err
-	}
-	info, err := os.Stat(filepath.Join(home, "rooms", id, "context", "messages.log"))
-	if os.IsNotExist(err) {
-		info, err = os.Stat(filepath.Join(home, "rooms", id, "room.json"))
-	}
-	if err != nil {
-		return RoomSummary{}, err
-	}
-	return summarizeRoom(home, identity, settings, info.ModTime().UTC(), rows)
+	return store.summary(record, base)
 }
 
-func summarizeRoom(home string, identity RoomIdentity, settings config.RoomSettings, updated time.Time, rows []Message) (RoomSummary, error) {
-	presentation, err := readPresentation(home, identity.ID)
+func (s *roomStore) summary(record RoomRecord, base config.RoomSettings) (RoomSummary, error) {
+	settings, err := effectiveRoomSettings(base, record.Settings)
 	if err != nil {
 		return RoomSummary{}, err
 	}
-	result := RoomSummary{DisplayName: cmp.Or(presentation.Name, identity.Conversation), Presentation: presentation, RoomIdentity: identity, Settings: settings, UpdatedAt: updated}
+	identity := record.identity()
+	rows, err := s.readMessages(identity.Source, identity.Conversation, 1)
+	if err != nil {
+		return RoomSummary{}, err
+	}
+	dir := filepath.Join(s.home, "rooms", identity.ID)
+	info, err := os.Stat(filepath.Join(dir, "context", "messages.log"))
+	if os.IsNotExist(err) {
+		info, err = os.Stat(filepath.Join(dir, "room.json"))
+	}
+	if err != nil {
+		return RoomSummary{}, err
+	}
+	presentation, err := readPresentation(s.home, identity.ID)
+	if err != nil {
+		return RoomSummary{}, err
+	}
+	result := RoomSummary{DisplayName: cmp.Or(presentation.Name, identity.Conversation), Presentation: presentation, RoomIdentity: identity, Settings: settings, UpdatedAt: info.ModTime().UTC()}
 	if len(rows) == 0 {
 		return result, nil
 	}
@@ -245,16 +235,5 @@ func ReadRoomMessages(ctx context.Context, home, id string, limit int) ([]Messag
 		return nil, err
 	}
 	store := newRoomStore(home, identity.Channel)
-	return (&Inbox{rooms: store}).Read(identity.Source, identity.Conversation, limit)
-}
-
-func UpdateRoomSettings(ctx context.Context, home, id string, settings config.RoomSettings) error {
-	if err := ctx.Err(); err != nil {
-		return err
-	}
-	identity, err := readRoomIdentity(home, id)
-	if err != nil {
-		return err
-	}
-	return newRoomStore(home, identity.Channel).writeSettings(id, settings)
+	return store.readMessages(identity.Source, identity.Conversation, limit)
 }

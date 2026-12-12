@@ -11,13 +11,6 @@ import (
 	"github.com/fishioon/aicat/internal/messages"
 )
 
-type roomReceiver interface {
-	Receive(context.Context, messages.Event) (messages.Record, error)
-}
-type roomReader interface {
-	ReadRoom(context.Context, string) (map[string]any, error)
-}
-
 func (h *Host) ListRooms(ctx context.Context) ([]messages.RoomSummary, error) {
 	return messages.ListRooms(ctx, h.home)
 }
@@ -31,11 +24,10 @@ func (h *Host) ReceiveMessage(ctx context.Context, id string, event messages.Eve
 	if it == nil || !it.on.Load() {
 		return messages.Record{}, errors.New("消息扩展未启用")
 	}
-	receiver, ok := it.parts.Messages.(roomReceiver)
-	if !ok {
+	if it.parts.Messages == nil {
 		return messages.Record{}, errors.New("扩展没有入站能力")
 	}
-	return receiver.Receive(ctx, event)
+	return it.parts.Messages.Receive(ctx, event)
 }
 
 func (h *Host) SendRoomMessage(ctx context.Context, targetRoomID, text string) (messages.Receipt, error) {
@@ -71,11 +63,10 @@ func (h *Host) ReadRoom(ctx context.Context, id, room string) (map[string]any, e
 	if it == nil {
 		return nil, errors.New("没有这个扩展")
 	}
-	reader, ok := it.parts.Messages.(roomReader)
-	if !ok {
+	if it.parts.Messages == nil {
 		return nil, errors.New("扩展没有 Room 读取能力")
 	}
-	return reader.ReadRoom(ctx, room)
+	return it.parts.Messages.ReadRoom(ctx, room)
 }
 
 func (h *Host) GetRoomMedia(ctx context.Context, roomID, mediaID string) (messages.RoomMedia, error) {
@@ -84,16 +75,10 @@ func (h *Host) GetRoomMedia(ctx context.Context, roomID, mediaID string) (messag
 		return messages.RoomMedia{}, err
 	}
 	it := h.find(room.Channel)
-	if it == nil {
+	if it == nil || it.parts.Messages == nil {
 		return messages.RoomMedia{Status: "unavailable"}, nil
 	}
-	reader, ok := it.parts.Messages.(interface {
-		GetRoomMedia(context.Context, messages.RoomIdentity, string) (messages.RoomMedia, error)
-	})
-	if !ok {
-		return messages.RoomMedia{Status: "unavailable"}, nil
-	}
-	return reader.GetRoomMedia(ctx, room, mediaID)
+	return it.parts.Messages.GetRoomMedia(ctx, room, mediaID)
 }
 
 func (h *Host) mountRooms(mux *http.ServeMux) {

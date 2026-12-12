@@ -5,31 +5,18 @@ import crypto from 'node:crypto';
 import {AsyncLocalStorage} from 'node:async_hooks';
 import {createRequire} from 'node:module';
 import {pathToFileURL} from 'node:url';
+import {openHost} from './state.mjs';
 const pluginEntry=process.argv[3];
 const {WSClient,WSAuthFailureError}=createRequire(pluginEntry)('@wecom/aibot-node-sdk');
 
-const write = process.stdout.write.bind(process.stdout);
-process.stdout.write = process.stderr.write.bind(process.stderr);
+const root = path.resolve(process.argv[2]);
+const {emit, pending, savePending, release} = openHost(root);
 const silent = () => {};
 for (const key of ['log', 'info', 'warn', 'error', 'debug']) console[key] = silent;
-const emit = value => write(JSON.stringify({jsonrpc: '2.0', ...value}) + '\n');
-const root = path.resolve(process.argv[2]);
-fs.mkdirSync(root, {recursive: true, mode: 0o700});
-const lock = path.join(root, 'host.lock');
-if (fs.existsSync(lock)) {
-  const pid = Number(fs.readFileSync(lock, 'utf8'));
-  if (!Number.isInteger(pid) || pid < 1) throw Error('INVALID_HOST_LOCK');
-  try {process.kill(pid, 0); throw Error('HOST_ALREADY_RUNNING');}
-  catch (error) {if (error.code !== 'ESRCH') throw error; fs.unlinkSync(lock);}
-}
-const lockFd = fs.openSync(lock, 'wx', 0o600);
-fs.writeFileSync(lockFd, String(process.pid));
 process.env.OPENCLAW_STATE_DIR = root;
 process.env.OPENCLAW_CONFIG = path.join(root, 'openclaw.json');
 process.env.TMPDIR = path.join(root, 'tmp');
 fs.mkdirSync(process.env.TMPDIR, {recursive: true, mode: 0o700});
-const file = path.join(root, 'unconfirmed.json');
-const pending = fs.existsSync(file) ? JSON.parse(fs.readFileSync(file, 'utf8')) : {};
 const accounts = new Map();
 const config = {tools: {}, agents: {defaults: {mediaMaxMb: 10}}, channels: {wecom: {enabled: true, accounts: {}}}};
 const permittedSend = new AsyncLocalStorage();
@@ -39,15 +26,6 @@ const imageExtensions = new Map([['image/gif','gif'], ['image/png','png'], ['ima
 const stagedImage = /^([a-f0-9]{32})-[a-f0-9-]{36}\.(gif|png|jpg|webp)$/;
 const logger = {info: silent, debug: silent, warn: silent, error: silent, log: silent};
 let closing = false;
-function save() {
-  const fd = fs.openSync(file + '.tmp', 'w', 0o600);
-  try {fs.writeFileSync(fd, JSON.stringify(pending)); fs.fsyncSync(fd);} finally {fs.closeSync(fd);}
-  fs.renameSync(file + '.tmp', file);
-  if (process.platform !== 'win32') {
-    const dir = fs.openSync(root, 'r');
-    try {fs.fsyncSync(dir);} finally {fs.closeSync(dir);}
-  }
-}
 function state(account, phase, error = '') {
   account.phase = phase;
   account.error = error;
@@ -82,7 +60,7 @@ function ingest(account, room, message, msgtime = null, kind = 'text', roomType 
     throw Error('UNCONFIRMED_QUEUE_FULL');
   }
   pending[event.id] = entry;
-  save();
+  savePending();
   push(entry);
 }
 for (const method of ['reply', 'sendMessage', 'uploadMedia']) {
@@ -250,7 +228,7 @@ lines.on('line', line => {
       const entry = pending[request.id];
       const ack = request.result;
       if (entry && ack?.status === 'accepted' && ack.source === entry.event.source && ack.id === entry.event.id) {
-        delete pending[request.id]; save();
+        delete pending[request.id]; savePending();
         const account = accounts.get(entry.accountId);
         const image = entry.event.data.image?.path;
         if (account && typeof image === 'string' && stagedImage.test(image)) {
@@ -274,14 +252,14 @@ for (const entry of Object.values(pending)) {
     migrated=true;
   }
 }
-if(migrated) save();
+if(migrated) savePending();
 const retry = setInterval(() => {for (const entry of Object.values(pending)) push(entry);}, 2000);
 let ending;
 function shutdown() {
   return ending ??= (async () => {
     closing = true; clearInterval(retry);
     await Promise.allSettled([...accounts.values()].map(closeAccount));
-    fs.closeSync(lockFd); fs.unlinkSync(lock);
+    release();
     process.exit(0);
   })();
 }

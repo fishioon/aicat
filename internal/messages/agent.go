@@ -30,25 +30,25 @@ type Task struct {
 }
 
 type Dispatcher struct {
-	ctx         context.Context
-	rooms       *roomStore
-	id          string
-	notify      func()
-	isConnected func() bool
-	options     DispatcherOptions
-	runner      *agent.Runner
-	ownsRunner  bool
-	mu          sync.Mutex
-	active      map[string]chan struct{}
-	wg          sync.WaitGroup
-	done        chan struct{}
-	wake        chan struct{}
-	source      string
+	ctx     context.Context
+	rooms   *roomStore
+	channel *Channel
+	selfID  string
+	mu      sync.Mutex
+	active  map[string]chan struct{}
+	wg      sync.WaitGroup
+	done    chan struct{}
+	wake    chan struct{}
+	source  string
 }
 
 func newDispatcher(ctx context.Context, c *Channel) *Dispatcher {
 	credentials, _ := c.credentials()
-	return dispatcherForRooms(ctx, c.rooms, DispatcherOptions{Runner: c.runner, SelfID: c.selfID(), Source: c.source(credentials.AccountID), Connected: func() bool { c.mu.Lock(); defer c.mu.Unlock(); return c.account != nil && c.state.Phase == "connected" }, Changed: c.changed})
+	c.rooms.tasks.reset()
+	return &Dispatcher{
+		ctx: ctx, channel: c, rooms: c.rooms, selfID: c.selfID(), source: c.source(credentials.AccountID),
+		active: make(map[string]chan struct{}), done: make(chan struct{}), wake: make(chan struct{}, 1),
+	}
 }
 
 func (d *Dispatcher) Enqueue(source string, record Record) {
@@ -89,13 +89,13 @@ func (d *Dispatcher) enqueueRoom(source string, records []*Record, batch string)
 		}
 		age := time.Since(timestamp)
 		if age > maxAge || age < -time.Minute {
-			slog.Info("message outside trigger window not dispatched", "channel", d.id, "room", room, "message", message.ID, "age", age.Round(time.Second).String(), "maxAge", maxAge.String())
+			slog.Info("message outside trigger window not dispatched", "channel", d.channel.id, "room", room, "message", message.ID, "age", age.Round(time.Second).String(), "maxAge", maxAge.String())
 			continue
 		}
-		if settingsErr == nil && !shouldTrigger(settings.Trigger, message, d.options.SelfID) {
+		if settingsErr == nil && !shouldTrigger(settings.Trigger, message, d.selfID) {
 			continue
 		}
-		task := Task{ID: record.ID, Account: d.id, Source: source, Room: room, Log: filepath.Join(dir, "context", "messages.log"),
+		task := Task{ID: record.ID, Account: d.channel.id, Source: source, Room: room, Log: filepath.Join(dir, "context", "messages.log"),
 			Status: "pending", CreatedAt: record.RecordedAt, Trigger: message, Settings: settings, ConfigurationVersion: version}
 		if settingsErr != nil {
 			task.Status, task.Error = "failed", settingsErr.Error()
@@ -128,7 +128,12 @@ func (d *Dispatcher) Run() {
 	}
 }
 
-func (d *Dispatcher) connected() bool { return d.isConnected() }
+func (d *Dispatcher) connected() bool {
+	c := d.channel
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return c.account != nil && c.state.Phase == "connected"
+}
 
 func (d *Dispatcher) scan() {
 	store := d.rooms.tasks
@@ -175,12 +180,12 @@ func (d *Dispatcher) saveTasks(tasks []queuedTask, status string, cause error) {
 		}
 		d.rooms.tasks.save(item)
 		if cause != nil {
-			slog.Error("message task failed", "channel", d.id, "task", item.task.ID, "status", status, "message", item.task.Trigger.ID, "localID", item.task.Trigger.LocalID, "room", item.task.Room, "error", cause)
+			slog.Error("message task failed", "channel", d.channel.id, "task", item.task.ID, "status", status, "message", item.task.Trigger.ID, "localID", item.task.Trigger.LocalID, "room", item.task.Room, "error", cause)
 		} else {
-			slog.Info("message task updated", "channel", d.id, "task", item.task.ID, "status", status, "message", item.task.Trigger.ID, "localID", item.task.Trigger.LocalID, "room", item.task.Room)
+			slog.Info("message task updated", "channel", d.channel.id, "task", item.task.ID, "status", status, "message", item.task.Trigger.ID, "localID", item.task.Trigger.LocalID, "room", item.task.Room)
 		}
 	}
-	d.notify()
+	d.channel.changed()
 }
 
 func (d *Dispatcher) process(dir string) {
@@ -199,7 +204,7 @@ func (d *Dispatcher) process(dir string) {
 		for _, item := range tasks {
 			if settingsErr != nil {
 				d.saveTasks([]queuedTask{item}, "failed", settingsErr)
-			} else if !settings.Automatic || !shouldTrigger(settings.Trigger, item.task.Trigger, d.options.SelfID) {
+			} else if !settings.Automatic || !shouldTrigger(settings.Trigger, item.task.Trigger, d.selfID) {
 				d.saveTasks([]queuedTask{item}, "skipped", nil)
 			} else if item.task.Trigger.ID == "" || item.task.Trigger.RoomID != item.task.Room {
 				d.saveTasks([]queuedTask{item}, "failed", errors.New("旧格式任务缺少完整触发消息，请重新发送"))
@@ -224,7 +229,7 @@ func (d *Dispatcher) process(dir string) {
 		started := make(chan struct{})
 		first := tasks[0].task
 		go func() {
-			done <- session.Turn(ctx, first.Trigger.ID, triggerPrompt(tasks, d.options.SelfID), started)
+			done <- session.Turn(ctx, first.Trigger.ID, triggerPrompt(tasks, d.selfID), started)
 		}()
 		ready := false
 		finished := false
@@ -255,7 +260,7 @@ func (d *Dispatcher) process(dir string) {
 					continue
 				}
 				d.saveTasks(next, "running", nil)
-				err = steerable.Steer(ctx, triggerPrompt(next, d.options.SelfID))
+				err = steerable.Steer(ctx, triggerPrompt(next, d.selfID))
 				if err == nil {
 					tasks = append(tasks, next...)
 					d.Signal()
@@ -306,7 +311,7 @@ func (d *Dispatcher) session(dir string, task Task) (agent.Session, error) {
 	if err != nil {
 		return nil, err
 	}
-	session, next, err := d.runner.Open(d.ctx, cfg.MessageExecution, agent.RoomSession{
+	session, next, err := d.channel.runner.Open(d.ctx, cfg.MessageExecution, agent.RoomSession{
 		Workspace: dir, Agent: task.Settings.Agent, Model: task.Settings.Model, Instructions: instructions,
 		Context: roomContextInput(task.Settings.Context), HasContext: len(task.Settings.Context) > 0,
 		HeaderServers: cfg.RoomHeaderServerNames(), Headers: roomHeaders(record, task.Trigger, presentation),
@@ -315,7 +320,7 @@ func (d *Dispatcher) session(dir string, task Task) (agent.Session, error) {
 		return nil, err
 	}
 	if previous != next {
-		if _, err = d.rooms.updateRecord(stableRoomID, func(record *RoomRecord) error { record.Runtime = &next; return nil }); err != nil {
+		if err = d.rooms.updateRecord(stableRoomID, func(record *RoomRecord) error { record.Runtime = &next; return nil }); err != nil {
 			session.Close()
 			return nil, err
 		}
@@ -348,30 +353,5 @@ func roomHeaders(record RoomRecord, trigger Message, presentation RoomPresentati
 
 func (d *Dispatcher) Close() {
 	<-d.done
-	if d.ownsRunner {
-		d.runner.Close()
-	}
 	d.wg.Wait()
 }
-
-type DispatcherOptions struct {
-	SelfID    string
-	Source    string
-	Connected func() bool
-	Changed   func()
-	Runner    *agent.Runner
-}
-
-func (s *Inbox) Dispatcher(ctx context.Context, options DispatcherOptions) *Dispatcher {
-	return dispatcherForRooms(ctx, s.rooms, options)
-}
-func dispatcherForRooms(ctx context.Context, rooms *roomStore, options DispatcherOptions) *Dispatcher {
-	rooms.tasks.reset()
-	runner := options.Runner
-	ownsRunner := runner == nil
-	if runner == nil {
-		runner = agent.New()
-	}
-	return &Dispatcher{ctx: ctx, rooms: rooms, id: rooms.channel, runner: runner, ownsRunner: ownsRunner, source: options.Source, notify: options.Changed, isConnected: options.Connected, options: options, active: map[string]chan struct{}{}, done: make(chan struct{}), wake: make(chan struct{}, 1)}
-}
-func (s *Inbox) Tasks(source string) []Task { return s.rooms.tasks.list(source) }

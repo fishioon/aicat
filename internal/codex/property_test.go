@@ -11,12 +11,11 @@ import (
 	"github.com/klauspost/compress/zstd"
 )
 
-func TestWithModelRejectsNullJSON(t *testing.T) {
-	if _, err := withModel([]byte("null"), "gpt-5"); err == nil {
-		t.Fatalf("withModel(null) succeeded, want error")
-	}
-	if _, err := withModel([]byte("[]"), "gpt-5"); err == nil {
-		t.Fatalf("withModel([]) succeeded, want error")
+func TestModelOfRejectsNonObjects(t *testing.T) {
+	for _, body := range []string{"null", "[]"} {
+		if got := modelOf([]byte(body)); got != "" {
+			t.Fatalf("modelOf(%s) = %q, want no model", body, got)
+		}
 	}
 }
 

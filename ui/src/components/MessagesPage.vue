@@ -2,11 +2,12 @@
 import BrandMark from "./BrandMark.vue";
 import SearchField from "./SearchField.vue";
 import MainHeader from "./MainHeader.vue";
-import { computed, onBeforeUnmount, onMounted, ref, watch } from "vue";
+import { computed, onBeforeUnmount, ref, watch } from "vue";
 import { host } from "../host";
-import { navigate, shell, state } from "../state/desktop";
+import { channelName, navigate, shell, state } from "../state/desktop";
 import { copy } from "../state/traffic";
-import { locale, t } from "../i18n";
+import { shortDateTime } from "../state/format";
+import { t } from "../i18n";
 import SidebarPanel from "./SidebarPanel.vue";
 import SidebarItem from "./SidebarItem.vue";
 import SidebarGroup from "./SidebarGroup.vue";
@@ -19,20 +20,18 @@ const rooms = ref<RoomSummary[]>([]);
 const schedules = ref<View[]>([]);
 const messages = ref<Message[]>([]);
 const query = ref("");
+const roomSearch = ref("");
 const expanded = ref("");
 const error = ref("");
 const messagesError = ref("");
 const loading = ref(false);
 const messagesLoading = ref(false);
 let active = true;
-let generation = 0;
 let messagesGeneration = 0;
 let loadedRoom = "";
 let pending = false;
 let refreshing = false;
 
-const channelName = (id: string) =>
-  state.value?.extensions.find((x) => x.id === id)?.name ?? id;
 const roomMode = (item: RoomSummary): "proactive" | "automatic" | "paused" => {
   if (!item.settings.automatic) return "paused";
   return item.settings.trigger.proactive.enabled ? "proactive" : "automatic";
@@ -46,6 +45,7 @@ const roomModeText = (item: RoomSummary) => {
 
 const filteredRooms = computed(() => {
   const search = query.value.trim().toLocaleLowerCase();
+  if (!search) return rooms.value;
   return rooms.value.filter((item) =>
     [
       item.displayName,
@@ -58,9 +58,7 @@ const filteredRooms = computed(() => {
 const collapsedChannels = ref(new Set<string>());
 const roomGroups = computed(() => {
   const groups = new Map<string, RoomSummary[]>();
-  for (const item of [...filteredRooms.value].sort(
-    (a, b) => Date.parse(b.updatedAt) - Date.parse(a.updatedAt),
-  )) {
+  for (const item of filteredRooms.value) {
     const group = groups.get(item.channel);
     if (group) group.push(item);
     else groups.set(item.channel, [item]);
@@ -106,20 +104,22 @@ const messageText = (msg: Message) => {
     return link.title ? `${link.title} ${link.link_url}` : link.link_url;
   }
   if (msg.summary && msg.summary.trim()) return msg.summary;
-  const labels: Record<string, string> = {
-    image: t("[图片]"),
-    voice: t("[语音]"),
-    video: t("[视频]"),
-    file: t("[文件]"),
-    emotion: t("[表情]"),
-    link: t("[链接]"),
-    card: t("[名片]"),
-    location: t("[位置]"),
-    weapp: t("[小程序]"),
-    mixed: t("[混合消息]"),
-    revoke: t("[撤回消息]"),
-  };
-  return labels[msg.msgtype] ?? `[${msg.msgtype || "message"}]`;
+  const label = messageLabels[msg.msgtype];
+  return label ? t(label) : "[" + (msg.msgtype || "message") + "]";
+};
+
+const messageLabels: Record<string, string> = {
+  image: "[图片]",
+  voice: "[语音]",
+  video: "[视频]",
+  file: "[文件]",
+  emotion: "[表情]",
+  link: "[链接]",
+  card: "[名片]",
+  location: "[位置]",
+  weapp: "[小程序]",
+  mixed: "[混合消息]",
+  revoke: "[撤回消息]",
 };
 
 const messageSummary = (msg: Message) =>
@@ -128,7 +128,7 @@ const messageSummary = (msg: Message) =>
 const orderedMessages = computed(() => [...messages.value].reverse());
 
 const filteredMessages = computed(() => {
-  const search = shell.roomSearch.trim().toLocaleLowerCase();
+  const search = roomSearch.value.trim().toLocaleLowerCase();
   if (!search) return orderedMessages.value;
   return orderedMessages.value.filter((msg) => {
     const hay = [
@@ -145,16 +145,6 @@ const filteredMessages = computed(() => {
     return hay.includes(search);
   });
 });
-
-function activity(value: string) {
-  return new Date(value).toLocaleString(locale.value, {
-    month: "numeric",
-    day: "numeric",
-    hour: "2-digit",
-    minute: "2-digit",
-    hour12: false,
-  });
-}
 
 function pad2(n: number) {
   return String(n).padStart(2, "0");
@@ -176,19 +166,6 @@ function mentionNames(msg: Message) {
     .join(", ");
 }
 
-function syncToolbar() {
-  if (!room.value || shell.schedulesOpen) {
-    shell.roomTitle = "";
-    shell.roomConversation = "";
-    shell.roomMode = "";
-    shell.roomDrawerOpen = false;
-    return;
-  }
-  shell.roomTitle = room.value.displayName;
-  shell.roomConversation = room.value.conversation;
-  shell.roomMode = roomMode(room.value);
-}
-
 function copyRoomConversation() {
   if (room.value?.conversation)
     void copy("room-conversation", room.value.conversation);
@@ -197,7 +174,7 @@ function copyRoomConversation() {
 function choose(id: string) {
   if (!shell.schedulesOpen && shell.room === id) return;
   shell.roomDrawerOpen = false;
-  shell.roomSearch = "";
+  roomSearch.value = "";
   expanded.value = "";
   navigate("messages", { room: id, schedulesOpen: false });
 }
@@ -243,16 +220,14 @@ async function reload() {
   if (refreshing) return;
   refreshing = true;
   loading.value = !rooms.value.length;
-  let request = generation;
   try {
     while (pending && active) {
       pending = false;
-      request = ++generation;
       const [list, scheduleList] = await Promise.all([
         host.listRooms(),
         host.listSchedules(),
       ]);
-      if (!active || request !== generation) continue;
+      if (!active) return;
       rooms.value = list;
       schedules.value = scheduleList;
       error.value = "";
@@ -262,10 +237,9 @@ async function reload() {
         list.length
       )
         navigate("messages", { room: list[0].id, schedulesOpen: false }, false);
-      if (!shell.schedulesOpen && shell.room) void loadMessages(shell.room);
     }
   } catch (e) {
-    if (active && request === generation) error.value = String(e);
+    if (active) error.value = String(e);
   } finally {
     refreshing = false;
     loading.value = false;
@@ -273,25 +247,20 @@ async function reload() {
 }
 
 watch([room, () => shell.schedulesOpen], () => {
-  syncToolbar();
   if (room.value && !shell.schedulesOpen) {
     void loadMessages(room.value.id);
   } else {
+    messagesGeneration++;
+    shell.roomDrawerOpen = false;
     loadedRoom = "";
     messages.value = [];
+    messagesLoading.value = false;
   }
 });
 
-watch(state, () => void reload());
-onMounted(() => void reload());
+watch(state, reload, { immediate: true });
 onBeforeUnmount(() => {
   active = false;
-  generation++;
-  messagesGeneration++;
-  shell.roomTitle = "";
-  shell.roomConversation = "";
-  shell.roomMode = "";
-  shell.roomSearch = "";
   shell.roomDrawerOpen = false;
 });
 </script>
@@ -417,7 +386,7 @@ onBeforeUnmount(() => {
         <template v-if="!shell.schedulesOpen && room" #actions>
           <SearchField
             id="room-stream-search"
-            v-model="shell.roomSearch"
+            v-model="roomSearch"
             class="titlebar-search"
             :label="t('搜索发送者、ID 或内容')"
           />
@@ -445,7 +414,6 @@ onBeforeUnmount(() => {
           <ScheduleList
             :items="schedules"
             :rooms="rooms"
-            show-room
             @changed="reload"
             @open-room="choose"
           />
@@ -635,7 +603,7 @@ onBeforeUnmount(() => {
 
             <footer class="room-stream-footer">
               <span>{{
-                shell.roomSearch.trim()
+                roomSearch.trim()
                   ? t("匹配 {n} / {total} 条消息", {
                       n: filteredMessages.length,
                       total: messages.length,
@@ -647,7 +615,10 @@ onBeforeUnmount(() => {
                 }}<template v-if="memberCount">
                   · {{ t("{n} 位成员", { n: memberCount }) }}</template
                 >
-                · {{ t("最近活动 {time}", { time: activity(room.updatedAt) }) }}
+                ·
+                {{
+                  t("最近活动 {time}", { time: shortDateTime(room.updatedAt) })
+                }}
               </span>
             </footer>
           </div>
@@ -664,7 +635,6 @@ onBeforeUnmount(() => {
             :schedules="roomSchedules"
             :self-id="selfID"
             @saved="reload"
-            @schedules-changed="reload"
           />
         </div>
       </template>

@@ -1,14 +1,20 @@
 <script setup lang="ts">
 import { computed, ref, watch } from "vue";
 import { host } from "../host";
-import { busy, run, say, shell, state, navigate } from "../state/desktop";
+import {
+  busy,
+  run,
+  say,
+  shell,
+  state,
+  navigate,
+  currentExtension,
+} from "../state/desktop";
 import { t } from "../i18n";
 
 const id = computed(() => shell.extension);
 const channel = computed(() => state.value?.messageChannels[id.value]);
-const enabled = computed(
-  () => !!state.value?.extensions.find((x) => x.id === id.value)?.enabled,
-);
+const enabled = computed(() => !!currentExtension.value?.enabled);
 const accountId = ref("");
 const secret = ref("");
 const requiresSecret = computed(

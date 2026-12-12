@@ -3,7 +3,6 @@ package certificate
 
 import (
 	"bytes"
-	"context"
 	"crypto/sha256"
 	"crypto/x509"
 	"encoding/pem"
@@ -25,20 +24,6 @@ type Status struct {
 	Supported       bool      `json:"supported"`
 	Exists          bool      `json:"exists"`
 	PendingDeletion bool      `json:"pendingDeletion"`
-}
-
-func Inspect(ctx context.Context, path string) (Status, error) {
-	s := Status{Supported: TrustSupported}
-	c, err := readCertificate(path)
-	if err != nil {
-		return s, err
-	}
-	s = statusOf(c)
-	if s.Expired {
-		return s, nil
-	}
-	s.Trusted, err = Trusted(ctx, path)
-	return s, err
 }
 
 func statusOf(c *x509.Certificate) Status {

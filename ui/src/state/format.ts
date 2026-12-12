@@ -1,5 +1,17 @@
 import type { Summary } from "../generated/mygo";
-import { t } from "../i18n";
+import { locale, t } from "../i18n";
+
+export function shortDateTime(value: string) {
+  const date = new Date(value);
+  if (Number.isNaN(date.getTime())) return value;
+  return date.toLocaleString(locale.value, {
+    month: "numeric",
+    day: "numeric",
+    hour: "2-digit",
+    minute: "2-digit",
+    hour12: false,
+  });
+}
 
 // Row status dot: green = 2xx, red = 4xx/5xx/failed, grey = 3xx,
 // hollow = undecrypted tunnel, spinner = in progress.
