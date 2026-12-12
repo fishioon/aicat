@@ -14,6 +14,7 @@ import (
 	"github.com/fishioon/aicat/internal/agent"
 	"github.com/fishioon/aicat/internal/channelhost"
 	"github.com/fishioon/aicat/internal/channelplugin"
+	"github.com/fishioon/aicat/internal/config"
 )
 
 type Channel struct {
@@ -38,7 +39,7 @@ func New(home, id, endpoint string, runner *agent.Runner) *Channel {
 	return &Channel{
 		home: home, id: id, endpoint: endpoint, host: channelhost.New(home), runner: runner,
 		rooms: rooms, inbox: &Inbox{rooms: rooms},
-		state: State{Phase: "stopped", Records: []Record{}, RoomDir: filepath.Join(home, "rooms")},
+		state: State{Phase: "stopped", Records: []Record{}},
 	}
 }
 
@@ -53,37 +54,52 @@ func (c *Channel) changed() {
 }
 func (c *Channel) credentialPath() string { return filepath.Join(c.home, "credentials", c.id+".json") }
 func (c *Channel) credentials() (AccountConfig, error) {
-	var config AccountConfig
-	b, err := os.ReadFile(c.credentialPath())
+	account, err := c.readAccount()
 	if os.IsNotExist(err) && c.nativePackage() {
 		return AccountConfig{AccountID: "local"}, nil
 	}
+	return account, err
+}
+
+func (c *Channel) readAccount() (AccountConfig, error) {
+	var config AccountConfig
+	b, err := os.ReadFile(c.credentialPath())
 	if err == nil {
 		err = json.Unmarshal(b, &config)
 	}
 	return config, err
 }
 
-func (c *Channel) Snapshot() State {
+func (c *Channel) RoomDir() string { return filepath.Join(c.home, "rooms") }
+
+func (c *Channel) Snapshot(pkg channelplugin.Status, cfg config.Extension) State {
 	c.mu.Lock()
 	s := c.state
+	active := c.manifest
 	s.Records = append([]Record{}, s.Records...)
 	c.mu.Unlock()
-	account, err := c.credentials()
+	s.RoomDir = c.RoomDir()
+	account, err := c.readAccount()
+	if os.IsNotExist(err) && pkg.Format == "aicat" {
+		account, err = AccountConfig{AccountID: "local"}, nil
+	}
 	if err == nil {
 		s.AccountID = account.AccountID
 		s.Configured = account.AccountID != "" && account.Secret != ""
 	}
-	if c.nativePackage() {
-		s.Validated = c.validateNative(false) == nil
+	if pkg.Format == "aicat" {
+		s.Validated = pkg.Installed && err == nil && validateNativeSettings(pkg.Manifest, mergedSettings(cfg.Values, account), false) == nil
 		s.Configured = s.Validated
-		if account := c.selfID(); account != "" {
-			s.AccountID = account
+		settings, _ := cfg.Values["settings"].(map[string]any)
+		source, self := c.nativeIdentity(active, settings)
+		if self != "" {
+			s.AccountID = self
 		}
+		s.Tasks = c.rooms.tasks.list(source)
 	} else {
-		s.Validated = c.Validated()
+		s.Validated = pkg.Installed && c.validationMatches()
+		s.Tasks = c.rooms.tasks.list(c.accountSource(s.AccountID))
 	}
-	s.Tasks = c.rooms.tasks.list(c.source(s.AccountID))
 	return s
 }
 
@@ -323,8 +339,13 @@ func (c *Channel) open(ctx context.Context, credentials AccountConfig, manifest 
 
 func (c *Channel) source(identity string) string {
 	if c.nativePackage() {
-		return c.nativeSource()
+		source, _ := c.configuredIdentity()
+		return source
 	}
+	return c.accountSource(identity)
+}
+
+func (c *Channel) accountSource(identity string) string {
 	return "aicat-channel://" + c.id + "/" + digest([]byte(identity))
 }
 
@@ -451,9 +472,10 @@ func (c *Channel) Validated() bool {
 	if c.nativePackage() {
 		return c.validateNative(false) == nil
 	}
-	if !c.Installed() {
-		return false
-	}
+	return c.Installed() && c.validationMatches()
+}
+
+func (c *Channel) validationMatches() bool {
 	raw, err := os.ReadFile(c.credentialPath() + ".validated")
 	return err == nil && string(raw) == c.validationKey()
 }

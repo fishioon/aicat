@@ -49,19 +49,6 @@ export interface ClientApp {
   bundleId?: string;
 }
 
-export interface Descriptor {
-  source?: string;
-  reference?: string;
-  format?: string;
-  id: string;
-  name: string;
-  summary: string;
-  package: string;
-  version: string;
-  publisher: string;
-  registry: string;
-}
-
 export interface DesktopIntent {
   route?: TrayRoute;
   problem?: string;
@@ -624,7 +611,6 @@ export const Desktop = {
   exportCertificate: bind<[], void>("Desktop.ExportCertificate", () => []),
   exportTraffic: bind<[ID[]], void>("Desktop.ExportTraffic", (ids: ID[]) => [ids]),
   installCertificate: bind<[], void>("Desktop.InstallCertificate", () => []),
-  installChannelPackage: bind<[Descriptor], void>("Desktop.InstallChannelPackage", (descriptor: Descriptor) => [descriptor]),
   installExtension: bind<[string], void>("Desktop.InstallExtension", (id: string) => [id]),
   installExtensionSource: bind<[SourceRequest], string>("Desktop.InstallExtensionSource", (request: SourceRequest) => [request]),
   listRoomAgents: bind<[], MessageAgent[]>("Desktop.ListRoomAgents", () => []),
@@ -642,7 +628,6 @@ export const Desktop = {
   openMessageLogs: bind<[string], void>("Desktop.OpenMessageLogs", (id: string) => [id]),
   parseExtensionSource: bind<[SourceRequest], Source>("Desktop.ParseExtensionSource", (request: SourceRequest) => [request]),
   readExtensionConfig: bind<[string], Record<string, unknown>>("Desktop.ReadExtensionConfig", (id: string) => [id]),
-  readRoom: bind<[string, string], Record<string, unknown>>("Desktop.ReadRoom", (id: string, room: string) => [id, room]),
   readRoomByID: bind<[string], RoomSummary>("Desktop.ReadRoomByID", (id: string) => [id]),
   recheckCertificate: bind<[], void>("Desktop.RecheckCertificate", () => []),
   record: bind<[ID], TrafficRecord>("Desktop.Record", (id: ID) => [id]),
@@ -687,7 +672,6 @@ export const Desktop = {
   testMCPService: bind<[MCPServiceInput], MCPServiceProbe>("Desktop.TestMCPService", (in_: MCPServiceInput) => [in_]),
   uninstallExtension: bind<[string], void>("Desktop.UninstallExtension", (id: string) => [id]),
   updateExtension: bind<[string], void>("Desktop.UpdateExtension", (id: string) => [id]),
-  updateExtensionConfig: bind<[string, Record<string, unknown>], void>("Desktop.UpdateExtensionConfig", (id: string, patch: Record<string, unknown>) => [id, patch]),
   updateRoomSettings: bind<[string, RoomSettings], void>("Desktop.UpdateRoomSettings", (id: string, settings: RoomSettings) => [id, settings]),
   /** Usage sums the model calls of a period: "today", "7d" or "30d". */
   usage: bind<[string], Report>("Desktop.Usage", (period: string) => [period]),

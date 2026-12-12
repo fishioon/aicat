@@ -9,7 +9,7 @@ declare global {
       state: () => DesktopState | null;
     };
     trafficView: {
-      metrics: typeof metrics;
+      metrics: NonNullable<typeof metrics>;
       state: () => {
         total: number;
         visible: number;

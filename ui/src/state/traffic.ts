@@ -8,15 +8,18 @@ export const records = shallowRef(new Map<number, Summary>());
 export const detail = shallowRef<TrafficRecord | null>(null);
 export const detailError = shallowRef("");
 export const traffic = reactive({ connected: false, scrollTop: 0 });
-export const metrics = {
-  batches: 0,
-  rowsRendered: 0,
-  renderMs: [] as number[],
-  filterMs: [] as number[],
-  deliveryMs: [] as number[],
-  errors: [] as unknown[],
-  maxRowsInDOM: 0,
-};
+export const metrics =
+  import.meta.env.MODE === "e2e"
+    ? {
+        batches: 0,
+        rowsRendered: 0,
+        renderMs: [] as number[],
+        filterMs: [] as number[],
+        deliveryMs: [] as number[],
+        errors: [] as unknown[],
+        maxRowsInDOM: 0,
+      }
+    : undefined;
 export function remember<T>(array: T[], value: T) {
   array.push(value);
   if (array.length > 600) array.shift();
@@ -29,50 +32,53 @@ export function appKey(row: Summary): string {
       ? "process:" + app.name.toLowerCase()
       : "";
 }
-function matches(url: string, query: string): boolean {
-  const clean = (value: string) =>
-    value.toLowerCase().normalize("NFD").replace(/\p{M}/gu, "");
+const clean = (value: string) =>
+  value.toLowerCase().normalize("NFD").replace(/\p{M}/gu, "");
+const terms = computed(() => clean(shell.query).split(/\s+/u).filter(Boolean));
+
+function matches(url: string): boolean {
+  if (!terms.value.length) return true;
   const text = clean(url);
-  return clean(query)
-    .trim()
-    .split(/\s+/u)
-    .filter(Boolean)
-    .every((term) => {
-      let position = 0;
-      for (const char of term) {
-        const found = text.indexOf(char, position);
-        if (found < 0) return false;
-        position = found + char.length;
-      }
-      return true;
-    });
+  return terms.value.every((term) => {
+    let position = 0;
+    for (const char of term) {
+      const found = text.indexOf(char, position);
+      if (found < 0) return false;
+      position = found + char.length;
+    }
+    return true;
+  });
 }
 export const failed = (row: Summary) =>
   row.state === "failed" || row.state === "canceled" || row.statusCode >= 400;
 export const running = (row: Summary) =>
   row.state === "request" || row.state === "response";
-function parseURL(raw: string): URL | null {
-  try {
-    return new URL(raw);
-  } catch {
-    return null;
+const urls = new WeakMap<Summary, URL | null>();
+export function rowURL(row: Summary) {
+  if (!urls.has(row)) {
+    try {
+      urls.set(row, new URL(row.url));
+    } catch {
+      urls.set(row, null);
+    }
   }
+  return urls.get(row);
 }
+const ordered = computed(() =>
+  [...records.value.values()].sort((a, b) => a.id - b.id),
+);
 export const filtered = computed(() => {
-  const started = performance.now();
-  const result = [...records.value.values()]
-    .sort((a, b) => a.id - b.id)
-    .filter((row) => {
-      const filter = shell.trafficFilter;
-      if (
-        filter &&
-        (filter.group === "apps" ? appKey(row) : parseURL(row.url)?.host) !==
-          filter.key
-      )
-        return false;
-      return matches(row.url, shell.query);
-    });
-  remember(metrics.filterMs, performance.now() - started);
+  const started = metrics ? performance.now() : 0;
+  const filter = shell.trafficFilter;
+  const result = ordered.value.filter((row) => {
+    if (
+      filter &&
+      (filter.group === "apps" ? appKey(row) : rowURL(row)?.host) !== filter.key
+    )
+      return false;
+    return matches(row.url);
+  });
+  if (metrics) remember(metrics.filterMs, performance.now() - started);
   return result;
 });
 const bodyCache = new Map<string, Promise<BodySnapshot>>();
@@ -186,7 +192,7 @@ export async function rowMenu(event: MouseEvent, row: Summary) {
     return;
   }
   if (shell.selected !== row.id || shell.route !== "traffic") return;
-  const domain = parseURL(row.url)?.host ?? "";
+  const domain = rowURL(row)?.host ?? "";
   popup({ x: event.clientX, y: event.clientY }, [
     { label: "复制 URL", run: () => copy("row:" + row.id, row.url) },
     {
@@ -216,21 +222,22 @@ export async function rowMenu(event: MouseEvent, row: Summary) {
 }
 
 let controller: AbortController | undefined;
-let watchGeneration = 0;
 let retryTimer: ReturnType<typeof setTimeout>;
 let activeSubscriptions = 0;
-function connect() {
+function disconnect() {
   clearTimeout(retryTimer);
   controller?.abort();
+}
+function connect() {
+  disconnect();
   controller = new AbortController();
   const signal = controller.signal;
-  const generation = ++watchGeneration;
-  activeSubscriptions++;
+  if (metrics) activeSubscriptions++;
   void host
     .watch((batch) => {
-      if (generation !== watchGeneration || signal.aborted) return;
+      if (signal.aborted) return;
       traffic.connected = true;
-      metrics.batches++;
+      if (metrics) metrics.batches++;
       const next = batch.reset
         ? new Map<number, Summary>()
         : new Map(records.value);
@@ -246,19 +253,20 @@ function connect() {
         )
       )
         void loadDetail();
-      requestAnimationFrame(() =>
-        remember(metrics.deliveryMs, Date.now() - batch.sentAt),
-      );
+      if (metrics)
+        requestAnimationFrame(() =>
+          remember(metrics.deliveryMs, Date.now() - batch.sentAt),
+        );
     }, signal)
     .catch((error: unknown) => {
-      if (!signal.aborted && generation === watchGeneration) {
+      if (!signal.aborted) {
         traffic.connected = false;
         problem(error);
       }
     })
     .finally(() => {
-      activeSubscriptions--;
-      if (!signal.aborted && generation === watchGeneration) {
+      if (metrics) activeSubscriptions--;
+      if (!signal.aborted) {
         traffic.connected = false;
         retryTimer = setTimeout(connect, 500);
       }
@@ -267,10 +275,8 @@ function connect() {
 export function startTraffic() {
   connect();
   const visibility = () => {
-    if (document.hidden) {
-      clearTimeout(retryTimer);
-      controller?.abort();
-    } else connect();
+    if (document.hidden) disconnect();
+    else connect();
   };
   const focus = () => {
     if (!document.hidden && (!controller || controller.signal.aborted))
@@ -278,44 +284,39 @@ export function startTraffic() {
   };
   document.addEventListener("visibilitychange", visibility);
   window.addEventListener("focus", focus);
-  window.addEventListener(
-    "pagehide",
-    () => {
-      clearTimeout(retryTimer);
-      controller?.abort();
-    },
-    { once: true },
-  );
+  window.addEventListener("pagehide", disconnect, { once: true });
   return () => {
     document.removeEventListener("visibilitychange", visibility);
     window.removeEventListener("focus", focus);
-    clearTimeout(retryTimer);
-    controller?.abort();
+    window.removeEventListener("pagehide", disconnect);
+    disconnect();
   };
 }
-window.addEventListener("error", (event) =>
-  remember(metrics.errors, {
-    message: event.message,
-    file: event.filename,
-    line: event.lineno,
-    column: event.colno,
-    stack: event.error?.stack ?? "",
-  }),
-);
-window.addEventListener("unhandledrejection", (event) =>
-  remember(metrics.errors, String(event.reason)),
-);
-window.trafficView = {
-  metrics,
-  state: () => ({
-    total: records.value.size,
-    visible: filtered.value.length,
-    selected: shell.selected,
-    ids: filtered.value.map((row) => row.id),
-    domRows: document.querySelector("#rows")?.childElementCount ?? 0,
-    focused: document.activeElement?.id,
-    scrollTop: traffic.scrollTop,
-    detailRevision: detail.value?.revision ?? 0,
-  }),
-  status: () => ({ activeSubscriptions, transport: "mygo-channel" }),
-};
+if (metrics) {
+  window.addEventListener("error", (event) =>
+    remember(metrics.errors, {
+      message: event.message,
+      file: event.filename,
+      line: event.lineno,
+      column: event.colno,
+      stack: event.error?.stack ?? "",
+    }),
+  );
+  window.addEventListener("unhandledrejection", (event) =>
+    remember(metrics.errors, String(event.reason)),
+  );
+  window.trafficView = {
+    metrics,
+    state: () => ({
+      total: records.value.size,
+      visible: filtered.value.length,
+      selected: shell.selected,
+      ids: filtered.value.map((row) => row.id),
+      domRows: document.querySelector("#rows")?.childElementCount ?? 0,
+      focused: document.activeElement?.id,
+      scrollTop: traffic.scrollTop,
+      detailRevision: detail.value?.revision ?? 0,
+    }),
+    status: () => ({ activeSubscriptions, transport: "mygo-channel" }),
+  };
+}

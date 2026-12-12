@@ -1,32 +1,10 @@
-const { freePort, launchBrowser, startDesktop } = require("./preview.cjs");
+const { freePort, sleep, scenario, wait } = require("./preview.cjs");
 const { setTheme } = require("./fixtures/appearance.cjs");
 const fs = require("node:fs"),
   path = require("node:path"),
-  http = require("node:http"),
-  crypto = require("node:crypto");
+  http = require("node:http");
 const assert = require("node:assert/strict");
-const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
-async function wait(fn, ms = 15000) {
-  const until = Date.now() + ms;
-  let last;
-  while (Date.now() < until) {
-    try {
-      const v = await fn();
-      if (v) return v;
-    } catch (e) {
-      last = e;
-    }
-    await sleep(50);
-  }
-  throw new Error("timeout " + (last?.stack || ""));
-}
-const binary = path.resolve(process.argv[2] || "bin/aicat-e2e");
-const root = path.resolve(process.argv[3] || "build/provider-e2e");
-fs.rmSync(root, { recursive: true, force: true });
-fs.mkdirSync(path.join(root, "home"), { recursive: true, mode: 0o700 });
-const home = path.join(root, "home"),
-  previewFile = path.join(root, "preview-url"),
-  stateFile = path.join(root, "os-state.json");
+const { home, stateFile, check, run } = scenario("provider");
 const KEY = "sk-ant-e2e-HELD-BY-AICAT-9f3a";
 const SAVED_KEY = "sk-saved-e2e-HELD-BY-AICAT-71c2";
 const WRONG_KEY = "nc_ai_another-vendors-key-0000";
@@ -55,16 +33,6 @@ function call(port, url, { method = "GET", body = "", headers = {} } = {}) {
 }
 
 (async () => {
-  const report = {
-    passed: false,
-    checks: [],
-    command: process.argv.slice(1),
-    binarySHA256: crypto
-      .createHash("sha256")
-      .update(fs.readFileSync(binary))
-      .digest("hex"),
-  };
-  const check = (name) => report.checks.push(name);
   const seen = [];
   let modelListStatus = 200;
   const messages = () => seen.filter((s) => s.url.startsWith("/v1/messages"));
@@ -208,10 +176,6 @@ function call(port, url, { method = "GET", body = "", headers = {} } = {}) {
     JSON.stringify({ services: [], trusted: false, recordProxyWrites: true }),
     { mode: 0o600 },
   );
-  const log = fs.openSync(path.join(root, "app.log"), "a");
-  const proc = startDesktop(binary, { home, previewFile, osState: stateFile, log });
-  const browser = await launchBrowser();
-  const errors = [];
   const secrets = path.join(home, "providers.json");
   const message = (model = "anthropic/claude-test") =>
     call(port, "/v1/messages?beta=true", {
@@ -225,18 +189,7 @@ function call(port, url, { method = "GET", body = "", headers = {} } = {}) {
         "User-Agent": "claude-cli/2.1.0 (external, cli)",
       },
     });
-  try {
-    await wait(() => fs.existsSync(previewFile));
-    const page = await browser.newPage({
-      viewport: { width: 1180, height: 820 },
-    });
-    page.on("pageerror", (e) => errors.push(e.message));
-    await page.goto(fs.readFileSync(previewFile, "utf8"));
-    await page.waitForFunction(() => !!window.desktop?.state());
-    const shot = (name) =>
-      page.screenshot({ path: path.join(root, name + ".png") });
-    const state = () => page.evaluate(() => window.desktop.state());
-
+  await run(async ({ page, shot, state }) => {
     if (process.argv.includes("--appearance")) {
       const row = page.locator(
         '#module-sidebar [data-provider-id="openai"]',
@@ -269,8 +222,6 @@ function call(port, url, { method = "GET", body = "", headers = {} } = {}) {
       check(
         "saved supplier uses cube fallback in list and detail; add form has no icon; inputs stay aligned in both themes; viewing is read-only",
       );
-      assert.deepEqual(errors, []);
-      report.passed = true;
       return;
     }
 
@@ -299,8 +250,6 @@ function call(port, url, { method = "GET", body = "", headers = {} } = {}) {
       check("existing provider statistics still open that provider's management page");
       assert.equal(seen.length, 0, "viewing statistics and opening management do not fetch upstream");
       check("statistics and navigation remain read-only");
-      assert.deepEqual(errors, []);
-      report.passed = true;
       return;
     }
 
@@ -353,8 +302,6 @@ function call(port, url, { method = "GET", body = "", headers = {} } = {}) {
       assert.deepEqual(requests().map((r) => r.url), ["/v1/models"]);
       await shot("sync-error-keeps-models");
       check("sync failure displays upstream error, preserves previous models and does not rewrite the base");
-      assert.deepEqual(errors, []);
-      report.passed = true;
       return;
     }
 
@@ -906,22 +853,8 @@ function call(port, url, { method = "GET", body = "", headers = {} } = {}) {
     check(
       "models and icon fetched together only on sync; typing, failed saves, page views, reload and rename do not fetch; persisted icon appears in provider list",
     );
-
-    assert.deepEqual(errors, []);
-    report.passed = true;
-  } catch (error) {
-    report.error = error.stack;
-  } finally {
-    report.errors = errors;
-    fs.writeFileSync(
-      path.join(root, "report.json"),
-      JSON.stringify(report, null, 2),
-    );
-    await browser.close();
-    proc.kill("SIGTERM");
+  }).finally(() => {
     upstream.close();
     iconSite.close();
-    console.log(JSON.stringify(report, null, 2));
-    process.exitCode = report.passed ? 0 : 1;
-  }
+  });
 })();

@@ -1,10 +1,10 @@
-const { freePort, launchBrowser } = require("./preview.cjs");
+const { freePort, launchBrowser, startDesktop, stopDesktop, waitForPreview, desktopRPC, wait: poll } = require("./preview.cjs");
 const fs = require("node:fs");
 const path = require("node:path");
 const http = require("node:http");
 const crypto = require("node:crypto");
 const assert = require("node:assert/strict");
-const { spawn, execFileSync } = require("node:child_process");
+const { execFileSync } = require("node:child_process");
 const binary = path.resolve(process.argv[2] || "bin/aicat-e2e");
 const root = path.resolve(
   process.argv[3] || "build/extension-source-" + Date.now(),
@@ -110,8 +110,7 @@ let registry,
   proc,
   browser,
   page,
-  origin,
-  token,
+  call,
   run = 0;
 let slow = true,
   githubRevision = "a".repeat(40),
@@ -119,31 +118,8 @@ let slow = true,
   npmFailure = false,
   integrityFailure = false;
 const requests = [];
-const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
-async function wait(fn, timeout = 25000) {
-  const until = Date.now() + timeout;
-  let last;
-  while (Date.now() < until) {
-    try {
-      const result = await fn();
-      if (result) return result;
-    } catch (error) {
-      last = error;
-    }
-    await sleep(50);
-  }
-  throw Error("timeout: " + (last?.stack || fn.toString()));
-}
-async function rpc(method, ...args) {
-  const response = await fetch(origin + "/rpc", {
-    method: "POST",
-    headers: { "Content-Type": "application/json", "X-Aicat-Preview": token },
-    body: JSON.stringify({ method: "Desktop." + method, args }),
-  });
-  const value = await response.json();
-  if (!response.ok) throw Error(value.error);
-  return value;
-}
+const wait = (fn, ms = 25000) => poll(fn, ms);
+const rpc = (method, ...args) => call(method, args);
 const state = () => rpc("State");
 const extension = async (id) =>
   (await state()).extensions.find((item) => item.id === id);
@@ -154,15 +130,8 @@ const installedPath = (id) => {
 };
 async function stop() {
   if (!proc || proc.exitCode !== null) return;
-  const child = proc;
-  const exited = new Promise((resolve) => child.once("exit", resolve));
-  child.kill("SIGTERM");
-  await Promise.race([exited, sleep(8000)]);
-  if (child.exitCode === null) {
-    child.kill("SIGKILL");
-    await exited;
-  }
-  assert.equal(child.exitCode, 0, "background app exits cleanly");
+  await stopDesktop(proc, 8000);
+  assert.equal(proc.exitCode, 0, "background app exits cleanly");
   proc = undefined;
 }
 async function start() {
@@ -173,28 +142,17 @@ async function start() {
     JSON.stringify({ services: [], trusted: false, recordProxyWrites: true }),
   );
   const port = await freePort();
-  const log = fs.openSync(path.join(root, "app-" + run + ".log"), "w");
-  proc = spawn(binary, ["--home", home, "--addr", "127.0.0.1:" + port], {
+  proc = startDesktop(binary, {
+    home, previewFile: preview, osState, logFile: "app-" + run + ".log", args: ["--addr", "127.0.0.1:" + port],
     env: {
-      ...process.env,
-      AICAT_E2E_BACKGROUND: "1",
-      AICAT_E2E_OS_STATE: osState,
-      AICAT_E2E_PREVIEW: preview,
       AICAT_E2E_PLUGIN_REGISTRY: registry,
       AICAT_E2E_GITHUB_URL: registry + "/github",
     },
-    stdio: ["ignore", log, log],
   });
-  fs.closeSync(log);
-  await wait(() => {
-    assert.equal(proc.exitCode, null);
-    return fs.existsSync(preview);
-  });
-  const address = new URL(fs.readFileSync(preview, "utf8"));
-  origin = address.origin;
-  token = address.searchParams.get("token");
+  const address = await waitForPreview(proc, preview, 25000);
+  call = desktopRPC(address);
   await wait(async () => !!(await state()).extensions.length);
-  await page.goto(address.href);
+  await page.goto(address);
   await page.locator("#nav-extensions").waitFor();
   await rpc("SetPreferences", { language: "zh-Hans", theme: "light" });
 }

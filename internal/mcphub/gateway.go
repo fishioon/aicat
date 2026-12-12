@@ -223,11 +223,10 @@ func (g *Gateway) Save(ctx context.Context, in MCPServiceInput) error {
 	if len(in.Tools) == 0 && in.Enabled {
 		return errors.New("select at least one MCP tool")
 	}
-	targets, err := readTargets(g.home)
+	targets, index, err := g.targetsFor(in.Previous)
 	if err != nil {
 		return err
 	}
-	index := targetIndex(targets, in.Previous)
 	if in.Previous != "" && index < 0 {
 		return errors.New("MCP target no longer exists")
 	}
@@ -238,20 +237,31 @@ func (g *Gateway) Save(ctx context.Context, in MCPServiceInput) error {
 	if index >= 0 && targets[index].URL == in.URL {
 		target.Credential = targets[index].Credential
 	}
+	return g.saveTarget(ctx, targets, index, target, in.Token)
+}
+
+func (g *Gateway) targetsFor(name string) ([]savedTarget, int, error) {
+	targets, err := readTargets(g.home)
+	return targets, targetIndex(targets, name), err
+}
+
+// The old connection and credential stay in use until the new configuration is saved.
+func (g *Gateway) saveTarget(ctx context.Context, targets []savedTarget, index int, target savedTarget, token string) error {
 	var next *upstream
-	if in.Enabled && g.ctx != nil && g.ctx.Err() == nil {
-		next, err = g.prepare(ctx, target, in.Token)
+	var err error
+	if target.Enabled && g.ctx != nil && g.ctx.Err() == nil {
+		next, err = g.prepare(ctx, target, token)
 		if err != nil {
 			return err
 		}
 	}
-	oldRef := target.Credential
+	var old savedTarget
 	if index >= 0 {
-		oldRef = targets[index].Credential
+		old = targets[index]
 	}
 	created := ""
-	if in.Token != "" {
-		created, err = storeToken(g.home, in.Token)
+	if token != "" {
+		created, err = storeToken(g.home, token)
 		if err != nil {
 			if next != nil {
 				next.close()
@@ -272,12 +282,12 @@ func (g *Gateway) Save(ctx context.Context, in MCPServiceInput) error {
 		removeToken(g.home, created)
 		return err
 	}
-	if oldRef != target.Credential {
-		removeToken(g.home, oldRef)
+	if old.Credential != target.Credential {
+		removeToken(g.home, old.Credential)
 	}
-	g.withdraw(in.Previous)
+	g.withdraw(old.Name)
 	if next != nil {
-		g.publish(in.Name, next)
+		g.publish(target.Name, next)
 	}
 	return nil
 }
@@ -285,45 +295,27 @@ func (g *Gateway) Save(ctx context.Context, in MCPServiceInput) error {
 func (g *Gateway) SetEnabled(ctx context.Context, name string, enabled bool) error {
 	g.mu.Lock()
 	defer g.mu.Unlock()
-	targets, err := readTargets(g.home)
+	targets, i, err := g.targetsFor(name)
 	if err != nil {
 		return err
 	}
-	i := targetIndex(targets, name)
 	if i < 0 {
 		return errors.New("MCP target no longer exists")
 	}
-	var next *upstream
-	if enabled && g.live[name] == nil && g.ctx != nil && g.ctx.Err() == nil {
-		next, err = g.prepare(ctx, targets[i], "")
-		if err != nil {
-			return err
-		}
-	}
 	targets[i].Enabled = enabled
-	if err = writeTargets(g.home, targets); err != nil {
-		if next != nil {
-			next.close()
-		}
-		return err
+	if enabled && g.live[name] != nil {
+		return writeTargets(g.home, targets)
 	}
-	if !enabled {
-		g.withdraw(name)
-	}
-	if next != nil {
-		g.publish(name, next)
-	}
-	return nil
+	return g.saveTarget(ctx, targets, i, targets[i], "")
 }
 
 func (g *Gateway) Delete(name string) error {
 	g.mu.Lock()
 	defer g.mu.Unlock()
-	targets, err := readTargets(g.home)
+	targets, i, err := g.targetsFor(name)
 	if err != nil {
 		return err
 	}
-	i := targetIndex(targets, name)
 	if i < 0 {
 		return nil
 	}

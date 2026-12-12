@@ -24,6 +24,8 @@ import (
 	"strings"
 	"sync"
 	"time"
+
+	"github.com/fishioon/aicat/internal/fileio"
 )
 
 // URL is where the catalog is downloaded from.
@@ -139,16 +141,7 @@ func (c *Catalog) Sync(ctx context.Context) error {
 	if err = os.MkdirAll(filepath.Dir(c.path), 0700); err != nil {
 		return err
 	}
-	f, err := os.CreateTemp(filepath.Dir(c.path), ".models-dev-*.json")
-	if err != nil {
-		return err
-	}
-	defer os.Remove(f.Name())
-	_, err = f.Write(b)
-	if err = errors.Join(err, f.Close()); err != nil {
-		return err
-	}
-	if err = os.Rename(f.Name(), c.path); err != nil {
+	if err = fileio.ReplaceCache(c.path, b); err != nil {
 		return err
 	}
 	c.mu.Lock()

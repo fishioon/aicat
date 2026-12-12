@@ -43,10 +43,16 @@ type Dispatcher struct {
 }
 
 func newDispatcher(ctx context.Context, c *Channel) *Dispatcher {
-	credentials, _ := c.credentials()
+	var source, self string
+	if c.nativePackage() {
+		source, self = c.configuredIdentity()
+	} else {
+		credentials, _ := c.credentials()
+		source = c.accountSource(credentials.AccountID)
+	}
 	c.rooms.tasks.reset()
 	return &Dispatcher{
-		ctx: ctx, channel: c, rooms: c.rooms, selfID: c.selfID(), source: c.source(credentials.AccountID),
+		ctx: ctx, channel: c, rooms: c.rooms, selfID: self, source: source,
 		active: make(map[string]chan struct{}), done: make(chan struct{}), wake: make(chan struct{}, 1),
 	}
 }

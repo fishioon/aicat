@@ -1,16 +1,10 @@
 <script setup lang="ts">
-import { computed, ref } from "vue";
-import { host } from "../host";
-import {
-  channelName,
-  confirmDestructive,
-  extensionOf,
-  problem,
-  say,
-} from "../state/desktop";
+import { computed } from "vue";
+import { channelName, extensionOf } from "../state/desktop";
+import { useScheduleActions } from "../state/schedules";
 import { shortDateTime } from "../state/format";
 import { t } from "../i18n";
-import Icon from "./Icon.vue";
+import IconButton from "./IconButton.vue";
 import type { RoomSummary, View } from "../generated/mygo";
 
 const props = defineProps<{
@@ -22,7 +16,9 @@ const emit = defineEmits<{
   openRoom: [id: string];
 }>();
 
-const busyKey = ref("");
+const { saving, toggleSchedule, removeSchedule } = useScheduleActions(() =>
+  emit("changed"),
+);
 
 function keyOf(item: View) {
   return `${item.room_id}/${item.id}`;
@@ -55,45 +51,16 @@ function preview(text: string) {
 
 async function toggle(item: View, event: Event) {
   const input = event.target as HTMLInputElement;
-  const enabled = input.checked;
-  const k = keyOf(item);
-  if (busyKey.value) {
+  if (!(await toggleSchedule(item, input.checked)))
     input.checked = item.schedule.enabled;
-    return;
-  }
-  busyKey.value = k;
-  try {
-    await host.setScheduleEnabled(item.room_id, item.id, enabled);
-    say(enabled ? t("定时规则已启用") : t("定时规则已停用"));
-    emit("changed");
-  } catch (e) {
-    input.checked = item.schedule.enabled;
-    problem(e);
-  } finally {
-    busyKey.value = "";
-  }
 }
 
 function remove(item: View) {
-  if (busyKey.value) return;
-  confirmDestructive(
-    t("删除定时规则"),
+  removeSchedule(
+    item,
     t("确定删除「{name}」吗？已触发的任务会继续完成。", {
       name: item.schedule.name,
     }),
-    async () => {
-      const k = keyOf(item);
-      busyKey.value = k;
-      try {
-        await host.deleteSchedule(item.room_id, item.id);
-        say(t("定时规则已删除"));
-        emit("changed");
-      } catch (e) {
-        problem(e);
-      } finally {
-        busyKey.value = "";
-      }
-    },
   );
 }
 </script>
@@ -126,22 +93,18 @@ function remove(item: View) {
           <input
             type="checkbox"
             :checked="item.schedule.enabled"
-            :disabled="busyKey === keyOf(item)"
+            :disabled="saving"
             :aria-label="
               item.schedule.enabled ? t('停用定时规则') : t('启用定时规则')
             "
             @change="toggle(item, $event)"
           />
-          <button
-            class="icon-btn"
-            type="button"
-            :disabled="busyKey === keyOf(item)"
-            :aria-label="t('删除定时规则')"
-            :title="t('删除定时规则')"
+          <IconButton
+            :disabled="saving"
+            icon="x"
+            :label="t('删除定时规则')"
             @click="remove(item)"
-          >
-            <Icon name="x" />
-          </button>
+          />
         </div>
       </div>
       <p class="room-schedule-meta">

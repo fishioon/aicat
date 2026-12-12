@@ -6,6 +6,7 @@ import { t } from "../i18n";
 import SidebarPanel from "./SidebarPanel.vue";
 import SidebarItem from "./SidebarItem.vue";
 import SidebarGroup from "./SidebarGroup.vue";
+import IconButton from "./IconButton.vue";
 import Icon from "./Icon.vue";
 import ProviderIcon from "./ProviderIcon.vue";
 const providersOpen = ref(true);
@@ -17,16 +18,12 @@ const providersOpen = ref(true);
     :aria-label="t('主页')"
   >
     <template #actions>
-      <button
+      <IconButton
         id="home-add-provider"
-        type="button"
-        class="icon-btn"
-        :aria-label="t('添加供应商')"
-        :title="t('添加供应商')"
+        icon="plus"
+        :label="t('添加供应商')"
         @click="navigate('provider', { provider: '' })"
-      >
-        <Icon name="plus" />
-      </button>
+      />
     </template>
     <SidebarItem
       id="home-overview"

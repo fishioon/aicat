@@ -1,21 +1,17 @@
 const { sendFixture } = require("./fixtures/channel-control.cjs");
-const { freePort: port, launchBrowser } = require("./preview.cjs");
+const { roomDesktop, sleep: pause, freePort: port, launchBrowser } = require("./preview.cjs");
 const fs=require('node:fs'),path=require('node:path'),http=require('node:http'),crypto=require('node:crypto');
-const {spawn,execFileSync}=require('node:child_process'),assert=require('node:assert/strict');
+const {execFileSync}=require('node:child_process'),assert=require('node:assert/strict');
 const binary=path.resolve(process.argv[2]||'bin/aicat-e2e'),root=path.resolve(process.argv[3]||'build/rooms-'+Date.now());
 if(fs.existsSync(root))throw Error('Use a fresh output directory');
 fs.mkdirSync(root,{recursive:true,mode:0o700});const home=path.join(root,'home');fs.mkdirSync(home,{mode:0o700});
 const report={passed:false,checks:[],command:process.argv,binarySHA256:crypto.createHash('sha256').update(fs.readFileSync(binary)).digest('hex'),coverage:'Real Bun NPM installation, stdio channel protocol, Room storage/dispatch, authenticated HTTP MCP and headless UI. Channel, Codex and ACP agents are protocol fixtures; no native UI or live delivery.'};
-const pause=ms=>new Promise(r=>setTimeout(r,ms));
-async function wait(fn,timeout=25000){let last;for(const end=Date.now()+timeout;Date.now()<end;){try{const value=await fn();if(value)return value;}catch(e){last=e;}await pause(70);}throw Error('timeout '+(last?.stack||fn));}
+const { start, stop, rpc, wait } = roomDesktop(binary, root, home);
 const check=(name,condition=true)=>{assert(condition,name);report.checks.push(name);console.log('PASS',name);};
 const rows=file=>fs.existsSync(file)?fs.readFileSync(file,'utf8').split('\n').filter(Boolean).map(JSON.parse):[];
 const hash=s=>crypto.createHash('sha256').update(s).digest('hex');
 let cliFixture;
-let proc,browser,server,preview,token,base,log,registry,page;
-async function rpc(method,...args){const r=await fetch(new URL('/rpc',preview),{method:'POST',headers:{'Content-Type':'application/json','X-Aicat-Preview':token},body:JSON.stringify({method:'Desktop.'+method,args})});const v=await r.json();if(!r.ok)throw Error(JSON.stringify(v));return v;}
-async function start(){const f=path.join(root,'preview-url');fs.rmSync(f,{force:true});proc=spawn(binary,['--home',home],{env:{...(cliFixture?.env ?? process.env),AICAT_E2E_BACKGROUND:'1',AICAT_E2E_OS_STATE:path.join(root,'os-state.json'),AICAT_E2E_PREVIEW:f},stdio:['ignore',log,log]});preview=await wait(()=>fs.existsSync(f)&&fs.readFileSync(f,'utf8').trim());token=new URL(preview).searchParams.get('token');await wait(async()=> (await rpc('State')).gateway.state==='ready');}
-async function stop(){if(proc?.exitCode===null){proc.kill('SIGTERM');await wait(()=>proc.exitCode!==null);assert.equal(proc.exitCode,0);}}
+let browser,server,preview,base,registry,page;
 const channel='fixture.room-channel';
 const groupRoom='S:account-a_group';
 async function emit(room,id,text=id,extra={}){return sendFixture(home, channel,{message:{msgid:id,roomid:room,from:'peer',msgtype:'text',msgtime:Date.now(),text:{content:text},...extra}});}
@@ -104,8 +100,7 @@ async function checkRealRoomAgents() {
 (async()=>{try{
  require('./fixtures/room-provider.cjs').seedRoomProvider(home,['room-a','room-b','bad-model','rerouted']);
  const p=await port();base='http://127.0.0.1:'+p;
- const fake=path.join(root,'codex-room-agent.cjs');fs.copyFileSync('e2e/fixtures/codex-room-agent.cjs',fake);
- const codex=path.join(root,'codex');const q=s=>"'"+s.replaceAll("'","'\\''")+"'";fs.writeFileSync(codex,'#!/bin/sh\nexec '+q(process.execPath)+' '+q(fake)+' "$@"\n',{mode:0o700});
+ const codex = require("./fixtures/codex-launcher.cjs").installCodex(root);
  if(process.argv[4]==='agents-cli') {
    cliFixture=await require('./fixtures/room-agent-model.cjs').startRoomAgentModel(root);
    report.coverage='Real local Claude ACP bridge, Gemini CLI and dsh, two Room turns per CLI, isolated credentials, loopback model responses and authenticated MCP delivery to a fixture channel.';
@@ -124,7 +119,7 @@ async function checkRealRoomAgents() {
  const versionDir=path.join(root,'room-channel-v2','package');fs.mkdirSync(path.dirname(versionDir),{recursive:true});fs.cpSync(path.join(root,'room-channel','package'),versionDir,{recursive:true});const versionManifest=JSON.parse(fs.readFileSync(path.join(versionDir,'package.json')));versionManifest.version='1.0.1';fs.writeFileSync(path.join(versionDir,'package.json'),JSON.stringify(versionManifest));const versionArchive=path.join(root,'room-channel-v2.tgz');execFileSync('tar',['-czf',versionArchive,'-C',path.dirname(versionDir),'package']);archives['room-channel-v2']=fs.readFileSync(versionArchive);
  server=http.createServer((req,res)=>{const name=['bad-channel','bad-entry','bad-template','bad-field','bad-status'].find(n=>req.url.includes(n))||'room-channel';if(req.url.endsWith('.tgz'))return res.end(archives[req.url.includes('room-channel-v2')?'room-channel-v2':name]);const v={name:'@fixture/'+name,'dist-tags':{latest:'1.0.0'},versions:{'1.0.0':{name:'@fixture/'+name,version:'1.0.0',dist:{tarball:registry+'/'+name+'.tgz',shasum:crypto.createHash('sha1').update(archives[name]).digest('hex')}}}};if(name==='room-channel')v.versions['1.0.1']={name:'@fixture/room-channel',version:'1.0.1',dist:{tarball:registry+'/room-channel-v2.tgz',shasum:crypto.createHash('sha1').update(archives['room-channel-v2']).digest('hex')}};res.setHeader('Content-Type','application/json');res.end(JSON.stringify(v));});
  await new Promise(r=>server.listen(0,'127.0.0.1',r));registry='http://127.0.0.1:'+server.address().port;
- log=fs.openSync(path.join(root,'app.log'),'a');await start();
+ preview = await start(cliFixture?.env);
  const descriptor=name=>({id:'fixture.'+name,name,package:'@fixture/'+name,version:'1.0.0',format:'aicat',registry,publisher:'fixture',summary:'协议夹具'});
  await assert.rejects(rpc('InstallChannelPackage',descriptor('bad-channel')));
  check('unsupported channel API is rejected during actual NPM installation',!fs.existsSync(path.join(home,'extensions/fixture.bad-channel/current.json')));
@@ -555,7 +550,7 @@ async function checkRealRoomAgents() {
  const bRecordPath = path.join(home, 'rooms', b.id, 'room.json');
  const savedB = JSON.parse(fs.readFileSync(bRecordPath, 'utf8'));
  const { threadId } = savedB.runtime;
- await start();
+ preview = await start(cliFixture?.env);
  await wait(async()=> (await rpc('State')).messageChannels[channel].phase === 'connected');
  check('restart restores account defaults without triggering or replacing explicit Room settings',(await room('profile-room')).settings.prompt==='PERSISTED_ACCOUNT_PROFILE');
  check('restart retains Room settings and history, discards tasks, and never resends', (await messages('chat-a')).length === before && (await tasks('chat-a')).length === 0 && (await room(groupRoom)).settings.prompt === 'UPDATED_ROOM_PROMPT' && sent().length === sentBeforeRestart);
@@ -579,7 +574,7 @@ async function checkRealRoomAgents() {
  assert.deepEqual(contexts(threadId, resumed), []);
  check('resuming a Room updates changed instructions and preserves its saved context and stable ID');
  await stop();
- await start();
+ preview = await start(cliFixture?.env);
  await wait(async()=> (await rpc('State')).messageChannels[channel].phase === 'connected');
  const beforeSecondResume = trace().length;
  await emit(groupRoom, 'resume-saved-context');
@@ -596,4 +591,4 @@ async function checkRealRoomAgents() {
  await rpc('SetExtensionEnabled',channel,false);await rpc('InstallChannelPackage',{...descriptor('room-channel'),version:'1.0.1'});
  check('an installed third-party channel updates to a separately versioned NPM package without changing Room history',(await rpc('State')).extensions.find(x=>x.id===channel).installedVersion==='1.0.1'&&rows(path.join(home,'rooms',a.id,'context/messages.log')).length===before);
  report.passed=true;
- }catch(e){report.error=e.stack;if(page){report.failureBody=await page.locator('body').innerText().catch(()=> '');await page.screenshot({path:path.join(root,'failure.png'),fullPage:true}).catch(()=>{});}throw e;}finally{await stop();if(cliFixture)await new Promise(r=>cliFixture.server.close(r));if(browser)await browser.close();if(server)await new Promise(r=>server.close(r));if(log!==undefined)fs.closeSync(log);fs.writeFileSync(path.join(root,'report.json'),JSON.stringify(report,null,2),{mode:0o600});console.log(JSON.stringify({passed:report.passed,checks:report.checks.length,root}));}})().catch(e=>{console.error(e);process.exitCode=1;});
+ }catch(e){report.error=e.stack;if(page){report.failureBody=await page.locator('body').innerText().catch(()=> '');await page.screenshot({path:path.join(root,'failure.png'),fullPage:true}).catch(()=>{});}throw e;}finally{await stop();if(cliFixture)await new Promise(r=>cliFixture.server.close(r));if(browser)await browser.close();if(server)await new Promise(r=>server.close(r));fs.writeFileSync(path.join(root,'report.json'),JSON.stringify(report,null,2),{mode:0o600});console.log(JSON.stringify({passed:report.passed,checks:report.checks.length,root}));}})().catch(e=>{console.error(e);process.exitCode=1;});

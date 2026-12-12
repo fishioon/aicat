@@ -2,19 +2,15 @@ package config
 
 import (
 	"errors"
+	"maps"
 	"regexp"
 	"strings"
 	"unicode/utf8"
 )
 
 type RoomSettings struct {
-	Name      string            `yaml:"name,omitempty" json:"name"`
-	Automatic bool              `yaml:"automatic" json:"automatic"`
-	Prompt    string            `yaml:"prompt" json:"prompt"`
-	Agent     string            `yaml:"agent,omitempty" json:"agent"`
-	Model     string            `yaml:"model" json:"model"`
-	Context   map[string]string `yaml:"context,omitempty" json:"context"`
-	Trigger   RoomTrigger       `yaml:"trigger" json:"trigger"`
+	Name         string `yaml:"name,omitempty" json:"name"`
+	RoomDefaults `yaml:",inline"`
 }
 
 type RoomDefaults struct {
@@ -84,18 +80,11 @@ func DefaultRoomSettings() RoomSettings {
 }
 
 func (d RoomDefaults) Settings() RoomSettings {
-	agent := d.Agent
-	if agent == "" {
-		agent = DefaultMessageAgent
+	if d.Agent == "" {
+		d.Agent = DefaultMessageAgent
 	}
-	return RoomSettings{
-		Agent:     agent,
-		Automatic: d.Automatic,
-		Prompt:    d.Prompt,
-		Model:     d.Model,
-		Context:   cloneContext(d.Context),
-		Trigger:   d.Trigger,
-	}
+	d.Context = cloneContext(d.Context)
+	return RoomSettings{RoomDefaults: d}
 }
 
 func ApplyRoomTemplate(settings RoomSettings, template *RoomTemplate) RoomSettings {
@@ -179,12 +168,7 @@ func (t RoomPatternTrigger) validate(label string) error {
 }
 
 func cloneContext(value map[string]string) map[string]string {
-	if value == nil {
-		return map[string]string{}
-	}
 	result := make(map[string]string, len(value))
-	for key, item := range value {
-		result[key] = item
-	}
+	maps.Copy(result, value)
 	return result
 }

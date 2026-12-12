@@ -2,9 +2,11 @@
 import ToggleSwitch from "./ToggleSwitch.vue";
 import { computed, onMounted, ref, watch } from "vue";
 import { host } from "../host";
-import { confirmDestructive, problem, say } from "../state/desktop";
+import { useScheduleActions } from "../state/schedules";
+import { problem, say } from "../state/desktop";
 import { copy } from "../state/traffic";
 import { t } from "../i18n";
+import IconButton from "./IconButton.vue";
 import Icon from "./Icon.vue";
 import type { RoomSettings, RoomSummary, View } from "../generated/mygo";
 
@@ -22,7 +24,8 @@ const models = ref<Awaited<ReturnType<typeof host.listRoomModels>>>([]);
 const agents = ref<Awaited<ReturnType<typeof host.listRoomAgents>>>([]);
 const membersExpanded = ref(false);
 const selectedMember = ref("");
-const modal = ref<"" | "rules" | "prompt" | "context" | "schedule">("");
+type Modal = "rules" | "prompt" | "context" | "schedule";
+const modal = ref<Modal | "">("");
 const modalSchedule = ref<View | null>(null);
 const modalError = ref("");
 
@@ -127,31 +130,21 @@ async function patchSettings(
   }
 }
 
-function toggleAutomatic(nextVal: boolean) {
-  void patchSettings(
-    (s) => {
-      s.automatic = nextVal;
-    },
-    nextVal ? t("已开启 Agent 自动处理") : t("已关闭 Agent 自动处理"),
-  );
-}
-
-function toggleChat(nextVal: boolean) {
-  void patchSettings(
-    (s) => {
-      s.trigger.chat.enabled = nextVal;
-    },
-    nextVal ? t("已开启 Chat 模式") : t("已关闭 Chat 模式"),
-  );
-}
-
-function toggleProactive(nextVal: boolean) {
-  void patchSettings(
-    (s) => {
-      s.trigger.proactive.enabled = nextVal;
-    },
-    nextVal ? t("已开启主动模式") : t("已关闭主动模式"),
-  );
+function toggleTrigger(
+  key: "automatic" | "chat" | "proactive",
+  enabled: boolean,
+) {
+  const messages = {
+    automatic: enabled
+      ? t("已开启 Agent 自动处理")
+      : t("已关闭 Agent 自动处理"),
+    chat: enabled ? t("已开启 Chat 模式") : t("已关闭 Chat 模式"),
+    proactive: enabled ? t("已开启主动模式") : t("已关闭主动模式"),
+  };
+  void patchSettings((s) => {
+    if (key === "automatic") s.automatic = enabled;
+    else s.trigger[key].enabled = enabled;
+  }, messages[key]);
 }
 
 function changeAgent(event: Event) {
@@ -170,66 +163,24 @@ function changeModel(event: Event) {
   }, t("模型设置已保存"));
 }
 
-async function toggleSchedule(item: View) {
-  if (saving.value) return;
-  saving.value = true;
-  try {
-    const updated = await host.setScheduleEnabled(
-      item.room_id,
-      item.id,
-      !item.schedule.enabled,
-    );
-    if (modalSchedule.value?.id === item.id) modalSchedule.value = updated;
-    say(updated.schedule.enabled ? t("定时规则已启用") : t("定时规则已停用"));
-    emit("saved");
-  } catch (e) {
-    problem(e);
-  } finally {
-    saving.value = false;
-  }
-}
+const { toggleSchedule, removeSchedule } = useScheduleActions(
+  () => emit("saved"),
+  saving,
+);
 
-function removeSchedule(item: View) {
-  confirmDestructive(
-    t("删除定时规则"),
-    t("删除后将不再按该规则定时触发。"),
-    async () => {
-      try {
-        await host.deleteSchedule(item.room_id, item.id);
-        modal.value = "";
-        modalSchedule.value = null;
-        say(t("定时规则已删除"));
-        emit("saved");
-      } catch (e) {
-        problem(e);
-      }
-    },
-  );
-}
-
-function openRulesModal() {
-  const { regex, self } = settings.value.trigger;
-  draftRules.value = { regex: { ...regex }, self: { ...self } };
+function openModal(kind: Modal, item?: View) {
+  const { trigger, prompt, context } = settings.value;
+  if (kind === "rules")
+    draftRules.value = {
+      regex: { ...trigger.regex },
+      self: { ...trigger.self },
+    };
+  if (kind === "prompt") draftPrompt.value = prompt;
+  if (kind === "context")
+    draftContext.value = JSON.stringify(context ?? {}, null, 2);
+  modalSchedule.value = item ?? null;
   modalError.value = "";
-  modal.value = "rules";
-}
-
-function openPromptModal() {
-  draftPrompt.value = settings.value.prompt;
-  modalError.value = "";
-  modal.value = "prompt";
-}
-
-function openContextModal() {
-  draftContext.value = JSON.stringify(settings.value.context ?? {}, null, 2);
-  modalError.value = "";
-  modal.value = "context";
-}
-
-function openScheduleModal(item: View) {
-  modalSchedule.value = item;
-  modalError.value = "";
-  modal.value = "schedule";
+  modal.value = kind;
 }
 
 function closeModal() {
@@ -238,41 +189,37 @@ function closeModal() {
   modalError.value = "";
 }
 
-async function saveRules() {
+async function saveModal() {
   modalError.value = "";
-  const ok = await patchSettings((s) => {
-    Object.assign(s.trigger, draftRules.value);
-  }, t("匹配规则已保存"));
-  if (ok) closeModal();
-}
-
-async function savePrompt() {
-  modalError.value = "";
-  const ok = await patchSettings((s) => {
-    s.prompt = draftPrompt.value;
-  }, t("Room prompt 已保存"));
-  if (ok) closeModal();
-}
-
-async function saveContext() {
-  modalError.value = "";
-  let values: unknown;
-  try {
-    values = JSON.parse(draftContext.value);
-    if (
-      !values ||
-      Array.isArray(values) ||
-      typeof values !== "object" ||
-      Object.values(values).some((v) => typeof v !== "string")
-    )
-      throw Error(t("上下文必须是键值均为文本的 JSON 对象"));
-  } catch (e) {
-    modalError.value = e instanceof Error ? e.message : String(e);
-    return;
+  let ok = false;
+  if (modal.value === "rules") {
+    ok = await patchSettings(
+      (s) => Object.assign(s.trigger, draftRules.value),
+      t("匹配规则已保存"),
+    );
+  } else if (modal.value === "prompt") {
+    ok = await patchSettings((s) => {
+      s.prompt = draftPrompt.value;
+    }, t("Room prompt 已保存"));
+  } else if (modal.value === "context") {
+    let values: unknown;
+    try {
+      values = JSON.parse(draftContext.value);
+      if (
+        !values ||
+        Array.isArray(values) ||
+        typeof values !== "object" ||
+        Object.values(values).some((v) => typeof v !== "string")
+      )
+        throw Error(t("上下文必须是键值均为文本的 JSON 对象"));
+    } catch (e) {
+      modalError.value = e instanceof Error ? e.message : String(e);
+      return;
+    }
+    ok = await patchSettings((s) => {
+      s.context = values as Record<string, string>;
+    }, t("会话上下文已保存"));
   }
-  const ok = await patchSettings((s) => {
-    s.context = values as Record<string, string>;
-  }, t("会话上下文已保存"));
   if (ok) closeModal();
 }
 
@@ -330,14 +277,12 @@ watch(() => settings.value.agent, loadModels, { immediate: true });
               from: {{ selectedMember }}
             </button>
           </div>
-          <button
-            type="button"
-            class="icon-btn"
-            :aria-label="t('关闭')"
+          <IconButton
+            icon="x"
+            hide-title
+            :label="t('关闭')"
             @click="selectedMember = ''"
-          >
-            <Icon name="x" />
-          </button>
+          />
         </div>
 
         <button
@@ -363,7 +308,7 @@ watch(() => settings.value.agent, loadModels, { immediate: true });
             id="room-automatic"
             :checked="settings.automatic"
             :disabled="saving"
-            @change="toggleAutomatic"
+            @change="toggleTrigger('automatic', $event)"
           />
         </div>
         <div class="room-switch-row" :class="{ muted: !settings.automatic }">
@@ -373,7 +318,7 @@ watch(() => settings.value.agent, loadModels, { immediate: true });
             id="room-trigger-chat"
             :checked="settings.trigger.chat.enabled"
             :disabled="saving"
-            @change="toggleChat"
+            @change="toggleTrigger('chat', $event)"
           />
         </div>
         <div class="room-switch-row" :class="{ muted: !settings.automatic }">
@@ -388,14 +333,14 @@ watch(() => settings.value.agent, loadModels, { immediate: true });
             id="room-trigger-proactive"
             :checked="settings.trigger.proactive.enabled"
             :disabled="saving"
-            @change="toggleProactive"
+            @change="toggleTrigger('proactive', $event)"
           />
         </div>
         <button
           type="button"
           class="room-drawer-entry divider"
           :class="{ muted: !settings.automatic }"
-          @click="openRulesModal"
+          @click="openModal('rules')"
         >
           <span>{{ t("正则匹配") }}</span>
           <span class="room-drawer-entry-val">
@@ -421,7 +366,7 @@ watch(() => settings.value.agent, loadModels, { immediate: true });
             <button
               type="button"
               class="room-drawer-schedule-info"
-              @click="openScheduleModal(item)"
+              @click="openModal('schedule', item)"
             >
               <strong>{{ item.schedule.name }}</strong>
               <span class="code">{{ scheduleSpec(item) }}</span>
@@ -430,7 +375,7 @@ watch(() => settings.value.agent, loadModels, { immediate: true });
               :label="item.schedule.name"
               :checked="item.schedule.enabled"
               :disabled="saving"
-              @change="toggleSchedule(item)"
+              @change="toggleSchedule(item, $event)"
             />
           </div>
         </div>
@@ -501,7 +446,7 @@ watch(() => settings.value.agent, loadModels, { immediate: true });
         <button
           type="button"
           class="room-drawer-block"
-          @click="openPromptModal"
+          @click="openModal('prompt')"
         >
           <span class="room-drawer-block-head">
             <span>Room prompt</span>
@@ -515,7 +460,7 @@ watch(() => settings.value.agent, loadModels, { immediate: true });
         <button
           type="button"
           class="room-drawer-entry"
-          @click="openContextModal"
+          @click="openModal('context')"
         >
           <span>{{ t("会话上下文") }}</span>
           <span class="room-drawer-entry-val">
@@ -548,14 +493,12 @@ watch(() => settings.value.agent, loadModels, { immediate: true });
                     : modalSchedule?.schedule.name || t("定时规则")
             }}
           </h3>
-          <button
-            type="button"
-            class="icon-btn"
-            :aria-label="t('关闭')"
+          <IconButton
+            icon="x"
+            hide-title
+            :label="t('关闭')"
             @click="closeModal"
-          >
-            <Icon name="x" />
-          </button>
+          />
         </header>
 
         <div class="room-modal-body">
@@ -622,7 +565,13 @@ watch(() => settings.value.agent, loadModels, { immediate: true });
               type="button"
               class="btn danger"
               :disabled="saving"
-              @click="removeSchedule(modalSchedule)"
+              @click="
+                removeSchedule(
+                  modalSchedule,
+                  t('删除后将不再按该规则定时触发。'),
+                  closeModal,
+                )
+              "
             >
               {{ t("删除") }}
             </button>
@@ -638,13 +587,7 @@ watch(() => settings.value.agent, loadModels, { immediate: true });
               type="button"
               class="btn primary"
               :disabled="saving"
-              @click="
-                modal === 'rules'
-                  ? saveRules()
-                  : modal === 'prompt'
-                    ? savePrompt()
-                    : saveContext()
-              "
+              @click="saveModal"
             >
               {{ t("保存") }}
             </button>

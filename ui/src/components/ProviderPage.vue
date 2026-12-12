@@ -162,40 +162,38 @@ const shownModels = computed(() => {
 const modelBusy = computed(
   () => busy.value || saving.value || syncing.value || !!saved.value?.syncing,
 );
+const enabled = computed(() => new Set(saved.value?.enabled));
 const shownEnabled = computed(
-  () =>
-    shownModels.value.filter((model) => saved.value?.enabled.includes(model.id))
-      .length,
+  () => shownModels.value.filter((model) => enabled.value.has(model.id)).length,
 );
-async function setModels(next: string[]) {
-  if (modelBusy.value) return false;
-  const id = shell.provider;
-  const order = saved.value?.models.models.map((m) => m.id) ?? [];
-  return run(() =>
-    host.setProviderModels(
-      id,
-      order.filter((m) => next.includes(m)),
-    ),
-  );
+
+async function setModels(ids: string[], on: boolean) {
+  if (modelBusy.value || !saved.value) return;
+  const next = new Set(enabled.value);
+  for (const id of ids) {
+    if (on) next.add(id);
+    else next.delete(id);
+  }
+  const models = saved.value.models.models
+    .map((m) => m.id)
+    .filter((id) => next.has(id));
+  const id = saved.value.id;
+  await run(() => host.setProviderModels(id, models));
 }
 async function toggleModel(model: string, event: Event) {
   const input = event.target as HTMLInputElement;
   const focused = document.activeElement === input;
-  const enabled = saved.value?.enabled ?? [];
-  await setModels(
-    input.checked ? [...enabled, model] : enabled.filter((m) => m !== model),
-  );
+  await setModels([model], input.checked);
   if (input.isConnected) {
-    input.checked = !!saved.value?.enabled.includes(model);
+    input.checked = enabled.value.has(model);
     if (focused && document.activeElement === document.body)
       input.focus({ preventScroll: true });
   }
 }
 function tickShown(on: boolean) {
-  const shown = shownModels.value.map((m) => m.id);
-  const enabled = saved.value?.enabled ?? [];
-  setModels(
-    on ? [...enabled, ...shown] : enabled.filter((m) => !shown.includes(m)),
+  void setModels(
+    shownModels.value.map((m) => m.id),
+    on,
   );
 }
 </script>
@@ -351,7 +349,7 @@ function tickShown(on: boolean) {
                     <input
                       type="checkbox"
                       :value="m.id"
-                      :checked="saved.enabled.includes(m.id)"
+                      :checked="enabled.has(m.id)"
                       :disabled="modelBusy"
                       @change="toggleModel(m.id, $event)"
                     />{{ m.id }}

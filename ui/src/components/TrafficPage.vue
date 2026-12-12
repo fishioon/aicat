@@ -33,6 +33,7 @@ import {
   clearTraffic,
   clearing,
   rowMenu,
+  rowURL,
   copied,
   copy,
   startTraffic,
@@ -41,6 +42,7 @@ import { dot, status, type, duration, size, reasons } from "../state/format";
 import { host } from "../host";
 import { useFollowLatest } from "../state/follow-latest";
 import { t } from "../i18n";
+import IconButton from "./IconButton.vue";
 import Icon from "./Icon.vue";
 import Inspector from "./Inspector.vue";
 import Splitter from "./Splitter.vue";
@@ -68,12 +70,18 @@ const first = computed(() =>
   Math.max(0, Math.floor(traffic.scrollTop / ROW) - 6),
 );
 const visible = computed(() =>
-  filtered.value.slice(
-    first.value,
-    Math.ceil((traffic.scrollTop + viewportHeight.value) / ROW) + 6,
-  ),
+  filtered.value
+    .slice(
+      first.value,
+      Math.ceil((traffic.scrollTop + viewportHeight.value) / ROW) + 6,
+    )
+    .map((row) => ({
+      row,
+      url: urlParts(row.url, rowURL(row)),
+      indicator: dot(row),
+      response: status(row),
+    })),
 );
-let started = performance.now();
 function resetScroll() {
   follow.resetPosition();
   traffic.scrollTop = 0;
@@ -83,20 +91,27 @@ let stop: () => void;
 onMounted(() => {
   stop = startTraffic();
 });
-onUpdated(() => {
-  metrics.rowsRendered++;
-  metrics.maxRowsInDOM = Math.max(metrics.maxRowsInDOM, visible.value.length);
-  remember(metrics.renderMs, performance.now() - started);
-});
-onBeforeUpdate(() => {
-  started = performance.now();
-});
+const sampling = metrics;
+if (sampling) {
+  let started = performance.now();
+  onUpdated(() => {
+    sampling.rowsRendered++;
+    sampling.maxRowsInDOM = Math.max(
+      sampling.maxRowsInDOM,
+      visible.value.length,
+    );
+    remember(sampling.renderMs, performance.now() - started);
+  });
+  onBeforeUpdate(() => {
+    started = performance.now();
+  });
+}
 onUnmounted(() => {
   stop?.();
 });
 
-function urlParts(url: string) {
-  const parsed = new URL(url);
+function urlParts(url: string, parsed: URL | null | undefined) {
+  if (!parsed) return { host: url, path: "" };
   const origin = parsed.protocol + "//" + parsed.host;
   if (parsed.username || parsed.password || !url.startsWith(origin))
     return { host: url, path: "" };
@@ -172,18 +187,15 @@ async function key(event: KeyboardEvent) {
           >
             {{ t("清空") }}
           </button>
-          <button
+          <IconButton
             id="export"
             :disabled="busy || !filtered.length"
-            class="icon-btn"
-            :aria-label="t('导出为 JSON')"
-            :title="t('导出为 JSON')"
+            icon="down"
+            :label="t('导出为 JSON')"
             @click="
               run(() => host.exportTraffic(filtered.map((row) => row.id)))
             "
-          >
-            <Icon name="down" />
-          </button>
+          />
         </template>
       </MainHeader>
       <div class="tr-body">
@@ -218,7 +230,7 @@ async function key(event: KeyboardEvent) {
                 :style="{ transform: `translateY(${first * ROW}px)` }"
               >
                 <div
-                  v-for="(row, index) in visible"
+                  v-for="({ row, url, indicator, response }, index) in visible"
                   :key="row.id"
                   class="cols traffic-row"
                   :data-id="row.id"
@@ -230,20 +242,19 @@ async function key(event: KeyboardEvent) {
                   @contextmenu="rowMenu($event, row)"
                 >
                   <span aria-hidden="true"
-                    ><i v-if="dot(row) === 'run'" class="sd spin"></i
-                    ><i v-else class="sd" :class="dot(row)"></i></span
+                    ><i v-if="indicator === 'run'" class="sd spin"></i
+                    ><i v-else class="sd" :class="indicator"></i></span
                   ><span class="num dim id">{{ row.id }}</span
                   ><span class="url"
-                    >{{ urlParts(row.url).host
-                    }}<span class="path">{{ urlParts(row.url).path }}</span
+                    >{{ url.host }}<span class="path">{{ url.path }}</span
                     ><span v-if="copied.has('row:' + row.id)" class="copied">{{
                       t("已复制")
                     }}</span></span
                   ><span class="opt">{{ row.clientApp?.name ?? "" }}</span
                   ><span class="method">{{ row.method }}</span
-                  ><span class="status" :class="status(row).kind"
+                  ><span class="status" :class="response.kind"
                     ><span :class="{ num: !!row.statusCode }">{{
-                      status(row).text
+                      response.text
                     }}</span></span
                   ><span class="opt dim">{{ type(row) }}</span
                   ><span class="opt r num duration">{{ duration(row) }}</span
@@ -298,13 +309,12 @@ async function key(event: KeyboardEvent) {
                   }}
                 </p>
                 <div class="copyline">
-                  <code>{{ curl }}</code><button
-                    class="icon-btn"
-                    :aria-label="t('复制命令')"
+                  <code>{{ curl }}</code><IconButton
+                    icon="copy"
+                    hide-title
+                    :label="t('复制命令')"
                     @click="copy('curl', curl)"
-                  >
-                    <Icon name="copy" />
-                  </button>
+                  />
                 </div>
                 <button class="link" @click="navigate('connect')">
                   {{ t("接入 Agent") }}

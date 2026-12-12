@@ -144,8 +144,16 @@ func safeEntry(packageDir, entry string) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	rel, err := filepath.Rel(root, resolved)
-	if err != nil || rel == ".." || strings.HasPrefix(rel, ".."+string(filepath.Separator)) {
+	return checkedEntry(root, resolved)
+}
+
+func withinDir(root, path string) bool {
+	rel, err := filepath.Rel(root, path)
+	return err == nil && rel != ".." && !strings.HasPrefix(rel, ".."+string(filepath.Separator))
+}
+
+func checkedEntry(root, resolved string) (string, error) {
+	if !withinDir(root, resolved) {
 		return "", errors.New("插件入口越界")
 	}
 	if info, err := os.Stat(resolved); err != nil || !info.Mode().IsRegular() {

@@ -9,11 +9,12 @@ async function main() {
   await initializeHost();
   const app = createApp(App);
   app.config.errorHandler = (error, _instance, info) => {
-    remember(metrics.errors, {
-      message: String(error),
-      stack: error instanceof Error ? error.stack : "",
-      info,
-    });
+    if (metrics)
+      remember(metrics.errors, {
+        message: String(error),
+        stack: error instanceof Error ? error.stack : "",
+        info,
+      });
     problem(error);
   };
   app.mount("#app");

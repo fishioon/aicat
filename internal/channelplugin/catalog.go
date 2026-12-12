@@ -97,10 +97,6 @@ func validateDescriptor(d Descriptor) error {
 	return nil
 }
 
-func (s *Store) Register(d Descriptor) error {
-	return s.register(d, false)
-}
-
 func (s *Store) register(d Descriptor, source bool) error {
 	if err := validateDescriptor(d); err != nil {
 		return err

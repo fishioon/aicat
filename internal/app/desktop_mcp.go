@@ -14,8 +14,8 @@ func (d *Desktop) MCPServices(ctx context.Context) ([]mcphub.MCPServiceState, er
 		return nil, err
 	}
 	a := d.app
-	if !a.ready.Load() || a.quitting.Load() {
-		return nil, errors.New("应用尚未就绪或正在退出")
+	if !d.available() {
+		return nil, errNotReady
 	}
 	return a.r.mcpGateway.List()
 }

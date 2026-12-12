@@ -74,7 +74,7 @@ func TestProactiveTrigger(t *testing.T) {
 			if !tc.wantRun {
 				return
 			}
-			raw := triggerPrompt([]queuedTask{{task: Task{Trigger: tc.message, Settings: config.RoomSettings{Trigger: tc.trigger}}}}, "bot")
+			raw := triggerPrompt([]queuedTask{{task: Task{Trigger: tc.message, Settings: config.RoomSettings{RoomDefaults: config.RoomDefaults{Trigger: tc.trigger}}}}}, "bot")
 			var payload struct {
 				Messages []map[string]any `json:"trigger_messages"`
 			}

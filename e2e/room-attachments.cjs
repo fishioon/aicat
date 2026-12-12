@@ -1,10 +1,10 @@
 const { sendFixture } = require("./fixtures/channel-control.cjs");
-const { launchBrowser } = require("./preview.cjs");
+const { launchBrowser, freePort, desktopRPC, startDesktop, waitForPreview } = require("./preview.cjs");
 const assert = require("node:assert/strict");
-const { execFileSync, spawn } = require("node:child_process");
+const { execFileSync } = require("node:child_process");
 const crypto = require("node:crypto");
 const fs = require("node:fs");
-const http = require("node:http");
+const { createRegistry } = require("./fixtures/channel-registry.cjs");
 const path = require("node:path");
 const { once } = require("node:events");
 
@@ -39,7 +39,7 @@ const imageMD5 = (bytes) => crypto.createHash("md5").update(bytes).digest("hex")
 const readJSONL = (file) => fs.existsSync(file)
   ? fs.readFileSync(file, "utf8").trim().split("\n").filter(Boolean).map(JSON.parse) : [];
 
-let app, browser, server, preview, token, log;
+let app, browser, registry, preview, call;
 let visionCode, detailCode, expectedMD5, phase;
 const providerRequests = [];
 const fixtureErrors = [];
@@ -54,15 +54,7 @@ async function wait(read, timeout = 30_000) {
   throw Error("Timed out: " + read);
 }
 
-async function rpc(method, ...args) {
-  const response = await fetch(new URL("/rpc", preview), {
-    method: "POST",
-    headers: { "Content-Type": "application/json", "X-Aicat-Preview": token },
-    body: JSON.stringify({ method: "Desktop." + method, args }),
-  });
-  if (!response.ok) throw Error(method + " " + await response.text());
-  return response.json();
-}
+const rpc = (method, ...args) => call(method, args);
 
 function mark(description) {
   report.checks.push(description);
@@ -115,16 +107,12 @@ child.on("exit", (code) => process.exit(code ?? 1));
   return { entry, isolated };
 }
 
-function fixtureArchive() {
-  const dir = path.join(root, "package");
-  fs.mkdirSync(dir);
-  fs.writeFileSync(path.join(dir, "package.json"), JSON.stringify({
+function serve() {
+  return createRegistry(root, {
     name: "@fixture/room-attachments", version: "1.0.0", type: "module",
     aicat: { api: 3, id: channel, entry: "index.mjs", identityFields: ["account"], capabilities: { send: true, sendFile: generateImage },
       fields: [{ key: "account", type: "string", required: true, label: "测试账号" }] },
-  }));
-  fs.copyFileSync(path.join(__dirname, "fixtures/channel-control.cjs"), path.join(dir, "channel-control.cjs"));
-  fs.writeFileSync(path.join(dir, "index.mjs"), `
+  }, `
 import { fixtureChannel } from "./channel-control.cjs";
 import fs from "node:fs";
 import path from "node:path";
@@ -168,44 +156,31 @@ export function createChannel(api) {
     },
   });
 }
-`);
-  const archive = path.join(root, "fixture.tgz");
-  execFileSync("tar", ["-czf", archive, "-C", root, "package"]);
-  return fs.readFileSync(archive);
+`, { control: true, provider: serveProvider });
 }
 
-async function serve(archive) {
-  server = http.createServer(async (req, res) => {
-    if (req.url === "/v1/models") {
-      res.setHeader("Content-Type", "application/json");
-      return res.end(JSON.stringify({ data: [{id: upstreamModel}, {id: "fixture-second-model"}] }));
-    }
-    if (req.url === "/v1/responses" && !realModel) {
-      try {
-        const chunks = [];
-        for await (const chunk of req) chunks.push(chunk);
-        const body = JSON.parse(Buffer.concat(chunks));
-        assert.equal(req.headers.authorization, "Bearer fixture-provider-key");
-        assert.equal(body.model, phase.model ?? upstreamModel);
-        responseFixture(req.headers, body, res);
-      } catch (error) {
-        fixtureErrors.push(error.stack);
-        res.writeHead(400, { "Content-Type": "application/json" });
-        res.end(JSON.stringify({ error: { message: error.message } }));
-      }
-      return;
-    }
-    if (req.url.endsWith(".tgz")) return res.end(archive);
-    const name = "@fixture/room-attachments", version = "1.0.0";
-    const tarball = "http://127.0.0.1:" + server.address().port + "/fixture.tgz";
+async function serveProvider(req, res) {
+  if (req.url === "/v1/models") {
     res.setHeader("Content-Type", "application/json");
-    res.end(JSON.stringify({ name, "dist-tags": { latest: version }, versions: {
-      [version]: { name, version, dist: { tarball, shasum: crypto.createHash("sha1").update(archive).digest("hex") } },
-    } }));
-  });
-  server.listen(0, "127.0.0.1");
-  await once(server, "listening");
-  return "http://127.0.0.1:" + server.address().port;
+    return res.end(JSON.stringify({ data: [{id: upstreamModel}, {id: "fixture-second-model"}] }));
+  }
+  if (req.url === "/v1/responses" && !realModel) {
+    try {
+      const chunks = [];
+      for await (const chunk of req) chunks.push(chunk);
+      const body = JSON.parse(Buffer.concat(chunks));
+      assert.equal(req.headers.authorization, "Bearer fixture-provider-key");
+      assert.equal(body.model, phase.model ?? upstreamModel);
+      responseFixture(req.headers, body, res);
+    } catch (error) {
+      fixtureErrors.push(error.stack);
+      res.writeHead(400, { "Content-Type": "application/json" });
+      res.end(JSON.stringify({ error: { message: error.message } }));
+    }
+    return;
+  }
+  res.writeHead(404);
+  res.end();
 }
 
 function imageInputs(value) {
@@ -362,7 +337,8 @@ async function main() {
   assert(!fs.existsSync(root), "Use a fresh output directory");
   fs.mkdirSync(home, { recursive: true, mode: 0o700 });
   report.codex = execFileSync(codex, ["--version"], { encoding: "utf8" }).trim();
-  const fixtureURL = await serve(fixtureArchive());
+  registry = await serve();
+  const fixtureURL = registry.url;
   const { entry, isolated } = wrapCodex();
   if (!realModel || generateImage) {
     fs.mkdirSync(isolated, { mode: 0o700 });
@@ -372,11 +348,7 @@ async function main() {
       '[features]', 'code_mode = true',
     ].join("\n") + "\n");
   }
-  const listener = http.createServer();
-  listener.listen(0, "127.0.0.1");
-  await once(listener, "listening");
-  const port = listener.address().port;
-  await new Promise((resolve) => listener.close(resolve));
+  const port = await freePort();
   fs.writeFileSync(path.join(home, "aicat.yaml"), JSON.stringify({
     gateway: { addr: "127.0.0.1:" + port },
     systemProxy: { enabled: false }, extensions: { traffic: { enabled: false } },
@@ -386,15 +358,11 @@ async function main() {
   const previewFile = path.join(root, "preview-url");
   const osState = path.join(root, "os-state.json");
   fs.writeFileSync(osState, JSON.stringify({ services: [], trusted: true, recordProxyWrites: true }));
-  log = fs.openSync(path.join(root, "app.log"), "a");
   async function startApp() {
     fs.rmSync(previewFile, { force: true });
-    app = spawn(binary, ["--home", home], { env: {
-      ...process.env, AICAT_E2E_BACKGROUND: "1", AICAT_E2E_PREVIEW: previewFile, AICAT_E2E_OS_STATE: osState,
-    }, stdio: ["ignore", log, log] });
-    await wait(() => fs.existsSync(previewFile));
-    preview = fs.readFileSync(previewFile, "utf8").trim();
-    token = new URL(preview).searchParams.get("token");
+    app = startDesktop(binary, { home, previewFile, osState, append: true });
+    preview = await waitForPreview(app, previewFile, 30000);
+    call = desktopRPC(preview);
     await wait(async () => (await rpc("State").catch(() => null))?.gateway.state === "ready");
   }
   async function stopApp() {
@@ -680,8 +648,7 @@ main().catch((error) => {
     await exited;
     clearTimeout(fallback);
   }
-  if (server) await new Promise((resolve) => server.close(resolve));
-  if (log !== undefined) fs.closeSync(log);
+  await registry?.close();
   if (!realModel) {
     report.providerRequests = providerRequests;
     if (fixtureErrors.length) report.fixtureErrors = fixtureErrors;

@@ -12,7 +12,7 @@ import type { TrafficRecord, BodySnapshot } from "../generated/mygo";
 import { body, copy, copied } from "../state/traffic";
 import { size, reasons } from "../state/format";
 import { t } from "../i18n";
-import Icon from "./Icon.vue";
+import IconButton from "./IconButton.vue";
 const props = defineProps<{
   side: "request" | "response";
   record: TrafficRecord | null;
@@ -279,16 +279,13 @@ const name = computed(() => t(props.side === "request" ? "请求" : "响应"));
       </div>
       <span class="copy"
         ><span v-if="copied.has(copyKey)" class="copied">{{ t("已复制") }}</span
-        ><button
-          class="icon-btn"
+        ><IconButton
           :data-side-copy="side"
-          :aria-label="t(side === 'request' ? '复制请求' : '复制响应')"
-          :title="t(side === 'request' ? '复制请求' : '复制响应')"
+          icon="copy"
+          :label="t(side === 'request' ? '复制请求' : '复制响应')"
           :disabled="!canCopy"
           @click="copySide"
-        >
-          <Icon name="copy" /></button
-      ></span>
+      /></span>
     </div>
     <div class="pane-body" role="tabpanel" tabindex="0">
       <div v-if="failed" class="note bad body-notice">

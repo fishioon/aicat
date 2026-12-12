@@ -67,15 +67,7 @@ func readTargets(home string) ([]savedTarget, error) {
 }
 
 func writeTargets(home string, targets []savedTarget) error {
-	b, err := yaml.Marshal(targets)
-	if err != nil {
-		return err
-	}
-	var values []any
-	if err = yaml.Unmarshal(b, &values); err != nil {
-		return err
-	}
-	return config.UpdateExtension(home, ID, map[string]any{"targets": values}, nil)
+	return config.UpdateExtension(home, ID, map[string]any{"targets": targets})
 }
 
 func readToken(home, ref string) (string, error) {

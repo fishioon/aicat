@@ -111,12 +111,34 @@ func installationDirectory(installed Installation) string {
 	return installed.Version
 }
 
-func (s *Store) Present(id string) bool {
-	if _, ok := s.Descriptor(id); !ok {
-		return false
+// Status describes one package for a desktop refresh. Operations recheck files before use.
+type Status struct {
+	Descriptor
+	InstalledVersion   string
+	Present, Installed bool
+	Manifest           Manifest
+}
+
+func (s *Store) Statuses() map[string]Status {
+	all, err := s.Descriptors()
+	if err != nil {
+		return nil
 	}
-	_, err := os.Stat(s.root(id))
-	return err == nil
+	out := make(map[string]Status, len(all))
+	for _, d := range all {
+		_, err := os.Stat(s.root(d.ID))
+		status := Status{Descriptor: d, Present: err == nil}
+		if current, err := s.current(d); err == nil {
+			status.InstalledVersion = current.Version
+			files, err := s.verifyFiles(d, current)
+			if err == nil && files.checkRuntime(d.Format) == nil {
+				status.Installed = true
+				status.Manifest = files.manifest
+			}
+		}
+		out[d.ID] = status
+	}
+	return out
 }
 
 type pluginFiles struct {
@@ -129,6 +151,10 @@ func (s *Store) verified(d Descriptor) (pluginFiles, error) {
 	if err != nil {
 		return pluginFiles{}, err
 	}
+	return s.verifyFiles(d, installed)
+}
+
+func (s *Store) verifyFiles(d Descriptor, installed Installation) (pluginFiles, error) {
 	dir := filepath.Join(s.root(d.ID), installationDirectory(installed))
 	var stamp Installation
 	raw, err := os.ReadFile(filepath.Join(dir, "installation.json"))
@@ -153,17 +179,27 @@ func (s *Store) Entry(id string) (string, error) {
 		return "", errors.New("未知渠道插件")
 	}
 	files, err := s.verified(d)
-	if err != nil || d.Format == "aicat" {
-		return files.entry, err
-	}
-	runtime, err := RuntimeDir()
 	if err != nil {
 		return "", err
 	}
-	if !runtimeBound(files.dir, runtime) {
-		return "", errors.New("渠道兼容层需要更新，请重新安装")
+	if err := files.checkRuntime(d.Format); err != nil {
+		return "", err
 	}
 	return files.entry, nil
+}
+
+func (files pluginFiles) checkRuntime(format string) error {
+	if format == "aicat" {
+		return nil
+	}
+	runtime, err := RuntimeDir()
+	if err != nil {
+		return err
+	}
+	if !runtimeBound(files.dir, runtime) {
+		return errors.New("渠道兼容层需要更新，请重新安装")
+	}
+	return nil
 }
 
 func (s *Store) RefreshRuntime(id string) error {
@@ -267,8 +303,7 @@ func inspect(dir string, d Descriptor) (pluginFiles, error) {
 	if err != nil {
 		return pluginFiles{}, err
 	}
-	relative, err := filepath.Rel(root, resolvedPackage)
-	if err != nil || relative == ".." || strings.HasPrefix(relative, ".."+string(filepath.Separator)) {
+	if !withinDir(root, resolvedPackage) {
 		return pluginFiles{}, errors.New("渠道包目录越界")
 	}
 	files := pluginFiles{dir: dir, version: d.Version}
@@ -310,22 +345,14 @@ func inspectOpenClaw(packageDir string, d Descriptor) (string, error) {
 		return "", errors.New("渠道插件未声明目标渠道")
 	}
 	entry := filepath.Join(packageDir, manifest.OpenClaw.Extensions[0])
-	rel, err := filepath.Rel(packageDir, entry)
-	if err != nil || rel == ".." || strings.HasPrefix(rel, ".."+string(filepath.Separator)) {
+	if !withinDir(packageDir, entry) {
 		return "", errors.New("插件入口越界")
 	}
 	resolved, err := filepath.EvalSymlinks(entry)
 	if err != nil {
 		return "", err
 	}
-	rel, err = filepath.Rel(packageDir, resolved)
-	if err != nil || rel == ".." || strings.HasPrefix(rel, ".."+string(filepath.Separator)) {
-		return "", errors.New("插件入口越界")
-	}
-	if info, err := os.Stat(resolved); err != nil || !info.Mode().IsRegular() {
-		return "", errors.New("插件入口不可用")
-	}
-	return resolved, nil
+	return checkedEntry(packageDir, resolved)
 }
 
 func (s *Store) Install(ctx context.Context, id string) error {

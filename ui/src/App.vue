@@ -15,7 +15,7 @@ import {
 import { host } from "./host";
 import { t } from "./i18n";
 import { clearSelection } from "./state/traffic";
-import Icon from "./components/Icon.vue";
+import IconButton from "./components/IconButton.vue";
 import BrandMark from "./components/BrandMark.vue";
 import SidebarToggle from "./components/SidebarToggle.vue";
 import NavIcon from "./components/NavIcon.vue";
@@ -138,26 +138,20 @@ if (import.meta.env.MODE === "e2e") {
     <SidebarToggle v-if="!isWindows || !sidebarExpanded" />
     <span class="grow"></span>
     <span class="hist">
-      <button
+      <IconButton
         id="history-back"
-        class="icon-btn"
-        :aria-label="t('后退')"
-        :title="t('后退')"
+        icon="back"
+        :label="t('后退')"
         :disabled="shell.historyAt <= 0"
         @click="travel(-1)"
-      >
-        <Icon name="back" />
-      </button>
-      <button
+      />
+      <IconButton
         id="history-forward"
-        class="icon-btn"
-        :aria-label="t('前进')"
-        :title="t('前进')"
+        icon="chev"
+        :label="t('前进')"
         :disabled="shell.historyAt >= shell.history.length - 1"
         @click="travel(1)"
-      >
-        <Icon name="chev" />
-      </button>
+      />
     </span>
   </div>
   <div class="shell" :style="layoutStyle">

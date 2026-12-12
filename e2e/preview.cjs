@@ -3,6 +3,7 @@ const path = require("node:path");
 const crypto = require("node:crypto");
 const assert = require("node:assert/strict");
 const net = require("node:net");
+const { once } = require("node:events");
 const { spawn } = require("node:child_process");
 const { setTimeout: pause } = require("node:timers/promises");
 
@@ -17,25 +18,89 @@ async function freePort() {
   return port;
 }
 
-function startDesktop(binary, { home, previewFile, osState, log }) {
-  return spawn(binary, ["--home", home], {
-    env: {
-      ...process.env,
-      AICAT_E2E_BACKGROUND: "1",
-      AICAT_E2E_PREVIEW: previewFile,
-      AICAT_E2E_OS_STATE: osState,
-    },
-    stdio: ["ignore", log, log],
-  });
+function startDesktop(binary, {
+  home, previewFile, osState, env, args = [], parentEnv = process.env,
+  logFile = "app.log", append = false,
+}) {
+  const log = fs.openSync(path.join(path.dirname(previewFile), logFile), append ? "a" : "w");
+  try {
+    return spawn(binary, ["--home", home, ...args], {
+      env: {
+        ...parentEnv,
+        ...env,
+        AICAT_E2E_BACKGROUND: "1",
+        AICAT_E2E_PREVIEW: previewFile,
+        AICAT_E2E_OS_STATE: osState,
+      },
+      stdio: ["ignore", log, log],
+    });
+  } finally {
+    fs.closeSync(log);
+  }
 }
 
-async function waitForPreview(proc, previewFile, timeout) {
+async function waitForPreview(proc, previewFile, timeout = 15000) {
+  if (!proc.pid) await once(proc, "spawn");
   const deadline = Date.now() + timeout;
-  while (!fs.existsSync(previewFile)) {
-    if (proc.exitCode !== null || Date.now() > deadline)
-      throw Error("Preview unavailable");
+  while (Date.now() <= deadline) {
+    if (proc.exitCode !== null || proc.signalCode !== null)
+      throw Error("App exited before preview: " + (proc.exitCode ?? proc.signalCode));
+    if (fs.existsSync(previewFile)) {
+      const url = fs.readFileSync(previewFile, "utf8").trim();
+      if (url) return url;
+    }
     await pause(100);
   }
+  throw Error("Preview unavailable");
+}
+
+function desktopRPC(preview) {
+  const url = new URL(preview);
+  const token = url.searchParams.get("token");
+  return async (method, args = []) => {
+    const response = await fetch(url.origin + "/rpc", {
+      method: "POST",
+      headers: { "Content-Type": "application/json", "X-Aicat-Preview": token },
+      body: JSON.stringify({ method: "Desktop." + method, args }),
+    });
+    const value = await response.json();
+    if (!response.ok) throw Error(value?.error || JSON.stringify(value));
+    return value;
+  };
+}
+
+async function stopDesktop(proc, timeout = 5000) {
+  if (!proc?.pid || proc.exitCode !== null || proc.signalCode !== null) return;
+  const exited = new Promise((resolve) => proc.once("exit", resolve));
+  proc.kill("SIGTERM");
+  await Promise.race([exited, pause(timeout, undefined, { ref: false })]);
+  if (proc.exitCode === null && proc.signalCode === null) {
+    proc.kill("SIGKILL");
+    await exited;
+    throw Error("Desktop did not stop within " + timeout + "ms");
+  }
+}
+
+function roomDesktop(binary, root, home, timeout = 25000) {
+  const previewFile = path.join(root, "preview-url");
+  const osState = path.join(root, "os-state.json");
+  const poll = (fn, ms = timeout) => wait(fn, ms, 70);
+  let proc, call;
+  async function start(parentEnv) {
+    fs.rmSync(previewFile, { force: true });
+    proc = startDesktop(binary, { home, previewFile, osState, parentEnv, append: true });
+    const preview = await waitForPreview(proc, previewFile, timeout);
+    call = desktopRPC(preview);
+    await poll(async () => (await call("State")).gateway.state === "ready");
+    return preview;
+  }
+  async function stop() {
+    if (!proc) return;
+    await stopDesktop(proc, timeout);
+    assert.equal(proc.exitCode, 0);
+    proc = undefined;
+  }
+  return { start, stop, wait: poll, rpc: (method, ...args) => call(method, args) };
 }
 
 function launchBrowser() {
@@ -76,33 +141,74 @@ async function runPreview({ files, config = "" }, check) {
     checks: [],
     errors: [],
   };
-  const log = fs.openSync(path.join(root, "app.log"), "w");
+  return runDesktop({ binary, root, home, previewFile, osState, report }, check);
+}
+
+async function wait(fn, ms = 15000, interval = 50) {
+  const until = Date.now() + ms;
+  let last;
+  while (Date.now() < until) {
+    try {
+      const v = await fn();
+      if (v) return v;
+    } catch (e) {
+      last = e;
+    }
+    await pause(interval);
+  }
+  throw new Error("timeout " + (last?.stack || fn));
+}
+function scenario(name) {
+  const binary = path.resolve(process.argv[2] || "bin/aicat-e2e");
+  const root = path.resolve(process.argv[3] || "build/" + name + "-e2e");
+  const home = path.join(root, "home");
+  const previewFile = path.join(root, "preview-url");
+  const stateFile = path.join(root, "os-state.json");
+  fs.rmSync(root, { recursive: true, force: true });
+  fs.mkdirSync(home, { recursive: true, mode: 0o700 });
+  const report = {
+    passed: false,
+    command: process.argv.slice(1),
+    binarySHA256: sha256(binary),
+    checks: [],
+    errors: [],
+  };
+  const check = (label) => report.checks.push(label);
+  function run(test, env) {
+    return runDesktop(
+      { binary, root, home, previewFile, osState: stateFile, env, report },
+      async ({ browser, url }) => {
+        const page = await browser.newPage({ viewport: { width: 1180, height: 820 } });
+        page.on("pageerror", (error) => report.errors.push(error.message));
+        await page.goto(url);
+        await page.waitForFunction(() => !!window.desktop?.state());
+        const shot = (name) => page.screenshot({ path: path.join(root, name + ".png") });
+        const state = () => page.evaluate(() => window.desktop.state());
+        await test({ page, shot, state });
+      },
+    );
+  }
+  return { root, home, stateFile, check, run };
+}
+
+async function runDesktop({ binary, root, home, previewFile, osState, report, env, timeout = 30000 }, check) {
   let proc, browser;
   try {
-    try {
-      proc = startDesktop(binary, { home, previewFile, osState, log });
-    } finally {
-      fs.closeSync(log);
-    }
-    await waitForPreview(proc, previewFile, 30000);
+    proc = startDesktop(binary, { home, previewFile, osState, env });
+    const url = await waitForPreview(proc, previewFile, timeout);
     browser = await launchBrowser();
-    const url = fs.readFileSync(previewFile, "utf8");
     await check({ browser, url, root, report });
     assert.deepEqual(report.errors, []);
     report.passed = true;
   } catch (error) {
     report.error = error.stack;
   } finally {
-    await browser?.close().catch((error) => {
+    const cleanupError = (error) => {
       report.passed = false;
       report.error ??= error.stack;
-    });
-    if (proc && proc.exitCode === null && proc.signalCode === null) {
-      const exited = new Promise((resolve) => proc.once("exit", resolve));
-      proc.kill("SIGTERM");
-      await Promise.race([exited, pause(5000, undefined, { ref: false })]);
-      if (proc.exitCode === null) proc.kill("SIGKILL");
-    }
+    };
+    await browser?.close().catch(cleanupError);
+    await stopDesktop(proc).catch(cleanupError);
     fs.writeFileSync(
       path.join(root, "report.json"),
       JSON.stringify(report, null, 2) + "\n",
@@ -112,4 +218,8 @@ async function runPreview({ files, config = "" }, check) {
   }
 }
 
-module.exports = { freePort, startDesktop, waitForPreview, launchBrowser, runPreview };
+module.exports = {
+  scenario, runPreview, runDesktop, roomDesktop,
+  launchBrowser, startDesktop, waitForPreview, desktopRPC, stopDesktop,
+  wait, sleep: pause, freePort, sha256,
+};

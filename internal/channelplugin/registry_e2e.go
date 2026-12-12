@@ -27,3 +27,7 @@ func sourceEndpoint(address string) string {
 	}
 	return address
 }
+
+func (s *Store) Register(d Descriptor) error {
+	return s.register(d, false)
+}

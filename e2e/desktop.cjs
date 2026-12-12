@@ -1,4 +1,5 @@
-const { freePort, launchBrowser } = require("./preview.cjs");
+const { textRequest } = require("./fixtures/http.cjs");
+const { freePort, launchBrowser, sleep, wait: poll } = require("./preview.cjs");
 if (process.argv[4] === "traffic-default") {
   require("./traffic-default.cjs")
     .run()
@@ -17,21 +18,7 @@ const fs = require("node:fs"),
 const { spawn, execFileSync, execFile } = require("node:child_process");
 const execAsync = require("node:util").promisify(execFile);
 const assert = require("node:assert/strict");
-const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
-async function wait(fn, ms = 15000) {
-  const until = Date.now() + ms;
-  let last;
-  while (Date.now() < until) {
-    try {
-      const v = await fn();
-      if (v) return v;
-    } catch (e) {
-      last = e;
-    }
-    await sleep(40);
-  }
-  throw new Error("timeout " + (last?.stack || ""));
-}
+const wait = (fn, ms) => poll(fn, ms, 40);
 if (process.argv[4] === "tunnel") {
   console.error(
     "Use: node e2e/tunnel.cjs <binary> <fresh-output-directory> (headless/background)",
@@ -76,28 +63,8 @@ const fixture = (update) => {
   return s;
 };
 function request(port, url, method = "GET", body = "", headers = {}) {
-  return new Promise((resolve, reject) => {
-    const r = http.request(
-      {
-        host: "127.0.0.1",
-        port,
-        path: url,
-        method,
-        headers: { ...headers, "Content-Length": Buffer.byteLength(body) },
-      },
-      (res) => {
-        let bytes = [];
-        res.on("data", (b) => bytes.push(b));
-        res.on("end", () =>
-          resolve({
-            status: res.statusCode,
-            data: Buffer.concat(bytes).toString(),
-          }),
-        );
-      },
-    );
-    r.on("error", reject);
-    r.end(body);
+  return textRequest(port, url, {
+    method, body, headers: { ...headers, "Content-Length": Buffer.byteLength(body) },
   });
 }
 const api = async () =>
@@ -668,8 +635,9 @@ async function verifyListSelection() {
     assert(exported[0].url.endsWith("/curl-check"));
     await click("recording");
     await settled();
-    const count = (await api()).at(0).id;
-    const maxBefore = Math.max(...(await api()).map((r) => r.id));
+    const beforePause = await api();
+    assert(beforePause.length > 0);
+    const maxBefore = Math.max(...beforePause.map((r) => r.id));
     await send("/paused");
     assert.equal(Math.max(...(await api()).map((r) => r.id)), maxBefore);
     await click("recording");

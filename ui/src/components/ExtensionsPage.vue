@@ -23,12 +23,14 @@ import { copy } from "../state/traffic";
 import { host } from "../host";
 import { t } from "../i18n";
 import { uiOf } from "../extensions";
-import type { ExtensionState, Operation, Source } from "../generated/mygo";
+import InstallProgress from "./InstallProgress.vue";
+import type { ExtensionState, Source } from "../generated/mygo";
 import SidebarPanel from "./SidebarPanel.vue";
 import SidebarItem from "./SidebarItem.vue";
 import SidebarGroup from "./SidebarGroup.vue";
 import SearchField from "./SearchField.vue";
 import ToggleSwitch from "./ToggleSwitch.vue";
+import IconButton from "./IconButton.vue";
 import Icon from "./Icon.vue";
 import ExtensionIcon from "./ExtensionIcon.vue";
 
@@ -143,13 +145,8 @@ const installedExtensions = computed(
 const submitting = ref("");
 const enabling = ref("");
 const enableErrors = reactive<Record<string, string>>({});
-const now = ref(Date.now());
-const timer = setInterval(() => {
-  now.value = Date.now();
-}, 1000);
 onUnmounted(() => {
   active = false;
-  clearInterval(timer);
 });
 
 const operation = computed(() => current.value?.operation);
@@ -157,30 +154,6 @@ function isInstalling(x: ExtensionState) {
   return x.operation?.status === "running" || submitting.value === x.id;
 }
 const installing = computed(() => current.value && isInstalling(current.value));
-function elapsed(operation?: Operation) {
-  const start = Date.parse(operation?.startedAt ?? "");
-  const end =
-    operation?.status === "running"
-      ? now.value
-      : Date.parse(operation?.finishedAt ?? "");
-  return Number.isFinite(start) && Number.isFinite(end)
-    ? Math.max(0, Math.floor((end - start) / 1000))
-    : 0;
-}
-const installationPhase = (stage?: string) =>
-  t(
-    (
-      {
-        preparing: "正在准备安装…",
-        downloading: "正在下载插件与依赖…",
-        verifying: "正在校验插件…",
-        activating: "正在完成安装…",
-        removing: "正在卸载扩展…",
-        cancelling: "正在取消安装…",
-      } as Record<string, string>
-    )[stage ?? ""] ?? "正在准备安装…",
-  );
-const phase = computed(() => installationPhase(operation.value?.stage));
 const result = computed(() => {
   const op = operation.value;
   if (op?.status === "failed")
@@ -632,28 +605,12 @@ function openExtensionMenu(event: MouseEvent, x: ExtensionState) {
                 :aria-busy="installingSource"
                 aria-live="polite"
               >
-                <template v-if="installingSource">
-                  <p>{{ installationPhase(sourceOperation?.stage) }}</p>
-                  <progress
-                    :aria-label="installationPhase(sourceOperation?.stage)"
-                  ></progress>
-                  <p>
-                    {{
-                      t("已用 {seconds} 秒", {
-                        seconds: elapsed(sourceOperation),
-                      })
-                    }}
-                  </p>
-                  <button
-                    v-if="sourceOperation?.cancellable"
-                    class="btn"
-                    id="custom-install-cancel"
-                    type="button"
-                    @click="cancelInstall()"
-                  >
-                    {{ t("取消安装") }}
-                  </button>
-                </template>
+                <InstallProgress
+                  v-if="installingSource"
+                  custom
+                  :operation="sourceOperation"
+                  @cancel="cancelInstall()"
+                />
                 <p
                   v-else-if="
                     sourceOperation?.status === 'cancelled' && !sourceFailure
@@ -771,30 +728,22 @@ function openExtensionMenu(event: MouseEvent, x: ExtensionState) {
                     <p class="ext-dir-desc">{{ t(x.summary) }}</p>
                   </div>
                   <div class="ext-dir-act" @click.stop>
-                    <button
+                    <IconButton
                       v-if="!x.installed"
                       :id="'directory-install-' + x.id"
-                      type="button"
-                      class="icon-btn"
                       :disabled="busy"
-                      :aria-label="t('安装')"
-                      :title="t('安装')"
+                      icon="plus"
+                      :label="t('安装')"
                       @click="installFromDirectory(x)"
-                    >
-                      <Icon name="plus" />
-                    </button>
-                    <button
+                    />
+                    <IconButton
                       v-else
                       :id="'directory-menu-' + x.id"
-                      type="button"
-                      class="icon-btn"
                       aria-haspopup="menu"
-                      :aria-label="t('更多操作')"
-                      :title="t('更多操作')"
+                      icon="more"
+                      :label="t('更多操作')"
                       @click="openExtensionMenu($event, x)"
-                    >
-                      <Icon name="more" />
-                    </button>
+                    />
                   </div>
                 </div>
               </div>
@@ -897,18 +846,14 @@ function openExtensionMenu(event: MouseEvent, x: ExtensionState) {
                 >
                   {{ t(ui.Settings ? "配置" : "扩展") }}
                 </button>
-                <button
+                <IconButton
                   v-if="current.installed || current.packagePresent"
                   id="extension-menu"
-                  type="button"
-                  class="icon-btn"
                   aria-haspopup="menu"
-                  :aria-label="t('更多操作')"
-                  :title="t('更多操作')"
+                  icon="more"
+                  :label="t('更多操作')"
                   @click="openExtensionMenu($event, current)"
-                >
-                  <Icon name="more" />
-                </button>
+                />
               </div>
             </div>
 
@@ -920,27 +865,12 @@ function openExtensionMenu(event: MouseEvent, x: ExtensionState) {
               class="extension-install-status"
               :aria-busy="installing"
             >
-              <p role="status" aria-live="polite">
-                {{ installing ? phase : result }}
-              </p>
-              <template v-if="installing">
-                <progress :aria-label="phase"></progress>
-                <p class="muted">
-                  {{ t("已用 {seconds} 秒", { seconds: elapsed(operation) }) }}
-                  <template v-if="operation?.stage === 'downloading'">
-                    · {{ t("下载受网络影响，最长等待 3 分钟。") }}</template
-                  >
-                </p>
-                <button
-                  v-if="operation?.cancellable"
-                  id="extension-install-cancel"
-                  type="button"
-                  class="btn"
-                  @click="cancelInstall(current.id)"
-                >
-                  {{ t("取消安装") }}
-                </button>
-              </template>
+              <InstallProgress
+                v-if="installing"
+                :operation="operation"
+                @cancel="cancelInstall(current.id)"
+              />
+              <p v-else role="status" aria-live="polite">{{ result }}</p>
               <button
                 v-if="
                   operation?.status === 'failed' &&

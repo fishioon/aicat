@@ -1,10 +1,10 @@
-const { freePort, launchBrowser } = require("./preview.cjs");
+const { freePort, launchBrowser, startDesktop, stopDesktop, waitForPreview, desktopRPC, wait: poll, sleep: pause } = require("./preview.cjs");
 const fs = require("node:fs");
 const path = require("node:path");
 const http = require("node:http");
 const crypto = require("node:crypto");
 const assert = require("node:assert/strict");
-const { spawn, execFileSync } = require("node:child_process");
+const { execFileSync } = require("node:child_process");
 const binary = path.resolve(process.argv[2] || "bin/aicat-e2e");
 const root = path.resolve(
   process.argv[3] || "build/extension-lifecycle-" + Date.now(),
@@ -27,18 +27,7 @@ const report = {
   checks: [],
   errors: [],
 };
-const pause = (ms) => new Promise((r) => setTimeout(r, ms));
-async function wait(fn, timeout = 20000) {
-  const until = Date.now() + timeout;
-  while (Date.now() < until) {
-    try {
-      const value = await fn();
-      if (value) return value;
-    } catch {}
-    await pause(50);
-  }
-  throw Error("timeout: " + fn);
-}
+const wait = (fn, ms = 20000) => poll(fn, ms);
 const packageName = "@wecom/wecom-openclaw-plugin";
 const versions = ["1.0.0", "1.0.1", "1.0.2"];
 const archives = new Map();
@@ -119,53 +108,22 @@ const server = http.createServer((req, res) => {
 let proc,
   browser,
   page,
-  origin,
-  token,
+  rpc,
   run = 0;
-async function rpc(method, args = []) {
-  const r = await fetch(origin + "/rpc", {
-    method: "POST",
-    headers: { "Content-Type": "application/json", "X-Aicat-Preview": token },
-    body: JSON.stringify({ method: "Desktop." + method, args }),
-  });
-  const value = await r.json();
-  if (!r.ok) throw Error(value.error);
-  return value;
-}
-async function stop() {
-  if (!proc || proc.exitCode !== null) return;
-  const exited = new Promise((r) => proc.once("exit", r));
-  proc.kill("SIGTERM");
-  await Promise.race([exited, pause(5000)]);
-  if (proc.exitCode === null) {
-    proc.kill("SIGKILL");
-    await exited;
-  }
-}
+const stop = () => stopDesktop(proc);
 async function start(version) {
   const file = path.join(root, `preview-${++run}`);
-  const log = fs.openSync(path.join(root, `app-${run}.log`), "w");
-  proc = spawn(binary, ["--home", home], {
+  proc = startDesktop(binary, {
+    home, previewFile: file, osState: path.join(root, "os-state.json"), logFile: "app-" + run + ".log",
     env: {
-      ...process.env,
-      AICAT_E2E_BACKGROUND: "1",
-      AICAT_E2E_PREVIEW: file,
-      AICAT_E2E_OS_STATE: path.join(root, "os-state.json"),
       AICAT_E2E_PLUGIN_REGISTRY: `http://127.0.0.1:${server.address().port}`,
       AICAT_E2E_PLUGIN_VERSION: version,
     },
-    stdio: ["ignore", log, log],
   });
-  fs.closeSync(log);
-  await wait(() => {
-    if (proc.exitCode !== null) throw Error("app exited");
-    return fs.existsSync(file);
-  });
-  const url = new URL(fs.readFileSync(file, "utf8"));
-  origin = url.origin;
-  token = url.searchParams.get("token");
+  const url = await waitForPreview(proc, file, 20000);
+  rpc = desktopRPC(url);
   await wait(() => rpc("State"));
-  await page.goto(url.href);
+  await page.goto(url);
   await page.waitForFunction(() => !!window.desktop?.state());
   await page.locator("#nav-extensions").click();
   await page.locator("#extensions-all").click();
@@ -327,13 +285,13 @@ async function main() {
       { agent: { binary: 5 } },
       { agent: { unexpected: true } },
     ])
-      await assert.rejects(rpc("UpdateExtensionConfig", ["wecom", patch]));
+      await assert.rejects(rpc("UpdateExtensionConfig", ["wecom", patch]), /unknown method/);
     assert.equal(
       fs.readFileSync(path.join(home, "aicat.yaml"), "utf8"),
       before,
     );
     await assert.rejects(
-      rpc("UpdateExtensionConfig", ["codex", { agent: { enabled: true } }]),
+      rpc("UpdateExtensionConfig", ["codex", { agent: { enabled: true } }]), /unknown method/,
     );
     await assert.rejects(rpc("UpdateExtension", ["codex"]));
     await assert.rejects(rpc("UninstallExtension", ["codex"]));

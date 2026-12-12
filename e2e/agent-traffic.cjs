@@ -1,3 +1,4 @@
+const { request: rawRequest } = require("./fixtures/http.cjs");
 const { freePort } = require("./preview.cjs");
 const assert = require("node:assert/strict");
 const fs = require("node:fs");
@@ -67,28 +68,7 @@ async function verify({
   const ipv6Authority = `[::1]:${ipv6.address().port}`;
   const closedPort = await freePort();
   const request = (method, target, body, headers = {}) =>
-    new Promise((resolve, reject) => {
-      const req = http.request(
-        { host: "127.0.0.1", port: proxyPort, path: target, method, headers },
-        (res) => {
-          const chunks = [];
-          res.on("data", (chunk) => chunks.push(chunk));
-          res.on("end", () =>
-            resolve({
-              status: res.statusCode,
-              headers: res.headers,
-              data: Buffer.concat(chunks),
-            }),
-          );
-          res.on("error", reject);
-        },
-      );
-      req.setTimeout(10000, () =>
-        req.destroy(new Error("fixture request timeout")),
-      );
-      req.on("error", reject);
-      req.end(body);
-    });
+    rawRequest(proxyPort, target, { method, headers, body, timeout: 10000 });
   const api = async (pathname = "/api/traffic?limit=2000") => {
     const response = await request("GET", pathname);
     assert.equal(response.status, 200);

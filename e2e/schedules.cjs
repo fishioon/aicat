@@ -1,22 +1,19 @@
+const { createRegistry } = require("./fixtures/channel-registry.cjs");
 const { sendFixture } = require("./fixtures/channel-control.cjs");
-const { freePort: port } = require("./preview.cjs");
-const fs=require('node:fs'),path=require('node:path'),http=require('node:http'),crypto=require('node:crypto');
-const {spawn,execFileSync}=require('node:child_process'),assert=require('node:assert/strict');
+const { roomDesktop, sleep: pause, freePort: port } = require("./preview.cjs");
+const fs=require('node:fs'),path=require('node:path'),crypto=require('node:crypto');
+const {execFileSync}=require('node:child_process'),assert=require('node:assert/strict');
 const realAgent=process.argv[4]==='real-agent';
 if(realAgent && (!process.env.AICAT_TEST_PROVIDER_URL || !process.env.AICAT_TEST_PROVIDER_KEY || !process.env.AICAT_TEST_MODEL)) throw Error('real-agent requires AICAT_TEST_PROVIDER_URL, AICAT_TEST_PROVIDER_KEY and AICAT_TEST_MODEL');
 const binary=path.resolve(process.argv[2]||'bin/aicat-e2e'),root=path.resolve(process.argv[3]||'build/schedules-'+Date.now());
 if(fs.existsSync(root))throw Error('Use a fresh output directory');
 fs.mkdirSync(root,{recursive:true,mode:0o700});const home=path.join(root,'home');fs.mkdirSync(home,{mode:0o700});
 const report={passed:false,checks:[],command:process.argv,binarySHA256:crypto.createHash('sha256').update(fs.readFileSync(binary)).digest('hex'),coverage:'Real Bun NPM installation, stdio channel protocol, Room storage/dispatch, authenticated HTTP MCP and headless UI. Actual minute boundaries verify cron triggering and offline skips; no clock or cursor fixtures. Platform and Codex app-server are protocol fixtures; no native UI or live delivery.'};
-const pause=ms=>new Promise(r=>setTimeout(r,ms));
-async function wait(fn,timeout=25000){let last;for(const end=Date.now()+timeout;Date.now()<end;){try{const value=await fn();if(value)return value;}catch(e){last=e;}await pause(70);}throw Error('timeout '+(last?.stack||fn));}
+const { start, stop, rpc, wait } = roomDesktop(binary, root, home);
 const check=(name,condition=true)=>{assert(condition,name);report.checks.push(name);console.log('PASS',name);};
 const rows=file=>fs.existsSync(file)?fs.readFileSync(file,'utf8').split('\n').filter(Boolean).map(JSON.parse):[];
-let proc,browser,server,preview,token,base,log,registry,page;
+let browser,base,registry,page;
 const transcript=[];
-async function rpc(method,...args){const r=await fetch(new URL('/rpc',preview),{method:'POST',headers:{'Content-Type':'application/json','X-Aicat-Preview':token},body:JSON.stringify({method:'Desktop.'+method,args})});const v=await r.json();if(!r.ok)throw Error(JSON.stringify(v));return v;}
-async function start(){const f=path.join(root,'preview-url');fs.rmSync(f,{force:true});proc=spawn(binary,['--home',home],{env:{...process.env,AICAT_E2E_BACKGROUND:'1',AICAT_E2E_OS_STATE:path.join(root,'os-state.json'),AICAT_E2E_PREVIEW:f},stdio:['ignore',log,log]});await wait(()=>fs.existsSync(f));preview=fs.readFileSync(f,'utf8').trim();token=new URL(preview).searchParams.get('token');await wait(async()=> (await rpc('State')).gateway.state==='ready');}
-async function stop(){if(proc?.exitCode===null){proc.kill('SIGTERM');await wait(()=>proc.exitCode!==null);assert.equal(proc.exitCode,0);}}
 const channel='fixture.room-channel';
 async function emit(room,id,text=id,extra={}){return sendFixture(home, channel,{message:{msgid:id,roomid:room,from:'peer',msgtype:'text',msgtime:Date.now(),text:{content:text},...extra}});}
 async function list(){return rpc('ListRooms');}
@@ -46,29 +43,25 @@ async function agentActions(conversation,id,actions){await emit(conversation,id,
 (async()=>{try{
  require('./fixtures/room-provider.cjs').seedRoomProvider(home);
  const p=await port();base='http://127.0.0.1:'+p;
- const fake=path.join(root,'codex-room-agent.cjs');fs.copyFileSync('e2e/fixtures/codex-room-agent.cjs',fake);
- const codex=path.join(root,'codex');const q=s=>"'"+s.replaceAll("'","'\\''")+"'";fs.writeFileSync(codex,'#!/bin/sh\nexec '+q(process.execPath)+' '+q(fake)+' "$@"\n',{mode:0o700});
+ const codex = require("./fixtures/codex-launcher.cjs").installCodex(root);
  if(realAgent){
   const realBinary=process.env.AICAT_CODEX_BINARY||execFileSync('which',['codex'],{encoding:'utf8'}).trim();
   const isolatedCodex=path.join(root,'codex-home');fs.mkdirSync(isolatedCodex,{mode:0o700});
   fs.writeFileSync(path.join(isolatedCodex,'config.toml'),'model = "gpt-6.1-sol"\nmodel_reasoning_effort = "low"\n');
   const bridge=path.join(root,'codex-bridge.cjs');
   fs.writeFileSync(bridge,`const fs=require('node:fs'),readline=require('node:readline'),{spawn}=require('node:child_process');const child=spawn(${JSON.stringify(realBinary)},process.argv.slice(2),{env:{...process.env,CODEX_HOME:${JSON.stringify(isolatedCodex)}},stdio:['pipe','pipe','inherit']});const log=(direction,line)=>{try{const frame=JSON.parse(line);fs.appendFileSync(${JSON.stringify(path.join(root,'real-codex-trace.jsonl'))},JSON.stringify({direction,...frame})+'\\n');}catch{}};readline.createInterface({input:process.stdin}).on('line',line=>{log('request',line);child.stdin.write(line+'\\n')});readline.createInterface({input:child.stdout}).on('line',line=>{log('response',line);process.stdout.write(line+'\\n')});child.on('exit',code=>process.exit(code||0));`);
-  fs.writeFileSync(codex,'#!/bin/sh\nexec '+q(process.execPath)+' '+q(bridge)+' "$@"\n',{mode:0o700});
+  require("./fixtures/codex-launcher.cjs").writeLauncher(codex, bridge);
   report.coverage='Real Codex app-server and authenticated model choose dynamic schedule tools from natural-language requests and call real HTTP MCP. Channel is a local NPM protocol fixture; no real platform sends or native UI.';
   report.codexVersion=execFileSync(realBinary,['--version'],{encoding:'utf8'}).trim();report.realCodex=true;report.realModel=true;
  }
  fs.writeFileSync(path.join(home,'aicat.yaml'),JSON.stringify({ui:{language:'zh-Hans',theme:'light'},gateway:{addr:'127.0.0.1:'+p},systemProxy:{enabled:false},extensions:{traffic:{enabled:false}},messageExecution:{codexBinary:codex}}));
  fs.writeFileSync(path.join(root,'os-state.json'),JSON.stringify({services:[],trusted:true,recordProxyWrites:true}));
- const dir=path.join(root,'package');fs.mkdirSync(dir);
- fs.writeFileSync(path.join(dir,'package.json'),JSON.stringify({name:'@fixture/room-channel',version:'1.0.0',type:'module',aicat:{api:3,id:channel,entry:'index.mjs',identityFields:['account'],fields:[{key:'account',type:'string',required:true,label:'账号'}],capabilities:{send:true},room:{trigger:{chat:{enabled:true},regex:{enabled:true,pattern:'.*'}}}}}));
- fs.copyFileSync(path.join(__dirname, "fixtures/channel-control.cjs"), path.join(dir, "channel-control.cjs"));
-  fs.writeFileSync(path.join(dir,'index.mjs'),`import {fixtureChannel} from './channel-control.cjs';import fs from 'node:fs';import path from 'node:path';export function createChannel(api){return fixtureChannel(api,{open(){return {opened:true}},close(){},async receive(query){if(query?.message)await api.publish([query.message]);return {}},send(event){fs.appendFileSync(path.join(api.stateDirectory,'sent.jsonl'),JSON.stringify(event)+'\\n');return {confirmation:'fixture_platform',chatId:event.data.roomid}}})}`);
- const archive=path.join(root,'fixture.tgz');execFileSync('tar',['-czf',archive,'-C',root,'package']);const tgz=fs.readFileSync(archive);
- server=http.createServer((req,res)=>{if(req.url.endsWith('.tgz'))return res.end(tgz);res.setHeader('Content-Type','application/json');res.end(JSON.stringify({name:'@fixture/room-channel','dist-tags':{latest:'1.0.0'},versions:{'1.0.0':{name:'@fixture/room-channel',version:'1.0.0',dist:{tarball:registry+'/fixture.tgz',shasum:crypto.createHash('sha1').update(tgz).digest('hex')}}}}));});
- await new Promise(r=>server.listen(0,'127.0.0.1',r));registry='http://127.0.0.1:'+server.address().port;
- log=fs.openSync(path.join(root,'app.log'),'a');await start();
- await rpc('InstallChannelPackage',{id:channel,name:'定时渠道夹具',package:'@fixture/room-channel',version:'1.0.0',format:'aicat',registry,publisher:'fixture',summary:'定时任务协议验收'});
+ registry = await createRegistry(root,
+   {name:'@fixture/room-channel',version:'1.0.0',type:'module',aicat:{api:3,id:channel,entry:'index.mjs',identityFields:['account'],fields:[{key:'account',type:'string',required:true,label:'账号'}],capabilities:{send:true},room:{trigger:{chat:{enabled:true},regex:{enabled:true,pattern:'.*'}}}}},
+   `import {fixtureChannel} from './channel-control.cjs';import fs from 'node:fs';import path from 'node:path';export function createChannel(api){return fixtureChannel(api,{open(){return {opened:true}},close(){},async receive(query){if(query?.message)await api.publish([query.message]);return {}},send(event){fs.appendFileSync(path.join(api.stateDirectory,'sent.jsonl'),JSON.stringify(event)+'\\n');return {confirmation:'fixture_platform',chatId:event.data.roomid}}})}`,
+   { control: true });
+ await start();
+ await rpc('InstallChannelPackage',{id:channel,name:'定时渠道夹具',package:'@fixture/room-channel',version:'1.0.0',format:'aicat',registry:registry.url,publisher:'fixture',summary:'定时任务协议验收'});
  await rpc('ConfigureMessageChannel',channel,{accountId:'',secret:'',values:{account:'account-a'}});await rpc('SetExtensionEnabled',channel,true);await wait(async()=> (await rpc('State')).messageChannels[channel].phase==='connected');
  await emit('chat-a','seed-a');await emit('chat-b','seed-b');const a=await room('chat-a'),b=await room('chat-b');
  if(realAgent){
@@ -155,4 +148,4 @@ async function agentActions(conversation,id,actions){await emit(conversation,id,
  check('account change never delivers old Room work into the new account');
  check('only rules are persisted in aicat.yaml; no scheduler state file exists',!fs.existsSync(path.join(home,'state/schedules.json'))&&fs.readFileSync(path.join(home,'aicat.yaml'),'utf8').includes('schedules:'));
  report.passed=true;
- }catch(e){report.error=e.stack;if(page)await page.screenshot({path:path.join(root,'failure.png'),fullPage:true}).catch(()=>{});throw e;}finally{await stop();if(browser)await browser.close();if(server)await new Promise(r=>server.close(r));if(log!==undefined)fs.closeSync(log);fs.writeFileSync(path.join(root,'mcp.json'),JSON.stringify(transcript,null,2),{mode:0o600});fs.writeFileSync(path.join(root,'report.json'),JSON.stringify(report,null,2),{mode:0o600});console.log(JSON.stringify({passed:report.passed,checks:report.checks.length,root}));}})().catch(e=>{console.error(e);process.exitCode=1;});
+ }catch(e){report.error=e.stack;if(page)await page.screenshot({path:path.join(root,'failure.png'),fullPage:true}).catch(()=>{});throw e;}finally{await stop();if(browser)await browser.close();await registry?.close();fs.writeFileSync(path.join(root,'mcp.json'),JSON.stringify(transcript,null,2),{mode:0o600});fs.writeFileSync(path.join(root,'report.json'),JSON.stringify(report,null,2),{mode:0o600});console.log(JSON.stringify({passed:report.passed,checks:report.checks.length,root}));}})().catch(e=>{console.error(e);process.exitCode=1;});

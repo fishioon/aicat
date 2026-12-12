@@ -1,7 +1,6 @@
-const { freePort, launchBrowser, startDesktop, waitForPreview } = require("./preview.cjs");
+const { freePort, runDesktop, desktopRPC, sha256, wait, sleep: pause } = require("./preview.cjs");
 const fs = require("node:fs");
 const path = require("node:path");
-const crypto = require("node:crypto");
 const assert = require("node:assert/strict");
 const { createRegistry } = require("./fixtures/channel-registry.cjs");
 
@@ -12,7 +11,6 @@ const root = path.resolve(
 const home = path.join(root, "home");
 const previewFile = path.join(root, "preview-url");
 const osState = path.join(root, "os-state.json");
-const pause = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
 async function main() {
   fs.mkdirSync(home, { recursive: true, mode: 0o700 });
@@ -22,24 +20,17 @@ async function main() {
     `gateway:\n  addr: 127.0.0.1:${port}\nui:\n  language: zh-Hans\n  theme: light\n`,
   );
   fs.writeFileSync(osState, JSON.stringify({ services: [], trusted: false }));
-  const log = fs.openSync(path.join(root, "app.log"), "w");
-  const proc = startDesktop(binary, { home, previewFile, osState, log });
-  fs.closeSync(log);
   const report = {
     passed: false,
     command: process.argv,
-    binarySHA256: crypto
-      .createHash("sha256")
-      .update(fs.readFileSync(binary))
-      .digest("hex"),
+    binarySHA256: sha256(binary),
     coverage:
       "Headless Chromium and real Desktop service; hidden native app; no native window acceptance",
     checks: [],
     errors: [],
   };
-  let browser, registry;
-  try {
-    await waitForPreview(proc, previewFile, 25000);
+  let registry;
+  const verify = async ({ browser, url }) => {
     registry = await createRegistry(root, {
       name: "@fixture/navigation", version: "1.0.0", type: "module",
       aicat: {
@@ -52,37 +43,16 @@ async function main() {
         capabilities: {}, room: { trigger: { chat: { enabled: true } } },
       },
     }, "export function createChannel(){return {open(){},close(){}}}");
-    const previewURL = new URL(fs.readFileSync(previewFile, "utf8"));
-    const readyDeadline = Date.now() + 25000;
-    for (;;) {
-      const state = await fetch(new URL("/rpc", previewURL), {
-        method: "POST",
-        headers: { "Content-Type": "application/json", "X-Aicat-Preview": previewURL.searchParams.get("token") },
-        body: JSON.stringify({ method: "Desktop.State", args: [] }),
-      });
-      if (state.ok && (await state.json()).gateway.state === "ready") break;
-      if (proc.exitCode !== null || Date.now() > readyDeadline) throw Error("Desktop service unavailable");
-      await pause(100);
-    }
-    const setup = await fetch(new URL("/rpc", previewURL), {
-      method: "POST",
-      headers: { "Content-Type": "application/json", "X-Aicat-Preview": previewURL.searchParams.get("token") },
-      body: JSON.stringify({ method: "Desktop.InstallChannelPackage", args: [{
-        id: "fixture-navigation", name: "验收渠道", summary: "导航协议夹具",
-        package: "@fixture/navigation", version: "1.0.0", format: "aicat",
-        registry: registry.url, publisher: "fixture",
-      }] }),
-    });
-    assert(setup.ok, await setup.text());
-    const configured = await fetch(new URL("/rpc", previewURL), {
-      method: "POST",
-      headers: { "Content-Type": "application/json", "X-Aicat-Preview": previewURL.searchParams.get("token") },
-      body: JSON.stringify({ method: "Desktop.ConfigureMessageChannel", args: ["fixture-navigation", {
-        accountId: "", secret: "", values: { accountId: "navigation-fixture", dataDir: "/tmp/aicat-navigation-fixture", key: "fixture-key" },
-      }] }),
-    });
-    assert(configured.ok, await configured.text());
-    browser = await launchBrowser();
+    const rpc = desktopRPC(url);
+    await wait(async () => (await rpc("State")).gateway.state === "ready", 25000, 100);
+    await rpc("InstallChannelPackage", [{
+      id: "fixture-navigation", name: "验收渠道", summary: "导航协议夹具",
+      package: "@fixture/navigation", version: "1.0.0", format: "aicat",
+      registry: registry.url, publisher: "fixture",
+    }]);
+    await rpc("ConfigureMessageChannel", ["fixture-navigation", {
+      accountId: "", secret: "", values: { accountId: "navigation-fixture", dataDir: "/tmp/aicat-navigation-fixture", key: "fixture-key" },
+    }]);
     const page = await browser.newPage({
       viewport: { width: 1180, height: 820 },
     });
@@ -93,7 +63,7 @@ async function main() {
       await page.waitForFunction((directory) => document.getElementById("channel-dataDir")?.value === directory, expectedDataDir);
     }
     page.on("pageerror", (error) => report.errors.push(error.message));
-    await page.goto(fs.readFileSync(previewFile, "utf8"));
+    await page.goto(url);
     await page.locator("#nav-settings").click();
     await page.locator("#settings-general[aria-current=true]").waitFor();
     await page.locator("#settings-proxy").click();
@@ -335,25 +305,11 @@ async function main() {
     report.checks.push(
       "Traffic, extensions, diagnostics and General/Proxy sidebars share the 238px default width; titlebar button and keyboard hide/restore without losing drafts; hidden sidebars release all width; visibility survives navigation and back/forward; sidebar is available on Overview, Connect and Provider; light/dark and 1180/860 screenshots saved",
     );
-    assert.deepEqual(report.errors, []);
-    report.passed = true;
-  } catch (error) {
-    report.error = error.stack;
+  };
+  try {
+    await runDesktop({ binary, root, home, previewFile, osState, report, timeout: 25000 }, verify);
   } finally {
-    await browser?.close();
-    if (proc.exitCode === null) {
-      const exited = new Promise((resolve) => proc.once("exit", resolve));
-      proc.kill("SIGTERM");
-      await Promise.race([exited, pause(5000)]);
-      if (proc.exitCode === null) proc.kill("SIGKILL");
-    }
     await registry?.close();
-    fs.writeFileSync(
-      path.join(root, "report.json"),
-      JSON.stringify(report, null, 2) + "\n",
-    );
-    console.log(JSON.stringify({ root, ...report }, null, 2));
-    process.exitCode = report.passed ? 0 : 1;
   }
 }
 main().catch((error) => {

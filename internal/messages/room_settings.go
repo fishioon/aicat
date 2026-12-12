@@ -103,16 +103,16 @@ func UpdateRoomSettings(ctx context.Context, home, id string, settings config.Ro
 	})
 }
 
+func applyOverride[T any](target *T, value *T) {
+	if value != nil {
+		*target = *value
+	}
+}
+
 func applyRoomOverrides(settings *config.RoomSettings, overrides roomOverrides) {
-	if overrides.Name != nil {
-		settings.Name = *overrides.Name
-	}
-	if overrides.Automatic != nil {
-		settings.Automatic = *overrides.Automatic
-	}
-	if overrides.Prompt != nil {
-		settings.Prompt = *overrides.Prompt
-	}
+	applyOverride(&settings.Name, overrides.Name)
+	applyOverride(&settings.Automatic, overrides.Automatic)
+	applyOverride(&settings.Prompt, overrides.Prompt)
 	if overrides.Agent != nil && settings.Agent != *overrides.Agent {
 		settings.Agent = *overrides.Agent
 		settings.Model = ""
@@ -124,12 +124,8 @@ func applyRoomOverrides(settings *config.RoomSettings, overrides roomOverrides) 
 		settings.Context = cloneStringMap(*overrides.Context)
 	}
 	if overrides.Trigger != nil {
-		if overrides.Trigger.Chat != nil {
-			settings.Trigger.Chat.Enabled = *overrides.Trigger.Chat
-		}
-		if overrides.Trigger.Proactive != nil {
-			settings.Trigger.Proactive.Enabled = *overrides.Trigger.Proactive
-		}
+		applyOverride(&settings.Trigger.Chat.Enabled, overrides.Trigger.Chat)
+		applyOverride(&settings.Trigger.Proactive.Enabled, overrides.Trigger.Proactive)
 		applyPatternOverrides(&settings.Trigger.Regex, overrides.Trigger.Regex)
 		applyPatternOverrides(&settings.Trigger.Self, overrides.Trigger.Self)
 	}
@@ -153,10 +149,7 @@ func diffRoomOverrides(defaults, settings config.RoomSettings) *roomOverrides {
 		result.Context = &context
 	}
 	result.Trigger = diffRoomTrigger(defaults.Trigger, settings.Trigger)
-	if result == (roomOverrides{}) {
-		return nil
-	}
-	return &result
+	return changed(roomOverrides{}, result)
 }
 
 func diffRoomTrigger(defaults, settings config.RoomTrigger) *roomTriggerOverrides {
@@ -165,30 +158,20 @@ func diffRoomTrigger(defaults, settings config.RoomTrigger) *roomTriggerOverride
 	result.Proactive = changed(defaults.Proactive.Enabled, settings.Proactive.Enabled)
 	result.Regex = diffPatternTrigger(defaults.Regex, settings.Regex)
 	result.Self = diffPatternTrigger(defaults.Self, settings.Self)
-	if result == (roomTriggerOverrides{}) {
-		return nil
-	}
-	return &result
+	return changed(roomTriggerOverrides{}, result)
 }
 
 func applyPatternOverrides(trigger *config.RoomPatternTrigger, overrides *roomPatternOverrides) {
 	if overrides == nil {
 		return
 	}
-	if overrides.Enabled != nil {
-		trigger.Enabled = *overrides.Enabled
-	}
-	if overrides.Pattern != nil {
-		trigger.Pattern = *overrides.Pattern
-	}
+	applyOverride(&trigger.Enabled, overrides.Enabled)
+	applyOverride(&trigger.Pattern, overrides.Pattern)
 }
 
 func diffPatternTrigger(defaults, settings config.RoomPatternTrigger) *roomPatternOverrides {
 	result := roomPatternOverrides{Enabled: changed(defaults.Enabled, settings.Enabled), Pattern: changed(defaults.Pattern, settings.Pattern)}
-	if result == (roomPatternOverrides{}) {
-		return nil
-	}
-	return &result
+	return changed(roomPatternOverrides{}, result)
 }
 
 func changed[T comparable](before, after T) *T {

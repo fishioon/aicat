@@ -2,6 +2,7 @@ package config
 
 import (
 	"errors"
+
 	"gopkg.in/yaml.v3"
 )
 
@@ -17,7 +18,7 @@ func ReadExtension(home, id string) (map[string]any, error) {
 	return values, nil
 }
 
-func UpdateExtension(home, id string, patch map[string]any, validate func(map[string]any) error) error {
+func UpdateExtension(home, id string, patch map[string]any) error {
 	if id == "" {
 		return errors.New("扩展 ID 不能为空")
 	}
@@ -37,14 +38,7 @@ func UpdateExtension(home, id string, patch map[string]any, validate func(map[st
 			return err
 		}
 		candidate := map[string]any{}
-		if err := section.Decode(&candidate); err != nil {
-			return err
-		}
-		delete(candidate, "enabled")
-		if validate != nil {
-			return validate(candidate)
-		}
-		return nil
+		return section.Decode(&candidate)
 	})
 }
 

@@ -489,10 +489,16 @@ select.field {
     transform: rotate(360deg);
   }
 }
-.waiting {
+.waiting,
+.window-brand,
+.mh-left,
+.mh-title,
+.mh-right {
   display: flex;
   align-items: center;
   gap: 8px;
+}
+.waiting {
   color: var(--ink-2);
 }
 
@@ -514,9 +520,6 @@ select.field {
   --brand-offset: calc(var(--brand-width) + var(--titlebar-gap));
 }
 .window-brand {
-  display: flex;
-  align-items: center;
-  gap: 8px;
   width: var(--brand-width);
   padding-left: 6px;
   font-size: var(--t14);
@@ -578,15 +581,9 @@ select.field {
   );
 }
 .mh-left {
-  display: flex;
-  align-items: center;
-  gap: 8px;
   min-width: 0;
 }
 .mh-title {
-  display: flex;
-  align-items: center;
-  gap: 8px;
   font-size: var(--t14);
   font-weight: 600;
   color: var(--ink);
@@ -600,37 +597,67 @@ select.field {
   white-space: nowrap;
 }
 .mh-right {
-  display: flex;
-  align-items: center;
-  gap: 8px;
   flex: none;
+}
+.room-crumb-id,
+.msg-summary,
+.room-member-name,
+.room-member-id,
+.room-drawer-entry-val > span,
+.room-drawer-schedule-info strong,
+.room-drawer-schedule-info span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 .room-crumb-id {
   min-width: 0;
-  white-space: nowrap;
   border: 0;
   padding: 2px 6px;
   border-radius: var(--r1);
   background: none;
   color: var(--ink-3);
   font: var(--t11) / 1 var(--code);
-  overflow: hidden;
-  text-overflow: ellipsis;
+}
+.room-crumb-id:hover,
+.room-member-id:hover,
+.room-drawer-more:hover,
+.room-drawer-select:hover {
+  color: var(--ink);
 }
 .room-crumb-id:hover {
   background: var(--hover);
-  color: var(--ink);
+}
+.room-crumb-mode,
+.room-pill,
+.room-stream-footer,
+.room-drawer-heading,
+.room-drawer-count,
+.room-member-name,
+.room-member-id,
+.room-drawer-more,
+.room-switch-help,
+.room-drawer-entry-val,
+.room-drawer-preview,
+.room-drawer-schedule-info span,
+.room-drawer-empty,
+.room-modal-spec,
+.room-help,
+.room-schedule-room,
+.room-schedule-meta,
+.room-schedule-id {
+  font-size: var(--t11);
+  color: var(--ink-3);
 }
 .room-crumb-mode {
   flex: none;
   padding: 2px 7px;
   border-radius: var(--r1);
-  font-size: var(--t11);
   font-weight: 500;
   background: var(--sunken);
-  color: var(--ink-3);
 }
-.room-crumb-mode.proactive {
+.room-crumb-mode.proactive,
+.room-pill.primary {
   background: var(--brand-soft);
   color: var(--brand-ink);
 }
@@ -725,16 +752,24 @@ select.field {
 .page.sidebar-hidden > .split > .side {
   display: none;
 }
+.side,
+.main-col,
+.room-main,
+.room-stream-column,
+.room-drawer,
+.inspector-card,
+.room-modal-box {
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
 .side {
   --side-row-height: 30px;
   --side-row-gap: 1px;
   --side-row-padding: 8px;
   --side-label-start: 32px;
   background: var(--chrome);
-  overflow: hidden;
   padding: calc(var(--top-h) + var(--side-top-inset)) 8px 0;
-  display: flex;
-  flex-direction: column;
   gap: 2px;
   min-height: 0;
 }
@@ -772,11 +807,6 @@ select.field {
   overflow: auto;
   background: var(--surface);
 }
-.main-col {
-  display: flex;
-  flex-direction: column;
-  overflow: hidden;
-}
 .main-scroll {
   flex: 1;
   min-height: 0;
@@ -792,9 +822,6 @@ select.field {
 }
 .room-main {
   position: relative;
-  display: flex;
-  flex-direction: column;
-  overflow: hidden;
 }
 .room-workspace-body {
   position: relative;
@@ -807,9 +834,6 @@ select.field {
   flex: 1;
   min-width: 0;
   min-height: 0;
-  display: flex;
-  flex-direction: column;
-  overflow: hidden;
 }
 .follow-latest {
   display: inline-flex;
@@ -858,20 +882,25 @@ select.field {
 .msg-row:hover {
   background: var(--hover);
 }
+.msg-main,
+.kv-lines,
+.room-member-tile,
+.room-member-card-info,
+.room-drawer-schedules,
+.room-modal-body,
+.room-schedule-list {
+  display: flex;
+  flex-direction: column;
+}
 .msg-main {
   flex: 1;
   min-width: 0;
-  display: flex;
-  flex-direction: column;
   gap: 3px;
 }
 .msg-summary {
   font-size: var(--t13);
   font-weight: 500;
   color: var(--ink);
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
 }
 .msg-summary.muted {
   color: var(--ink-2);
@@ -915,13 +944,7 @@ select.field {
   padding: 1px 6px;
   border-radius: var(--r1);
   background: var(--sunken);
-  color: var(--ink-3);
-  font-size: var(--t11);
   line-height: 1.4;
-}
-.room-pill.primary {
-  background: var(--brand-soft);
-  color: var(--brand-ink);
 }
 .room-pill.verified {
   background: color-mix(in srgb, var(--ok) 14%, transparent);
@@ -938,8 +961,6 @@ select.field {
   line-height: 1.65;
 }
 .kv-lines {
-  display: flex;
-  flex-direction: column;
   gap: 5px;
   margin-top: 10px;
   font-size: var(--t12);
@@ -965,18 +986,28 @@ select.field {
   vertical-align: middle;
   margin-left: 6px;
 }
-.room-stream-footer {
+.room-stream-footer,
+.room-drawer-heading-row,
+.room-member-card,
+.room-switch-row,
+.room-drawer-entry,
+.room-drawer-row,
+.room-drawer-block-head,
+.room-drawer-schedule-card,
+.room-modal-head,
+.room-check-row,
+.room-schedule-head {
   display: flex;
-  flex: none;
   align-items: center;
   justify-content: space-between;
+}
+.room-stream-footer {
+  flex: none;
   gap: 12px;
   height: 32px;
   padding: 0 18px;
   border-top: 1px solid var(--line);
   background: var(--surface);
-  color: var(--ink-3);
-  font-size: var(--t11);
 }
 .room-empty {
   margin: auto;
@@ -1005,13 +1036,10 @@ select.field {
   bottom: 12px;
   width: 304px;
   z-index: 20;
-  display: flex;
-  flex-direction: column;
   border-radius: var(--r3);
   background: var(--panel);
   border: var(--hairline) solid var(--line);
   box-shadow: 0 12px 32px rgba(0, 0, 0, 0.16);
-  overflow: hidden;
 }
 .room-drawer-body {
   flex: 1;
@@ -1028,22 +1056,13 @@ select.field {
 }
 .room-drawer-heading {
   margin-bottom: 10px;
-  font-size: var(--t11);
   font-weight: 500;
-  color: var(--ink-3);
 }
 .room-drawer-heading-row {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
   margin-bottom: 10px;
 }
 .room-drawer-heading-row .room-drawer-heading {
   margin-bottom: 0;
-}
-.room-drawer-count {
-  font-size: var(--t11);
-  color: var(--ink-3);
 }
 .room-member-grid {
   display: grid;
@@ -1051,8 +1070,6 @@ select.field {
   gap: 10px 6px;
 }
 .room-member-tile {
-  display: flex;
-  flex-direction: column;
   align-items: center;
   gap: 4px;
   padding: 0;
@@ -1084,19 +1101,11 @@ select.field {
 .room-member-name {
   width: 100%;
   text-align: center;
-  font-size: var(--t11);
-  color: var(--ink-3);
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
 }
 .room-member-tile:hover .room-member-name {
   color: var(--ink);
 }
 .room-member-card {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
   gap: 8px;
   margin-top: 10px;
   padding: 8px 10px;
@@ -1106,30 +1115,24 @@ select.field {
 }
 .room-member-card-info {
   min-width: 0;
-  display: flex;
-  flex-direction: column;
   gap: 2px;
+}
+.room-member-card-info strong,
+.room-drawer-schedule-info strong,
+.room-schedule-title strong {
+  font-size: var(--t12);
+  font-weight: 500;
 }
 .room-member-card-info strong {
   display: inline-flex;
   align-items: center;
   gap: 6px;
-  font-size: var(--t12);
-  font-weight: 500;
 }
 .room-member-id {
   border: 0;
   padding: 0;
   background: none;
   text-align: left;
-  font-size: var(--t11);
-  color: var(--ink-3);
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-.room-member-id:hover {
-  color: var(--ink);
 }
 .room-drawer-more {
   display: block;
@@ -1138,16 +1141,8 @@ select.field {
   padding: 4px 0;
   border: 0;
   background: none;
-  color: var(--ink-3);
-  font-size: var(--t11);
-}
-.room-drawer-more:hover {
-  color: var(--ink);
 }
 .room-switch-row {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
   gap: 12px;
   padding: 5px 0;
 }
@@ -1160,13 +1155,8 @@ select.field {
 }
 .room-switch-help {
   margin-top: 2px;
-  font-size: var(--t11);
-  color: var(--ink-3);
 }
 .room-drawer-entry {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
   gap: 10px;
   width: 100%;
   padding: 8px 0;
@@ -1184,13 +1174,6 @@ select.field {
   align-items: center;
   gap: 4px;
   min-width: 0;
-  color: var(--ink-3);
-  font-size: var(--t11);
-}
-.room-drawer-entry-val > span {
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
 }
 .room-drawer-entry-val .icon,
 .room-drawer-block-head .icon {
@@ -1204,9 +1187,6 @@ select.field {
   color: var(--ink);
 }
 .room-drawer-row {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
   gap: 10px;
   padding: 4px 0;
 }
@@ -1219,9 +1199,6 @@ select.field {
   font-size: var(--t12);
   cursor: pointer;
 }
-.room-drawer-select:hover {
-  color: var(--ink);
-}
 .room-drawer-block {
   display: block;
   width: 100%;
@@ -1232,15 +1209,10 @@ select.field {
   text-align: left;
 }
 .room-drawer-block-head {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
   color: var(--ink);
 }
 .room-drawer-preview {
   margin-top: 4px;
-  font-size: var(--t11);
-  color: var(--ink-3);
   line-height: 1.5;
   display: -webkit-box;
   -webkit-line-clamp: 2;
@@ -1248,14 +1220,9 @@ select.field {
   overflow: hidden;
 }
 .room-drawer-schedules {
-  display: flex;
-  flex-direction: column;
   gap: 8px;
 }
 .room-drawer-schedule-card {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
   gap: 10px;
   padding: 8px 10px;
   border: var(--hairline) solid var(--line);
@@ -1273,22 +1240,9 @@ select.field {
 .room-drawer-schedule-info strong,
 .room-drawer-schedule-info span {
   display: block;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-.room-drawer-schedule-info strong {
-  font-size: var(--t12);
-  font-weight: 500;
 }
 .room-drawer-schedule-info span {
   margin-top: 2px;
-  font-size: var(--t11);
-  color: var(--ink-3);
-}
-.room-drawer-empty {
-  font-size: var(--t11);
-  color: var(--ink-3);
 }
 .room-modal {
   position: fixed;
@@ -1310,18 +1264,12 @@ select.field {
   width: 100%;
   max-width: 520px;
   max-height: 82vh;
-  display: flex;
-  flex-direction: column;
   border: var(--hairline) solid var(--line);
   border-radius: var(--r3);
   background: var(--surface);
   box-shadow: 0 16px 40px rgba(0, 0, 0, 0.22);
-  overflow: hidden;
 }
 .room-modal-head {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
   padding: 12px 16px;
   border-bottom: 1px solid var(--line);
 }
@@ -1334,8 +1282,6 @@ select.field {
   min-height: 0;
   overflow: auto;
   padding: 16px;
-  display: flex;
-  flex-direction: column;
   gap: 10px;
 }
 .room-modal-body .field {
@@ -1349,10 +1295,6 @@ select.field {
 }
 .room-modal-body textarea.field.code {
   font: var(--t12) / 1.5 var(--code);
-}
-.room-modal-spec {
-  font-size: var(--t11);
-  color: var(--ink-3);
 }
 .room-modal-prompt {
   padding: 10px 12px;
@@ -1375,16 +1317,9 @@ select.field {
   background: var(--chrome);
 }
 .room-check-row {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
   gap: 12px;
   margin-top: 4px;
   font-size: var(--t12);
-}
-.room-help {
-  font-size: var(--t11);
-  color: var(--ink-3);
 }
 .room-page-error,
 .room-empty-list {
@@ -1406,8 +1341,6 @@ select.field {
   font-variant-numeric: tabular-nums;
 }
 .room-schedule-list {
-  display: flex;
-  flex-direction: column;
   gap: 10px;
   max-width: 560px;
   margin-top: 8px;
@@ -1422,9 +1355,6 @@ select.field {
   background: var(--panel);
 }
 .room-schedule-head {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
   gap: 12px;
 }
 .room-schedule-title {
@@ -1434,14 +1364,6 @@ select.field {
   gap: 8px;
   min-width: 0;
 }
-.room-schedule-title strong {
-  font-size: var(--t12);
-  font-weight: 500;
-}
-.room-schedule-room {
-  font-size: var(--t11);
-  color: var(--ink-3);
-}
 .room-schedule-actions {
   display: flex;
   flex: none;
@@ -1450,8 +1372,6 @@ select.field {
 }
 .room-schedule-meta {
   margin-top: 4px;
-  font-size: var(--t11);
-  color: var(--ink-3);
 }
 .room-schedule-warn {
   margin-top: 6px;
@@ -1473,16 +1393,17 @@ select.field {
 }
 .room-schedule-id {
   margin-top: 6px;
-  font-size: var(--t11);
-  color: var(--ink-3);
+}
+.side-scroll,
+.side-group-list {
+  display: flex;
+  flex-direction: column;
+  gap: var(--side-row-gap);
 }
 .side-scroll {
   flex: 1;
   min-height: 0;
   overflow: auto;
-  display: flex;
-  flex-direction: column;
-  gap: var(--side-row-gap);
   padding-bottom: 10px;
 }
 .side-group {
@@ -1520,7 +1441,8 @@ button.side-group-btn:hover {
 .side-group-btn[aria-expanded="true"] > .icon {
   transform: rotate(90deg);
 }
-.side-group-btn .label {
+.side-group-btn .label,
+.side-item .label {
   min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -1533,9 +1455,6 @@ button.side-group-btn:hover {
   font-size: var(--t11);
 }
 .side-group-list {
-  display: flex;
-  flex-direction: column;
-  gap: var(--side-row-gap);
   margin-top: 2px;
 }
 .side-item-icon {
@@ -1608,10 +1527,6 @@ button.side-group-btn:hover {
 }
 .side-item .label {
   flex: 1;
-  min-width: 0;
-  overflow: hidden;
-  white-space: nowrap;
-  text-overflow: ellipsis;
 }
 .side-item .count {
   color: var(--ink-3);
@@ -1742,9 +1657,13 @@ button.side-group-btn:hover {
 .ov-todos li.warn strong {
   color: var(--warn);
 }
-.ov-todos span {
-  color: var(--ink-2);
+.ov-todos span,
+.tile h2,
+.tile .s,
+.ov-endpoints dt,
+.ov-row .who {
   font-size: var(--t12);
+  color: var(--ink-2);
 }
 .ov-bar {
   display: flex;
@@ -1809,9 +1728,7 @@ button.side-group-btn:hover {
   border-left: 1px solid var(--line);
 }
 .tile h2 {
-  font-size: var(--t12);
   font-weight: 400;
-  color: var(--ink-2);
 }
 .tile .v {
   font-size: var(--t28);
@@ -1825,12 +1742,14 @@ button.side-group-btn:hover {
   color: var(--ink-3);
   margin-left: 6px;
 }
-.tile .s {
-  font-size: var(--t12);
-  color: var(--ink-2);
-  white-space: nowrap;
+.tile .s,
+.ov-models strong,
+.ov-endpoints code,
+.ov-row strong,
+.ov-row .who {
   overflow: hidden;
   text-overflow: ellipsis;
+  white-space: nowrap;
 }
 .tile .bad,
 .ov-row .bad,
@@ -1893,9 +1812,6 @@ button.side-group-btn:hover {
   flex: 1;
   min-width: 0;
   font-weight: 600;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
 }
 .ov-models .head b {
   font-weight: 600;
@@ -1936,10 +1852,13 @@ button.side-group-btn:hover {
   gap: 8px;
   min-height: 220px;
 }
-.uc-axis {
+.uc-axis,
+.uc-grid {
   display: flex;
   flex-direction: column;
   justify-content: space-between;
+}
+.uc-axis {
   padding-bottom: 20px;
   margin-top: -7px;
   font-size: var(--t11);
@@ -1956,9 +1875,6 @@ button.side-group-btn:hover {
 .uc-grid {
   position: absolute;
   inset: 0 0 20px;
-  display: flex;
-  flex-direction: column;
-  justify-content: space-between;
   pointer-events: none;
 }
 .uc-grid i {
@@ -2091,8 +2007,6 @@ button.side-group-btn:hover {
 }
 .ov-endpoints dt {
   padding-right: 16px;
-  color: var(--ink-2);
-  font-size: var(--t12);
   white-space: nowrap;
 }
 .ov-endpoints dd {
@@ -2103,9 +2017,6 @@ button.side-group-btn:hover {
 .ov-endpoints code {
   flex: 1;
   min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
   user-select: all;
   -webkit-user-select: all;
 }
@@ -2134,20 +2045,12 @@ button.ov-row:hover {
 }
 .ov-row strong {
   font-weight: 600;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
 }
 .ov-row > b {
   font-weight: 600;
 }
 .ov-row .who {
   grid-column: 1 / 3;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-  font-size: var(--t12);
-  color: var(--ink-2);
 }
 .form {
   display: grid;
@@ -2241,7 +2144,8 @@ button.ov-row:hover {
   border-radius: var(--r2);
   overflow: hidden;
 }
-.model-list header {
+.model-list header,
+.model-tools {
   display: flex;
   align-items: center;
   gap: 8px;
@@ -2249,7 +2153,8 @@ button.ov-row:hover {
   border-bottom: 1px solid var(--line);
   font-size: var(--t12);
 }
-.model-list header span {
+.model-list header span,
+.model-tools span {
   flex: 1;
   color: var(--ink-2);
 }
@@ -2327,27 +2232,21 @@ button.ov-row:hover {
   flex: none;
   margin: 0;
 }
-.model-tools {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  padding: 6px 6px 6px 12px;
-  border-bottom: 1px solid var(--line);
-  font-size: var(--t12);
-}
-.model-tools span {
-  flex: 1;
-  color: var(--ink-2);
-}
 .model-tools .field {
   width: 180px;
 }
 
-.tr {
+.tr,
+.insp,
+.pane,
+.tr-body {
   display: flex;
   flex-direction: column;
-  height: 100%;
   min-height: 0;
+}
+
+.tr {
+  height: 100%;
 }
 .tools {
   flex-wrap: nowrap;
@@ -2482,10 +2381,7 @@ button.ov-row:hover {
   width: 100%;
 }
 .insp {
-  display: flex;
-  flex-direction: column;
   flex: 1;
-  min-height: 0;
 }
 .sum {
   display: flex;
@@ -2526,9 +2422,6 @@ button.ov-row:hover {
   flex: 1;
 }
 .pane {
-  display: flex;
-  flex-direction: column;
-  min-height: 0;
   min-width: 0;
 }
 .panes > .pane:last-child {
@@ -2819,10 +2712,15 @@ pre.body {
   flex: none;
   margin-left: auto;
 }
-.ext-crumb {
+.ext-crumb,
+.ext-filter-pills,
+.ext-dir-section-head,
+.xd-status {
   display: flex;
   align-items: center;
   gap: 6px;
+}
+.ext-crumb {
   min-width: 0;
   font-size: var(--t13);
 }
@@ -2835,19 +2733,24 @@ pre.body {
   border-radius: var(--r1);
   white-space: nowrap;
 }
-.ext-crumb-btn:hover {
-  background: var(--hover);
+.ext-crumb-btn:hover,
+.ext-pill-tab:hover {
   color: var(--ink);
+  background: var(--hover);
 }
 .ext-crumb-sep {
   color: var(--ink-3);
 }
-.ext-crumb-cur {
-  font-weight: 600;
-  color: var(--ink);
+.ext-crumb-cur,
+.ext-dir-name,
+.ext-dir-desc {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+.ext-crumb-cur {
+  font-weight: 600;
+  color: var(--ink);
 }
 .ext-dir {
   max-width: 900px;
@@ -2872,10 +2775,13 @@ pre.body {
   font-size: var(--t13);
   color: var(--ink-2);
 }
-.ext-dir-toolbar {
+.ext-dir-toolbar,
+.xd-head-acts {
   display: flex;
   align-items: center;
   gap: 8px;
+}
+.ext-dir-toolbar {
   padding-top: 2px;
   flex-wrap: wrap;
 }
@@ -2894,11 +2800,17 @@ pre.body {
   height: 12px;
 }
 .ext-filter-pills {
-  display: flex;
-  align-items: center;
-  gap: 6px;
   margin-top: 16px;
   flex-wrap: wrap;
+}
+.ext-pill-tab,
+.ext-dir-desc,
+.xd-state-text,
+.xd-meta,
+.xd-status,
+.extension-information {
+  font-size: var(--t12);
+  color: var(--ink-2);
 }
 .ext-pill-tab {
   height: 28px;
@@ -2906,8 +2818,6 @@ pre.body {
   border: 0;
   border-radius: 999px;
   background: transparent;
-  color: var(--ink-2);
-  font-size: var(--t12);
   font-weight: 500;
   display: inline-flex;
   align-items: center;
@@ -2916,26 +2826,22 @@ pre.body {
     background 0.12s ease,
     color 0.12s ease;
 }
-.ext-pill-tab:hover {
-  background: var(--hover);
-  color: var(--ink);
-}
 .ext-pill-tab.active {
   background: var(--sunken);
   color: var(--ink);
 }
-.ext-pill-count {
+.ext-pill-count,
+.ext-badge {
   font-size: var(--t11);
   color: var(--ink-3);
+}
+.ext-pill-count {
   font-weight: 430;
 }
 .ext-dir-section {
   margin-top: 28px;
 }
 .ext-dir-section-head {
-  display: flex;
-  align-items: center;
-  gap: 6px;
   margin-bottom: 12px;
 }
 .ext-dir-section-head h2 {
@@ -2976,30 +2882,30 @@ pre.body {
   border-radius: 10px;
   flex: none;
 }
-.ext-dir-info {
-  flex: 1;
+.ext-dir-info,
+.xd-identity,
+.xd-title-wrap {
   min-width: 0;
+  flex: 1;
 }
-.ext-dir-name-line {
+.ext-dir-name-line,
+.xd-meta-row {
   display: flex;
   align-items: center;
   gap: 7px;
+}
+.ext-dir-name-line {
   min-width: 0;
 }
 .ext-dir-name {
   font-size: var(--t13);
   font-weight: 560;
   color: var(--ink);
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
 }
 .ext-badge {
-  font-size: var(--t11);
   font-weight: 500;
   padding: 1px 6px;
   border-radius: 999px;
-  color: var(--ink-3);
   background: var(--sunken);
   flex: none;
 }
@@ -3009,11 +2915,6 @@ pre.body {
 }
 .ext-dir-desc {
   margin-top: 2px;
-  font-size: var(--t12);
-  color: var(--ink-2);
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
 }
 .ext-dir-act {
   flex: none;
@@ -3048,8 +2949,6 @@ pre.body {
   display: flex;
   align-items: center;
   gap: 14px;
-  flex: 1;
-  min-width: 0;
 }
 .xd-identity .xicon {
   width: 48px;
@@ -3064,10 +2963,6 @@ pre.body {
   width: 24px;
   height: 24px;
 }
-.xd-title-wrap {
-  flex: 1;
-  min-width: 0;
-}
 .xd-page-title {
   font-size: 19px;
   font-weight: 650;
@@ -3077,10 +2972,7 @@ pre.body {
 .xd-meta-row {
   margin-top: 3px;
   min-height: 22px;
-  display: flex;
-  align-items: center;
   flex-wrap: wrap;
-  gap: 7px;
   font-size: var(--t12);
   color: var(--ink-3);
 }
@@ -3094,8 +2986,6 @@ pre.body {
   border: 0;
   background: transparent;
   padding: 0;
-  color: var(--ink-2);
-  font-size: var(--t12);
 }
 .xd-state-text:enabled:hover {
   color: var(--ink);
@@ -3136,17 +3026,12 @@ pre.body {
   opacity: 0.78;
 }
 .xd-head-acts {
-  display: flex;
-  align-items: center;
-  gap: 8px;
   flex: none;
 }
 .xd-meta {
   display: flex;
   flex-wrap: wrap;
   gap: 8px;
-  font-size: var(--t12);
-  color: var(--ink-2);
 }
 .xd-meta span + span::before {
   content: "·";
@@ -3158,12 +3043,7 @@ pre.body {
   line-height: 1.6;
 }
 .xd-status {
-  display: flex;
-  align-items: center;
-  gap: 6px;
   margin-top: 2px;
-  font-size: var(--t12);
-  color: var(--ink-2);
 }
 .xd-status.error {
   color: var(--bad);
@@ -3218,8 +3098,6 @@ pre.body {
 }
 .extension-information {
   margin-top: 24px;
-  font-size: var(--t12);
-  color: var(--ink-2);
 }
 .extension-information dl {
   display: grid;
@@ -3263,28 +3141,26 @@ pre.body {
 .row p.error {
   color: var(--bad);
 }
-.row .ctl {
+.row .ctl,
+.row .wide,
+.hosts li {
   display: flex;
-  gap: 8px;
   align-items: center;
+  gap: 8px;
+}
+.row .ctl {
   flex-wrap: wrap;
   justify-content: flex-end;
 }
 .row .wide {
   grid-column: 1 / -1;
-  display: flex;
-  gap: 8px;
   flex-wrap: wrap;
-  align-items: center;
   margin-top: 8px;
 }
 .hosts {
   grid-column: 1 / -1;
 }
 .hosts li {
-  display: flex;
-  align-items: center;
-  gap: 8px;
   padding: 2px 2px 2px 12px;
   border: var(--hairline) solid var(--line);
   border-radius: var(--r2);
@@ -3421,8 +3297,5 @@ dialog footer {
   }
 }
 .tr-body {
-  display: flex;
-  flex-direction: column;
   flex: 1;
-  min-height: 0;
 }

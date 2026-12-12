@@ -1,32 +1,11 @@
-const { freePort, launchBrowser, startDesktop } = require("./preview.cjs");
+const { freePort, scenario, wait } = require("./preview.cjs");
 const { setTheme } = require("./fixtures/appearance.cjs");
 const fs = require("node:fs"),
   path = require("node:path"),
   http = require("node:http"),
   net = require("node:net");
 const assert = require("node:assert/strict");
-const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
-async function wait(fn, ms = 15000) {
-  const until = Date.now() + ms;
-  let last;
-  while (Date.now() < until) {
-    try {
-      const v = await fn();
-      if (v) return v;
-    } catch (e) {
-      last = e;
-    }
-    await sleep(50);
-  }
-  throw new Error("timeout " + (last?.stack || ""));
-}
-const binary = path.resolve(process.argv[2] || "bin/aicat-e2e");
-const root = path.resolve(process.argv[3] || "build/redesign-e2e");
-fs.rmSync(root, { recursive: true, force: true });
-fs.mkdirSync(path.join(root, "home"), { recursive: true, mode: 0o700 });
-const home = path.join(root, "home"),
-  previewFile = path.join(root, "preview-url"),
-  stateFile = path.join(root, "os-state.json");
+const { home, stateFile, check, run } = scenario("redesign");
 
 function send(port, url, method = "GET", body = "", headers = {}) {
   return new Promise((resolve) => {
@@ -57,8 +36,6 @@ function tunnel(port, authority) {
 }
 
 (async () => {
-  const report = { passed: false, checks: [] };
-  const check = (name) => report.checks.push(name);
   const upstream = http.createServer((req, res) => {
     let chunks = [];
     req.on("data", (b) => chunks.push(b));
@@ -94,21 +71,7 @@ function tunnel(port, authority) {
     JSON.stringify({ services: [], trusted: false, recordProxyWrites: true }),
     { mode: 0o600 },
   );
-  const log = fs.openSync(path.join(root, "app.log"), "a");
-  const proc = startDesktop(binary, { home, previewFile, osState: stateFile, log });
-  const browser = await launchBrowser();
-  const errors = [];
-  try {
-    await wait(() => fs.existsSync(previewFile));
-    const page = await browser.newPage({
-      viewport: { width: 1180, height: 820 },
-    });
-    page.on("pageerror", (e) => errors.push(e.message));
-    await page.goto(fs.readFileSync(previewFile, "utf8"));
-    await page.waitForFunction(() => !!window.desktop?.state());
-    const shot = (name) =>
-      page.screenshot({ path: path.join(root, name + ".png") });
-
+  await run(async ({ page, shot }) => {
     await page.locator("#overview").waitFor();
     assert.equal(
       await page.locator("#nav-overview").getAttribute("aria-current"),
@@ -299,22 +262,8 @@ function tunnel(port, authority) {
     assert.match(await page.locator("#snippet").innerText(), /mcp_servers/);
     await shot("connect-dark");
     check("connect");
-
-    assert.deepEqual(errors, []);
-    report.passed = true;
-  } catch (error) {
-    report.error = error.stack;
-  } finally {
-    report.errors = errors;
-    fs.writeFileSync(
-      path.join(root, "report.json"),
-      JSON.stringify(report, null, 2),
-    );
-    await browser.close();
-    proc.kill("SIGTERM");
+  }).finally(() => {
     upstream.closeAllConnections();
     upstream.close();
-    console.log(JSON.stringify(report, null, 2));
-    process.exitCode = report.passed ? 0 : 1;
-  }
+  });
 })();

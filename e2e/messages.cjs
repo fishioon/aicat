@@ -1,11 +1,10 @@
 const { sendFixture } = require("./fixtures/channel-control.cjs");
-const { freePort, launchBrowser } = require("./preview.cjs");
+const { freePort, launchBrowser, roomDesktop, sleep: pause } = require("./preview.cjs");
 const fs = require("node:fs");
 const path = require("node:path");
-const http = require("node:http");
+const { createRegistry } = require("./fixtures/channel-registry.cjs");
 const crypto = require("node:crypto");
 const assert = require("node:assert/strict");
-const { spawn, execFileSync } = require("node:child_process");
 
 const binary = path.resolve(process.argv[2] || "bin/aicat-e2e");
 const root = path.resolve(process.argv[3] || "build/messages-" + Date.now());
@@ -38,64 +37,13 @@ const report = {
   checks: [],
   pageErrors: [],
 };
-const pause = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
-async function wait(fn, timeout = 30000) {
-  let last;
-  for (const end = Date.now() + timeout; Date.now() < end;) {
-    try {
-      const value = await fn();
-      if (value) return value;
-    } catch (e) {
-      last = e;
-    }
-    await pause(70);
-  }
-  throw Error("Timed out: " + (last?.stack || fn));
-}
+const { start, stop, rpc, wait } = roomDesktop(binary, root, home, 30000);
 const check = (name, condition = true) => {
   assert(condition, name);
   report.checks.push(name);
   console.log("PASS", name);
 };
-let proc, browser, page, server, preview, token, base;
-const log = fs.openSync(path.join(root, "app.log"), "a");
-async function rpc(method, ...args) {
-  const response = await fetch(new URL("/rpc", preview), {
-    method: "POST",
-    headers: { "Content-Type": "application/json", "X-Aicat-Preview": token },
-    body: JSON.stringify({ method: "Desktop." + method, args }),
-  });
-  const value = await response.json();
-  if (!response.ok) throw Error(JSON.stringify(value));
-  return value;
-}
-async function start() {
-  const file = path.join(root, "preview-url");
-  fs.rmSync(file, { force: true });
-  proc = spawn(binary, ["--home", home], {
-    env: {
-      ...process.env,
-      AICAT_E2E_BACKGROUND: "1",
-      AICAT_E2E_PREVIEW: file,
-      AICAT_E2E_OS_STATE: path.join(root, "os-state.json"),
-    },
-    stdio: ["ignore", log, log],
-  });
-  await wait(() => {
-    if (proc.exitCode !== null) throw Error("App exited: " + proc.exitCode);
-    return fs.existsSync(file);
-  });
-  preview = fs.readFileSync(file, "utf8").trim();
-  token = new URL(preview).searchParams.get("token");
-  await wait(async () => (await rpc("State")).gateway.state === "ready");
-}
-async function stop() {
-  if (proc?.exitCode === null) {
-    proc.kill("SIGTERM");
-    await wait(() => proc.exitCode !== null);
-    assert.equal(proc.exitCode, 0);
-  }
-}
+let browser, page, registry, preview;
 const channel = "fixture.messages";
 const list = () => rpc("ListRooms");
 async function room(conversation) {
@@ -120,23 +68,6 @@ async function emit(conversation, id, text, extra = {}) {
     },
   });
 }
-const sent = () => {
-  const dir = path.join(home, "state", channel);
-  return fs
-    .readdirSync(dir)
-    .filter((name) => /^[a-f0-9]{64}$/.test(name))
-    .flatMap((name) => {
-      const file = path.join(dir, name, "sent.jsonl");
-      return fs.existsSync(file)
-        ? fs
-            .readFileSync(file, "utf8")
-            .trim()
-            .split("\n")
-            .filter(Boolean)
-            .map(JSON.parse)
-        : [];
-    });
-};
 async function openRoom(id) {
   await page.locator('[data-room-id="' + id + '"]').click();
   await page.locator("#room-drawer-toggle[aria-expanded=false]").click();
@@ -158,23 +89,8 @@ async function screenshot(name) {
 (async () => {
   try {
     const port = await freePort();
-    base = "http://127.0.0.1:" + port;
-    const quote = (s) => "'" + s.replaceAll("'", "'\\''") + "'";
     require("./fixtures/room-provider.cjs").seedRoomProvider(home);
-    const codex = path.join(root, "codex");
-    fs.copyFileSync(
-      "e2e/fixtures/codex-room-agent.cjs",
-      path.join(root, "codex-room-agent.cjs"),
-    );
-    fs.writeFileSync(
-      codex,
-      "#!/bin/sh\nexec " +
-        quote(process.execPath) +
-        " " +
-        quote(path.join(root, "codex-room-agent.cjs")) +
-        ' "$@"\n',
-      { mode: 0o700 },
-    );
+    const codex = require("./fixtures/codex-launcher.cjs").installCodex(root);
     fs.writeFileSync(
       path.join(home, "aicat.yaml"),
       JSON.stringify({
@@ -189,63 +105,28 @@ async function screenshot(name) {
       path.join(root, "os-state.json"),
       JSON.stringify({ services: [], trusted: true, recordProxyWrites: true }),
     );
-    const pkg = path.join(root, "package");
-    fs.mkdirSync(pkg);
-    fs.writeFileSync(
-      path.join(pkg, "package.json"),
-      JSON.stringify({
-        name: "@fixture/messages",
-        version: "1.0.0",
-        type: "module",
-        aicat: {
-          api: 3,
-          id: channel,
-          entry: "index.mjs",
-          identityFields: ["account"],
-          fields: [
-            { key: "account", type: "string", required: true, label: "账号" },
-          ],
-          capabilities: { send: true },
-          room: {
-            trigger: {
-              chat: { enabled: true },
-              regex: { enabled: true, pattern: ".*" },
-            },
+    registry = await createRegistry(root, {
+      name: "@fixture/messages",
+      version: "1.0.0",
+      type: "module",
+      aicat: {
+        api: 3,
+        id: channel,
+        entry: "index.mjs",
+        identityFields: ["account"],
+        fields: [
+          { key: "account", type: "string", required: true, label: "账号" },
+        ],
+        capabilities: { send: true },
+        room: {
+          trigger: {
+            chat: { enabled: true },
+            regex: { enabled: true, pattern: ".*" },
           },
         },
-      }),
-    );
-    fs.copyFileSync(path.join(__dirname, "fixtures/channel-control.cjs"), path.join(pkg, "channel-control.cjs"));
-  fs.writeFileSync(
-      path.join(pkg, "index.mjs"),
-      `import {fixtureChannel} from './channel-control.cjs';import fs from 'node:fs';import path from 'node:path';export function createChannel(api){return fixtureChannel(api,{open(){return {}},close(){},async receive(query){if(query.presentation)await api.updateRoom(query.presentation);const messages=query.messages || (query.message?[query.message]:[]);if(messages.length)await api.publish(messages);return {}},send(event){fs.appendFileSync(path.join(api.stateDirectory,'sent.jsonl'),JSON.stringify(event)+'\\n');if(event.data.text.content.includes('uncertain'))throw Error('PLATFORM_UNCERTAIN');return {confirmation:'fixture_platform',chatId:event.data.roomid}}})}`,
-    );
-    const tgz = path.join(root, "channel.tgz");
-    execFileSync("tar", ["-czf", tgz, "-C", root, "package"]);
-    const archive = fs.readFileSync(tgz);
-    server = http.createServer((req, res) => {
-      if (req.url.endsWith(".tgz")) return res.end(archive);
-      res.setHeader("Content-Type", "application/json");
-      res.end(
-        JSON.stringify({
-          name: "@fixture/messages",
-          "dist-tags": { latest: "1.0.0" },
-          versions: {
-            "1.0.0": {
-              name: "@fixture/messages",
-              version: "1.0.0",
-              dist: {
-                tarball:
-                  "http://127.0.0.1:" + server.address().port + "/channel.tgz",
-                shasum: crypto.createHash("sha1").update(archive).digest("hex"),
-              },
-            },
-          },
-        }),
-      );
-    });
-    await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
-    await start();
+      },
+    }, `import {fixtureChannel} from './channel-control.cjs';import fs from 'node:fs';import path from 'node:path';export function createChannel(api){return fixtureChannel(api,{open(){return {}},close(){},async receive(query){if(query.presentation)await api.updateRoom(query.presentation);const messages=query.messages || (query.message?[query.message]:[]);if(messages.length)await api.publish(messages);return {}},send(event){fs.appendFileSync(path.join(api.stateDirectory,'sent.jsonl'),JSON.stringify(event)+'\\n');if(event.data.text.content.includes('uncertain'))throw Error('PLATFORM_UNCERTAIN');return {confirmation:'fixture_platform',chatId:event.data.roomid}}})}`, { control: true, archiveName: "channel.tgz" });
+    preview = await start();
     browser = await launchBrowser();
     page = await browser.newPage({ viewport: { width: 1280, height: 900 } });
     page.on("pageerror", (e) => report.pageErrors.push(e.message));
@@ -305,7 +186,7 @@ async function screenshot(name) {
       package: "@fixture/messages",
       version: "1.0.0",
       format: "aicat",
-      registry: "http://127.0.0.1:" + server.address().port,
+      registry: registry.url,
       publisher: "fixture",
     });
     await rpc("ConfigureMessageChannel", channel, {
@@ -551,7 +432,7 @@ async function screenshot(name) {
       "English, light and dark themes and 1180/860 widths keep the Room page usable",
     );
     await stop();
-    await start();
+    preview = await start();
     assert.equal((await room("notice")).settings.automatic, false);
     assert.equal((await room("orders")).settings.automatic, true);
     assert.equal((await room("orders")).settings.trigger.proactive.enabled, true);
@@ -560,14 +441,14 @@ async function screenshot(name) {
     await stop();
     const configFile = path.join(home, "aicat.yaml");
     fs.writeFileSync(configFile, fs.readFileSync(configFile, "utf8").trimEnd().replace(/}$/, ", roomDefaults: {automatic: false}}\n"));
-    await start();
+    preview = await start();
     await wait(async () => (await rpc("State")).messageChannels[channel].phase === "connected");
     await emit("opt-out", "opt-out-1", "遵循全局关闭设置");
     assert.equal((await room("opt-out")).settings.automatic, false);
     assert.equal((await room("orders")).settings.automatic, false);
     await configure("orders", { automatic: true });
     await stop();
-    await start();
+    preview = await start();
     assert.equal((await room("orders")).settings.automatic, true);
     assert.equal((await room("opt-out")).settings.automatic, false);
     check("explicit global opt-out applies to inherited settings while an explicit Room opt-in survives restart");
@@ -678,8 +559,7 @@ async function screenshot(name) {
   } finally {
     if (browser) await browser.close();
     await stop();
-    if (server) await new Promise((resolve) => server.close(resolve));
-    fs.closeSync(log);
+    await registry?.close();
     fs.writeFileSync(
       path.join(root, "report.json"),
       JSON.stringify(report, null, 2),

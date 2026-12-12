@@ -11,7 +11,7 @@ import {
 } from "../../state/desktop";
 import { host } from "../../host";
 import { t } from "../../i18n";
-import Icon from "../../components/Icon.vue";
+import IconButton from "../../components/IconButton.vue";
 
 let active = true;
 onBeforeUnmount(() => {
@@ -104,16 +104,13 @@ async function removeDomain(domain: string) {
       </p>
       <ul class="hosts" v-if="state.domains.length">
         <li v-for="domain in state.domains" :key="domain">
-          <code>{{ domain }}</code><button
+          <code>{{ domain }}</code><IconButton
             :id="'remove-decryption-' + domain"
             :disabled="addingDomain || busy"
-            class="icon-btn"
-            :aria-label="t('移除 {domain}', { domain })"
-            :title="t('移除 {domain}', { domain })"
+            icon="x"
+            :label="t('移除 {domain}', { domain })"
             @click="removeDomain(domain)"
-          >
-            <Icon name="x" />
-          </button>
+          />
         </li>
       </ul>
     </div>

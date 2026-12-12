@@ -1,5 +1,5 @@
 import { computed } from "vue";
-import { records, appKey, failed } from "./traffic";
+import { records, appKey, failed, rowURL } from "./traffic";
 import { state, type TrafficFilter } from "./desktop";
 import { t } from "../i18n";
 
@@ -33,9 +33,9 @@ export const groups = computed<FilterGroup[]>(() => {
   const hosts = new Map<string, FilterItem>();
   const apps = new Map<string, FilterItem>();
   for (const row of records.value.values()) {
-    const host = new URL(row.url).host;
+    const host = rowURL(row)?.host;
     const error = failed(row);
-    tally(hosts, host, host, error);
+    if (host) tally(hosts, host, host, error);
     tally(apps, appKey(row), row.clientApp?.name ?? t("未知应用"), error);
   }
   const pins = (state.value?.pinnedDomains ?? []).map(

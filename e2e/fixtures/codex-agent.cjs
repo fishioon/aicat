@@ -2,13 +2,7 @@ const fs = require("node:fs"),
   path = require("node:path"),
   readline = require("node:readline"),
   assert = require("node:assert/strict");
-const root = path.dirname(process.argv[1]);
-const trace = (value) =>
-  fs.appendFileSync(
-    path.join(root, "codex-trace.jsonl"),
-    JSON.stringify({ ...value, pid: process.pid }) + "\n",
-  );
-const emit = (value) => process.stdout.write(JSON.stringify(value) + "\n");
+const { trace, emit, roomIDFromInstructions, callTool, content } = require("./codex-protocol.cjs");
 const threads = new Map(),
   turns = new Map();
 let seq = 0,
@@ -25,45 +19,11 @@ function parseInput(text) {
   return input;
 }
 
-function roomIDFromInstructions(text) {
-  const header = /^roomid: ([0-9a-f]{64})(?:\n|$)/.exec(text);
-  assert(header, "missing thread Room ID");
-  return header[1];
-}
-
-function mcpURL() {
-  for (let index = 0; index < process.argv.length; index += 1) {
-    const value = process.argv[index];
-    if (!value.startsWith("mcp_servers.aicat.url=")) continue;
-    return JSON.parse(value.slice("mcp_servers.aicat.url=".length));
-  }
-  throw new Error("missing aicat MCP URL");
-}
-
 async function mcpTool(name, args) {
-  trace({ method: "mcp_tool_call", name, args });
-  const response = await fetch(mcpURL(), {
-    method: "POST",
-    headers: {
-      Authorization: "Bearer " + process.env.AICAT_MCP_TOKEN,
-      "Content-Type": "application/json",
-      Accept: "application/json, text/event-stream",
-    },
-    body: JSON.stringify({
-      jsonrpc: "2.0",
-      id: ++mcpID,
-      method: "tools/call",
-      params: { name, arguments: args },
-    }),
-  });
-  const payload = await response.json();
-  trace({ method: "mcp_tool_result", name, status: response.status, payload });
-  const failed = response.status !== 200 || payload.error || payload.result?.isError;
+  const { status, payload } = await callTool(++mcpID, name, args);
+  const failed = status !== 200 || payload.error || payload.result?.isError;
   trace({ method: failed ? "mcp_tool_error" : "mcp_tool_ok", name });
-  return (
-    payload.result?.structuredContent ??
-    JSON.parse(payload.result?.content?.[0]?.text ?? "null")
-  );
+  return content(payload);
 }
 
 async function finish(thread) {

@@ -12,19 +12,29 @@ import (
 	"github.com/fishioon/aicat/internal/config"
 )
 
-func (c *Channel) nativeSource() string {
+func (c *Channel) configuredIdentity() (source, self string) {
 	c.mu.Lock()
 	m := c.manifest
 	c.mu.Unlock()
-	if m == nil || len(m.IdentityFields) == 0 {
-		return "aicat-channel://" + c.id + "/local"
+	if m == nil || (len(m.IdentityFields) == 0 && m.SelfField == "") {
+		return c.nativeIdentity(m, nil)
 	}
 	values, err := config.ReadExtension(c.home, c.id)
-	if err != nil {
-		return ""
+	if err != nil && len(m.IdentityFields) > 0 {
+		return "", ""
 	}
 	settings, _ := values["settings"].(map[string]any)
-	return c.sourceForSettings(*m, settings)
+	return c.nativeIdentity(m, settings)
+}
+
+func (c *Channel) nativeIdentity(m *channelplugin.Manifest, settings map[string]any) (source, self string) {
+	if m == nil {
+		return "aicat-channel://" + c.id + "/local", ""
+	}
+	if m.SelfField != "" {
+		self, _ = settings[m.SelfField].(string)
+	}
+	return c.sourceForSettings(*m, settings), self
 }
 
 func (c *Channel) sourceForSettings(m channelplugin.Manifest, settings map[string]any) string {
@@ -42,22 +52,6 @@ func (c *Channel) sourceForSettings(m channelplugin.Manifest, settings map[strin
 		identity = append(identity, value)
 	}
 	return "aicat-channel://" + c.id + "/" + digest([]byte(strings.Join(identity, "\x00")))
-}
-
-func (c *Channel) selfID() string {
-	c.mu.Lock()
-	m := c.manifest
-	c.mu.Unlock()
-	if m == nil || m.SelfField == "" {
-		return ""
-	}
-	values, err := config.ReadExtension(c.home, c.id)
-	if err != nil {
-		return ""
-	}
-	settings, _ := values["settings"].(map[string]any)
-	value, _ := settings[m.SelfField].(string)
-	return value
 }
 
 func (c *Channel) nativePackage() bool {
@@ -86,11 +80,15 @@ func (c *Channel) nativeValues() (channelplugin.Manifest, map[string]any, error)
 	if err != nil {
 		return m, nil, err
 	}
+	return m, mergedSettings(values, account), nil
+}
+
+func mergedSettings(values map[string]any, account AccountConfig) map[string]any {
 	settings, _ := values["settings"].(map[string]any)
 	merged := map[string]any{}
 	maps.Copy(merged, settings)
 	maps.Copy(merged, account.Values)
-	return m, merged, nil
+	return merged
 }
 
 func validateNativeSettings(m channelplugin.Manifest, settings map[string]any, deferPrepared bool) error {
@@ -198,7 +196,7 @@ func (c *Channel) saveNativeSettings(m channelplugin.Manifest, settings map[stri
 	if err := writeJSON(c.credentialPath(), AccountConfig{AccountID: "local", Values: private}); err != nil {
 		return err
 	}
-	err := config.UpdateExtension(c.home, c.id, map[string]any{"settings": public}, nil)
+	err := config.UpdateExtension(c.home, c.id, map[string]any{"settings": public})
 	if err != nil {
 		if os.IsNotExist(previousErr) {
 			return errors.Join(err, os.Remove(c.credentialPath()))

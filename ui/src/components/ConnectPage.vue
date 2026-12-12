@@ -4,6 +4,7 @@ import { computed, ref } from "vue";
 import { state, proxyAddress } from "../state/desktop";
 import { copy } from "../state/traffic";
 import { t } from "../i18n";
+import IconButton from "./IconButton.vue";
 import Icon from "./Icon.vue";
 import Seg from "./Seg.vue";
 
@@ -144,14 +145,11 @@ const endpoints = computed(() => [
             <template v-for="[label, value, what] in endpoints" :key="value">
               <dt>{{ label }}</dt>
               <dd>
-                <code>{{ value }}</code><button
-                  class="icon-btn"
-                  :aria-label="t('复制{name}', { name: what })"
-                  :title="t('复制{name}', { name: what })"
+                <code>{{ value }}</code><IconButton
+                  icon="copy"
+                  :label="t('复制{name}', { name: what })"
                   @click="copy('endpoint:' + value, value)"
-                >
-                  <Icon name="copy" />
-                </button>
+                />
               </dd>
             </template>
           </dl>

@@ -1,4 +1,4 @@
-const { freePort, launchBrowser } = require("./preview.cjs");
+const { freePort, launchBrowser, startDesktop, stopDesktop, waitForPreview, desktopRPC, wait: poll, sleep: pause } = require("./preview.cjs");
 const fs = require("node:fs");
 const path = require("node:path");
 const http = require("node:http");
@@ -7,21 +7,7 @@ const { spawn, execFileSync } = require("node:child_process");
 const assert = require("node:assert/strict");
 const { WebSocketServer } = require("ws");
 
-const pause = (ms) => new Promise((r) => setTimeout(r, ms));
-async function wait(fn, ms = 20000) {
-  const deadline = Date.now() + ms;
-  let last;
-  while (Date.now() < deadline) {
-    try {
-      const value = await fn();
-      if (value) return value;
-    } catch (error) {
-      last = error;
-    }
-    await pause(50);
-  }
-  throw Error("timeout: " + (last?.stack || fn.toString()));
-}
+const wait = (fn, ms = 20000) => poll(fn, ms);
 const alive = (pid) => {
   if (!Number.isInteger(pid) || pid <= 0) return false;
   try {
@@ -116,8 +102,7 @@ let hold = false,
   proc,
   browser,
   page,
-  preview,
-  token;
+  rpc;
 const check = (name) => report.checks.push(name);
 const gifBytes = Buffer.from("R0lGODlhBAADAAAAACH/C05FVFNDQVBFMi4wAwEAAAAh+QQACAAAACwAAAAABAADAID/AAAAAP8CA4SPVgAh+QQADAAAACwAAAAABAADAID/AAAAAP8CA4yPVgA7", "base64");
 const gifKey = Buffer.alloc(32, 7);
@@ -168,52 +153,28 @@ wss.on("connection", (ws) => {
     );
   });
 });
-async function rpc(method, args = []) {
-  const response = await fetch(preview + "/rpc", {
-    method: "POST",
-    headers: { "Content-Type": "application/json", "X-Aicat-Preview": token },
-    body: JSON.stringify({ method: "Desktop." + method, args }),
-  });
-  const value = await response.json();
-  if (!response.ok) throw Error(value.error);
-  return value;
-}
 async function state() {
   return (await rpc("State")).messageChannels.wecom;
 }
 async function start() {
   const previewFile = path.join(root, "preview-url");
   fs.rmSync(previewFile, { force: true });
-  const fd = fs.openSync(path.join(root, "app.log"), "a");
-  proc = spawn(binary, ["--home", home], {
-    stdio: ["ignore", fd, fd],
+  proc = startDesktop(binary, {
+    home, previewFile, osState: path.join(root, "os-state.json"), append: true,
     env: {
-      ...process.env,
       PATH: "/usr/bin:/bin",
-      AICAT_E2E_BACKGROUND: "1",
-      AICAT_E2E_PREVIEW: previewFile,
-      AICAT_E2E_OS_STATE: path.join(root, "os-state.json"),
       AICAT_E2E_WECOM_URL: "ws://127.0.0.1:" + server.address().port,
     },
   });
-  fs.closeSync(fd);
   report.pids.push(proc.pid);
-  await wait(() => {
-    if (proc.exitCode !== null || proc.signalCode !== null)
-      throw Error(
-        "App exited before preview: " + (proc.exitCode ?? proc.signalCode),
-      );
-    return fs.existsSync(previewFile);
-  });
-  const url = new URL(fs.readFileSync(previewFile, "utf8"));
-  preview = url.origin;
-  token = url.searchParams.get("token");
+  const url = await waitForPreview(proc, previewFile, 20000);
+  rpc = desktopRPC(url);
   await wait(() => rpc("State"));
   if (!page) {
     page = await browser.newPage({ viewport: { width: 1180, height: 1000 } });
     page.on("pageerror", (e) => errors.push(e.message));
   }
-  await page.goto(url.href);
+  await page.goto(url);
   await page.waitForFunction(() => !!window.desktop?.state());
   await page.locator("#nav-extensions").click();
   await page.locator("#extensions-all").click();
@@ -241,20 +202,7 @@ async function toggle() {
   await manage();
   await page.locator("#feature-wecom").click();
 }
-async function stop() {
-  if (!proc || proc.exitCode !== null || proc.signalCode !== null) return;
-  const exited = new Promise((resolve) => proc.once("exit", resolve));
-  proc.kill("SIGTERM");
-  const graceful = await Promise.race([
-    exited.then(() => true),
-    pause(15000).then(() => false),
-  ]);
-  if (!graceful) {
-    proc.kill("SIGKILL");
-    await exited;
-    throw Error("Application did not stop within 15 seconds");
-  }
-}
+const stop = () => stopDesktop(proc, 15000);
 function publish(id, user = "alice", type = "text", timestamp, group = "", image = { url: "https://must-not-fetch.invalid/image" }) {
   const body = {
     msgid: id,
@@ -363,15 +311,7 @@ async function checkGIF(agent = false) {
   if (agent) check("Agent reads the original file from the trigger message and explicitly replies through the official SDK");
 }
 function installAgentFixture() {
-  const fixture = path.join(root, "codex-fixture");
-  fs.writeFileSync(
-    fixture,
-    "#!" +
-      process.execPath +
-      "\n" +
-      fs.readFileSync("e2e/fixtures/codex-agent.cjs", "utf8"),
-    { mode: 0o700 },
-  );
+  require("./fixtures/codex-launcher.cjs").installCodex(root, "codex-agent.cjs", "codex-fixture");
 }
 async function runAgent() {
   installAgentFixture();
@@ -800,7 +740,7 @@ async function runRecovery() {
         "utf8",
       );
       await assert.rejects(
-        rpc("UpdateExtensionConfig", ["wecom", { agent: { enabled: true } }]),
+        rpc("UpdateExtensionConfig", ["wecom", { agent: { enabled: true } }]), /unknown method/,
       );
       await assert.rejects(rpc("UpdateExtension", ["wecom"]));
       await assert.rejects(rpc("UninstallExtension", ["wecom"]));

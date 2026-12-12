@@ -1,3 +1,4 @@
+const { textRequest } = require("./fixtures/http.cjs");
 const assert = require("node:assert/strict");
 const fs = require("node:fs");
 const path = require("node:path");
@@ -47,32 +48,14 @@ async function verify({ page, root, current, wait, proxyPort }) {
   });
   await new Promise((resolve) => upstream.listen(0, "127.0.0.1", resolve));
   const origin = `http://127.0.0.1:${upstream.address().port}`;
-  const gateway = (pathname, body) =>
-    new Promise((resolve, reject) => {
-      const request = http.request(
-        {
-          host: "127.0.0.1",
-          port: proxyPort,
-          path: pathname,
-          method: body ? "POST" : "GET",
-          headers: {
-            "Content-Type": "application/json",
-            Authorization: "Bearer agent-key",
-          },
-        },
-        (response) => {
-          let data = "";
-          response.on("data", (chunk) => {
-            data += chunk;
-          });
-          response.on("end", () =>
-            resolve({ status: response.statusCode, data: JSON.parse(data) }),
-          );
-        },
-      );
-      request.on("error", reject);
-      request.end(body ? JSON.stringify(body) : undefined);
+  const gateway = async (pathname, body) => {
+    const { status, data } = await textRequest(proxyPort, pathname, {
+      method: body ? "POST" : "GET",
+      headers: { "Content-Type": "application/json", Authorization: "Bearer agent-key" },
+      body: body ? JSON.stringify(body) : undefined,
     });
+    return { status, data: JSON.parse(data) };
+  };
   const settled = () =>
     page.waitForFunction(() => !document.body.classList.contains("busy"));
   const tick = (id) =>

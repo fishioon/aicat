@@ -1,3 +1,4 @@
+const { request: rawRequest } = require("./fixtures/http.cjs");
 const assert = require("node:assert/strict");
 const fs = require("node:fs");
 const path = require("node:path");
@@ -34,24 +35,12 @@ async function verify({ page, root, home, proxyPort, wait }) {
   await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
   const foreign = `http://127.0.0.1:${server.address().port}`;
   const self = `http://127.0.0.1:${proxyPort}`;
-  const call = (target, body, headers = {}, onData) =>
-    new Promise((resolve, reject) => {
-      const request = http.request({
-        host: "127.0.0.1", port: proxyPort, path: target,
-        method: body === undefined ? "GET" : "POST", headers,
-      }, (response) => {
-        const chunks = [];
-        response.on("data", (chunk) => {
-          chunks.push(chunk);
-          onData?.(Buffer.concat(chunks).toString());
-        });
-        response.on("error", reject);
-        response.on("end", () => resolve({ status: response.statusCode, text: Buffer.concat(chunks).toString() }));
-      });
-      request.setTimeout(8000, () => request.destroy(new Error("control request timed out")));
-      request.on("error", reject);
-      request.end(body);
+  const call = async (target, body, headers = {}, onData) => {
+    const { status, data } = await rawRequest(proxyPort, target, {
+      method: body === undefined ? "GET" : "POST", headers, body, onData, timeout: 8000,
     });
+    return { status, text: data.toString() };
+  };
   const api = async (target = "/api/traffic?limit=2000") => {
     const result = await call(target);
     assert.equal(result.status, 200);

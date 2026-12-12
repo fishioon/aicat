@@ -2,7 +2,7 @@
 import { computed, nextTick } from "vue";
 import { t } from "../i18n";
 import { shell, sidebarId } from "../state/desktop";
-import Icon from "./Icon.vue";
+import IconButton from "./IconButton.vue";
 
 const label = computed(() =>
   t(shell.sidebarHidden ? "展开侧边栏" : "收起侧边栏"),
@@ -18,16 +18,12 @@ async function toggle(event: MouseEvent) {
 </script>
 
 <template>
-  <button
+  <IconButton
     id="sidebar-toggle"
-    type="button"
-    class="icon-btn"
-    :aria-label="label"
-    :title="label"
+    icon="sidebar"
+    :label="label"
     :aria-expanded="!shell.sidebarHidden"
     :aria-controls="sidebarId"
     @click="toggle"
-  >
-    <Icon name="sidebar" />
-  </button>
+  />
 </template>

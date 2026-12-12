@@ -1,12 +1,12 @@
 package config
 
 import (
-	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
 	"sync"
 
+	"github.com/fishioon/aicat/internal/fileio"
 	"gopkg.in/yaml.v3"
 )
 
@@ -34,19 +34,7 @@ func update(home string, edit func(*yaml.Node) error) error {
 	if err != nil {
 		return err
 	}
-	f, err := os.CreateTemp(home, ".aicat-*.yaml")
-	if err != nil {
-		return err
-	}
-	defer os.Remove(f.Name())
-	_, err = f.Write(data)
-	if err == nil {
-		err = f.Sync()
-	}
-	if err = errors.Join(err, f.Close()); err != nil {
-		return err
-	}
-	return os.Rename(f.Name(), path)
+	return fileio.ReplaceSynced(path, data)
 }
 
 // SetExtensionEnabled saves an extension's switch as extensions.<id>.enabled,

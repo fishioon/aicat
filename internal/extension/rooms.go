@@ -81,26 +81,24 @@ func (h *Host) GetRoomMedia(ctx context.Context, roomID, mediaID string) (messag
 	return it.parts.Messages.GetRoomMedia(ctx, room, mediaID)
 }
 
+func writeRoomResponse(w http.ResponseWriter, data any, err error, errorStatus int) {
+	w.Header().Set("Cache-Control", "no-store")
+	if err != nil {
+		http.Error(w, err.Error(), errorStatus)
+		return
+	}
+	w.Header().Set("Content-Type", "application/json")
+	_ = json.NewEncoder(w).Encode(data)
+}
+
 func (h *Host) mountRooms(mux *http.ServeMux) {
 	mux.HandleFunc("GET /api/rooms", func(w http.ResponseWriter, r *http.Request) {
 		data, err := h.ListRooms(r.Context())
-		w.Header().Set("Cache-Control", "no-store")
-		if err != nil {
-			http.Error(w, err.Error(), http.StatusInternalServerError)
-			return
-		}
-		w.Header().Set("Content-Type", "application/json")
-		_ = json.NewEncoder(w).Encode(data)
+		writeRoomResponse(w, data, err, http.StatusInternalServerError)
 	})
 	mux.HandleFunc("GET /api/rooms/{id}", func(w http.ResponseWriter, r *http.Request) {
 		data, err := h.ReadRoomByID(r.Context(), r.PathValue("id"))
-		w.Header().Set("Cache-Control", "no-store")
-		if err != nil {
-			http.Error(w, err.Error(), http.StatusBadRequest)
-			return
-		}
-		w.Header().Set("Content-Type", "application/json")
-		_ = json.NewEncoder(w).Encode(data)
+		writeRoomResponse(w, data, err, http.StatusBadRequest)
 	})
 	mux.HandleFunc("PUT /api/rooms/{id}/settings", func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Cache-Control", "no-store")
@@ -116,9 +114,7 @@ func (h *Host) mountRooms(mux *http.ServeMux) {
 			http.Error(w, err.Error(), http.StatusBadRequest)
 			return
 		}
-		if h.changed != nil {
-			h.changed()
-		}
+		h.notifyChange()
 		w.WriteHeader(http.StatusNoContent)
 	})
 	mux.HandleFunc("POST /api/messages/receive/{channel}", func(w http.ResponseWriter, r *http.Request) {
@@ -128,22 +124,10 @@ func (h *Host) mountRooms(mux *http.ServeMux) {
 			return
 		}
 		record, err := h.ReceiveMessage(r.Context(), r.PathValue("channel"), event)
-		w.Header().Set("Content-Type", "application/json")
-		w.Header().Set("Cache-Control", "no-store")
-		if err != nil {
-			http.Error(w, err.Error(), 400)
-			return
-		}
-		_ = json.NewEncoder(w).Encode(record)
+		writeRoomResponse(w, record, err, http.StatusBadRequest)
 	})
 	mux.HandleFunc("GET /api/rooms/{channel}/{room}", func(w http.ResponseWriter, r *http.Request) {
 		data, err := h.ReadRoom(r.Context(), r.PathValue("channel"), r.PathValue("room"))
-		w.Header().Set("Content-Type", "application/json")
-		w.Header().Set("Cache-Control", "no-store")
-		if err != nil {
-			http.Error(w, err.Error(), 400)
-			return
-		}
-		_ = json.NewEncoder(w).Encode(data)
+		writeRoomResponse(w, data, err, http.StatusBadRequest)
 	})
 }

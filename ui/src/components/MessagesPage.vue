@@ -11,6 +11,7 @@ import { t } from "../i18n";
 import SidebarPanel from "./SidebarPanel.vue";
 import SidebarItem from "./SidebarItem.vue";
 import SidebarGroup from "./SidebarGroup.vue";
+import IconButton from "./IconButton.vue";
 import Icon from "./Icon.vue";
 import RoomSettings from "./RoomSettings.vue";
 import ScheduleList from "./ScheduleList.vue";
@@ -166,6 +167,36 @@ function mentionNames(msg: Message) {
     .join(", ");
 }
 
+function messageDetails(msg: Message) {
+  const fields: {
+    label: string;
+    value: string;
+    style?: "num" | "code";
+    copyKey?: string;
+  }[] = [
+    { label: t("时间"), value: formatMessageTime(msg.msgtime), style: "num" },
+    { label: t("发送者"), value: senderDisplayName(msg) },
+  ];
+  function code(label: string, value: string, copyKey?: string) {
+    fields.push({ label, value, style: "code", copyKey });
+  }
+  code("from", msg.from ?? "", "message-from");
+  if (msg.sender_remark?.trim())
+    fields.push({ label: t("备注"), value: msg.sender_remark });
+  const identity = msg.sender_identity;
+  if (identity?.subject)
+    code(t("已验证身份"), identity.authority + "/" + identity.subject);
+  code(
+    t("类型"),
+    msg.msgtype + (msg.media_status ? " (" + msg.media_status + ")" : ""),
+  );
+  code(t("消息 ID"), msg.msgid || msg.local_id || "", "message-id");
+  if (msg.mention_ids?.length)
+    fields.push({ label: t("提及"), value: mentionNames(msg) });
+  if (msg.reply_to?.trim()) code(t("回复对象"), msg.reply_to, "message-reply");
+  return fields;
+}
+
 function copyRoomConversation() {
   if (room.value?.conversation)
     void copy("room-conversation", room.value.conversation);
@@ -276,15 +307,12 @@ onBeforeUnmount(() => {
       :aria-label="t('Room 列表')"
     >
       <template #actions>
-        <button
-          class="icon-btn"
+        <IconButton
           id="room-add-channel"
-          :aria-label="t('添加消息渠道')"
-          :title="t('添加消息渠道')"
+          icon="plus"
+          :label="t('添加消息渠道')"
           @click="addChannel"
-        >
-          <Icon name="plus" />
-        </button>
+        />
       </template>
 
       <SidebarGroup
@@ -390,17 +418,14 @@ onBeforeUnmount(() => {
             class="titlebar-search"
             :label="t('搜索发送者、ID 或内容')"
           />
-          <button
+          <IconButton
             id="room-drawer-toggle"
-            class="icon-btn"
             :class="{ active: shell.roomDrawerOpen }"
-            :aria-label="t('会话设置')"
-            :title="t('会话设置')"
+            icon="inspector"
+            :label="t('会话设置')"
             :aria-expanded="shell.roomDrawerOpen"
             @click="shell.roomDrawerOpen = !shell.roomDrawerOpen"
-          >
-            <Icon name="inspector" />
-          </button>
+          />
         </template>
       </MainHeader>
 
@@ -503,85 +528,21 @@ onBeforeUnmount(() => {
                   >
                     <div class="msg-body">{{ messageText(msg) }}</div>
                     <dl class="kv-lines">
-                      <div class="kv-line">
-                        <dt>{{ t("时间") }}</dt>
-                        <dd class="num">
-                          {{ formatMessageTime(msg.msgtime) }}
-                        </dd>
-                      </div>
-                      <div class="kv-line">
-                        <dt>{{ t("发送者") }}</dt>
-                        <dd>{{ senderDisplayName(msg) }}</dd>
-                      </div>
-                      <div class="kv-line">
-                        <dt>from</dt>
-                        <dd class="code">
-                          {{ msg.from
-                          }}<button
-                            v-if="msg.from"
-                            class="icon-btn"
-                            :aria-label="t('复制') + ' from'"
-                            @click="copy('message-from', msg.from)"
-                          >
-                            <Icon name="copy" />
-                          </button>
-                        </dd>
-                      </div>
-                      <div v-if="msg.sender_remark?.trim()" class="kv-line">
-                        <dt>{{ t("备注") }}</dt>
-                        <dd>{{ msg.sender_remark }}</dd>
-                      </div>
-                      <div v-if="msg.sender_identity?.subject" class="kv-line">
-                        <dt>{{ t("已验证身份") }}</dt>
-                        <dd class="code">
-                          {{ msg.sender_identity.authority }}/{{
-                            msg.sender_identity.subject
-                          }}
-                        </dd>
-                      </div>
-                      <div class="kv-line">
-                        <dt>{{ t("类型") }}</dt>
-                        <dd class="code">
-                          {{ msg.msgtype
-                          }}{{
-                            msg.media_status ? ` (${msg.media_status})` : ""
-                          }}
-                        </dd>
-                      </div>
-                      <div class="kv-line">
-                        <dt>{{ t("消息 ID") }}</dt>
-                        <dd class="code">
-                          {{ msg.msgid || msg.local_id
-                          }}<button
-                            v-if="msg.msgid || msg.local_id"
-                            class="icon-btn"
-                            :aria-label="t('复制') + ' ' + t('消息 ID')"
-                            @click="
-                              copy(
-                                'message-id',
-                                msg.msgid || msg.local_id || '',
-                              )
-                            "
-                          >
-                            <Icon name="copy" />
-                          </button>
-                        </dd>
-                      </div>
-                      <div v-if="msg.mention_ids?.length" class="kv-line">
-                        <dt>{{ t("提及") }}</dt>
-                        <dd>{{ mentionNames(msg) }}</dd>
-                      </div>
-                      <div v-if="msg.reply_to?.trim()" class="kv-line">
-                        <dt>{{ t("回复对象") }}</dt>
-                        <dd class="code">
-                          {{ msg.reply_to
-                          }}<button
-                            class="icon-btn"
-                            :aria-label="t('复制') + ' ' + t('回复对象')"
-                            @click="copy('message-reply', msg.reply_to)"
-                          >
-                            <Icon name="copy" />
-                          </button>
+                      <div
+                        v-for="field in messageDetails(msg)"
+                        :key="field.label"
+                        class="kv-line"
+                      >
+                        <dt>{{ field.label }}</dt>
+                        <dd :class="field.style">
+                          {{ field.value
+                          }}<IconButton
+                            v-if="field.copyKey && field.value"
+                            icon="copy"
+                            hide-title
+                            :label="t('复制') + ' ' + field.label"
+                            @click="copy(field.copyKey, field.value)"
+                          />
                         </dd>
                       </div>
                       <div class="kv-line">

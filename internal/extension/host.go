@@ -102,9 +102,11 @@ type State struct {
 	Operation        channelplugin.Operation `json:"operation"`
 }
 
-// List is every registered extension, in the order they were registered.
-func (h *Host) List() []State {
+// Snapshot builds both desktop views from the same validated packages.
+func (h *Host) Snapshot(cfg config.Config) ([]State, map[string]messages.State) {
 	items := h.registered()
+	packages := h.plugins.Statuses()
+	channels := make(map[string]messages.State)
 	out := make([]State, 0, len(items))
 	for _, it := range items {
 		descriptor := it.Extension
@@ -112,7 +114,8 @@ func (h *Host) List() []State {
 			out = append(out, State{Extension: descriptor, Enabled: it.on.Load(), Builtin: true, Installed: true, Ready: true})
 			continue
 		}
-		if d, ok := h.plugins.Descriptor(it.ID); ok {
+		d, ok := packages[it.ID]
+		if ok {
 			descriptor.Version = d.Version
 			descriptor.Name, descriptor.Summary, descriptor.Lede = d.Name, d.Summary, d.Summary
 			descriptor.PackageOrigin = d.Registry
@@ -123,32 +126,24 @@ func (h *Host) List() []State {
 				}
 			}
 		}
-		installed := false
 		if descriptor.PackageFormat == "aicat" {
-			if manifest, err := h.plugins.Manifest(it.ID); err == nil {
-				installed = true
-				descriptor.CanSend = manifest.Capabilities.Send
-				descriptor.AutomaticSetup = manifest.HasOpenConfiguration()
-				descriptor.ConfigFields = manifest.Fields
-				descriptor.StatusMessages = manifest.StatusMessages
-			}
-		} else if channel := it.parts.Messages; channel != nil {
-			descriptor.CanSend = channel.CanSend()
-			installed = channel.Installed()
+			descriptor.CanSend = d.Manifest.Capabilities.Send
+			descriptor.AutomaticSetup = d.Manifest.HasOpenConfiguration()
+			descriptor.ConfigFields = d.Manifest.Fields
+			descriptor.StatusMessages = d.Manifest.StatusMessages
+		} else {
+			descriptor.CanSend = true
 		}
-		ready := it.parts.Messages == nil || it.parts.Messages.Validated()
-		installedVersion := ""
-		if current, err := h.plugins.Current(it.ID); err == nil {
-			installedVersion = current.Version
-		}
+		channel := it.parts.Messages.Snapshot(d, cfg.Extensions[it.ID])
+		channels[it.ID] = channel
 		out = append(out, State{
-			Extension: descriptor, Enabled: it.on.Load(), Installed: installed, Ready: ready,
-			Operation: h.plugins.Operation(it.ID), PackagePresent: h.plugins.Present(it.ID),
-			InstalledVersion: installedVersion,
-			UpdateAvailable:  installed && (installedVersion != descriptor.Version || descriptor.PackageSource != "registry"),
+			Extension: descriptor, Enabled: it.on.Load(), Installed: d.Installed, Ready: channel.Validated,
+			Operation: h.plugins.Operation(it.ID), PackagePresent: d.Present,
+			InstalledVersion: d.InstalledVersion,
+			UpdateAvailable:  d.Installed && (d.InstalledVersion != descriptor.Version || descriptor.PackageSource != "registry"),
 		})
 	}
-	return out
+	return out, channels
 }
 
 // Set turns an extension on or off. Turning one off stops its background work
@@ -276,14 +271,18 @@ func (h *Host) Close() {
 	}
 }
 
-func (h *Host) MessageStates() map[string]messages.State {
-	out := make(map[string]messages.State)
-	for _, it := range h.registered() {
-		if it.parts.Messages != nil {
-			out[it.ID] = it.parts.Messages.Snapshot()
-		}
+func (h *Host) MessageLogDir(id string) (string, error) {
+	it := h.find(id)
+	if it == nil || it.parts.Messages == nil {
+		return "", errors.New("没有这个消息渠道")
 	}
-	return out
+	return it.parts.Messages.RoomDir(), nil
+}
+
+func (h *Host) notifyChange() {
+	if h.changed != nil {
+		h.changed()
+	}
 }
 
 func (h *Host) OnChange(fn func()) {
@@ -331,14 +330,10 @@ func (h *Host) SendMessage(ctx context.Context, channel string, event messages.E
 		if !it.on.Load() {
 			return fmt.Errorf("消息渠道已停用")
 		}
-		if h.changed != nil {
-			h.changed()
-		}
+		h.notifyChange()
 		return nil
 	})
-	if h.changed != nil {
-		h.changed()
-	}
+	h.notifyChange()
 	return receipt, err
 }
 

@@ -7,6 +7,7 @@ const readline = require("node:readline");
 const { once } = require("node:events");
 const {
   freePort,
+  sha256,
   launchBrowser,
   startDesktop,
   waitForPreview,
@@ -96,10 +97,8 @@ async function main() {
   });
   upstream.listen(0, "127.0.0.1");
   await once(upstream, "listening");
-  const log = fs.openSync(path.join(root, "app.log"), "w");
   const proc = startDesktop(binary, {
     home,
-    log,
     previewFile,
     osState: path.join(root, "os-state.json"),
   });
@@ -107,10 +106,7 @@ async function main() {
     passed: false,
     checks: [],
     command: process.argv.slice(1),
-    binarySHA256: crypto
-      .createHash("sha256")
-      .update(fs.readFileSync(binary))
-      .digest("hex"),
+    binarySHA256: sha256(binary),
   };
   let browser;
   let page;
@@ -143,10 +139,10 @@ async function main() {
     await page.locator('[data-target="' + name + '"]').waitFor();
   }
   try {
-    await waitForPreview(proc, previewFile, 16000);
+    const preview = await waitForPreview(proc, previewFile, 16000);
     browser = await launchBrowser();
     page = await browser.newPage();
-    await page.goto(fs.readFileSync(previewFile, "utf8"));
+    await page.goto(preview);
     const init = await rpc("initialize", {
       protocolVersion: "2025-11-25",
       capabilities: {},
@@ -258,7 +254,6 @@ async function main() {
     const exit = once(proc, "exit");
     if (proc.kill()) await exit;
     upstream.close();
-    fs.closeSync(log);
   }
 }
 

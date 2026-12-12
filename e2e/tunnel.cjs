@@ -1,5 +1,6 @@
 // Usage: node e2e/tunnel.cjs bin/aicat-e2e build/tunnel-<run>
-const { freePort, launchBrowser } = require("./preview.cjs");
+const { textRequest } = require("./fixtures/http.cjs");
+const { freePort, launchBrowser, wait, startDesktop, waitForPreview, stopDesktop, sha256: hash } = require("./preview.cjs");
 const { setTheme } = require("./fixtures/appearance.cjs");
 const assert = require("node:assert/strict");
 const net = require("node:net");
@@ -100,40 +101,7 @@ async function verifyTunnel({
 }
 
 const http = require("node:http");
-const crypto = require("node:crypto");
-const { spawn } = require("node:child_process");
-const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
-async function wait(fn, ms = 15000) {
-  const until = Date.now() + ms;
-  let last;
-  while (Date.now() < until) {
-    try {
-      const value = await fn();
-      if (value) return value;
-    } catch (error) {
-      last = error;
-    }
-    await sleep(50);
-  }
-  throw new Error("timeout " + (last?.stack || ""));
-}
-function request(port, url) {
-  return new Promise((resolve, reject) => {
-    const req = http.get({ host: "127.0.0.1", port, path: url }, (res) => {
-      const bytes = [];
-      res.on("data", (chunk) => bytes.push(chunk));
-      res.on("end", () =>
-        resolve({
-          status: res.statusCode,
-          data: Buffer.concat(bytes).toString(),
-        }),
-      );
-      res.on("error", reject);
-    });
-    req.setTimeout(5000, () => req.destroy(new Error("HTTP timeout")));
-    req.on("error", reject);
-  });
-}
+const request = (port, url) => textRequest(port, url, { timeout: 5000 });
 async function main() {
   const binary = path.resolve(process.argv[2] || "bin/aicat-e2e");
   const root = path.resolve(
@@ -144,8 +112,6 @@ async function main() {
   fs.mkdirSync(home, { mode: 0o700 });
   const previewFile = path.join(root, "preview-url");
   const stateFile = path.join(root, "os-state.json");
-  const hash = (file) =>
-    crypto.createHash("sha256").update(fs.readFileSync(file)).digest("hex");
   const report = {
     passed: false,
     scenario: "tunnel",
@@ -164,7 +130,7 @@ async function main() {
     checks: [],
     errors: [],
   };
-  let proc, browser, page, log;
+  let proc, browser, page;
   const upstream = http.createServer((req, res) => {
     res.writeHead(200, { "Content-Type": "application/json" });
     res.end(JSON.stringify({ path: req.url }));
@@ -182,33 +148,15 @@ async function main() {
       JSON.stringify({ services: [], trusted: false, recordProxyWrites: true }),
       { mode: 0o600 },
     );
-    log = fs.openSync(path.join(root, "app.log"), "a");
-    const env = {
-      ...process.env,
-      AICAT_E2E_BACKGROUND: "1",
-      AICAT_E2E_OS_STATE: stateFile,
-      AICAT_E2E_PREVIEW: previewFile,
-    };
-    delete env.MYGO_AUTOMATION;
-    proc = spawn(binary, ["--home", home], {
-      env,
-      stdio: ["ignore", log, log],
-    });
-    let spawnError;
-    proc.once("error", (error) => {
-      spawnError = error;
-    });
-    await wait(() => {
-      if (spawnError) throw spawnError;
-      if (proc.exitCode !== null)
-        throw new Error(`app exited: ${proc.exitCode}`);
-      return fs.existsSync(previewFile);
-    });
+    const parentEnv = { ...process.env };
+    delete parentEnv.MYGO_AUTOMATION;
+    proc = startDesktop(binary, { home, previewFile, osState: stateFile, append: true, parentEnv });
+    const url = await waitForPreview(proc, previewFile);
     browser = await launchBrowser();
     report.browserVersion = browser.version();
     page = await browser.newPage({ viewport: { width: 1180, height: 900 } });
     page.on("pageerror", (error) => report.errors.push(error.message));
-    await page.goto(fs.readFileSync(previewFile, "utf8"));
+    await page.goto(url);
     await page.waitForFunction(() => !!window.desktop?.state());
     await page.locator("#nav-traffic").click();
     const api = async () =>
@@ -246,19 +194,10 @@ async function main() {
     }
   } finally {
     if (browser) await browser.close();
-    if (proc?.pid && proc.exitCode === null && proc.signalCode === null) {
-      const exited = new Promise((resolve) => proc.once("exit", resolve));
-      proc.kill("SIGTERM");
-      try {
-        await wait(
-          () => proc.exitCode !== null || proc.signalCode !== null,
-          15000,
-        );
-      } catch {
-        proc.kill("SIGKILL");
-      }
-      await exited;
-    }
+    await stopDesktop(proc, 15000).catch((error) => {
+      report.cleanupError = error.stack;
+      report.passed = false;
+    });
     if (proc) {
       report.exitCode = proc.exitCode;
       report.signalCode = proc.signalCode;
@@ -266,7 +205,6 @@ async function main() {
     }
     upstream.closeAllConnections();
     await new Promise((resolve) => upstream.close(resolve));
-    if (log !== undefined) fs.closeSync(log);
     fs.writeFileSync(
       path.join(root, "report.json"),
       JSON.stringify(report, null, 2),

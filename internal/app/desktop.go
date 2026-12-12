@@ -32,6 +32,12 @@ import (
 // MyGo generates its TypeScript client; view modules depend only on host.ts.
 type Desktop struct{ app *application }
 
+var errNotReady = errors.New("应用尚未就绪或正在退出")
+
+func (d *Desktop) available() bool {
+	return d.app.ready.Load() && !d.app.quitting.Load()
+}
+
 // DesktopState is a coherent snapshot of settings and live desktop state.
 type DesktopState struct {
 	ExtensionInstallation channelplugin.Operation   `json:"extensionInstallation"`
@@ -74,8 +80,8 @@ func (d *Desktop) State(ctx context.Context) (DesktopState, error) {
 	a := d.app
 	a.mu.Lock()
 	defer a.mu.Unlock()
-	if !a.ready.Load() || a.pending.Load() || a.quitting.Load() {
-		return DesktopState{}, errors.New("应用尚未就绪或正在退出")
+	if !d.available() || a.pending.Load() {
+		return DesktopState{}, errNotReady
 	}
 	cfg, err := config.Load(a.r.home)
 	if err != nil {
@@ -86,7 +92,16 @@ func (d *Desktop) State(ctx context.Context) (DesktopState, error) {
 		a.checkedAt = time.Now()
 	}
 	addresses, _ := listenaddr.Addresses()
-	return DesktopState{ExtensionInstallation: a.r.extensions.SourceInstallation(), MCPTokenPath: filepath.Join(a.r.home, "mcp-token"), Preferences: cfg.UI, Language: mygo.App.Locale(), TrafficEnabled: a.enabled, Extensions: a.r.extensions.List(), MessageChannels: a.r.extensions.MessageStates(), Recording: a.recording, CaptureStarted: a.captureStarted, PinnedDomains: cfg.Traffic.PinnedDomains, Gateway: a.r.gateway.Status(), Addresses: addresses, Certificate: a.certificate, CertificateError: errorText(a.certificateError), Proxy: a.r.connection.status(), Domains: a.r.interception.list(), Providers: a.r.providers.List(), Production: !mygo.IsDev(), Revision: a.revision.Load()}, nil
+	extensions, channels := a.r.extensions.Snapshot(cfg)
+	return DesktopState{
+		Preferences: cfg.UI, Language: mygo.App.Locale(), Production: !mygo.IsDev(), Revision: a.revision.Load(),
+		Extensions: extensions, MessageChannels: channels, ExtensionInstallation: a.r.extensions.SourceInstallation(),
+		MCPTokenPath: filepath.Join(a.r.home, "mcp-token"), Providers: a.r.providers.List(),
+		TrafficEnabled: a.enabled, Recording: a.recording, CaptureStarted: a.captureStarted,
+		PinnedDomains: cfg.Traffic.PinnedDomains, Domains: a.r.interception.list(),
+		Gateway: a.r.gateway.Status(), Addresses: addresses, Proxy: a.r.connection.status(),
+		Certificate: a.certificate, CertificateError: errorText(a.certificateError),
+	}, nil
 }
 func (d *Desktop) mutate(ctx context.Context, operation func() error) error {
 	a := d.app
@@ -96,8 +111,8 @@ func (d *Desktop) mutate(ctx context.Context, operation func() error) error {
 	if err := ctx.Err(); err != nil {
 		return err
 	}
-	if !a.ready.Load() || a.pending.Load() || a.quitting.Load() {
-		return errors.New("应用尚未就绪或正在退出")
+	if !d.available() || a.pending.Load() {
+		return errNotReady
 	}
 	return operation()
 }
@@ -162,8 +177,8 @@ func (d *Desktop) SetExtensionEnabled(ctx context.Context, id string, enabled bo
 // for the answer. It holds no desktop lock while the vendor answers.
 func (d *Desktop) SyncProviderModels(ctx context.Context, id string) error {
 	a := d.app
-	if !a.ready.Load() || a.pending.Load() || a.quitting.Load() {
-		return errors.New("应用尚未就绪或正在退出")
+	if !d.available() || a.pending.Load() {
+		return errNotReady
 	}
 	ctx, cancel := context.WithTimeout(ctx, 40*time.Second)
 	defer cancel()
@@ -204,8 +219,8 @@ func (d *Desktop) SetDecryptionDomain(ctx context.Context, host string, enabled 
 // holding no desktop lock while it answers; without a list it is not saved.
 func (d *Desktop) SaveProvider(ctx context.Context, in provider.Input) (string, error) {
 	a := d.app
-	if !a.ready.Load() || a.pending.Load() || a.quitting.Load() {
-		return "", errors.New("应用尚未就绪或正在退出")
+	if !d.available() || a.pending.Load() {
+		return "", errNotReady
 	}
 	defer a.notifyState()
 	ctx, cancel := context.WithTimeout(ctx, 40*time.Second)

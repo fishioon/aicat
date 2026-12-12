@@ -1,5 +1,6 @@
 // Usage: node e2e/traffic-default.cjs bin/aicat-e2e build/traffic-default-e2e
-const { launchBrowser } = require("./preview.cjs");
+const { textRequest } = require("./fixtures/http.cjs");
+const { launchBrowser, startDesktop, waitForPreview, stopDesktop, freePort, wait, sha256: hash } = require("./preview.cjs");
 const assert = require("node:assert/strict");
 const fs = require("node:fs");
 const path = require("node:path");
@@ -176,8 +177,7 @@ async function run({
   fixture = { services: [], trusted: false, recordProxyWrites: true },
 } = {}) {
   const http = require("node:http");
-  const crypto = require("node:crypto");
-  const { spawn, execFileSync } = require("node:child_process");
+  const { execFileSync } = require("node:child_process");
   const binary = path.resolve(process.argv[2] || "bin/aicat-e2e");
   const root = path.resolve(
     process.argv[3] || fs.mkdtempSync(`build/${scenario}-headless-`),
@@ -188,8 +188,6 @@ async function run({
   const stateFile = path.join(root, "os-state.json");
   const previewFile = path.join(root, "preview-url");
   fs.writeFileSync(stateFile, JSON.stringify(fixture), { mode: 0o600 });
-  const hash = (file) =>
-    crypto.createHash("sha256").update(fs.readFileSync(file)).digest("hex");
   const report = {
     passed: false,
     scenario,
@@ -206,6 +204,8 @@ async function run({
     sources: Object.fromEntries(
       [
         "e2e/traffic-default.cjs",
+        "e2e/preview.cjs",
+        "e2e/fixtures/http.cjs",
         "e2e/os-fixture.py",
         `e2e/${scenario}.cjs`,
         "internal/app/app.go",
@@ -219,121 +219,44 @@ async function run({
       ].map((file) => [file, hash(file)]),
     ),
   };
-  let proc, browser, page, upstream, log, proxyPort, fixturePort;
+  let proc, browser, page, upstream, proxyPort, fixturePort;
   const errors = [];
-  const wait = async (fn, ms = 15000) => {
-    const until = Date.now() + ms;
-    let last;
-    while (Date.now() < until) {
-      try {
-        if (await fn()) return;
-      } catch (error) {
-        last = error;
-      }
-      await new Promise((resolve) => setTimeout(resolve, 50));
-    }
-    throw new Error("timeout: " + (last?.stack || "condition not met"));
+  const request = (url) => textRequest(proxyPort, url, { timeout: 5000 });
+  const preview = (pathname, body) => {
+    const address = new URL(fs.readFileSync(previewFile, "utf8"));
+    return textRequest(address.port, pathname, {
+      host: address.hostname,
+      method: body ? "POST" : "GET",
+      headers: {
+        "X-Aicat-Preview": address.searchParams.get("token"),
+        "Content-Type": "application/json",
+      },
+      body: body ? JSON.stringify(body) : undefined,
+      timeout: 5000,
+    });
   };
-  const request = (url) =>
-    new Promise((resolve, reject) => {
-      const req = http.get(
-        { host: "127.0.0.1", port: proxyPort, path: url },
-        (res) => {
-          const chunks = [];
-          res.on("data", (chunk) => chunks.push(chunk));
-          res.on("end", () =>
-            resolve({
-              status: res.statusCode,
-              data: Buffer.concat(chunks).toString(),
-            }),
-          );
-          res.on("error", reject);
-        },
-      );
-      req.setTimeout(5000, () =>
-        req.destroy(new Error("fixture request timed out")),
-      );
-      req.on("error", reject);
-    });
-  const preview = (pathname, body) =>
-    new Promise((resolve, reject) => {
-      const address = new URL(fs.readFileSync(previewFile, "utf8"));
-      const req = http.request(
-        {
-          host: address.hostname,
-          port: address.port,
-          path: pathname,
-          method: body ? "POST" : "GET",
-          headers: {
-            "X-Aicat-Preview": address.searchParams.get("token"),
-            "Content-Type": "application/json",
-          },
-        },
-        (res) => {
-          const chunks = [];
-          res.on("data", (chunk) => chunks.push(chunk));
-          res.on("end", () =>
-            resolve({
-              status: res.statusCode,
-              data: Buffer.concat(chunks).toString(),
-            }),
-          );
-        },
-      );
-      req.setTimeout(5000, () => req.destroy(new Error("preview timed out")));
-      req.on("error", reject);
-      req.end(body ? JSON.stringify(body) : undefined);
-    });
   const stop = async () => {
     if (!proc) return;
     const child = proc;
-    if (child.exitCode === null && child.signalCode === null)
-      child.kill("SIGTERM");
-    try {
-      await wait(() => child.exitCode !== null || child.signalCode !== null);
-      assert.equal(child.exitCode, 0, "background application exits cleanly");
-    } finally {
-      if (child.exitCode === null && child.signalCode === null)
-        child.kill("SIGKILL");
-      proc = undefined;
-    }
+    proc = undefined;
+    await stopDesktop(child, 15000);
+    assert.equal(child.exitCode, 0, "background application exits cleanly");
   };
   const launch = async ({ configuredListener = false } = {}) => {
     fs.rmSync(previewFile, { force: true });
-    const env = {
-      ...process.env,
-      AICAT_E2E_OS_STATE: stateFile,
-      AICAT_E2E_PREVIEW: previewFile,
-      AICAT_E2E_BACKGROUND: "1",
-    };
-    delete env.MYGO_AUTOMATION;
-    proc = spawn(
-      binary,
-      [
-        "--home",
-        home,
-        ...(configuredListener ? [] : ["--addr", `127.0.0.1:${proxyPort}`]),
-      ],
-      {
-        env,
-        stdio: ["ignore", log, log],
-      },
-    );
-    let spawnError;
-    proc.on("error", (error) => {
-      spawnError = error;
+    const parentEnv = { ...process.env };
+    delete parentEnv.MYGO_AUTOMATION;
+    proc = startDesktop(binary, {
+      home, previewFile, osState: stateFile, append: true, parentEnv,
+      args: configuredListener ? [] : ["--addr", "127.0.0.1:" + proxyPort],
     });
-    await wait(() => {
-      if (spawnError) throw spawnError;
-      assert.equal(proc.exitCode, null, "background application stays running");
-      return fs.existsSync(previewFile);
-    });
+    const url = await waitForPreview(proc, previewFile);
     await wait(
       async () =>
         (await preview("/rpc", { method: "Desktop.State", args: [] }))
           .status === 200,
     );
-    await page.goto(fs.readFileSync(previewFile, "utf8"));
+    await page.goto(url);
     await page.waitForFunction(() => !!window.desktop?.state());
     await page.locator("#overview").waitFor();
   };
@@ -344,11 +267,7 @@ async function run({
     });
     await new Promise((resolve) => upstream.listen(0, "127.0.0.1", resolve));
     fixturePort = upstream.address().port;
-    const reserve = require("node:net").createServer();
-    await new Promise((resolve) => reserve.listen(0, "127.0.0.1", resolve));
-    proxyPort = reserve.address().port;
-    await new Promise((resolve) => reserve.close(resolve));
-    log = fs.openSync(path.join(root, "app.log"), "a");
+    proxyPort = await freePort();
     browser = await launchBrowser();
     page = await browser.newPage({ viewport: { width: 1180, height: 900 } });
     page.on("pageerror", (error) => errors.push(error.message));
@@ -411,7 +330,6 @@ async function run({
     }
     if (browser) await browser.close();
     if (upstream) await new Promise((resolve) => upstream.close(resolve));
-    if (log !== undefined) fs.closeSync(log);
     report.browserErrors = errors;
     fs.writeFileSync(
       path.join(root, "report.json"),
