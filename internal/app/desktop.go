@@ -40,6 +40,10 @@ func (d *Desktop) available() bool {
 
 // DesktopState is a coherent snapshot of settings and live desktop state.
 type DesktopState struct {
+	ProvidersRevision uint64 `json:"providersRevision"`
+	RoomsRevision     uint64 `json:"roomsRevision"`
+	SchedulesRevision uint64 `json:"schedulesRevision"`
+
 	ExtensionInstallation channelplugin.Operation   `json:"extensionInstallation"`
 	MCPTokenPath          string                    `json:"mcpTokenPath"`
 	Preferences           config.Preferences        `json:"preferences"`
@@ -93,11 +97,13 @@ func (d *Desktop) State(ctx context.Context) (DesktopState, error) {
 	}
 	addresses, _ := listenaddr.Addresses()
 	extensions, channels := a.r.extensions.Snapshot(cfg)
+	providers, providersRevision := a.r.providers.Snapshot()
 	return DesktopState{
+		RoomsRevision: a.r.extensions.RoomsRevision(), SchedulesRevision: a.schedulesRevision.Load(),
 		Preferences: cfg.UI, Language: mygo.App.Locale(), Production: !mygo.IsDev(), Revision: a.revision.Load(),
 		Extensions: extensions, MessageChannels: channels, ExtensionInstallation: a.r.extensions.SourceInstallation(),
-		MCPTokenPath: filepath.Join(a.r.home, "mcp-token"), Providers: a.r.providers.List(),
-		TrafficEnabled: a.enabled, Recording: a.recording, CaptureStarted: a.captureStarted,
+		MCPTokenPath: filepath.Join(a.r.home, "mcp-token"), Providers: providers, ProvidersRevision: providersRevision,
+		TrafficEnabled: a.r.extensions.Enabled(trafficID), Recording: a.recording, CaptureStarted: a.captureStarted,
 		PinnedDomains: cfg.Traffic.PinnedDomains, Domains: a.r.interception.list(),
 		Gateway: a.r.gateway.Status(), Addresses: addresses, Proxy: a.r.connection.status(),
 		Certificate: a.certificate, CertificateError: errorText(a.certificateError),
@@ -145,16 +151,7 @@ func (d *Desktop) SetPreferences(ctx context.Context, p config.Preferences) erro
 func (d *Desktop) SetExtensionEnabled(ctx context.Context, id string, enabled bool) error {
 	return d.mutate(ctx, func() error {
 		a := d.app
-		known, needsTrust := a.r.extensions.Known(id)
-		if !known {
-			return errors.New("没有这个扩展：" + id)
-		}
-		if enabled {
-			if err := a.r.extensions.CanEnable(id); err != nil {
-				return err
-			}
-		}
-		if enabled && needsTrust {
+		err := a.r.extensions.SetEnabled(id, enabled, func() error {
 			status, err := a.r.connection.inspect(ctx)
 			if err != nil {
 				return err
@@ -162,12 +159,13 @@ func (d *Desktop) SetExtensionEnabled(ctx context.Context, id string, enabled bo
 			if !status.Trusted {
 				return errors.New("请先安装并信任本机证书")
 			}
-		}
-		if err := a.r.extensions.SetEnabled(id, enabled); err != nil {
+			return nil
+		})
+		if err != nil {
 			return err
 		}
-		if id == trafficExtension.ID {
-			a.setTraffic(enabled)
+		if id == trafficID {
+			a.applyRecording(a.recording)
 		}
 		return nil
 	})
@@ -187,13 +185,10 @@ func (d *Desktop) SyncProviderModels(ctx context.Context, id string) error {
 func (d *Desktop) SetRecording(ctx context.Context, enabled bool) error {
 	return d.mutate(ctx, func() error {
 		a := d.app
-		if !a.enabled {
+		if !a.r.extensions.Enabled(trafficID) {
 			return errors.New("流量功能已关闭")
 		}
-		a.recording = enabled
-		a.captureStarted = a.captureStarted || enabled
-		a.r.capture.SetRecording(enabled)
-		a.updateTray()
+		a.applyRecording(enabled)
 		return nil
 	})
 }
@@ -356,9 +351,11 @@ func (d *Desktop) ClearTraffic(ctx context.Context) error {
 
 var trafficViews atomic.Int32
 
-func (a *application) setTraffic(enabled bool) {
-	a.enabled = enabled
-	a.captureStarted = a.captureStarted || (enabled && a.recording)
-	a.r.capture.SetRecording(a.enabled && a.recording)
+// Caller holds a.mu. Disabling traffic pauses capture without losing the user's choice.
+func (a *application) applyRecording(recording bool) {
+	a.recording = recording
+	active := recording && a.r.extensions.Enabled(trafficID)
+	a.captureStarted = a.captureStarted || active
+	a.r.capture.SetRecording(active)
 	a.updateTray()
 }

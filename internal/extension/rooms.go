@@ -19,15 +19,31 @@ func (h *Host) ReadRoomByID(ctx context.Context, id string) (messages.RoomSummar
 	return messages.ReadRoom(ctx, h.home, id)
 }
 
+func (h *Host) SetRoomModel(ctx context.Context, id, model string) error {
+	if err := messages.SetRoomModel(ctx, h.home, id, model); err != nil {
+		return err
+	}
+	h.notifyRooms()
+	return nil
+}
+
+func (h *Host) UpdateRoomSettings(ctx context.Context, id string, patch messages.RoomPatch) error {
+	if err := messages.UpdateRoomSettings(ctx, h.home, id, patch); err != nil {
+		return err
+	}
+	h.notifyRooms()
+	return nil
+}
+
 func (h *Host) ReceiveMessage(ctx context.Context, id string, event messages.Event) (messages.Record, error) {
 	it := h.find(id)
 	if it == nil || !it.on.Load() {
 		return messages.Record{}, errors.New("消息扩展未启用")
 	}
-	if it.parts.Messages == nil {
+	if it.channel == nil {
 		return messages.Record{}, errors.New("扩展没有入站能力")
 	}
-	return it.parts.Messages.Receive(ctx, event)
+	return it.channel.Receive(ctx, event)
 }
 
 func (h *Host) SendRoomMessage(ctx context.Context, targetRoomID, text string) (messages.Receipt, error) {
@@ -63,10 +79,10 @@ func (h *Host) ReadRoom(ctx context.Context, id, room string) (map[string]any, e
 	if it == nil {
 		return nil, errors.New("没有这个扩展")
 	}
-	if it.parts.Messages == nil {
+	if it.channel == nil {
 		return nil, errors.New("扩展没有 Room 读取能力")
 	}
-	return it.parts.Messages.ReadRoom(ctx, room)
+	return it.channel.ReadRoom(ctx, room)
 }
 
 func (h *Host) GetRoomMedia(ctx context.Context, roomID, mediaID string) (messages.RoomMedia, error) {
@@ -75,10 +91,10 @@ func (h *Host) GetRoomMedia(ctx context.Context, roomID, mediaID string) (messag
 		return messages.RoomMedia{}, err
 	}
 	it := h.find(room.Channel)
-	if it == nil || it.parts.Messages == nil {
+	if it == nil || it.channel == nil {
 		return messages.RoomMedia{Status: "unavailable"}, nil
 	}
-	return it.parts.Messages.GetRoomMedia(ctx, room, mediaID)
+	return it.channel.GetRoomMedia(ctx, room, mediaID)
 }
 
 func writeRoomResponse(w http.ResponseWriter, data any, err error, errorStatus int) {
@@ -91,7 +107,7 @@ func writeRoomResponse(w http.ResponseWriter, data any, err error, errorStatus i
 	_ = json.NewEncoder(w).Encode(data)
 }
 
-func (h *Host) mountRooms(mux *http.ServeMux) {
+func (h *Host) MountRooms(mux *http.ServeMux) {
 	mux.HandleFunc("GET /api/rooms", func(w http.ResponseWriter, r *http.Request) {
 		data, err := h.ListRooms(r.Context())
 		writeRoomResponse(w, data, err, http.StatusInternalServerError)
@@ -110,11 +126,11 @@ func (h *Host) mountRooms(mux *http.ServeMux) {
 			http.Error(w, "无效 Room 配置", http.StatusBadRequest)
 			return
 		}
-		if err := messages.UpdateRoomSettings(r.Context(), h.home, r.PathValue("id"), settings); err != nil {
+		if err := messages.ReplaceRoomSettings(r.Context(), h.home, r.PathValue("id"), settings); err != nil {
 			http.Error(w, err.Error(), http.StatusBadRequest)
 			return
 		}
-		h.notifyChange()
+		h.notifyRooms()
 		w.WriteHeader(http.StatusNoContent)
 	})
 	mux.HandleFunc("POST /api/messages/receive/{channel}", func(w http.ResponseWriter, r *http.Request) {

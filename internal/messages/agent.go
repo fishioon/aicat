@@ -44,7 +44,7 @@ type Dispatcher struct {
 
 func newDispatcher(ctx context.Context, c *Channel) *Dispatcher {
 	var source, self string
-	if c.nativePackage() {
+	if c.native {
 		source, self = c.configuredIdentity()
 	} else {
 		credentials, _ := c.credentials()
@@ -191,7 +191,6 @@ func (d *Dispatcher) saveTasks(tasks []queuedTask, status string, cause error) {
 			slog.Info("message task updated", "channel", d.channel.id, "task", item.task.ID, "status", status, "message", item.task.Trigger.ID, "localID", item.task.Trigger.LocalID, "room", item.task.Room)
 		}
 	}
-	d.channel.changed()
 }
 
 func (d *Dispatcher) process(dir string) {

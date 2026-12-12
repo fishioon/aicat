@@ -18,7 +18,7 @@ type SetRoomModelOutput struct {
 	EffectiveFrom string `json:"effective_from"`
 }
 
-func addRoomModels(server *builtinTools, home string) {
+func addRoomModels(server *builtinTools, home string, rooms AgentRooms) {
 	add(server, "rooms_models_list", "List selectable models from the message Agent execution backend. Use exact model IDs when switching; availability in this list does not guarantee a successful inference request.", true, false, func(ctx context.Context, _ struct{}) (listOutput[agent.Model], error) {
 		items, err := messages.ListRoomModels(ctx, home, roomHeadersFromContext(ctx).Room)
 		return listOutput[agent.Model]{Items: items}, err
@@ -35,7 +35,7 @@ func addRoomModels(server *builtinTools, home string) {
 		if identity.Channel != headers.Channel || identity.Source != headers.Scope {
 			return SetRoomModelOutput{}, errors.New("current Room context does not match its binding")
 		}
-		if err := messages.SetRoomModel(ctx, home, identity.ID, in.Model); err != nil {
+		if err := rooms.SetRoomModel(ctx, identity.ID, in.Model); err != nil {
 			return SetRoomModelOutput{}, err
 		}
 		return SetRoomModelOutput{RoomID: identity.ID, Model: in.Model, EffectiveFrom: "next_turn"}, nil

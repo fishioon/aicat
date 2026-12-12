@@ -23,7 +23,7 @@ func main() {
 	if err := config.SetExtensionEnabled(os.Args[1], d.ID, true); err != nil {
 		panic(err)
 	}
-	if _, err := store.Entry(d.ID); err != nil {
+	if _, err := store.Resolve(d.ID); err != nil {
 		panic(err)
 	}
 	json.NewEncoder(os.Stdout).Encode(d)

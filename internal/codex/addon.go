@@ -8,28 +8,33 @@ import (
 	"strings"
 	"sync"
 
+	"github.com/fishioon/aicat/internal/extension"
 	"github.com/lqqyt2423/go-mitmproxy/proxy"
 )
 
-type door struct {
+type Gateway struct {
+	proxy.BaseAddon
+	Extension *extension.Item
 	h         *Handler
 	authority string
 }
 
-func newDoor(h *Handler) *door {
-	return &door{h: h, authority: authority(h.backend.Host, h.backend.Scheme)}
-}
-
-func (a *door) intercepts(r *http.Request) bool {
+func (a *Gateway) Intercepts(r *http.Request) bool {
+	if !a.Extension.Enabled() {
+		return false
+	}
 	return authority(r.Host, "https") == a.authority
 }
 
-func (a *door) mine(f *proxy.Flow) bool {
+func (a *Gateway) mine(f *proxy.Flow) bool {
+	if !a.Extension.Enabled() {
+		return false
+	}
 	u := f.Request.URL
 	return strings.HasPrefix(u.Path, Path+"/") && authority(u.Host, u.Scheme) == a.authority
 }
 
-func (a *door) Requestheaders(f *proxy.Flow) {
+func (a *Gateway) Requestheaders(f *proxy.Flow) {
 	if !a.mine(f) {
 		return
 	}
@@ -48,7 +53,7 @@ func (a *door) Requestheaders(f *proxy.Flow) {
 	f.Response = serve(f, a.h, r)
 }
 
-func (a *door) Responseheaders(f *proxy.Flow) {
+func (a *Gateway) Responseheaders(f *proxy.Flow) {
 	if a.mine(f) && f.Response != nil {
 		a.h.retag(f.Response.Header)
 	}

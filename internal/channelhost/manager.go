@@ -76,7 +76,7 @@ type Account struct {
 
 func New(home string) *Manager { return &Manager{home: home} }
 
-func (m *Manager) Open(ctx context.Context, binding Binding, onEvent EventHandler, onStatus StatusHandler) (*Account, error) {
+func (m *Manager) Open(ctx context.Context, plugin channelplugin.Resolved, binding Binding, onEvent EventHandler, onStatus StatusHandler) (*Account, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	if err := ctx.Err(); err != nil {
@@ -94,9 +94,7 @@ func (m *Manager) Open(ctx context.Context, binding Binding, onEvent EventHandle
 		if err != nil {
 			return nil, err
 		}
-		plugins := channelplugin.New(m.home)
-		d, ok := plugins.Descriptor(binding.AccountID)
-		native := ok && d.Format == "aicat"
+		native := plugin.Manifest != nil
 		script, stateName := "host.mjs", "channel-host"
 		if native {
 			script, stateName = "native.mjs", binding.AccountID
@@ -111,11 +109,7 @@ func (m *Manager) Open(ctx context.Context, binding Binding, onEvent EventHandle
 		if err = os.MkdirAll(filepath.Join(state, "tmp"), 0700); err != nil {
 			return nil, err
 		}
-		entry, err := plugins.Entry(binding.AccountID)
-		if err != nil {
-			return nil, err
-		}
-		cmd := exec.Command(bun, filepath.Join(dir, script), state, entry)
+		cmd := exec.Command(bun, filepath.Join(dir, script), state, plugin.Entry)
 		configureHostProcess(cmd)
 		cmd.Dir = dir
 		cmd.Env = channelplugin.RuntimeEnv(dir, state, filepath.Join(state, "tmp"))
@@ -341,7 +335,7 @@ func (a *Account) GetMedia(ctx context.Context, roomID, msgtype, mediaID, direct
 }
 
 func (m *Manager) Validate(ctx context.Context, id, botID, secret, endpoint string) error {
-	entry, err := channelplugin.New(m.home).Entry(id)
+	plugin, err := channelplugin.New(m.home).Resolve(id)
 	if err != nil {
 		return err
 	}
@@ -352,7 +346,7 @@ func (m *Manager) Validate(ctx context.Context, id, botID, secret, endpoint stri
 	ctx, cancel := context.WithTimeout(ctx, 15*time.Second)
 	defer cancel()
 	raw, _ := json.Marshal(map[string]string{"botId": botID, "secret": secret, "endpoint": endpoint})
-	cmd := exec.CommandContext(ctx, channelplugin.BunPath(dir), filepath.Join(dir, "validate.mjs"), entry)
+	cmd := exec.CommandContext(ctx, channelplugin.BunPath(dir), filepath.Join(dir, "validate.mjs"), plugin.Entry)
 	cmd.Stdin = strings.NewReader(string(raw) + "\n")
 	cmd.Env = channelplugin.RuntimeEnv(dir, m.home, os.TempDir())
 	output, err := cmd.Output()

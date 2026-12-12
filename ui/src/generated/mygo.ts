@@ -56,6 +56,9 @@ export interface DesktopIntent {
 
 /** DesktopState is a coherent snapshot of settings and live desktop state. */
 export interface DesktopState {
+  providersRevision: number;
+  roomsRevision: number;
+  schedulesRevision: number;
   extensionInstallation: Operation;
   mcpTokenPath: string;
   preferences: Preferences;
@@ -127,6 +130,7 @@ export interface ExtensionState {
   enabled: boolean;
   installed: boolean;
   builtin: boolean;
+  canEnable: boolean;
   ready: boolean;
   installedVersion: string;
   updateAvailable: boolean;
@@ -286,9 +290,7 @@ export interface MessagesState {
   phase: string;
   error: string;
   pid: number;
-  records: MessagesRecord[];
-  roomDir: string;
-  tasks: Task[];
+  recordsRevision: number;
 }
 
 export interface Model {
@@ -423,6 +425,17 @@ export interface RoomChatTrigger {
   enabled: boolean;
 }
 
+/** RoomPatch distinguishes omitted fields from an explicit false, empty string or empty map. */
+export interface RoomPatch {
+  name?: string;
+  agent?: string;
+  automatic?: boolean;
+  prompt?: string;
+  model?: string;
+  context?: Record<string, string>;
+  trigger?: RoomTriggerTemplate;
+}
+
 export interface RoomPatternTrigger {
   enabled: boolean;
   pattern: string;
@@ -456,6 +469,7 @@ export interface RoomSummary {
   source: string;
   conversation: string;
   createdAt: string;
+  messageBytes: number;
   displayName: string;
   presentation: RoomPresentation;
   lastMessage: string;
@@ -468,6 +482,13 @@ export interface RoomTrigger {
   proactive: RoomProactiveTrigger;
   regex: RoomPatternTrigger;
   self: RoomPatternTrigger;
+}
+
+export interface RoomTriggerTemplate {
+  chat?: RoomChatTrigger;
+  proactive?: RoomProactiveTrigger;
+  regex?: RoomPatternTrigger;
+  self?: RoomPatternTrigger;
 }
 
 export interface ScheduleSpec {
@@ -533,20 +554,6 @@ export interface SystemproxyStatus {
   services: string[];
   problem?: string;
   ownedElsewhere?: boolean;
-}
-
-export interface Task {
-  settings: RoomSettings;
-  configurationVersion: string;
-  id: string;
-  account: string;
-  source: string;
-  room: string;
-  log: string;
-  status: string;
-  error?: string;
-  createdAt: string;
-  trigger: Message;
 }
 
 export interface Text {
@@ -628,7 +635,7 @@ export const Desktop = {
   openMessageLogs: bind<[string], void>("Desktop.OpenMessageLogs", (id: string) => [id]),
   parseExtensionSource: bind<[SourceRequest], Source>("Desktop.ParseExtensionSource", (request: SourceRequest) => [request]),
   readExtensionConfig: bind<[string], Record<string, unknown>>("Desktop.ReadExtensionConfig", (id: string) => [id]),
-  readRoomByID: bind<[string], RoomSummary>("Desktop.ReadRoomByID", (id: string) => [id]),
+  recentMessages: bind<[string], MessagesRecord[]>("Desktop.RecentMessages", (id: string) => [id]),
   recheckCertificate: bind<[], void>("Desktop.RecheckCertificate", () => []),
   record: bind<[ID], TrafficRecord>("Desktop.Record", (id: ID) => [id]),
   requestCURL: bind<[ID], string>("Desktop.RequestCURL", (id: ID) => [id]),
@@ -672,7 +679,7 @@ export const Desktop = {
   testMCPService: bind<[MCPServiceInput], MCPServiceProbe>("Desktop.TestMCPService", (in_: MCPServiceInput) => [in_]),
   uninstallExtension: bind<[string], void>("Desktop.UninstallExtension", (id: string) => [id]),
   updateExtension: bind<[string], void>("Desktop.UpdateExtension", (id: string) => [id]),
-  updateRoomSettings: bind<[string, RoomSettings], void>("Desktop.UpdateRoomSettings", (id: string, settings: RoomSettings) => [id, settings]),
+  updateRoomSettings: bind<[string, RoomPatch], void>("Desktop.UpdateRoomSettings", (id: string, patch: RoomPatch) => [id, patch]),
   /** Usage sums the model calls of a period: "today", "7d" or "30d". */
   usage: bind<[string], Report>("Desktop.Usage", (period: string) => [period]),
   /** WatchTraffic owns one cancellable MyGo channel and atomic Watch snapshot. */

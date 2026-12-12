@@ -327,7 +327,7 @@ async function emit(message, bytes) {
 async function completed(id) {
   return wait(async () => {
     if (fixtureErrors.length) throw Error(fixtureErrors[0]);
-    const task = (await rpc("State")).messageChannels[channel].tasks.find((item) => item.trigger.msgid === id);
+    const task = (await rpc("ChannelTasks", channel)).find((item) => item.trigger.msgid === id);
     if (task && ["failed", "unknown"].includes(task.status)) throw Error(task.status + ": " + task.error);
     return task?.status === "completed" && task;
   }, realModel ? 10 * 60_000 : 35_000);
@@ -614,7 +614,7 @@ async function main() {
     await rpc("SetProviderModels", providerID, ["fixture-second-model"]);
     const requestCount = providerRequests.length;
     await emit({ ...seed, msgid: "disabled-model", text: { content: "must not call model" } });
-    const failed = await wait(async () => (await rpc("State")).messageChannels[channel].tasks.find(t => t.trigger.msgid === "disabled-model" && t.status === "failed"));
+    const failed = await wait(async () => (await rpc("ChannelTasks", channel)).find(t => t.trigger.msgid === "disabled-model" && t.status === "failed"));
     assert.match(failed.error, /模型.*不可用/);
     assert.equal(providerRequests.length, requestCount);
     await rpc("SetProviderModels", providerID, [upstreamModel, "fixture-second-model"]);

@@ -106,9 +106,10 @@ func (a *application) updateTray() {
 	if taken {
 		label = "系统代理：已接管"
 	}
-	next := trayState{a.recording, a.enabled, taken, label, proxy.Problem, proxy.Recovery, proxy.Supported, a.r.gateway.Status().Addr, mygo.App.Locale()}
-	a.trayToggle.SetChecked(a.enabled && a.recording)
-	a.trayToggle.SetEnabled(a.enabled && !a.pending.Load())
+	enabled := a.r.extensions.Enabled(trafficID)
+	next := trayState{a.recording, enabled, taken, label, proxy.Problem, proxy.Recovery, proxy.Supported, a.r.gateway.Status().Addr, mygo.App.Locale()}
+	a.trayToggle.SetChecked(enabled && a.recording)
+	a.trayToggle.SetEnabled(enabled && !a.pending.Load())
 	if a.trayState != nil && *a.trayState == next {
 		return
 	}

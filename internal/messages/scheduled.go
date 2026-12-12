@@ -56,6 +56,5 @@ func (c *Channel) ReceiveScheduled(ctx context.Context, room RoomIdentity, occur
 	}
 	slog.Info("room schedule triggered", "channel", c.id, "room", room.ID, "schedule", occurrence.ScheduleID, "trigger", id, "scheduledFor", occurrence.ScheduledFor)
 	d.Enqueue(room.Source, Record{ID: id, RecordedAt: now.Format(time.RFC3339Nano), Event: event})
-	c.changed()
 	return nil
 }

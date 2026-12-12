@@ -1,19 +1,16 @@
-import { ref, type Ref } from "vue";
-import type { View } from "../generated/mygo";
+import { ref } from "vue";
+import type { RoomPatch, View } from "../generated/mygo";
 import { host } from "../host";
 import { t } from "../i18n";
 import { confirmDestructive, problem, say } from "./desktop";
 
-export function useScheduleActions(
-  changed: () => void,
-  saving: Ref<boolean> = ref(false),
-) {
+export function useRoomActions() {
+  const saving = ref(false);
   async function save(operation: () => Promise<void>) {
     if (saving.value) return false;
     saving.value = true;
     try {
       await operation();
-      changed();
       return true;
     } catch (error) {
       problem(error);
@@ -21,6 +18,13 @@ export function useScheduleActions(
     } finally {
       saving.value = false;
     }
+  }
+
+  function updateSettings(roomID: string, patch: RoomPatch, message: string) {
+    return save(async () => {
+      await host.updateRoomSettings(roomID, patch);
+      say(message);
+    });
   }
 
   function toggleSchedule(item: View, enabled: boolean) {
@@ -45,5 +49,5 @@ export function useScheduleActions(
     );
   }
 
-  return { saving, toggleSchedule, removeSchedule };
+  return { saving, updateSettings, toggleSchedule, removeSchedule };
 }

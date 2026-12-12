@@ -8,7 +8,7 @@ import (
 
 func (h *Host) ReadConfig(id string) (map[string]any, error) {
 	it := h.find(id)
-	if it == nil || it.parts.Messages == nil {
+	if it == nil || it.channel == nil {
 		return nil, fmt.Errorf("扩展没有配置：%s", id)
 	}
 	it.mu.Lock()

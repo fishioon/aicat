@@ -36,13 +36,6 @@ func (d *Desktop) ListRooms(ctx context.Context) ([]messages.RoomSummary, error)
 	return d.app.r.extensions.ListRooms(ctx)
 }
 
-func (d *Desktop) ReadRoomByID(ctx context.Context, id string) (messages.RoomSummary, error) {
-	if !d.available() {
-		return messages.RoomSummary{}, errNotReady
-	}
-	return d.app.r.extensions.ReadRoomByID(ctx, id)
-}
-
 func (d *Desktop) ListRoomMessages(ctx context.Context, id string, limit int) ([]messages.Message, error) {
 	if !d.available() {
 		return nil, errNotReady
@@ -50,15 +43,11 @@ func (d *Desktop) ListRoomMessages(ctx context.Context, id string, limit int) ([
 	return messages.ReadRoomMessages(ctx, d.app.r.home, id, limit)
 }
 
-func (d *Desktop) UpdateRoomSettings(ctx context.Context, id string, settings config.RoomSettings) error {
+func (d *Desktop) UpdateRoomSettings(ctx context.Context, id string, patch messages.RoomPatch) error {
 	if !d.available() {
 		return errNotReady
 	}
-	if err := messages.UpdateRoomSettings(ctx, d.app.r.home, id, settings); err != nil {
-		return err
-	}
-	d.app.notifyState()
-	return nil
+	return d.app.r.extensions.UpdateRoomSettings(ctx, id, patch)
 }
 
 func (d *Desktop) ListSchedules(ctx context.Context) ([]scheduler.View, error) {

@@ -194,7 +194,11 @@ process.on("SIGINT", async () => {
         setup = true;
         continue;
       }
-      const channel = snapshot.messageChannels.wecom;
+      const channel = {
+        ...snapshot.messageChannels.wecom,
+        records: await rpc("RecentMessages", ["wecom"]),
+        tasks: await rpc("ChannelTasks", ["wecom"]),
+      };
       fs.writeFileSync(stateFile, JSON.stringify(channel, null, 2) + "\n", {
         mode: 0o600,
       });

@@ -13,24 +13,34 @@ import IconButton from "./IconButton.vue";
 import Icon from "./Icon.vue";
 import RoomSettings from "./RoomSettings.vue";
 import ScheduleList from "./ScheduleList.vue";
-import type { Message, RoomSummary, View } from "../generated/mygo";
+import type { Message } from "../generated/mygo";
+import { useList } from "../state/list";
 
-const rooms = ref<RoomSummary[]>([]);
-const schedules = ref<View[]>([]);
-const messages = ref<Message[]>([]);
 const roomSearch = ref("");
 const expanded = ref("");
-const error = ref("");
-const messagesError = ref("");
-const loading = ref(false);
-const messagesLoading = ref(false);
-let active = true;
-let messagesGeneration = 0;
-let loadedRoom = "";
-let pending = false;
-let refreshing = false;
-
+const {
+  items: rooms,
+  loading,
+  error: roomsError,
+  reload: reloadRooms,
+} = useList(host.listRooms, () => state.value?.roomsRevision);
+const {
+  items: schedules,
+  error: schedulesError,
+  reload: reloadSchedules,
+} = useList(host.listSchedules, () => state.value?.schedulesRevision);
+const error = computed(() => roomsError.value || schedulesError.value);
 const room = computed(() => rooms.value.find((item) => item.id === shell.room));
+const {
+  items: messages,
+  loading: messagesLoading,
+  error: messagesError,
+  reload: reloadMessages,
+} = useList(
+  (id) => host.listRoomMessages(id, 200),
+  () => room.value?.messageBytes,
+  () => (shell.schedulesOpen ? undefined : room.value?.id),
+);
 const roomSchedules = computed(() =>
   room.value
     ? schedules.value.filter((item) => item.room_id === room.value!.id)
@@ -173,72 +183,17 @@ function openSchedules() {
   navigate("messages", { schedulesOpen: true });
 }
 
-async function loadMessages(roomID: string) {
-  const req = ++messagesGeneration;
-  if (roomID !== loadedRoom) {
-    loadedRoom = roomID;
-    messages.value = [];
-    messagesError.value = "";
-  }
-  if (!messages.value.length) messagesLoading.value = true;
-  try {
-    const list = await host.listRoomMessages(roomID, 200);
-    if (!active || req !== messagesGeneration) return;
-    messages.value = list;
-    messagesError.value = "";
-  } catch (e) {
-    if (active && req === messagesGeneration) messagesError.value = String(e);
-  } finally {
-    if (active && req === messagesGeneration) messagesLoading.value = false;
-  }
-}
-
-async function reload() {
-  pending = true;
-  if (refreshing) return;
-  refreshing = true;
-  loading.value = !rooms.value.length;
-  try {
-    while (pending && active) {
-      pending = false;
-      const [list, scheduleList] = await Promise.all([
-        host.listRooms(),
-        host.listSchedules(),
-      ]);
-      if (!active) return;
-      rooms.value = list;
-      schedules.value = scheduleList;
-      error.value = "";
-      if (
-        !shell.schedulesOpen &&
-        !list.some((item) => item.id === shell.room) &&
-        list.length
-      )
-        navigate("messages", { room: list[0].id, schedulesOpen: false }, false);
-    }
-  } catch (e) {
-    if (active) error.value = String(e);
-  } finally {
-    refreshing = false;
-    loading.value = false;
-  }
-}
-
-watch([room, () => shell.schedulesOpen], () => {
-  if (room.value && !shell.schedulesOpen) {
-    void loadMessages(room.value.id);
-  } else {
-    messagesGeneration++;
-    shell.roomDrawerOpen = false;
-    loadedRoom = "";
-    messages.value = [];
-    messagesLoading.value = false;
-  }
+watch(rooms, (list) => {
+  if (!shell.schedulesOpen && !room.value && list.length)
+    navigate("messages", { room: list[0].id, schedulesOpen: false }, false);
 });
-
-watch(state, reload, { immediate: true });
+watch(
+  () => shell.schedulesOpen || !room.value,
+  (hidden) => {
+    if (hidden) shell.roomDrawerOpen = false;
+  },
+);
 onBeforeUnmount(() => {
-  active = false;
   shell.roomDrawerOpen = false;
 });
 </script>
@@ -305,17 +260,17 @@ onBeforeUnmount(() => {
 
       <p v-if="error" class="room-page-error" role="alert">
         {{ error }}
-        <button class="link" @click="reload">{{ t("重新加载") }}</button>
+        <button
+          class="link"
+          @click="roomsError ? reloadRooms() : reloadSchedules()"
+        >
+          {{ t("重新加载") }}
+        </button>
       </p>
 
       <template v-if="shell.schedulesOpen">
         <div class="room-panel-body">
-          <ScheduleList
-            :items="schedules"
-            :rooms="rooms"
-            @changed="reload"
-            @open-room="choose"
-          />
+          <ScheduleList :items="schedules" :rooms="rooms" @open-room="choose" />
         </div>
       </template>
 
@@ -324,7 +279,7 @@ onBeforeUnmount(() => {
           <div class="room-stream-column">
             <p v-if="messagesError" class="room-page-error" role="alert">
               {{ messagesError }}
-              <button class="link" @click="loadMessages(room.id)">
+              <button class="link" @click="reloadMessages">
                 {{ t("重新加载") }}
               </button>
             </p>
@@ -469,14 +424,13 @@ onBeforeUnmount(() => {
             :room="room"
             :schedules="roomSchedules"
             :self-id="selfID"
-            @saved="reload"
           />
         </div>
       </template>
 
       <div v-else class="room-empty">
         <BrandMark v-if="!loading" />
-        <p v-if="loading">{{ t("正在加载 Room") }}</p>
+        <p v-if="loading && !roomsError">{{ t("正在加载 Room") }}</p>
         <p v-else>{{ t("还没有 Room") }}</p>
       </div>
     </section>

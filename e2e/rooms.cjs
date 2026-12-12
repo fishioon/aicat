@@ -19,7 +19,7 @@ async function list(){return rpc('ListRooms');}
 async function room(conversation){const r=(await list()).find(x=>x.channel===channel&&x.conversation===conversation);assert(r,'missing '+conversation);return rpc('ReadRoomByID',r.id);}
 async function configure(conversation,patch){const r=await room(conversation);await rpc('UpdateRoomSettings',r.id,{...r.settings,...patch});return r.id;}
 async function messages(conversation){return rows(path.join(home,'rooms',(await room(conversation)).id,'context/messages.log'));}
-async function tasks(conversation){const r=await room(conversation);return (await rpc('State')).messageChannels[channel].tasks.filter(t=>t.room===conversation&&t.source===r.source);}
+async function tasks(conversation){const r=await room(conversation);return (await rpc('ChannelTasks',channel)).filter(t=>t.room===conversation&&t.source===r.source);}
 async function completed(conversation,id,status='completed'){return (await tasks(conversation)).some(t=>t.trigger.msgid===id&&t.status===status);}
 async function tool(name,args,auth=true,headers={}){const r=await fetch(base+'/mcp',{method:'POST',headers:{'Content-Type':'application/json','Accept':'application/json, text/event-stream',...headers,...(auth?{Authorization:'Bearer '+fs.readFileSync(path.join(home,'mcp-token'),'utf8').trim()}: {})},body:JSON.stringify({jsonrpc:'2.0',id:'fixture',method:'tools/call',params:{name,arguments:args}})});if(r.status!==200)return {httpStatus:r.status};return r.json();}
 const sendArgs=(target,text)=>({target_room_id:target,text});
@@ -393,8 +393,8 @@ async function checkRealRoomAgents() {
  check('missing Room model fails visibly without falling back to the personal Codex default',!trace().some(x=>x.method==='turn/start'&&x.params.clientUserMessageId==='default-model'));
  await configure('chat-a',{model:'fixture/room-a'});
  const roomLog=path.join(home,'rooms',a.id,'context/messages.log'),kept=roomLog+'.kept';fs.renameSync(roomLog,kept);fs.mkdirSync(roomLog);
- const beforeFailure=(await rpc('State')).messageChannels[channel].tasks.length;
- await emit('chat-a','write-failed');assert.equal((await rpc('State')).messageChannels[channel].tasks.length,beforeFailure);
+ const beforeFailure=(await rpc('ChannelTasks',channel)).length;
+ await emit('chat-a','write-failed');assert.equal((await rpc('ChannelTasks',channel)).length,beforeFailure);
  fs.rmdirSync(roomLog);fs.renameSync(kept,roomLog);await emit('chat-a','write-restored');await wait(()=>completed('chat-a','write-restored'));
  check('Room write failure is logged without starting a task or blocking the next publish',
    fs.readFileSync(path.join(home,'logs','aicat.log'),'utf8').includes('msg="room message write failed"') &&

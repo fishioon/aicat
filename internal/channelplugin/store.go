@@ -173,19 +173,29 @@ func (s *Store) verifyFiles(d Descriptor, installed Installation) (pluginFiles, 
 	return inspect(dir, d)
 }
 
-func (s *Store) Entry(id string) (string, error) {
+// Resolved is a verified entry and its native capabilities for one open attempt.
+type Resolved struct {
+	Entry    string
+	Manifest *Manifest
+}
+
+func (s *Store) Resolve(id string) (Resolved, error) {
 	d, ok := s.Descriptor(id)
 	if !ok {
-		return "", errors.New("未知渠道插件")
+		return Resolved{}, errors.New("未知渠道插件")
 	}
 	files, err := s.verified(d)
 	if err != nil {
-		return "", err
+		return Resolved{}, err
 	}
 	if err := files.checkRuntime(d.Format); err != nil {
-		return "", err
+		return Resolved{}, err
 	}
-	return files.entry, nil
+	result := Resolved{Entry: files.entry}
+	if d.Format == "aicat" {
+		result.Manifest = &files.manifest
+	}
+	return result, nil
 }
 
 func (files pluginFiles) checkRuntime(format string) error {

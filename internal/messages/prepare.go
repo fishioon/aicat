@@ -13,26 +13,9 @@ func (c *Channel) BoundSource() (string, error) {
 }
 
 func (c *Channel) CanSend() bool {
-	if c.nativePackage() {
+	if c.native {
 		manifest, err := channelplugin.New(c.home).Manifest(c.id)
 		return err == nil && manifest.Capabilities.Send
 	}
 	return true
-}
-
-func (c *Channel) PrepareRooms() error {
-	if !c.nativePackage() || !c.Installed() {
-		return nil
-	}
-	manifest, err := channelplugin.New(c.home).Manifest(c.id)
-	if err != nil {
-		return err
-	}
-	c.mu.Lock()
-	c.manifest = &manifest
-	c.mu.Unlock()
-	if manifest.Room != nil {
-		return manifest.Room.Validate()
-	}
-	return nil
 }

@@ -1,26 +1,29 @@
 <script setup lang="ts">
 import ToggleSwitch from "./ToggleSwitch.vue";
-import { computed, onMounted, ref, watch } from "vue";
+import { useList } from "../state/list";
+import { computed, onMounted, ref } from "vue";
 import { host } from "../host";
-import { useScheduleActions } from "../state/schedules";
-import { problem, say } from "../state/desktop";
+import { useRoomActions } from "../state/room-actions";
+import { problem, state } from "../state/desktop";
 import { copy } from "../state/traffic";
 import { t } from "../i18n";
 import IconButton from "./IconButton.vue";
 import Icon from "./Icon.vue";
-import type { RoomSettings, RoomSummary, View } from "../generated/mygo";
+import type {
+  RoomPatch,
+  RoomSettings,
+  RoomSummary,
+  View,
+} from "../generated/mygo";
 
 const props = defineProps<{
   room: RoomSummary;
   schedules: View[];
   selfId?: string;
 }>();
-const emit = defineEmits<{ saved: [] }>();
 
-const saving = ref(false);
-const modelsLoading = ref(false);
-const modelError = ref("");
-const models = ref<Awaited<ReturnType<typeof host.listRoomModels>>>([]);
+const { saving, updateSettings, toggleSchedule, removeSchedule } =
+  useRoomActions();
 const agents = ref<Awaited<ReturnType<typeof host.listRoomAgents>>>([]);
 const membersExpanded = ref(false);
 const selectedMember = ref("");
@@ -37,6 +40,7 @@ const rules = [
     help: "正则匹配当前账号发出的消息。Agent 的回复也属于自己发送的消息，请确保回复不会匹配。",
   },
 ] as const;
+let originalRules: RoomSettings["trigger"];
 const draftRules = ref<Pick<RoomSettings["trigger"], "regex" | "self">>();
 const draftPrompt = ref("");
 const draftContext = ref("{}");
@@ -54,6 +58,19 @@ const selectedMemberPerson = computed(() =>
   selectedMember.value
     ? props.room.presentation.members?.[selectedMember.value]
     : undefined,
+);
+const {
+  items: models,
+  loading: modelsLoading,
+  error: modelError,
+  reload: loadModels,
+} = useList(
+  () => host.listRoomModels(props.room.id),
+  () =>
+    settings.value.agent === "codex"
+      ? state.value?.providersRevision
+      : undefined,
+  () => settings.value.agent,
 );
 const modelMissing = computed(
   () =>
@@ -91,43 +108,8 @@ function scheduleSpec(item: View) {
   return item.schedule.at || "";
 }
 
-let modelRequest = 0;
-async function loadModels() {
-  const room = props.room.id;
-  const request = ++modelRequest;
-  const current = () => request === modelRequest;
-  modelsLoading.value = true;
-  models.value = [];
-  modelError.value = "";
-  try {
-    const result = await host.listRoomModels(room);
-    if (current()) models.value = result;
-  } catch (e) {
-    if (current()) modelError.value = String(e);
-  } finally {
-    if (current()) modelsLoading.value = false;
-  }
-}
-
-async function patchSettings(
-  mutate: (next: RoomSettings) => void,
-  message: string,
-) {
-  if (saving.value) return false;
-  saving.value = true;
-  try {
-    const { settings: next } = await host.readRoomByID(props.room.id);
-    mutate(next);
-    await host.updateRoomSettings(props.room.id, next);
-    say(message);
-    emit("saved");
-    return true;
-  } catch (e) {
-    problem(e);
-    return false;
-  } finally {
-    saving.value = false;
-  }
+function patchSettings(patch: RoomPatch, message: string) {
+  return updateSettings(props.room.id, patch, message);
 }
 
 function toggleTrigger(
@@ -141,40 +123,34 @@ function toggleTrigger(
     chat: enabled ? t("已开启 Chat 模式") : t("已关闭 Chat 模式"),
     proactive: enabled ? t("已开启主动模式") : t("已关闭主动模式"),
   };
-  void patchSettings((s) => {
-    if (key === "automatic") s.automatic = enabled;
-    else s.trigger[key].enabled = enabled;
-  }, messages[key]);
+  void patchSettings(
+    key === "automatic"
+      ? { automatic: enabled }
+      : { trigger: { [key]: { enabled } } },
+    messages[key],
+  );
 }
 
 function changeAgent(event: Event) {
   if (!(event.target instanceof HTMLSelectElement)) return;
   const agent = event.target.value;
-  void patchSettings((s) => {
-    s.agent = agent;
-    s.model = "";
-  }, t("Agent 设置已保存"));
+  void patchSettings({ agent, model: "" }, t("Agent 设置已保存"));
 }
 
 function changeModel(event: Event) {
   const value = (event.target as HTMLSelectElement).value;
-  void patchSettings((s) => {
-    s.model = value;
-  }, t("模型设置已保存"));
+  void patchSettings({ model: value }, t("模型设置已保存"));
 }
-
-const { toggleSchedule, removeSchedule } = useScheduleActions(
-  () => emit("saved"),
-  saving,
-);
 
 function openModal(kind: Modal, item?: View) {
   const { trigger, prompt, context } = settings.value;
-  if (kind === "rules")
+  if (kind === "rules") {
+    originalRules = trigger;
     draftRules.value = {
       regex: { ...trigger.regex },
       self: { ...trigger.self },
     };
+  }
   if (kind === "prompt") draftPrompt.value = prompt;
   if (kind === "context")
     draftContext.value = JSON.stringify(context ?? {}, null, 2);
@@ -192,15 +168,22 @@ function closeModal() {
 async function saveModal() {
   modalError.value = "";
   let ok = false;
-  if (modal.value === "rules") {
-    ok = await patchSettings(
-      (s) => Object.assign(s.trigger, draftRules.value),
-      t("匹配规则已保存"),
-    );
+  if (modal.value === "rules" && draftRules.value) {
+    const trigger: NonNullable<RoomPatch["trigger"]> = {};
+    for (const { key } of rules) {
+      const before = originalRules[key];
+      const after = draftRules.value[key];
+      if (after.enabled !== before.enabled || after.pattern !== before.pattern)
+        trigger[key] = after;
+    }
+    ok =
+      !Object.keys(trigger).length ||
+      (await patchSettings({ trigger }, t("匹配规则已保存")));
   } else if (modal.value === "prompt") {
-    ok = await patchSettings((s) => {
-      s.prompt = draftPrompt.value;
-    }, t("Room prompt 已保存"));
+    ok = await patchSettings(
+      { prompt: draftPrompt.value },
+      t("Room prompt 已保存"),
+    );
   } else if (modal.value === "context") {
     let values: unknown;
     try {
@@ -216,9 +199,10 @@ async function saveModal() {
       modalError.value = e instanceof Error ? e.message : String(e);
       return;
     }
-    ok = await patchSettings((s) => {
-      s.context = values as Record<string, string>;
-    }, t("会话上下文已保存"));
+    ok = await patchSettings(
+      { context: values as Record<string, string> },
+      t("会话上下文已保存"),
+    );
   }
   if (ok) closeModal();
 }
@@ -230,7 +214,6 @@ onMounted(async () => {
     problem(e);
   }
 });
-watch(() => settings.value.agent, loadModels, { immediate: true });
 </script>
 
 <template>

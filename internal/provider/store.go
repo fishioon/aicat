@@ -73,6 +73,7 @@ type Provider struct {
 }
 
 type Store struct {
+	revision   uint64
 	mu         sync.RWMutex
 	path       string
 	modelsPath string
@@ -148,7 +149,7 @@ func (s *Store) Name(id string) string {
 	return ""
 }
 
-func (s *Store) List() []Provider {
+func (s *Store) Snapshot() ([]Provider, uint64) {
 	s.mu.RLock()
 	defer s.mu.RUnlock()
 	views := make([]Provider, 0, len(s.entries))
@@ -172,7 +173,7 @@ func (s *Store) List() []Provider {
 			KeyHint: hint, Icon: e.Icon, Models: list, Enabled: enabled, Picked: e.Enabled != nil,
 			Syncing: s.syncing[e.ID]})
 	}
-	return views
+	return views, s.revision
 }
 
 // Save adds a provider or changes a saved one, and returns its ID. An empty
@@ -482,6 +483,7 @@ func (s *Store) saveLocked(next []entry) error {
 		return err
 	}
 	s.entries = next
+	s.revision++
 	return nil
 }
 
@@ -490,6 +492,7 @@ func (s *Store) saveModelsLocked(next map[string]ModelList) error {
 		return err
 	}
 	s.models = next
+	s.revision++
 	return nil
 }
 

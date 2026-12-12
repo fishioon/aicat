@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed } from "vue";
 import { channelName, extensionOf } from "../state/desktop";
-import { useScheduleActions } from "../state/schedules";
+import { useRoomActions } from "../state/room-actions";
 import { shortDateTime } from "../state/format";
 import { t } from "../i18n";
 import IconButton from "./IconButton.vue";
@@ -12,13 +12,10 @@ const props = defineProps<{
   rooms: RoomSummary[];
 }>();
 const emit = defineEmits<{
-  changed: [];
   openRoom: [id: string];
 }>();
 
-const { saving, toggleSchedule, removeSchedule } = useScheduleActions(() =>
-  emit("changed"),
-);
+const { saving, toggleSchedule, removeSchedule } = useRoomActions();
 
 function keyOf(item: View) {
   return `${item.room_id}/${item.id}`;

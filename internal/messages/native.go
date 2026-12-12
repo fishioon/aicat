@@ -54,33 +54,21 @@ func (c *Channel) sourceForSettings(m channelplugin.Manifest, settings map[strin
 	return "aicat-channel://" + c.id + "/" + digest([]byte(strings.Join(identity, "\x00")))
 }
 
-func (c *Channel) nativePackage() bool {
-	d, ok := channelplugin.New(c.home).Descriptor(c.id)
-	return ok && d.Format == "aicat"
-}
-
-func (c *Channel) validateNative(deferPrepared bool) error {
-	m, values, err := c.nativeValues()
-	if err != nil {
-		return err
-	}
-	return validateNativeSettings(m, values, deferPrepared)
-}
-
-func (c *Channel) nativeValues() (channelplugin.Manifest, map[string]any, error) {
-	m, err := channelplugin.New(c.home).Manifest(c.id)
-	if err != nil {
-		return m, nil, err
-	}
+func (c *Channel) prepareNative(m *channelplugin.Manifest, account AccountConfig) (map[string]any, error) {
 	values, err := config.ReadExtension(c.home, c.id)
 	if err != nil {
-		return m, nil, err
+		return nil, err
 	}
-	account, err := c.credentials()
-	if err != nil {
-		return m, nil, err
+	settings := mergedSettings(values, account)
+	if !m.HasOpenConfiguration() {
+		if err := validateNativeSettings(*m, settings, false); err != nil {
+			return nil, err
+		}
 	}
-	return m, mergedSettings(values, account), nil
+	c.mu.Lock()
+	c.manifest = m
+	c.mu.Unlock()
+	return settings, nil
 }
 
 func mergedSettings(values map[string]any, account AccountConfig) map[string]any {
@@ -159,10 +147,19 @@ func (c *Channel) configureNative(patch map[string]any) error {
 	if c.account != nil || c.state.Phase == "connecting" {
 		return errors.New("请先停用渠道再修改配置")
 	}
-	m, settings, err := c.nativeValues()
+	m, err := channelplugin.New(c.home).Manifest(c.id)
 	if err != nil {
 		return err
 	}
+	values, err := config.ReadExtension(c.home, c.id)
+	if err != nil {
+		return err
+	}
+	account, err := c.credentials()
+	if err != nil {
+		return err
+	}
+	settings := mergedSettings(values, account)
 	patch = maps.Clone(patch)
 	for _, field := range m.Fields {
 		if value, ok := patch[field.Key].(string); field.Type == "secret" && ok && value == "" {

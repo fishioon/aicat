@@ -22,9 +22,9 @@ func main() {
 	if err := store.Install(ctx, id); err != nil {
 		panic(err)
 	}
-	entry, err := store.Entry(id)
+	plugin, err := store.Resolve(id)
 	if err != nil {
 		panic(err)
 	}
-	_ = json.NewEncoder(os.Stdout).Encode(map[string]string{"entry": entry})
+	_ = json.NewEncoder(os.Stdout).Encode(map[string]string{"entry": plugin.Entry})
 }

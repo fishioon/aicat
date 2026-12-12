@@ -20,28 +20,29 @@ import (
 )
 
 type application struct {
-	service            *Desktop
-	ready              atomic.Bool
-	revision           atomic.Uint64
-	previewNotify      func(StateChange)
-	trayState          *trayState
-	trayIcons          [2][]byte
-	trayMotion         *trayIconMotion
-	r                  *runtime
-	win                *mygo.Window
-	tray               *mygo.Tray
-	trayMenu           *mygo.Menu
-	trayToggle         *mygo.MenuItem
-	mu                 sync.Mutex
-	recording, enabled bool
-	captureStarted     bool
-	quitting           atomic.Bool
-	pending            atomic.Bool
-	connection         atomic.Pointer[connection]
-	localeOverride     bool
-	certificate        certificate.Status
-	certificateError   error
-	checkedAt          time.Time
+	service           *Desktop
+	ready             atomic.Bool
+	revision          atomic.Uint64
+	schedulesRevision atomic.Uint64
+	previewNotify     func(StateChange)
+	trayState         *trayState
+	trayIcons         [2][]byte
+	trayMotion        *trayIconMotion
+	r                 *runtime
+	win               *mygo.Window
+	tray              *mygo.Tray
+	trayMenu          *mygo.Menu
+	trayToggle        *mygo.MenuItem
+	mu                sync.Mutex
+	recording         bool
+	captureStarted    bool
+	quitting          atomic.Bool
+	pending           atomic.Bool
+	connection        atomic.Pointer[connection]
+	localeOverride    bool
+	certificate       certificate.Status
+	certificateError  error
+	checkedAt         time.Time
 }
 
 func tr(s string) string { return locales.Text(s) }
@@ -149,12 +150,11 @@ func Run(o Options, version string) error {
 				r.connection.startup()
 			}
 			a.r = r
-			a.enabled = r.initialTrafficEnabled
 			a.recording = r.initialRecording
-			a.captureStarted = a.enabled && a.recording
+			a.captureStarted = r.capture.Recording()
 			r.providers.OnChange(a.notifyState)
 			r.extensions.OnChange(a.notifyState)
-			r.schedules.OnChange(a.notifyState)
+			r.schedules.OnChange(func() { a.schedulesRevision.Add(1); a.notifyState() })
 			stop, err := desktopPreview(a.service)
 			result <- startupResult{runtime: r, stopPreview: stop, err: err}
 			if err != nil {
@@ -248,10 +248,9 @@ func (a *application) toggleRecording() {
 	defer a.notifyState()
 	a.mu.Lock()
 	defer a.mu.Unlock()
-	if a.enabled && !a.pending.Load() {
-		a.recording = !a.recording
-		a.captureStarted = a.captureStarted || a.recording
-		a.r.capture.SetRecording(a.recording)
+	if a.r.extensions.Enabled(trafficID) && !a.pending.Load() {
+		a.applyRecording(!a.recording)
+		return
 	}
 	a.updateTray()
 }

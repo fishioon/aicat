@@ -39,6 +39,7 @@ type RoomRecord struct {
 
 type RoomSummary struct {
 	RoomIdentity
+	MessageBytes int64               `json:"messageBytes"`
 	DisplayName  string              `json:"displayName"`
 	Presentation RoomPresentation    `json:"presentation"`
 	LastMessage  string              `json:"lastMessage"`
@@ -210,6 +211,8 @@ func (s *roomStore) summary(record RoomRecord, base config.RoomSettings) (RoomSu
 	if len(rows) == 0 {
 		return result, nil
 	}
+	// messages.log is append-only. Backfills can keep the same message timestamp.
+	result.MessageBytes = info.Size()
 	last := rows[len(rows)-1]
 	if last.Time != nil {
 		result.UpdatedAt = time.UnixMilli(*last.Time)

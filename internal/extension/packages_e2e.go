@@ -7,7 +7,16 @@ import (
 	"errors"
 
 	"github.com/fishioon/aicat/internal/channelplugin"
+	"github.com/fishioon/aicat/internal/messages"
 )
+
+func (h *Host) ChannelTasks(id string) ([]messages.Task, error) {
+	it := h.find(id)
+	if it == nil || it.channel == nil {
+		return nil, errors.New("没有这个消息渠道")
+	}
+	return it.channel.RecentTasks()
+}
 
 func (h *Host) InstallChannelPackage(ctx context.Context, descriptor channelplugin.Descriptor) error {
 	if descriptor.Format != "aicat" {
@@ -22,7 +31,7 @@ func (h *Host) InstallChannelPackage(ctx context.Context, descriptor channelplug
 		if it.on.Load() {
 			return errors.New("请先停用渠道插件")
 		}
-		if it.parts.Messages == nil {
+		if it.channel == nil {
 			return errors.New("扩展标识已被内置扩展占用")
 		}
 	}
@@ -30,7 +39,7 @@ func (h *Host) InstallChannelPackage(ctx context.Context, descriptor channelplug
 		return err
 	}
 	if it != nil {
-		if it.parts.Messages.Installed() {
+		if it.channel.Installed() {
 			return h.Update(ctx, descriptor.ID)
 		}
 		return h.Install(ctx, descriptor.ID)

@@ -3,7 +3,7 @@ package messages
 import "os"
 
 func (c *Channel) nativeContext() (map[string]string, error) {
-	if !c.nativePackage() {
+	if !c.native {
 		return nil, nil
 	}
 	userHome, err := os.UserHomeDir()

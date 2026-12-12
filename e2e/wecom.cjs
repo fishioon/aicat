@@ -324,7 +324,7 @@ async function runAgent() {
           .map(JSON.parse)
       : [];
   const completed = async (id) =>
-    (await state()).tasks.some(
+    (await rpc("ChannelTasks", ["wecom"])).some(
       (t) => t.status === "completed" && t.trigger.msgid === id,
     );
   await toggle();
@@ -378,7 +378,7 @@ async function runAgent() {
   await stop();
   await start();
   await wait(async () => (await state()).phase === "connected");
-  assert.deepEqual((await state()).tasks, []);
+  assert.deepEqual((await rpc("ChannelTasks", ["wecom"])), []);
   assert.equal(deliveries.length, before);
   publish("after-app-restart", "alice", "text", Date.now());
   await wait(() => completed("after-app-restart"));
@@ -409,7 +409,7 @@ async function runAgent() {
   check("group text from different senders shares one platform conversation Room and explicit MCP replies return to that group");
   publish("hold-agent-disable", "alice", "text", Date.now());
   await wait(async () =>
-    (await state()).tasks.some(
+    (await rpc("ChannelTasks", ["wecom"])).some(
       (t) => t.status === "running" && t.trigger.msgid === "hold-agent-disable",
     ),
   );

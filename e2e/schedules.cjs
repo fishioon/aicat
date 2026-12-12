@@ -19,7 +19,7 @@ async function emit(room,id,text=id,extra={}){return sendFixture(home, channel,{
 async function list(){return rpc('ListRooms');}
 async function room(conversation){const r=(await list()).find(x=>x.channel===channel&&x.conversation===conversation);assert(r,'missing '+conversation);return rpc('ReadRoomByID',r.id);}
 async function configure(conversation,patch){const r=await room(conversation);await rpc('UpdateRoomSettings',r.id,{...r.settings,...patch});return r.id;}
-async function tasks(conversation){const r=await room(conversation);return (await rpc('State')).messageChannels[channel].tasks.filter(t=>t.room===conversation&&t.source===r.source);}
+async function tasks(conversation){const r=await room(conversation);return (await rpc('ChannelTasks',channel)).filter(t=>t.room===conversation&&t.source===r.source);}
 async function completed(conversation,id,status='completed'){return (await tasks(conversation)).some(t=>t.trigger.msgid===id&&t.status===status);}
 const sent=()=>fs.existsSync(path.join(home,'state',channel))?fs.readdirSync(path.join(home,'state',channel)).filter(x=>/^[a-f0-9]{64}$/.test(x)).flatMap(x=>rows(path.join(home,'state',channel,x,'sent.jsonl'))):[];
 async function tool(name,args={},auth=true,method='tools/call'){

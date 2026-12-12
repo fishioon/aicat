@@ -134,13 +134,11 @@ type Record struct {
 }
 
 type State struct {
-	AccountID  string   `json:"accountId"`
-	Configured bool     `json:"configured"`
-	Validated  bool     `json:"validated"`
-	Phase      string   `json:"phase"`
-	Error      string   `json:"error"`
-	PID        int      `json:"pid"`
-	Records    []Record `json:"records"`
-	RoomDir    string   `json:"roomDir"`
-	Tasks      []Task   `json:"tasks"`
+	AccountID       string `json:"accountId"`
+	Configured      bool   `json:"configured"`
+	Validated       bool   `json:"validated"`
+	Phase           string `json:"phase"`
+	Error           string `json:"error"`
+	PID             int    `json:"pid"`
+	RecordsRevision uint64 `json:"recordsRevision"`
 }

@@ -345,11 +345,7 @@ function detailStateLabel(x: ExtensionState) {
 }
 
 function toggleDisabled(x: ExtensionState) {
-  return (
-    busy.value ||
-    isInstalling(x) ||
-    (!x.enabled && !x.ready && x.packageFormat !== "aicat")
-  );
+  return busy.value || isInstalling(x) || (!x.enabled && !x.canEnable);
 }
 
 async function set(x: ExtensionState, on: boolean) {

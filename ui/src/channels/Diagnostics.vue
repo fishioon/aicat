@@ -1,8 +1,10 @@
 <script setup lang="ts">
 import { computed, ref, watch } from "vue";
+import { useList } from "../state/list";
 import { host } from "../host";
 import {
   busy,
+  problem,
   run,
   shell,
   state,
@@ -11,6 +13,14 @@ import {
 import { t } from "../i18n";
 const id = computed(() => shell.extension);
 const channel = computed(() => state.value?.messageChannels[id.value]);
+const { items: records, error } = useList(
+  async (id) => (await host.recentMessages(id)).reverse(),
+  () => channel.value?.recordsRevision,
+  () => channel.value && id.value,
+);
+watch(error, (message) => {
+  if (message) problem(message);
+});
 const recipient = ref("");
 const text = ref("");
 const request = ref<{
@@ -148,9 +158,9 @@ async function send() {
         {{ t("打开 Room 日志") }}
       </button>
     </p>
-    <table class="feat" id="wecom-messages" v-if="channel?.records.length">
+    <table class="feat" id="wecom-messages" v-if="records.length">
       <tbody>
-        <tr v-for="record in [...channel.records].reverse()" :key="record.id">
+        <tr v-for="record in records" :key="record.id">
           <th scope="row">{{ record.event.data.roomid }}</th>
           <td>
             <span class="tag">{{

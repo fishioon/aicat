@@ -18,56 +18,53 @@ import (
 )
 
 type Channel struct {
-	home, id, endpoint string
-	host               *channelhost.Manager
-	mu                 sync.Mutex
-	sendMu             sync.Mutex
-	imageMu            sync.Mutex
-	state              State
-	account            *channelhost.Account
-	onChange           func()
-	dispatcher         *Dispatcher
-	rooms              *roomStore
-	runner             *agent.Runner
-	failures           chan channelFailure
-	inbox              *Inbox
-	manifest           *channelplugin.Manifest
+	home, id, endpoint    string
+	native                bool
+	host                  *channelhost.Manager
+	mu                    sync.Mutex
+	sendMu                sync.Mutex
+	imageMu               sync.Mutex
+	state                 State
+	records               []Record
+	account               *channelhost.Account
+	changed, roomsChanged func()
+	dispatcher            *Dispatcher
+	rooms                 *roomStore
+	runner                *agent.Runner
+	failures              chan channelFailure
+	inbox                 *Inbox
+	manifest              *channelplugin.Manifest
 }
 
-func New(home, id, endpoint string, runner *agent.Runner) *Channel {
+func New(home string, descriptor channelplugin.Descriptor, endpoint string, runner *agent.Runner, changed, roomsChanged func()) *Channel {
+	id := descriptor.ID
 	rooms := newRoomStore(home, id)
-	return &Channel{
-		home: home, id: id, endpoint: endpoint, host: channelhost.New(home), runner: runner,
+	c := &Channel{
+		native: descriptor.Format == "aicat",
+		home:   home, id: id, endpoint: endpoint, host: channelhost.New(home), runner: runner,
+		changed: changed, roomsChanged: roomsChanged,
 		rooms: rooms, inbox: &Inbox{rooms: rooms},
-		state: State{Phase: "stopped", Records: []Record{}},
+		state: State{Phase: "stopped"},
 	}
+	if c.native {
+		if m, err := channelplugin.New(home).Manifest(id); err == nil {
+			c.manifest = &m
+		}
+	}
+	return c
 }
 
-func (c *Channel) OnChange(fn func()) { c.mu.Lock(); c.onChange = fn; c.mu.Unlock() }
-func (c *Channel) changed() {
-	c.mu.Lock()
-	fn := c.onChange
-	c.mu.Unlock()
-	if fn != nil {
-		fn()
-	}
-}
 func (c *Channel) credentialPath() string { return filepath.Join(c.home, "credentials", c.id+".json") }
 func (c *Channel) credentials() (AccountConfig, error) {
-	account, err := c.readAccount()
-	if os.IsNotExist(err) && c.nativePackage() {
+	var account AccountConfig
+	b, err := os.ReadFile(c.credentialPath())
+	if os.IsNotExist(err) && c.native {
 		return AccountConfig{AccountID: "local"}, nil
 	}
-	return account, err
-}
-
-func (c *Channel) readAccount() (AccountConfig, error) {
-	var config AccountConfig
-	b, err := os.ReadFile(c.credentialPath())
 	if err == nil {
-		err = json.Unmarshal(b, &config)
+		err = json.Unmarshal(b, &account)
 	}
-	return config, err
+	return account, err
 }
 
 func (c *Channel) RoomDir() string { return filepath.Join(c.home, "rooms") }
@@ -75,14 +72,8 @@ func (c *Channel) RoomDir() string { return filepath.Join(c.home, "rooms") }
 func (c *Channel) Snapshot(pkg channelplugin.Status, cfg config.Extension) State {
 	c.mu.Lock()
 	s := c.state
-	active := c.manifest
-	s.Records = append([]Record{}, s.Records...)
 	c.mu.Unlock()
-	s.RoomDir = c.RoomDir()
-	account, err := c.readAccount()
-	if os.IsNotExist(err) && pkg.Format == "aicat" {
-		account, err = AccountConfig{AccountID: "local"}, nil
-	}
+	account, err := c.credentials()
 	if err == nil {
 		s.AccountID = account.AccountID
 		s.Configured = account.AccountID != "" && account.Secret != ""
@@ -91,22 +82,27 @@ func (c *Channel) Snapshot(pkg channelplugin.Status, cfg config.Extension) State
 		s.Validated = pkg.Installed && err == nil && validateNativeSettings(pkg.Manifest, mergedSettings(cfg.Values, account), false) == nil
 		s.Configured = s.Validated
 		settings, _ := cfg.Values["settings"].(map[string]any)
-		source, self := c.nativeIdentity(active, settings)
+		self, _ := settings[pkg.Manifest.SelfField].(string)
 		if self != "" {
 			s.AccountID = self
 		}
-		s.Tasks = c.rooms.tasks.list(source)
 	} else {
 		s.Validated = pkg.Installed && c.validationMatches()
-		s.Tasks = c.rooms.tasks.list(c.accountSource(s.AccountID))
 	}
 	return s
 }
 
-func (c *Channel) Configure(account AccountConfig) error {
-	if c.nativePackage() {
+func (c *Channel) Configure(ctx context.Context, account AccountConfig) error {
+	if c.native {
 		return c.configureNative(account.Values)
 	}
+	if err := c.configureBot(account); err != nil {
+		return err
+	}
+	return c.validateBot(ctx)
+}
+
+func (c *Channel) configureBot(account AccountConfig) error {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	if c.account != nil || c.state.Phase == "connecting" {
@@ -132,7 +128,8 @@ func (c *Channel) Configure(account AccountConfig) error {
 	}
 	c.state.Phase = "stopped"
 	c.state.Error = ""
-	c.state.Records = []Record{}
+	c.records = nil
+	c.state.RecordsRevision++
 	return nil
 }
 
@@ -179,20 +176,18 @@ func (c *Channel) Run(ctx context.Context, first func(activate func() error) err
 	ctx, stop := context.WithCancel(ctx)
 	c.mu.Lock()
 	c.failures = make(chan channelFailure, 1)
-	manifest := c.manifest
 	c.mu.Unlock()
 
 	var dispatcher *Dispatcher
 	startDispatcher := func() {
+		if dispatcher != nil {
+			return
+		}
 		dispatcher = newDispatcher(ctx, c)
 		c.mu.Lock()
 		c.dispatcher = dispatcher
 		c.mu.Unlock()
 		go dispatcher.Run()
-	}
-	dynamic := manifest != nil && manifest.HasOpenConfiguration()
-	if !dynamic {
-		startDispatcher()
 	}
 	defer func() {
 		stop()
@@ -210,7 +205,7 @@ func (c *Channel) Run(ctx context.Context, first func(activate func() error) err
 	}()
 	for attempt := 0; ctx.Err() == nil; attempt++ {
 		credentials, err := c.credentials()
-		if err != nil || credentials.AccountID == "" || (credentials.Secret == "" && !c.nativePackage()) {
+		if err != nil || credentials.AccountID == "" || (credentials.Secret == "" && !c.native) {
 			if err == nil {
 				err = errors.New("请填写 Bot ID 和 Secret")
 			}
@@ -225,23 +220,30 @@ func (c *Channel) Run(ctx context.Context, first func(activate func() error) err
 		default:
 		}
 		c.status("connecting", "")
-		configuration := map[string]any{}
-		if c.nativePackage() {
-			var current channelplugin.Manifest
-			current, configuration, err = c.nativeValues()
-			if err == nil && !dynamic {
-				err = validateNativeSettings(current, configuration, false)
+		plugin, err := channelplugin.New(c.home).Resolve(c.id)
+		if err == nil && c.native != (plugin.Manifest != nil) {
+			err = errors.New("渠道插件格式已变化，请重启应用")
+		}
+		var configuration map[string]any
+		if c.native {
+			if err == nil {
+				configuration, err = c.prepareNative(plugin.Manifest, credentials)
 			}
 			if err != nil {
 				c.status("unconfigured", err.Error())
 				return err
 			}
 		}
-		a, err := c.open(ctx, credentials, manifest, configuration, first != nil)
+		var a *channelhost.Account
 		if err == nil {
-			if dispatcher == nil {
+			// Dynamic channels must bind the account before the dispatcher reads its identity.
+			if plugin.Manifest == nil || !plugin.Manifest.HasOpenConfiguration() {
 				startDispatcher()
 			}
+			a, err = c.open(ctx, credentials, plugin, configuration, first != nil)
+		}
+		if err == nil {
+			startDispatcher()
 			c.mu.Lock()
 			c.account = a
 			c.state.PID = a.PID()
@@ -260,7 +262,7 @@ func (c *Channel) Run(ctx context.Context, first func(activate func() error) err
 			if err == nil {
 				first = nil
 				dispatcher.Signal()
-				c.changed()
+				c.roomsChanged()
 				select {
 				case <-ctx.Done():
 				case <-a.Done():
@@ -295,7 +297,8 @@ func (c *Channel) Run(ctx context.Context, first func(activate func() error) err
 	return ctx.Err()
 }
 
-func (c *Channel) open(ctx context.Context, credentials AccountConfig, manifest *channelplugin.Manifest, configuration map[string]any, userInitiated bool) (*channelhost.Account, error) {
+func (c *Channel) open(ctx context.Context, credentials AccountConfig, plugin channelplugin.Resolved, configuration map[string]any, userInitiated bool) (*channelhost.Account, error) {
+	manifest := plugin.Manifest
 	nativeContext, err := c.nativeContext()
 	if err != nil {
 		return nil, err
@@ -314,12 +317,11 @@ func (c *Channel) open(ctx context.Context, credentials AccountConfig, manifest 
 		if manifest.HasOpenConfiguration() {
 			timeout = 90 * time.Second
 			binding.Source, binding.AttachmentDirectory = "", ""
-
 		}
 	}
 	openCtx, cancel := context.WithTimeout(ctx, timeout)
 	defer cancel()
-	account, err := c.host.Open(openCtx, binding, func(raw json.RawMessage, batch bool) (any, error) {
+	account, err := c.host.Open(openCtx, plugin, binding, func(raw json.RawMessage, batch bool) (any, error) {
 		return c.receive(source, directory, raw, batch)
 	}, c.status)
 	if err != nil {
@@ -347,7 +349,7 @@ func (c *Channel) open(ctx context.Context, credentials AccountConfig, manifest 
 }
 
 func (c *Channel) source(identity string) string {
-	if c.nativePackage() {
+	if c.native {
 		source, _ := c.configuredIdentity()
 		return source
 	}
@@ -382,14 +384,14 @@ func (c *Channel) receive(source, attachmentDirectory string, raw json.RawMessag
 		if err := c.inbox.updatePresentations(source, raw); err != nil {
 			return nil, err
 		}
-		c.changed()
+		c.roomsChanged()
 		return map[string]string{"source": source, "id": event.ID, "status": "accepted"}, nil
 	}
 	if event.Type == DefaultsUpdated {
 		if err := c.updateDefaults(source, raw); err != nil {
 			return nil, err
 		}
-		c.changed()
+		c.roomsChanged()
 		return map[string]string{"source": source, "id": event.ID, "status": "accepted"}, nil
 	}
 	records, err := c.receiveEvents(source, attachmentDirectory, []Event{event}, "")
@@ -437,19 +439,26 @@ func (c *Channel) receiveEvents(source, attachmentDirectory string, events []Eve
 	if err != nil {
 		return nil, err
 	}
-	c.mu.Lock()
-	recent := records
-	if len(recent) > 50 {
-		recent = recent[len(recent)-50:]
-	}
-	c.state.Records = append(c.state.Records, recent...)
-	if len(c.state.Records) > 50 {
-		c.state.Records = c.state.Records[len(c.state.Records)-50:]
-	}
-	c.mu.Unlock()
-	c.changed()
+	c.remember(records...)
+	c.roomsChanged()
 	return records, nil
 }
+
+func (c *Channel) remember(records ...Record) {
+	const limit = 50
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	c.records = append(c.records, records[max(0, len(records)-limit):]...)
+	c.records = c.records[max(0, len(c.records)-limit):]
+	c.state.RecordsRevision++
+}
+
+func (c *Channel) RecentMessages() []Record {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return append([]Record{}, c.records...)
+}
+
 func (c *Channel) ReadRoom(ctx context.Context, room string) (map[string]any, error) {
 	if err := ctx.Err(); err != nil {
 		return nil, err
@@ -463,7 +472,7 @@ func (c *Channel) ReadRoom(ctx context.Context, room string) (map[string]any, er
 }
 
 func (c *Channel) Installed() bool {
-	_, err := channelplugin.New(c.home).Entry(c.id)
+	_, err := channelplugin.New(c.home).Resolve(c.id)
 	return err == nil
 }
 func (c *Channel) validationKey() string {
@@ -478,9 +487,6 @@ func (c *Channel) validationKey() string {
 	return digest(append(raw, []byte("\x00"+installed.Version+"\x00"+c.endpoint)...))
 }
 func (c *Channel) Validated() bool {
-	if c.nativePackage() {
-		return c.validateNative(false) == nil
-	}
 	return c.Installed() && c.validationMatches()
 }
 
@@ -488,10 +494,7 @@ func (c *Channel) validationMatches() bool {
 	raw, err := os.ReadFile(c.credentialPath() + ".validated")
 	return err == nil && string(raw) == c.validationKey()
 }
-func (c *Channel) Validate(ctx context.Context) error {
-	if c.nativePackage() {
-		return c.validateNative(true)
-	}
+func (c *Channel) validateBot(ctx context.Context) error {
 	account, err := c.credentials()
 	if err != nil {
 		return err

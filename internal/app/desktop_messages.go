@@ -20,6 +20,13 @@ func (d *Desktop) ConfigureMessageChannel(ctx context.Context, id string, accoun
 	return d.app.r.extensions.ConfigureMessageChannel(ctx, id, account)
 }
 
+func (d *Desktop) RecentMessages(ctx context.Context, id string) ([]messages.Record, error) {
+	if !d.available() {
+		return nil, errNotReady
+	}
+	return d.app.r.extensions.RecentMessages(id)
+}
+
 func (d *Desktop) SendMessage(ctx context.Context, channel string, event messages.Event) (messages.Receipt, error) {
 	a := d.app
 	if !d.available() || a.pending.Load() {

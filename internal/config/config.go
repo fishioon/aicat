@@ -107,8 +107,6 @@ type Extension struct {
 	Values  map[string]any `yaml:",inline"`
 }
 
-func (c Config) ExtensionEnabled(id string) bool { return c.Extensions[id].Enabled }
-
 func Load(home string) (Config, error) {
 	var c Config
 	c.UI = Preferences{Language: "system", Theme: "system"}

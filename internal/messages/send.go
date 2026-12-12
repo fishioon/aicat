@@ -62,12 +62,7 @@ func (c *Channel) send(ctx context.Context, event Event) (Receipt, error) {
 		receipt.Result = &platformResult
 		slog.Info("message sent", "channel", c.id, "request", event.ID)
 	}
-	c.mu.Lock()
-	c.state.Records = append(c.state.Records, Record{ID: event.ID, Event: event, Status: receipt.Status, RecordedAt: time.Now().UTC().Format(time.RFC3339Nano)})
-	if len(c.state.Records) > 50 {
-		c.state.Records = c.state.Records[len(c.state.Records)-50:]
-	}
-	c.mu.Unlock()
+	c.remember(Record{ID: event.ID, Event: event, Status: receipt.Status, RecordedAt: time.Now().UTC().Format(time.RFC3339Nano)})
 	c.changed()
 	return receipt, nil
 }

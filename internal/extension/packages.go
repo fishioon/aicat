@@ -3,23 +3,20 @@ package extension
 import (
 	"context"
 	"errors"
+	"fmt"
 
 	"github.com/fishioon/aicat/internal/channelplugin"
 	"github.com/fishioon/aicat/internal/messages"
 )
 
 func packageExtension(descriptor channelplugin.Descriptor) Extension {
-	return Extension{PackageSource: "registry", PackageFormat: descriptor.Format, ID: descriptor.ID, Name: descriptor.Name, Summary: descriptor.Summary, Lede: descriptor.Summary, Categories: []string{"消息渠道"}, Registry: descriptor.Registry, Package: descriptor.Package, Version: descriptor.Version, Publisher: descriptor.Publisher,
-		Build: func(env Env) (Parts, error) {
-			channel := messages.New(env.Home, descriptor.ID, platformEndpoint(), env.AgentRunner)
-			return Parts{Messages: channel}, nil
-		}}
+	return Extension{PackageSource: "registry", PackageFormat: descriptor.Format, ID: descriptor.ID, Name: descriptor.Name, Summary: descriptor.Summary, Lede: descriptor.Summary, Categories: []string{"消息渠道"}, Registry: descriptor.Registry, Package: descriptor.Package, Version: descriptor.Version, Publisher: descriptor.Publisher}
 }
 
-func (h *Host) registered() []*item {
+func (h *Host) registered() []*Item {
 	h.itemsMu.RLock()
 	defer h.itemsMu.RUnlock()
-	return append([]*item{}, h.items...)
+	return append([]*Item{}, h.items...)
 }
 
 func (h *Host) SourceInstallation() channelplugin.Operation {
@@ -67,21 +64,17 @@ func (h *Host) InstallSource(ctx context.Context, request channelplugin.SourceRe
 			return "", err
 		}
 	}
-	h.notifyChange()
+	h.notifyRooms()
 	return d.ID, nil
 }
 
 func (h *Host) addChannel(descriptor channelplugin.Descriptor) error {
-	e := packageExtension(descriptor)
-	parts, err := e.Build(h.env)
-	if err != nil {
-		return err
+	if h.find(descriptor.ID) != nil {
+		return fmt.Errorf("扩展 ID 重复：%s", descriptor.ID)
 	}
-	if h.changed != nil {
-		parts.Messages.OnChange(h.changed)
-	}
+	channel := messages.New(h.home, descriptor, platformEndpoint(), h.runner, h.notifyChange, h.notifyRooms)
 	h.itemsMu.Lock()
-	h.items = append(h.items, &item{Extension: e, parts: parts})
+	h.items = append(h.items, &Item{Extension: packageExtension(descriptor), channel: channel})
 	h.itemsMu.Unlock()
 	return nil
 }

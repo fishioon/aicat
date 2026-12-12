@@ -22,8 +22,8 @@ func (h *Host) DeliverScheduled(ctx context.Context, id string, occurrence sched
 	if it == nil || !it.on.Load() {
 		return errors.New("消息渠道未启用，跳过本次定时消息")
 	}
-	if it.parts.Messages == nil {
+	if it.channel == nil {
 		return errors.New("消息渠道不支持定时消息")
 	}
-	return it.parts.Messages.ReceiveScheduled(ctx, room, occurrence)
+	return it.channel.ReceiveScheduled(ctx, room, occurrence)
 }

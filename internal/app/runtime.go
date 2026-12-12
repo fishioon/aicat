@@ -3,8 +3,15 @@ package app
 import (
 	"context"
 	"errors"
+	"log/slog"
+	"net/http"
+	"os"
+	"path/filepath"
+	"time"
+
 	"github.com/fishioon/aicat/internal/agent"
 	"github.com/fishioon/aicat/internal/certificate"
+	"github.com/fishioon/aicat/internal/codex"
 	"github.com/fishioon/aicat/internal/config"
 	"github.com/fishioon/aicat/internal/extension"
 	"github.com/fishioon/aicat/internal/gateway"
@@ -20,11 +27,6 @@ import (
 	"github.com/fishioon/aicat/internal/traffic"
 	"github.com/fishioon/aicat/internal/usage"
 	"github.com/lqqyt2423/go-mitmproxy/proxy"
-	"log/slog"
-	"net/http"
-	"os"
-	"path/filepath"
-	"time"
 )
 
 type Options struct {
@@ -32,26 +34,25 @@ type Options struct {
 	Intercept  []string
 }
 type runtime struct {
-	closeLog              func()
-	traffic               *traffic.Service
-	gateway               *gateway.Gateway
-	capture               *capture.Addon
-	cancel                context.CancelFunc
-	done                  chan struct{}
-	err                   error
-	home                  string
-	interception          *interception
-	initialTrafficEnabled bool
-	initialRecording      bool
-	initialPreferences    config.Preferences
-	connection            *connection
-	providers             *provider.Store
-	usage                 *usage.Store
-	extensions            *extension.Host
-	messageRunner         *agent.Runner
-	schedules             *scheduler.Service
-	mcpGateway            *mcphub.Gateway
-	schedulerDone         chan struct{}
+	closeLog           func()
+	traffic            *traffic.Service
+	gateway            *gateway.Gateway
+	capture            *capture.Addon
+	cancel             context.CancelFunc
+	done               chan struct{}
+	err                error
+	home               string
+	interception       *interception
+	initialRecording   bool
+	initialPreferences config.Preferences
+	connection         *connection
+	providers          *provider.Store
+	usage              *usage.Store
+	extensions         *extension.Host
+	messageRunner      *agent.Runner
+	schedules          *scheduler.Service
+	mcpGateway         *mcphub.Gateway
+	schedulerDone      chan struct{}
 }
 
 func start(ctx context.Context, o Options) (result *runtime, startErr error) {
@@ -100,30 +101,43 @@ func start(ctx context.Context, o Options) (result *runtime, startErr error) {
 	if err != nil {
 		return nil, err
 	}
+	runCtx, cancel := context.WithCancel(context.WithoutCancel(ctx))
+	var calls *usage.Store
+	var messageRunner *agent.Runner
+	defer func() {
+		if startErr != nil {
+			cancel()
+			if messageRunner != nil {
+				messageRunner.Close()
+			}
+			service.Close()
+			if calls != nil {
+				calls.Close()
+			}
+		}
+	}()
 	addon := capture.New(service.Recorder())
 	endpoints := http.NewServeMux()
 	providers, err := provider.Open(o.Home)
 	if err != nil {
-		service.Close()
 		return nil, err
 	}
-	calls, err := usage.Open(o.Home)
+	calls, err = usage.Open(o.Home)
 	if err != nil {
-		service.Close()
 		return nil, err
 	}
 	models := provider.NewHandler(providers, service.Recorder(), addon.Recording, calls)
 	endpoints.Handle(provider.Path, models)
 	endpoints.Handle(usage.Path, usage.Handler(calls, providers.Name))
-	runCtx, cancel := context.WithCancel(context.WithoutCancel(ctx))
-	var gw *gateway.Gateway
-	if _, err = mcpserver.Token(o.Home); err != nil {
-		cancel()
-		service.Close()
-		calls.Close()
+	codexGateway, err := codex.NewGateway(o.Home, codex.Options{Providers: providers, Forward: models, Recorder: service.Recorder(), Recording: addon.Recording})
+	if err != nil {
 		return nil, err
 	}
-	messageRunner := agent.New(agent.Options{
+	endpoints.Handle(codex.Path+"/", codexGateway)
+	if _, err = mcpserver.Token(o.Home); err != nil {
+		return nil, err
+	}
+	messageRunner = agent.New(agent.Options{
 		ModelBaseURL:     "http://" + listenaddr.ClientAddress(cfg.Gateway.Addr) + "/v1",
 		Providers:        providers,
 		MCPURL:           "http://" + listenaddr.ClientAddress(cfg.Gateway.Addr) + "/mcp",
@@ -132,21 +146,13 @@ func start(ctx context.Context, o Options) (result *runtime, startErr error) {
 		PublishDirectory: publishDirectory,
 	})
 	mcpGateway := mcphub.New(o.Home)
-	extensions, err := extension.New(runCtx, extension.Env{Home: o.Home, AgentRunner: messageRunner, Providers: providers, Forward: models, Recorder: service.Recorder(), Recording: addon.Recording}, builtinExtensions(mcpGateway))
+	extensions, err := extension.New(runCtx, o.Home, messageRunner, builtinExtensions(mcpGateway, codexGateway.Extension))
 	if err != nil {
-		messageRunner.Close()
-		cancel()
-		service.Close()
-		calls.Close()
 		return nil, err
 	}
-	extensions.Mount(endpoints)
+	extensions.MountRooms(endpoints)
 	schedules, err := scheduler.Open(o.Home, extensions.ScheduledRoomExists, extensions.DeliverScheduled)
 	if err != nil {
-		messageRunner.Close()
-		cancel()
-		service.Close()
-		calls.Close()
 		return nil, err
 	}
 	tools, toolsErr := mcpserver.New(o.Home, service, extensions, providers, schedules, cfg.WeComUploadConfig(), mcpGateway.Attach)
@@ -158,33 +164,28 @@ func start(ctx context.Context, o Options) (result *runtime, startErr error) {
 	}
 	endpoints.Handle("/mcp", tools)
 	endpoints.Handle("/", api.Handler(service))
-	addon.SetRecording(cfg.ExtensionEnabled("traffic") && cfg.Traffic.Recording)
 	policy := newInterception(o.Home, cfg.Gateway.InterceptHosts)
 	intercept := func(req *http.Request) bool {
-		return ca.Available() && (policy.shouldIntercept(req) || extensions.Intercepts(req))
+		return ca.Available() && (policy.shouldIntercept(req) || codexGateway.Intercepts(req))
 	}
-	gw, err = gateway.New(gateway.Options{Addr: cfg.Gateway.Addr, CA: ca, ShouldIntercept: intercept, BufferedBodyLimit: cfg.Gateway.BufferedBodyLimit, AddressAddons: func(address string) []proxy.Addon {
+	gw, err := gateway.New(gateway.Options{Addr: cfg.Gateway.Addr, CA: ca, ShouldIntercept: intercept, BufferedBodyLimit: cfg.Gateway.BufferedBodyLimit, AddressAddons: func(address string) []proxy.Addon {
 		var addons []proxy.Addon
 		if publishing != nil {
 			addons = append(addons, publishing)
 		}
 		addons = append(addons, api.New(address, endpoints))
-		addons = append(addons, extensions.Addons()...)
-		return append(addons, addon)
+		return append(addons, codexGateway, addon)
 	}})
 	if err != nil {
-		messageRunner.Close()
-		cancel()
-		service.Close()
-		calls.Close()
 		return nil, err
 	}
-	r := &runtime{closeLog: closeLog, traffic: service, gateway: gw, capture: addon, cancel: cancel, done: make(chan struct{}), home: o.Home, interception: policy, initialTrafficEnabled: cfg.ExtensionEnabled("traffic"), initialRecording: cfg.Traffic.Recording, providers: providers, usage: calls, extensions: extensions, messageRunner: messageRunner, schedules: schedules, mcpGateway: mcpGateway}
+	r := &runtime{closeLog: closeLog, traffic: service, gateway: gw, capture: addon, cancel: cancel, done: make(chan struct{}), home: o.Home, interception: policy, initialRecording: cfg.Traffic.Recording, providers: providers, usage: calls, extensions: extensions, messageRunner: messageRunner, schedules: schedules, mcpGateway: mcpGateway}
 	for id, section := range cfg.Extensions {
-		if known, _ := extensions.Known(id); known && section.Enabled {
+		if section.Enabled {
 			_ = extensions.Set(id, true)
 		}
 	}
+	addon.SetRecording(extensions.Enabled(trafficID) && cfg.Traffic.Recording)
 	r.initialPreferences = cfg.UI
 	r.connection = &connection{proxy: systemproxy.New(o.Home), home: o.Home, addr: cfg.Gateway.Addr, authority: ca, disconnect: gw.ResetConnections, desired: cfg.SystemProxy.Enabled}
 	go func() {
@@ -201,15 +202,10 @@ func start(ctx context.Context, o Options) (result *runtime, startErr error) {
 		slog.Info("aicat ready at", "addr", cfg.Gateway.Addr, "ca", filepath.Join(caDir, "mitmproxy-ca-cert.pem"), "interceptHosts", cfg.Gateway.InterceptHosts)
 		return r, nil
 	case <-r.done:
-		cancel()
-		service.Close()
-		calls.Close()
 		return nil, r.err
 	case <-ctx.Done():
 		cancel()
 		<-r.done
-		service.Close()
-		calls.Close()
 		return nil, errors.Join(ctx.Err(), r.err)
 	}
 }
