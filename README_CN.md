@@ -24,6 +24,7 @@ aicat 在你自己的机器上连接 Agent、模型、工具与消息渠道，�
 | 企业微信 BOT | 从推荐列表安装官方插件，配置并通过 Bot 鉴权验证后启用；接收私聊、持久保存 Room 历史，在消息页面按Room配置model与自动处理，显式MCP发布或授权外发 |
 | Agent 接口 | HTTP API 与 MCP 查询实际经过网关的请求 |
 | 统一消息 | 企微等渠道按会话进入Room；支持 Codex 和 ACP Agent，模型和触发在 Room 设置中管理，回复通过MCP显式发送 |
+| GitHub 工作 | [接入私云 MCP](docs/development.md#通过私云-mcp-处理-github-工作) 后，私聊可跟进仓库 Issue、补充要求、查看进度和接收草稿 PR。个人事务默认放在本人私有的 xiaxia 仓库 |
 
 
 ## 构建与运行

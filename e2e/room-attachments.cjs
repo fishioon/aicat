@@ -13,13 +13,19 @@ const root = path.resolve(process.argv[3] || "build/room-attachments-" + Date.no
 const generateImage = process.argv[4] === "generate-image";
 const realModel = generateImage || process.argv[4] === "real-model";
 const backgroundTasks = process.argv[4] === "background-tasks";
+const github = process.argv[4] === "github";
+const githubURL = process.env.AICAT_TEST_GITHUB_URL;
+if (github) {
+  assert.match(githubURL, /^http:\/\/127\.0\.0\.1:\d+\/mcp\/assistant$/);
+  assert(process.env.AICAT_TEST_GITHUB_AUTH);
+}
 const upstreamModel = realModel ? process.env.AICAT_TEST_MODEL : "gpt-6.2-sol";
 if (realModel && (!upstreamModel || !process.env.AICAT_TEST_PROVIDER_URL || !process.env.AICAT_TEST_PROVIDER_KEY)) {
   throw Error("real-model requires AICAT_TEST_PROVIDER_URL, AICAT_TEST_PROVIDER_KEY and AICAT_TEST_MODEL");
 }
 const codex = process.env.AICAT_CODEX_BINARY || "codex";
 const home = path.join(root, "home");
-const channel = "fixture.room-attachments";
+const channel = github ? "fixture-github" : "fixture.room-attachments";
 const roomid = "image-conversation";
 const imageSender = "room-image-sender";
 const trace = path.join(root, "codex-input.jsonl");
@@ -45,6 +51,7 @@ const fixtureErrors = [];
 async function wait(read, timeout = 30_000) {
   const until = Date.now() + timeout;
   while (Date.now() < until) {
+    if (fixtureErrors.length) throw Error(fixtureErrors[0]);
     const result = await read();
     if (result) return result;
     await new Promise((resolve) => setTimeout(resolve, 100));
@@ -323,7 +330,6 @@ async function emit(message, bytes) {
 
 async function completed(id) {
   return wait(async () => {
-    if (fixtureErrors.length) throw Error(fixtureErrors[0]);
     const task = (await rpc("ChannelTasks", channel)).find((item) => item.trigger.msgid === id);
     if (task && ["failed", "unknown"].includes(task.status)) throw Error(task.status + ": " + task.error);
     return task?.status === "completed" && task;
@@ -349,7 +355,9 @@ async function main() {
   fs.writeFileSync(path.join(home, "aicat.yaml"), JSON.stringify({
     gateway: { addr: "127.0.0.1:" + port },
     systemProxy: { enabled: false }, extensions: { traffic: { enabled: false } },
-    messageExecution: { codexBinary: entry },
+    messageExecution: { codexBinary: entry, mcpServers: github ? {
+      netcat: { url: githubURL, tokenEnv: "AICAT_TEST_GITHUB_AUTH", roomHeaders: true },
+    } : undefined },
     roomDefaults: { automatic: false },
   }));
   const osState = path.join(root, "os-state.json");
@@ -388,12 +396,18 @@ async function main() {
     report.passed = true;
     return;
   }
-  if (backgroundTasks) {
+  if (backgroundTasks || github) {
     await rpc("UpdateRoomSettings", room.id, { ...room.settings, model: modelID, automatic: true });
     report.coverage = "Real Codex app-server, production Room policy, loopback model responses and fixture channel. No live model decision or external chat delivery.";
-    await require("./fixtures/room-background.cjs").checkBackgroundTasks({
+    const check = github ? require("./fixtures/room-github.cjs").checkGitHub : require("./fixtures/room-background.cjs").checkBackgroundTasks;
+    await check({
       roomID: room.id, seed, emit, completed, wait,
       sent: () => readJSONL(sentLog), setPhase: value => { phase = value; }, mark,
+      restart: async () => {
+        await stopApp();
+        preview = await startApp();
+        await wait(async () => (await rpc("State")).messageChannels[channel].phase === "connected");
+      },
     });
     report.roomID = room.id;
     report.passed = true;

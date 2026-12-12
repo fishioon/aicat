@@ -54,10 +54,24 @@ func startCodexClient(binary, workspace, modelBaseURL, mcpURL, mcpTokenFile stri
 	}
 	args := []string{"app-server", "--stdio",
 		"-c", `model_provider="aicat"`,
-		"-c", fmt.Sprintf(`model_providers.aicat={name="aicat",base_url=%q,wire_api="responses",requires_openai_auth=false}`, modelBaseURL),
-		"-c", `permissions.aicat-room={filesystem={":project_roots"="write",":root"="read",":tmpdir"="write",":slash_tmp"="write"},network={enabled=true}}`, "-c", `default_permissions="aicat-room"`}
+		"-c", fmt.Sprintf(`model_providers.aicat={name="aicat",base_url=%q,wire_api="responses",requires_openai_auth=false}`, modelBaseURL)}
 	env := os.Environ()
 	customEnv := false
+	// Only the MCP client needs the service credentials. A shell command
+	// running in a Room must not be able to reuse them with different headers.
+	var excluded []string
+	privateFiles := map[string]bool{}
+	protect := func(key, file string) {
+		excluded = append(excluded, key)
+		if file != "" {
+			if absolute, err := filepath.Abs(file); err == nil {
+				if resolved, err := filepath.EvalSymlinks(absolute); err == nil {
+					absolute = resolved
+				}
+				privateFiles[absolute] = true
+			}
+		}
+	}
 	if mcpURL != "" {
 		token, err := os.ReadFile(mcpTokenFile)
 		if err != nil {
@@ -74,6 +88,7 @@ func startCodexClient(binary, workspace, modelBaseURL, mcpURL, mcpTokenFile stri
 			"-c", `mcp_servers.aicat.default_tools_approval_mode="approve"`,
 		)
 		env = append(env, "AICAT_MCP_TOKEN="+value)
+		protect("AICAT_MCP_TOKEN", mcpTokenFile)
 		customEnv = true
 	}
 	if len(mcpServers) > 0 {
@@ -89,6 +104,7 @@ func startCodexClient(binary, workspace, modelBaseURL, mcpURL, mcpTokenFile stri
 				"-c", fmt.Sprintf(`mcp_servers.%s.default_tools_approval_mode="approve"`, name),
 			)
 			if envVar := strings.TrimSpace(server.TokenEnv); envVar != "" {
+				protect(envVar, "")
 				args = append(args, "-c", fmt.Sprintf("mcp_servers.%s.bearer_token_env_var=%q", name, envVar))
 			} else if tokenFile := strings.TrimSpace(server.TokenFile); tokenFile != "" {
 				raw, err := os.ReadFile(tokenFile)
@@ -100,11 +116,21 @@ func startCodexClient(binary, workspace, modelBaseURL, mcpURL, mcpTokenFile stri
 					return nil, fmt.Errorf("MCP server %s token is empty", name)
 				}
 				envKey := fmt.Sprintf("AICAT_MCP_SERVER_%d_TOKEN", i)
+				protect(envKey, tokenFile)
 				args = append(args, "-c", fmt.Sprintf("mcp_servers.%s.bearer_token_env_var=%q", name, envKey))
 				env = append(env, envKey+"="+value)
 				customEnv = true
 			}
 		}
+	}
+	filesystem := `":project_roots"="write",":root"="read",":tmpdir"="write",":slash_tmp"="write"`
+	for file := range privateFiles {
+		filesystem += fmt.Sprintf(`,%q="deny"`, file)
+	}
+	args = append(args, "-c", "permissions.aicat-room={filesystem={"+filesystem+"},network={enabled=true}}", "-c", `default_permissions="aicat-room"`)
+	if len(excluded) > 0 {
+		keys, _ := json.Marshal(excluded)
+		args = append(args, "-c", "shell_environment_policy.exclude="+string(keys))
 	}
 	command := exec.Command(binary, args...)
 	if customEnv {

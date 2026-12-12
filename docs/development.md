@@ -151,5 +151,25 @@ codesign -d -r- "$signing_app"
 扩展可在 `updateRoom` 的 `members` 中按原生账号 ID 提供 `{name,username,avatar}`。
 宿主仅将 `members[from]` 编码为 UTF-8 JSON 的无填充 base64url，置于 `X-Aicat-Peer-Profile`；
 资料用于账户展示，不参与授权。会话资料和头像不能用来推断账号。
-固定请求头变化后 Codex 卸载并恢复原线程，以应用最新头；ACP 在恢复时传入当前头。
+同一私聊身份的资料变化会让 Codex 卸载并恢复原线程以应用最新头。私聊发送者或其渠道身份变化时，消息分批处理，不追加到旧回合，也不沿用旧身份的模型线程。群聊没有个人权限，多人仍可在同一个 Room 中连续对话。ACP 在打开会话时传入当前头。
+
 跨仓库入口为 X 扩展 E2E 产出的 `identity-headers.json`，接续 netcat Web 的账户绑定 E2E，详见其 e2e/README.md。
+
+## 通过私云 MCP 处理 GitHub 工作
+
+在共享助手的 `aicat.yaml` 中沿用私云助手入口。已经配置的服务只需确认启用了 `roomHeaders`。
+
+```yaml
+messageExecution:
+  mcpServers:
+    netcat:
+      url: https://ai.tiny.yun/mcp/assistant
+      tokenEnv: NETCAT_ASSISTANT_TOKEN
+      roomHeaders: true
+```
+
+`NETCAT_ASSISTANT_TOKEN` 是助手服务凭证。GitHub App 的用户授权由会员在私云「账户设置」完成，宿主机无需登录 GitHub。共享服务应使用独立系统账号和独立 Codex 配置，避免复用个人凭据。Codex 的 Room 命令环境排除配置的 MCP 凭据变量，文件权限禁止读取对应票据文件。其他 ACP 客户端需自行提供命令隔离。仅接入可信渠道和运行时。
+
+Room 负责对话和回传，持续委托遵循私云发布的 `skill://netcat/references/github.md`。例如“给 alice/aicat 增加导出入口”会定位仓库和 Issue，后台带着原链接和验收条件处理，仍可在原会话问进度。重启后发送“继续刚才那件事”或指定 Issue 链接。由私云按当前私聊身份重新授权。AICat 不维护项目表或 Issue 状态副本。
+
+跨仓验证由 netcat 的 `web/e2e/github.mjs` 启动，指定本仓库的 `AICAT_REPO` 和 `AICAT_E2E_BINARY`。它调用 `e2e/room-attachments.cjs` 的 `github` 模式，只接受本机回环的测试端点，不向真实渠道发送消息。

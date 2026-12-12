@@ -152,7 +152,7 @@ func (d *Dispatcher) scan() {
 func (d *Dispatcher) pending(dir string) []queuedTask {
 	tasks := d.rooms.tasks.selectTasks(d.source, dir, "pending")
 	for i := 1; i < len(tasks); i++ {
-		if tasks[i].batch != tasks[0].batch {
+		if tasks[i].batch != tasks[0].batch || caller(tasks[i].task.Trigger) != caller(tasks[0].task.Trigger) {
 			return tasks[:i]
 		}
 	}
@@ -236,7 +236,7 @@ func (d *Dispatcher) process(dir string) {
 					continue
 				}
 				next := d.pending(dir)
-				if len(next) == 0 {
+				if len(next) == 0 || caller(next[0].task.Trigger) != caller(first.Trigger) {
 					continue
 				}
 				end := 0
@@ -309,25 +309,34 @@ func (d *Dispatcher) session(dir string, task Task, snapshot *roomSnapshot) (age
 	return session, nil
 }
 
+// A turn has one set of MCP headers, including when more messages steer it.
+type roomCaller struct{ kind, peer, identity string }
+
+func caller(trigger Message) roomCaller {
+	c := roomCaller{kind: trigger.RoomType}
+	if trigger.RoomType == "direct" && !trigger.Self && trigger.From != "" {
+		c.peer = trigger.From
+		if identity := trigger.SenderIdentity; identity != nil {
+			c.identity = identity.Authority + "/" + identity.Subject
+		}
+	}
+	return c
+}
+
 func roomHeaders(record RoomRecord, trigger Message, presentation RoomPresentation) map[string]string {
+	c := caller(trigger)
 	headers := map[string]string{
 		"X-Aicat-Room":          record.ID,
-		"X-Aicat-Room-Kind":     trigger.RoomType,
+		"X-Aicat-Room-Kind":     c.kind,
 		"X-Aicat-Channel":       record.Channel,
 		"X-Aicat-Scope":         record.Source,
-		"X-Aicat-Peer":          "",
-		"X-Aicat-Peer-Identity": "",
+		"X-Aicat-Peer":          c.peer,
+		"X-Aicat-Peer-Identity": c.identity,
 		"X-Aicat-Peer-Profile":  "",
 	}
-	if trigger.RoomType == "direct" && !trigger.Self && trigger.From != "" {
-		headers["X-Aicat-Peer"] = trigger.From
-		if person, ok := presentation.Members[trigger.From]; ok {
-			raw, _ := json.Marshal(person)
-			headers["X-Aicat-Peer-Profile"] = base64.RawURLEncoding.EncodeToString(raw)
-		}
-		if identity := trigger.SenderIdentity; identity != nil {
-			headers["X-Aicat-Peer-Identity"] = identity.Authority + "/" + identity.Subject
-		}
+	if person, ok := presentation.Members[c.peer]; c.peer != "" && ok {
+		raw, _ := json.Marshal(person)
+		headers["X-Aicat-Peer-Profile"] = base64.RawURLEncoding.EncodeToString(raw)
 	}
 	return headers
 }

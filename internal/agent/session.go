@@ -12,6 +12,7 @@ import (
 )
 
 type SessionState struct {
+	CallerHash       string `json:"callerHash,omitempty"`
 	HeadersHash      string `json:"headersHash,omitempty"`
 	Agent            string `json:"agent,omitempty"`
 	ThreadID         string `json:"threadId,omitempty"`
@@ -73,12 +74,19 @@ func (r *Runner) Open(ctx context.Context, execution config.MessageExecution, ro
 		Servers []string
 	}{room.Headers, room.HeaderServers})
 	headersHash := fmt.Sprintf("%x", sha256.Sum256(rawHeaders))
+	// A profile edit can resume the thread. A different private caller must
+	// never inherit the previous caller's tool results or pending instructions.
+	caller, _ := json.Marshal([]string{room.Headers["X-Aicat-Peer"], room.Headers["X-Aicat-Peer-Identity"]})
+	callerHash := fmt.Sprintf("%x", sha256.Sum256(caller))
 	if previous.ThreadID != "" && previous.Agent == config.DefaultMessageAgent && previous.HeadersHash != headersHash {
 		if err := r.codex.Unsubscribe(ctx, previous.ThreadID); err != nil {
 			return nil, SessionState{}, err
 		}
 	}
-	next := SessionState{HeadersHash: headersHash, Agent: room.Agent, Model: room.Model, InstructionsHash: fmt.Sprintf("%x", sha256.Sum256([]byte(room.Instructions))), ContextHash: fmt.Sprintf("%x", sha256.Sum256([]byte(room.Context)))}
+	if previous.HeadersHash != headersHash && previous.CallerHash != callerHash {
+		previous = SessionState{}
+	}
+	next := SessionState{CallerHash: callerHash, HeadersHash: headersHash, Agent: room.Agent, Model: room.Model, InstructionsHash: fmt.Sprintf("%x", sha256.Sum256([]byte(room.Instructions))), ContextHash: fmt.Sprintf("%x", sha256.Sum256([]byte(room.Context)))}
 	if room.Agent != config.DefaultMessageAgent {
 		cmd, err := execution.ACPCommand(room.Agent)
 		if err != nil {

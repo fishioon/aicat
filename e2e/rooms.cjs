@@ -342,8 +342,8 @@ async function checkRealRoomAgents() {
  await emit('chat-a','steer-held','hold-agent');
  await wait(()=>completed('chat-a','steer-held','running'));
  await sendFixture(home, channel, { input: [
-   { msgid: 'steer-peer', from: 'alice', roomid: 'chat-a', room_type: 'direct', msgtype: 'text', text: { content: 'first in batch' } },
-   { msgid: 'steer-follow', from: 'bob', roomid: 'chat-a', msgtype: 'text', text: { content: 'release-agent' }, ...channelMetadata },
+   { msgid: 'steer-peer', from: 'peer', roomid: 'chat-a', msgtype: 'text', text: { content: 'first in batch' } },
+   { msgid: 'steer-follow', from: 'peer', roomid: 'chat-a', msgtype: 'text', text: { content: 'release-agent' }, ...channelMetadata, room_type: undefined },
  ] });
  await wait(async()=> await completed('chat-a','steer-held')&&await completed('chat-a','steer-peer')&&await completed('chat-a','steer-follow'));
  const steer = turnInput(trace().find(frame => frame.method === 'turn/steer' && frame.params.input[0].text.includes('steer-follow')));
@@ -353,12 +353,26 @@ async function checkRealRoomAgents() {
  assert.deepEqual(contexts(turnA.params.threadId), [{ seat: '3' }]);
  assert.deepEqual(contexts(modelThread), [{ seat: '3' }]);
  assert.deepEqual(Object.keys(steer).sort(), Object.keys(inputA).sort());
- assert.deepEqual(steer.trigger_messages.map(message => [message.msgid, message.from]), [['steer-peer', 'alice'], ['steer-follow', 'bob']]);
+ assert.deepEqual(steer.trigger_messages.map(message => [message.msgid, message.from]), [['steer-peer', 'peer'], ['steer-follow', 'peer']]);
  for (const message of [firstTrigger, ...steer.trigger_messages]) {
    assert(!Object.hasOwn(message, 'roomid') && !Object.hasOwn(message, 'room_type') && !Object.hasOwn(message, 'trigger_reason'));
  }
  const follow = steer.trigger_messages[1];
- check('a batch steers the Room once with both senders and only normalized messages',follow.text.content==='release-agent'&&Object.keys(channelMetadata).every(key=>!Object.hasOwn(follow,key)));
+ check('a batch from the same caller steers the Room once with normalized messages',follow.text.content==='release-agent'&&Object.keys(channelMetadata).every(key=>!Object.hasOwn(follow,key)));
+ const fromCaller = (msgid, subject) => ({ msgid, roomid: 'profile-room', room_type: 'direct', from: 'peer',
+   sender_identity: {authority: '12345', subject}, msgtype: 'text', text: {content: msgid} });
+ fs.writeFileSync(path.join(root,'codex-gates.json'), JSON.stringify(['caller-held']));
+ await sendFixture(home, channel, {input: [fromCaller('caller-held','alice')]});
+ await wait(() => trace().some(frame => frame.params?.clientUserMessageId === 'caller-held'));
+ await sendFixture(home, channel, {input: [fromCaller('caller-next','bob'), fromCaller('caller-back','alice')]});
+ await pause(150);
+ assert(!trace().some(frame => frame.method === 'turn/steer' && frame.params.input[0].text.includes('caller-next')));
+ fs.writeFileSync(path.join(root,'codex-gates.json'), '[]');
+ await wait(() => completed('profile-room','caller-back'));
+ const callers = trace().filter(frame => frame.method === 'turn/start' && frame.params.clientUserMessageId.startsWith('caller-'));
+ assert.deepEqual(callers.map(frame => turnInput(frame).trigger_messages.map(m => m.sender_identity.subject)), [['alice'],['bob'],['alice']]);
+ assert.equal(new Set(callers.map(frame => frame.params.threadId)).size, 3);
+ check('different private identities never share a batch, running turn or model thread');
  await configure('chat-a', { context: { seat: '4' } });
  await emit('chat-a', 'context-update');
  await wait(() => completed('chat-a', 'context-update'));
@@ -475,7 +489,9 @@ async function checkRealRoomAgents() {
  const proactiveTurn = proactiveFrames.find(frame => frame.method === 'turn/start' && frame.params.clientUserMessageId === 'proactive-quiet');
  const proactiveDev = proactiveFrames.filter(frame => frame.method === 'thread/inject_items' && frame.params.threadId === proactiveTurn.params.threadId)
   .flatMap(frame => frame.params.items).filter(item => item.role === 'developer');
- assert(proactiveDev.at(-1).content[0].text.includes('proactive: true'));
+ const initialPolicy = proactiveFrames.find(frame => frame.method === 'thread/start' && frame.params.cwd.endsWith(a.id) &&
+   frame.params.developerInstructions.includes('proactive: true'));
+ assert(initialPolicy || proactiveDev.at(-1)?.content[0].text.includes('proactive: true'));
  const proactiveTurnMsgs = proactiveFrames.filter(frame => ['turn/start', 'turn/steer'].includes(frame.method)).flatMap(frame => turnInput(frame).trigger_messages);
  assert.equal(proactiveTurnMsgs.find(m => m.msgid === 'proactive-quiet').proactive, true);
  assert.equal(proactiveTurnMsgs.find(m => m.msgid === 'proactive-reply').proactive, true);
