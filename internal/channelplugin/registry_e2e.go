@@ -29,5 +29,6 @@ func sourceEndpoint(address string) string {
 }
 
 func (s *Store) Register(d Descriptor) error {
+	defer s.invalidateStatuses()
 	return s.register(d, false)
 }

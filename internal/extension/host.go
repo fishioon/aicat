@@ -15,15 +15,15 @@ import (
 
 // Host holds the registered extensions and turns them on and off.
 type Host struct {
-	runner        *agent.Runner
-	itemsMu       sync.RWMutex
-	packageMu     sync.Mutex
-	ctx           context.Context
-	home          string
-	plugins       *channelplugin.Store
-	items         []*Item
-	changed       func()
-	roomsRevision atomic.Uint64
+	runner            *agent.Runner
+	itemsMu           sync.RWMutex
+	packageMu         sync.Mutex
+	ctx               context.Context
+	home              string
+	plugins           *channelplugin.Store
+	items             []*Item
+	changed, activity func()
+	roomsRevision     atomic.Uint64
 }
 
 // Item is one registration. Only the host changes its enabled state.
@@ -272,14 +272,35 @@ func (h *Host) notifyChange() {
 
 func (h *Host) notifyRooms() {
 	h.roomsRevision.Add(1)
-	h.notifyChange()
+	h.notifyActivity()
+}
+
+func (h *Host) notifyActivity() {
+	h.itemsMu.RLock()
+	fn := h.activity
+	h.itemsMu.RUnlock()
+	if fn != nil {
+		fn()
+	}
 }
 
 func (h *Host) RoomsRevision() uint64 { return h.roomsRevision.Load() }
 
-func (h *Host) OnChange(fn func()) {
+func (h *Host) RecordRevisions() map[string]uint64 {
+	h.itemsMu.RLock()
+	defer h.itemsMu.RUnlock()
+	revisions := make(map[string]uint64)
+	for _, it := range h.items {
+		if it.channel != nil {
+			revisions[it.ID] = it.channel.RecordsRevision()
+		}
+	}
+	return revisions
+}
+
+func (h *Host) OnChange(fn, activity func()) {
 	h.itemsMu.Lock()
-	h.changed = fn
+	h.changed, h.activity = fn, activity
 	h.itemsMu.Unlock()
 	h.plugins.OnChange(fn)
 }
@@ -293,9 +314,6 @@ func (h *Host) ConfigureMessageChannel(ctx context.Context, id string, account m
 	defer it.mu.Unlock()
 	if it.on.Load() {
 		return fmt.Errorf("请先停用扩展再修改账号")
-	}
-	if !it.channel.Installed() {
-		return fmt.Errorf("请先安装渠道插件")
 	}
 	return it.channel.Configure(ctx, account)
 }
@@ -312,12 +330,16 @@ func (h *Host) SendMessage(ctx context.Context, channel string, event messages.E
 	if err != nil {
 		return messages.Receipt{}, err
 	}
-	return it.channel.Deliver(ctx, source, event, func() error {
+	receipt, err := it.channel.Deliver(ctx, source, event, func() error {
 		if !it.on.Load() {
 			return fmt.Errorf("消息渠道已停用")
 		}
 		return nil
 	})
+	if err == nil {
+		h.notifyActivity()
+	}
+	return receipt, err
 }
 
 func (h *Host) Install(ctx context.Context, id string) error {

@@ -98,6 +98,9 @@ async function verify({ page, root, current, wait, proxyPort }) {
   );
   for (const file of [
     "ui/src/components/ExtensionsPage.vue",
+    "ui/src/components/ExtensionDirectory.vue",
+    "ui/src/components/ExtensionSource.vue",
+    "ui/src/state/packages.ts",
     "ui/src/extensions/index.ts",
     "ui/src/extensions/types.ts",
     "ui/src/extensions/codex/Body.vue",

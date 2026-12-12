@@ -41,8 +41,7 @@ func (d *Desktop) available() bool {
 // DesktopState is a coherent snapshot of settings and live desktop state.
 type DesktopState struct {
 	ProvidersRevision uint64 `json:"providersRevision"`
-	RoomsRevision     uint64 `json:"roomsRevision"`
-	SchedulesRevision uint64 `json:"schedulesRevision"`
+	StateChange
 
 	ExtensionInstallation channelplugin.Operation   `json:"extensionInstallation"`
 	MCPTokenPath          string                    `json:"mcpTokenPath"`
@@ -62,12 +61,14 @@ type DesktopState struct {
 	Domains               []string                  `json:"domains"`
 	Providers             []provider.Provider       `json:"providers"`
 	Production            bool                      `json:"production"`
-	Revision              uint64                    `json:"revision"`
 }
 
-// StateChange invalidates the page's snapshot after a committed mutation.
+// Each event includes all list revisions so coalesced notifications are safe.
 type StateChange struct {
-	Revision uint64 `json:"revision"`
+	RoomsRevision     uint64            `json:"roomsRevision"`
+	SchedulesRevision uint64            `json:"schedulesRevision"`
+	RecordsRevision   map[string]uint64 `json:"recordsRevision"`
+	Revision          uint64            `json:"revision"`
 }
 
 var DesktopChanged = mygo.NewEvent[StateChange]("desktop:changed")
@@ -87,6 +88,7 @@ func (d *Desktop) State(ctx context.Context) (DesktopState, error) {
 	if !d.available() || a.pending.Load() {
 		return DesktopState{}, errNotReady
 	}
+	change := a.stateChange()
 	cfg, err := config.Load(a.r.home)
 	if err != nil {
 		return DesktopState{}, err
@@ -99,8 +101,8 @@ func (d *Desktop) State(ctx context.Context) (DesktopState, error) {
 	extensions, channels := a.r.extensions.Snapshot(cfg)
 	providers, providersRevision := a.r.providers.Snapshot()
 	return DesktopState{
-		RoomsRevision: a.r.extensions.RoomsRevision(), SchedulesRevision: a.schedulesRevision.Load(),
-		Preferences: cfg.UI, Language: mygo.App.Locale(), Production: !mygo.IsDev(), Revision: a.revision.Load(),
+		StateChange: change,
+		Preferences: cfg.UI, Language: mygo.App.Locale(), Production: !mygo.IsDev(),
 		Extensions: extensions, MessageChannels: channels, ExtensionInstallation: a.r.extensions.SourceInstallation(),
 		MCPTokenPath: filepath.Join(a.r.home, "mcp-token"), Providers: providers, ProvidersRevision: providersRevision,
 		TrafficEnabled: a.r.extensions.Enabled(trafficID), Recording: a.recording, CaptureStarted: a.captureStarted,
@@ -122,14 +124,21 @@ func (d *Desktop) mutate(ctx context.Context, operation func() error) error {
 	}
 	return operation()
 }
+
+func (a *application) stateChange() StateChange {
+	return StateChange{Revision: a.revision.Load(), RoomsRevision: a.r.extensions.RoomsRevision(), SchedulesRevision: a.schedulesRevision.Load(), RecordsRevision: a.r.extensions.RecordRevisions()}
+}
 func (a *application) notifyState() {
+	a.revision.Add(1)
+	a.notifyActivity()
+}
+func (a *application) notifyActivity() {
 	if !a.ready.Load() || a.quitting.Load() {
 		return
 	}
-	revision := a.revision.Add(1)
-	_ = DesktopChanged.Broadcast(StateChange{Revision: revision})
+	_ = DesktopChanged.Broadcast(a.stateChange())
 	if a.previewNotify != nil {
-		a.previewNotify(StateChange{Revision: revision})
+		a.previewNotify()
 	}
 }
 

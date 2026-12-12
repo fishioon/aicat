@@ -42,8 +42,9 @@ func (s *Inbox) receiveAndDispatch(source, attachmentDirectory string, events []
 			delete(groups, room)
 			continue
 		}
-		if d != nil {
-			d.enqueueRoom(source, groups[room], batch)
+		if d != nil && slices.ContainsFunc(groups[room], func(record *Record) bool { return !record.Event.Data.Historical }) {
+			snapshot, err := loadRoom(s.rooms.home, roomID(s.rooms.channel, source, room))
+			d.enqueueRoom(groups[room], batch, &snapshot, err)
 		}
 	}
 	if len(groups) != len(rooms) {

@@ -14,27 +14,27 @@ func validOutgoingText(text string) bool {
 	return strings.TrimSpace(text) != "" && len(text) <= 256<<10 && utf8.ValidString(text)
 }
 
-func (c *Channel) send(ctx context.Context, event Event) (Receipt, error) {
+func (c *Channel) send(ctx context.Context, source string, event Event) (Receipt, error) {
 	if strings.ContainsAny(event.Data.RoomID, "\r\n") {
 		return Receipt{}, errors.New("无效的发送 CloudEvent")
 	}
 	c.sendMu.Lock()
 	defer c.sendMu.Unlock()
 	c.mu.Lock()
-	a := c.account
+	a, d := c.account, c.dispatcher
 	phase := c.state.Phase
 	c.mu.Unlock()
 	if a == nil || phase != "connected" {
 		return Receipt{}, errors.New("账号尚未连接")
+	}
+	if a.Source != source {
+		return Receipt{Delivery: Delivery{Status: "failed"}}, errors.New("发送绑定的 Room 或账号已发生变化")
 	}
 	outbound := event
 	if event.Data.Type == "file" {
 		rejected := Receipt{Delivery: Delivery{Status: "failed"}}
 		if !a.SendFile {
 			return rejected, errors.New("这个渠道不支持发送文件")
-		}
-		if err := checkRoomBinding(c.id, a.Source, event); err != nil {
-			return rejected, err
 		}
 		file, err := roomFilePath(c.rooms.directory(a.Source, event.Data.RoomID), event.Data.File)
 		if err != nil {
@@ -62,7 +62,6 @@ func (c *Channel) send(ctx context.Context, event Event) (Receipt, error) {
 		receipt.Result = &platformResult
 		slog.Info("message sent", "channel", c.id, "request", event.ID)
 	}
-	c.remember(Record{ID: event.ID, Event: event, Status: receipt.Status, RecordedAt: time.Now().UTC().Format(time.RFC3339Nano)})
-	c.changed()
+	c.remember(d, Record{ID: event.ID, Event: event, Status: receipt.Status, RecordedAt: time.Now().UTC().Format(time.RFC3339Nano)})
 	return receipt, nil
 }

@@ -1,27 +1,16 @@
 const { createRegistry } = require("./fixtures/channel-registry.cjs");
-const { sendFixture } = require("./fixtures/channel-control.cjs");
-const { roomDesktop, sleep: pause, freePort: port } = require("./preview.cjs");
+const { sleep: pause, freePort: port } = require("./preview.cjs");
 const fs=require('node:fs'),path=require('node:path'),crypto=require('node:crypto');
 const {execFileSync}=require('node:child_process'),assert=require('node:assert/strict');
 const realAgent=process.argv[4]==='real-agent';
 if(realAgent && (!process.env.AICAT_TEST_PROVIDER_URL || !process.env.AICAT_TEST_PROVIDER_KEY || !process.env.AICAT_TEST_MODEL)) throw Error('real-agent requires AICAT_TEST_PROVIDER_URL, AICAT_TEST_PROVIDER_KEY and AICAT_TEST_MODEL');
-const binary=path.resolve(process.argv[2]||'bin/aicat-e2e'),root=path.resolve(process.argv[3]||'build/schedules-'+Date.now());
-if(fs.existsSync(root))throw Error('Use a fresh output directory');
-fs.mkdirSync(root,{recursive:true,mode:0o700});const home=path.join(root,'home');fs.mkdirSync(home,{mode:0o700});
-const report={passed:false,checks:[],command:process.argv,binarySHA256:crypto.createHash('sha256').update(fs.readFileSync(binary)).digest('hex'),coverage:'Real Bun NPM installation, stdio channel protocol, Room storage/dispatch, authenticated HTTP MCP and headless UI. Actual minute boundaries verify cron triggering and offline skips; no clock or cursor fixtures. Platform and Codex app-server are protocol fixtures; no native UI or live delivery.'};
-const { start, stop, rpc, wait } = roomDesktop(binary, root, home);
-const check=(name,condition=true)=>{assert(condition,name);report.checks.push(name);console.log('PASS',name);};
-const rows=file=>fs.existsSync(file)?fs.readFileSync(file,'utf8').split('\n').filter(Boolean).map(JSON.parse):[];
+const { roomScenario, rows } = require("./fixtures/room.cjs");
+const { root, home, report, check, channel, start, stop, rpc, wait,
+  emit, list, room, configure, tasks, completed, sent } = roomScenario("schedules", {
+  coverage: 'Real Bun NPM installation, stdio channel protocol, Room storage/dispatch, authenticated HTTP MCP and headless UI. Actual minute boundaries verify cron triggering and offline skips; no clock or cursor fixtures. Platform and Codex app-server are protocol fixtures; no native UI or live delivery.',
+});
 let browser,base,registry,page;
 const transcript=[];
-const channel='fixture.room-channel';
-async function emit(room,id,text=id,extra={}){return sendFixture(home, channel,{message:{msgid:id,roomid:room,from:'peer',msgtype:'text',msgtime:Date.now(),text:{content:text},...extra}});}
-async function list(){return rpc('ListRooms');}
-async function room(conversation){const r=(await list()).find(x=>x.channel===channel&&x.conversation===conversation);assert(r,'missing '+conversation);return rpc('ReadRoomByID',r.id);}
-async function configure(conversation,patch){const r=await room(conversation);await rpc('UpdateRoomSettings',r.id,{...r.settings,...patch});return r.id;}
-async function tasks(conversation){const r=await room(conversation);return (await rpc('ChannelTasks',channel)).filter(t=>t.room===conversation&&t.source===r.source);}
-async function completed(conversation,id,status='completed'){return (await tasks(conversation)).some(t=>t.trigger.msgid===id&&t.status===status);}
-const sent=()=>fs.existsSync(path.join(home,'state',channel))?fs.readdirSync(path.join(home,'state',channel)).filter(x=>/^[a-f0-9]{64}$/.test(x)).flatMap(x=>rows(path.join(home,'state',channel,x,'sent.jsonl'))):[];
 async function tool(name,args={},auth=true,method='tools/call'){
  const request={jsonrpc:'2.0',id:crypto.randomUUID(),method,params:method==='tools/call'?{name,arguments:args}:{}};
  const response=await fetch(base+'/mcp',{method:'POST',headers:{'Content-Type':'application/json','Accept':'application/json, text/event-stream',...(auth?{Authorization:'Bearer '+fs.readFileSync(path.join(home,'mcp-token'),'utf8').trim()}: {})},body:JSON.stringify(request)});

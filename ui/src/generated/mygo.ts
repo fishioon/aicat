@@ -59,6 +59,8 @@ export interface DesktopState {
   providersRevision: number;
   roomsRevision: number;
   schedulesRevision: number;
+  recordsRevision: Record<string, number>;
+  revision: number;
   extensionInstallation: Operation;
   mcpTokenPath: string;
   preferences: Preferences;
@@ -77,7 +79,6 @@ export interface DesktopState {
   domains: string[];
   providers: Provider[];
   production: boolean;
-  revision: number;
 }
 
 export interface Event {
@@ -290,7 +291,7 @@ export interface MessagesState {
   phase: string;
   error: string;
   pid: number;
-  recordsRevision: number;
+  accountRevision: number;
 }
 
 export interface Model {
@@ -518,8 +519,11 @@ export interface SourceRequest {
 
 export type State = "request" | "response" | "completed" | "failed" | "canceled";
 
-/** StateChange invalidates the page's snapshot after a committed mutation. */
+/** Each event includes all list revisions so coalesced notifications are safe. */
 export interface StateChange {
+  roomsRevision: number;
+  schedulesRevision: number;
+  recordsRevision: Record<string, number>;
   revision: number;
 }
 

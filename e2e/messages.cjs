@@ -1,24 +1,18 @@
 const { sendFixture } = require("./fixtures/channel-control.cjs");
-const { freePort, launchBrowser, roomDesktop, sleep: pause } = require("./preview.cjs");
+const { freePort, launchBrowser, sha256, sleep: pause } = require("./preview.cjs");
 const fs = require("node:fs");
 const path = require("node:path");
 const { createRegistry } = require("./fixtures/channel-registry.cjs");
-const crypto = require("node:crypto");
+const {roomScenario} = require("./fixtures/room.cjs");
 const assert = require("node:assert/strict");
 
-const binary = path.resolve(process.argv[2] || "bin/aicat-e2e");
-const root = path.resolve(process.argv[3] || "build/messages-" + Date.now());
-if (fs.existsSync(root)) throw Error("Use a fresh output directory");
-fs.mkdirSync(root, { recursive: true, mode: 0o700 });
-const home = path.join(root, "home");
-fs.mkdirSync(home, { mode: 0o700 });
-const hash = (value) => crypto.createHash("sha256").update(value).digest("hex");
-const report = {
-  passed: false,
-  command: process.argv,
+const {binary,root,home,channel,report,check,start,stop,rpc,wait,list,room,configure,emit} = roomScenario("messages", {
+  channel: "fixture.messages", sender: "业务成员", timeout: 30000,
   coverage:
     "Headless Chromium, hidden e2e desktop, installed NPM channels, real Room storage and settings services. Provider model catalog and platform are fixtures; no native-window or live-platform coverage.",
-  hashes: Object.fromEntries(
+});
+report.pageErrors = [];
+report.hashes = Object.fromEntries(
     [
       binary,
       "ui/src/components/MessagesPage.vue",
@@ -38,43 +32,12 @@ const report = {
       "ui/src/app.css",
       "internal/messages/triggers.go",
       "e2e/messages.cjs",
-    ].map((file) => [file, hash(fs.readFileSync(file))]),
-  ),
-  checks: [],
-  pageErrors: [],
-};
-const { start, stop, rpc, wait } = roomDesktop(binary, root, home, 30000);
-const check = (name, condition = true) => {
-  assert(condition, name);
-  report.checks.push(name);
-  console.log("PASS", name);
-};
+      "e2e/fixtures/room.cjs",
+      "e2e/preview.cjs",
+    ].map((file) => [file, sha256(file)]),
+  );
 let browser, page, preview;
 const registries = [];
-const channel = "fixture.messages";
-const list = () => rpc("ListRooms");
-async function room(conversation) {
-  const row = (await list()).find((r) => r.conversation === conversation);
-  assert(row, "Missing Room " + conversation);
-  return rpc("ReadRoomByID", row.id);
-}
-async function configure(conversation, patch) {
-  const value = await room(conversation);
-  await rpc("UpdateRoomSettings", value.id, { ...value.settings, ...patch });
-}
-async function emit(conversation, id, text, extra = {}, target = channel) {
-  await sendFixture(home, target, {
-    message: {
-      msgid: id,
-      roomid: conversation,
-      from: "业务成员",
-      msgtype: "text",
-      msgtime: Date.now(),
-      text: { content: text },
-      ...extra,
-    },
-  });
-}
 async function openRoom(id) {
   await page.locator('[data-room-id="' + id + '"]').click();
   await page.locator("#room-drawer-toggle[aria-expanded=false]").click();

@@ -1,34 +1,20 @@
 const { sendFixture } = require("./fixtures/channel-control.cjs");
-const { roomDesktop, sleep: pause, freePort: port, launchBrowser } = require("./preview.cjs");
+const { sleep: pause, freePort: port, launchBrowser } = require("./preview.cjs");
 const fs=require('node:fs'),path=require('node:path'),http=require('node:http'),crypto=require('node:crypto');
 const {execFileSync}=require('node:child_process'),assert=require('node:assert/strict');
-const binary=path.resolve(process.argv[2]||'bin/aicat-e2e'),root=path.resolve(process.argv[3]||'build/rooms-'+Date.now());
-if(fs.existsSync(root))throw Error('Use a fresh output directory');
-fs.mkdirSync(root,{recursive:true,mode:0o700});const home=path.join(root,'home');fs.mkdirSync(home,{mode:0o700});
-const report={passed:false,checks:[],command:process.argv,binarySHA256:crypto.createHash('sha256').update(fs.readFileSync(binary)).digest('hex'),coverage:'Real Bun NPM installation, stdio channel protocol, Room storage/dispatch, authenticated HTTP MCP and headless UI. Channel, Codex and ACP agents are protocol fixtures; no native UI or live delivery.'};
-const { start, stop, rpc, wait } = roomDesktop(binary, root, home);
-const check=(name,condition=true)=>{assert(condition,name);report.checks.push(name);console.log('PASS',name);};
-const rows=file=>fs.existsSync(file)?fs.readFileSync(file,'utf8').split('\n').filter(Boolean).map(JSON.parse):[];
+const { roomScenario, rows } = require("./fixtures/room.cjs");
+const { binary, root, home, report, check, channel, start, stop, rpc, wait,
+  emit, list, room, configure, tasks, completed, sent: channelSends } = roomScenario("rooms", {
+  coverage: 'Real Bun NPM installation, stdio channel protocol, Room storage/dispatch, authenticated HTTP MCP and headless UI. Channel, Codex and ACP agents are protocol fixtures; no native UI or live delivery.',
+});
 const hash=s=>crypto.createHash('sha256').update(s).digest('hex');
 let cliFixture;
 let browser,server,preview,base,registry,page;
-const channel='fixture.room-channel';
 const groupRoom='S:account-a_group';
-async function emit(room,id,text=id,extra={}){return sendFixture(home, channel,{message:{msgid:id,roomid:room,from:'peer',msgtype:'text',msgtime:Date.now(),text:{content:text},...extra}});}
-async function list(){return rpc('ListRooms');}
-async function room(conversation){const r=(await list()).find(x=>x.channel===channel&&x.conversation===conversation);assert(r,'missing '+conversation);return rpc('ReadRoomByID',r.id);}
-async function configure(conversation,patch){const r=await room(conversation);await rpc('UpdateRoomSettings',r.id,{...r.settings,...patch});return r.id;}
 async function messages(conversation){return rows(path.join(home,'rooms',(await room(conversation)).id,'context/messages.log'));}
-async function tasks(conversation){const r=await room(conversation);return (await rpc('ChannelTasks',channel)).filter(t=>t.room===conversation&&t.source===r.source);}
-async function completed(conversation,id,status='completed'){return (await tasks(conversation)).some(t=>t.trigger.msgid===id&&t.status===status);}
 async function tool(name,args,auth=true,headers={}){const r=await fetch(base+'/mcp',{method:'POST',headers:{'Content-Type':'application/json','Accept':'application/json, text/event-stream',...headers,...(auth?{Authorization:'Bearer '+fs.readFileSync(path.join(home,'mcp-token'),'utf8').trim()}: {})},body:JSON.stringify({jsonrpc:'2.0',id:'fixture',method:'tools/call',params:{name,arguments:args}})});if(r.status!==200)return {httpStatus:r.status};return r.json();}
 const sendArgs=(target,text)=>({target_room_id:target,text});
 const receipt=r=>r.result?.structuredContent||JSON.parse(r.result.content[0].text);
-function channelSends() {
-  const dir = path.join(home,'state',channel);
-  return fs.readdirSync(dir).filter(x=>/^[a-f0-9]{64}$/.test(x)).flatMap(x=>rows(path.join(dir,x,'sent.jsonl')));
-}
-
 async function checkRoomAgents() {
  const name = 'acp-room';
  await emit(name, 'acp-seed');

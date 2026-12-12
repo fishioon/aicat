@@ -27,14 +27,10 @@ type RoomIdentity struct {
 const roomRecordVersion = 2
 
 type RoomRecord struct {
-	Version      int                 `json:"version"`
-	ID           string              `json:"id"`
-	Channel      string              `json:"channel"`
-	Source       string              `json:"source"`
-	Conversation string              `json:"conversation"`
-	CreatedAt    string              `json:"createdAt"`
-	Settings     *roomOverrides      `json:"settings,omitempty"`
-	Runtime      *agent.SessionState `json:"runtime,omitempty"`
+	Version int `json:"version"`
+	RoomIdentity
+	Settings *roomOverrides      `json:"settings,omitempty"`
+	Runtime  *agent.SessionState `json:"runtime,omitempty"`
 }
 
 type RoomSummary struct {
@@ -53,16 +49,9 @@ func roomID(channel, source, conversation string) string {
 	return digest([]byte(channel + "\x00" + source + "\x00" + conversation))
 }
 
-func readRoomIdentity(home, id string) (RoomIdentity, error) {
+func RoomIdentityByID(home, id string) (RoomIdentity, error) {
 	record, err := readRoomRecord(home, id)
-	if err != nil {
-		return RoomIdentity{}, err
-	}
-	return record.identity(), nil
-}
-
-func (record RoomRecord) identity() RoomIdentity {
-	return RoomIdentity{ID: record.ID, Channel: record.Channel, Source: record.Source, Conversation: record.Conversation, CreatedAt: record.CreatedAt}
+	return record.RoomIdentity, err
 }
 
 func readRoomRecord(home, id string) (RoomRecord, error) {
@@ -92,7 +81,7 @@ func (s *roomStore) register(source, conversation, timestamp string) error {
 	roomCatalogMu.Lock()
 	defer roomCatalogMu.Unlock()
 	id := roomID(s.channel, source, conversation)
-	_, err := readRoomIdentity(s.home, id)
+	_, err := RoomIdentityByID(s.home, id)
 	if err == nil {
 		return nil
 	}
@@ -108,7 +97,7 @@ func (s *roomStore) register(source, conversation, timestamp string) error {
 	if mkdirErr != nil && !os.IsExist(mkdirErr) {
 		return mkdirErr
 	}
-	err = s.writeRecord(RoomRecord{Version: roomRecordVersion, ID: id, Channel: s.channel, Source: source, Conversation: conversation, CreatedAt: timestamp})
+	err = writeRoomRecord(s.home, RoomRecord{RoomIdentity: RoomIdentity{ID: id, Channel: s.channel, Source: source, Conversation: conversation, CreatedAt: timestamp}})
 	if err != nil && mkdirErr == nil {
 		return errors.Join(err, os.Remove(contextDir))
 	}
@@ -120,6 +109,10 @@ func ListRooms(ctx context.Context, home string) ([]RoomSummary, error) {
 	if os.IsNotExist(err) {
 		return []RoomSummary{}, nil
 	}
+	if err != nil {
+		return nil, err
+	}
+	cfg, err := config.Load(home)
 	if err != nil {
 		return nil, err
 	}
@@ -148,13 +141,17 @@ func ListRooms(ctx context.Context, home string) ([]RoomSummary, error) {
 		binding := [2]string{record.Channel, record.Source}
 		base, ok := defaults[binding]
 		if !ok {
-			base, err = store.defaultSettings(record.Source)
+			base, err = record.channelSettings(home, cfg.RoomDefaults.Settings())
 			if err != nil {
 				return nil, err
 			}
 			defaults[binding] = base
 		}
-		summary, err := store.summary(record, base)
+		settings, err := effectiveRoomSettings(base, record.Settings)
+		if err != nil {
+			return nil, fmt.Errorf("Room %s: %w", record.ID, err)
+		}
+		summary, err := store.summary(record.RoomIdentity, settings)
 		if err != nil {
 			return nil, fmt.Errorf("Room %s: %w", record.ID, err)
 		}
@@ -173,24 +170,14 @@ func ReadRoom(ctx context.Context, home, id string) (RoomSummary, error) {
 	if err := ctx.Err(); err != nil {
 		return RoomSummary{}, err
 	}
-	record, err := readRoomRecord(home, id)
+	room, err := loadRoom(home, id)
 	if err != nil {
 		return RoomSummary{}, err
 	}
-	store := newRoomStore(home, record.Channel)
-	base, err := store.defaultSettings(record.Source)
-	if err != nil {
-		return RoomSummary{}, err
-	}
-	return store.summary(record, base)
+	return newRoomStore(home, room.record.Channel).summary(room.record.RoomIdentity, room.settings)
 }
 
-func (s *roomStore) summary(record RoomRecord, base config.RoomSettings) (RoomSummary, error) {
-	settings, err := effectiveRoomSettings(base, record.Settings)
-	if err != nil {
-		return RoomSummary{}, err
-	}
-	identity := record.identity()
+func (s *roomStore) summary(identity RoomIdentity, settings config.RoomSettings) (RoomSummary, error) {
 	rows, err := s.readMessages(identity.Source, identity.Conversation, 1)
 	if err != nil {
 		return RoomSummary{}, err
@@ -217,10 +204,7 @@ func (s *roomStore) summary(record RoomRecord, base config.RoomSettings) (RoomSu
 	if last.Time != nil {
 		result.UpdatedAt = time.UnixMilli(*last.Time)
 	}
-	preview := last.Summary
-	if preview == "" {
-		preview = last.TextContent()
-	}
+	preview := cmp.Or(last.Summary, last.TextContent())
 	runes := []rune(preview)
 	if len(runes) > 160 {
 		preview = string(runes[:160]) + "…"
@@ -233,7 +217,7 @@ func ReadRoomMessages(ctx context.Context, home, id string, limit int) ([]Messag
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
-	identity, err := readRoomIdentity(home, id)
+	identity, err := RoomIdentityByID(home, id)
 	if err != nil {
 		return nil, err
 	}

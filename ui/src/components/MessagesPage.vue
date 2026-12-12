@@ -4,7 +4,7 @@ import SearchField from "./SearchField.vue";
 import MainHeader from "./MainHeader.vue";
 import { computed, onBeforeUnmount, ref, watch } from "vue";
 import { host } from "../host";
-import { channelName, navigate, shell, state } from "../state/desktop";
+import { activity, channelName, navigate, shell } from "../state/desktop";
 import { copy } from "../state/traffic";
 import { shortDateTime, roomMode, roomModeText } from "../state/format";
 import { t } from "../i18n";
@@ -23,12 +23,12 @@ const {
   loading,
   error: roomsError,
   reload: reloadRooms,
-} = useList(host.listRooms, () => state.value?.roomsRevision);
+} = useList(host.listRooms, () => activity.rooms);
 const {
   items: schedules,
   error: schedulesError,
   reload: reloadSchedules,
-} = useList(host.listSchedules, () => state.value?.schedulesRevision);
+} = useList(host.listSchedules, () => activity.schedules);
 const error = computed(() => roomsError.value || schedulesError.value);
 const room = computed(() => rooms.value.find((item) => item.id === shell.room));
 const {

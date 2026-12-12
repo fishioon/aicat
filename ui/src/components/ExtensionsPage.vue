@@ -1,10 +1,9 @@
 <script setup lang="ts">
 import MainHeader from "./MainHeader.vue";
-import { computed, onUnmounted, reactive, ref, watch } from "vue";
+import { computed, reactive, ref } from "vue";
 import {
   state,
   currentExtension as current,
-  extensionOf,
   shell,
   navigate,
   popup,
@@ -14,155 +13,42 @@ import {
   closeDialog,
   showCertificateRecovery,
   busy,
+  errorMessage,
+  type MenuEntry,
   confirmDestructive,
-  refresh,
-  problem,
 } from "../state/desktop";
-import type { MenuEntry, ExtensionSourceFilter } from "../state/desktop";
 import { copy } from "../state/traffic";
 import { host } from "../host";
 import { locale, t } from "../i18n";
 import { uiOf } from "../extensions";
 import InstallProgress from "./InstallProgress.vue";
-import type { ExtensionState, Source } from "../generated/mygo";
+import type { ExtensionState } from "../generated/mygo";
 import SidebarPanel from "./SidebarPanel.vue";
 import SidebarItem from "./SidebarItem.vue";
 import SidebarGroup from "./SidebarGroup.vue";
-import SearchField from "./SearchField.vue";
+import ExtensionDirectory from "./ExtensionDirectory.vue";
+import ExtensionSource from "./ExtensionSource.vue";
+import {
+  cancelInstall,
+  installPackage,
+  isInstalling,
+  packageSuccess,
+} from "../state/packages";
 import ToggleSwitch from "./ToggleSwitch.vue";
 import IconButton from "./IconButton.vue";
 import Icon from "./Icon.vue";
 import ExtensionIcon from "./ExtensionIcon.vue";
-
-const sourceInfo = ref<Source | null>(null);
-const sourceHint = computed(() =>
-  sourceInfo.value
-    ? ((
-        {
-          npm: t("NPM 包"),
-          github: t("GitHub 仓库"),
-          archive: t("安装包地址或路径"),
-        } as Record<string, string>
-      )[sourceInfo.value.kind] ?? "")
-    : t(
-        "例如 @publisher/channel、github:owner/repo 或 https://example.com/extension.tgz",
-      ),
-);
-const sourceParseError = ref("");
-const sourceError = ref("");
-const ignoredSourceOperation = ref("");
-const submittingSource = ref(false);
-let sourceGeneration = 0;
-let active = true;
-
-watch(
-  () => shell.customInstallSource,
-  async (source, previous) => {
-    const previousKind = sourceInfo.value?.kind;
-    if (previous !== undefined)
-      ignoredSourceOperation.value =
-        state.value?.extensionInstallation.startedAt ?? "";
-    const generation = ++sourceGeneration;
-    sourceInfo.value = null;
-    sourceParseError.value = "";
-    sourceError.value = "";
-    if (!source.trim()) return;
-    try {
-      const parsed = await host.parseExtensionSource({ source, version: "" });
-      if (generation === sourceGeneration) {
-        if (previousKind && previousKind !== parsed.kind)
-          shell.customInstallVersion = "";
-        sourceInfo.value = parsed;
-      }
-    } catch (error) {
-      if (generation === sourceGeneration)
-        sourceParseError.value = String(
-          error instanceof Error ? error.message : error,
-        );
-    }
-  },
-  { immediate: true },
-);
-watch(
-  () => shell.customInstallVersion,
-  () => {
-    sourceError.value = "";
-  },
-);
-
-const sourceOperation = computed(() => state.value?.extensionInstallation);
-const installingSource = computed(
-  () => submittingSource.value || sourceOperation.value?.status === "running",
-);
-const sourceFailure = computed(() =>
-  installingSource.value
-    ? ""
-    : sourceError.value ||
-      (sourceOperation.value?.status === "failed" &&
-      sourceOperation.value.startedAt !== ignoredSourceOperation.value
-        ? sourceOperation.value.error
-        : ""),
-);
-const sourceFailureText = computed(() => {
-  const match = sourceFailure.value.match(/^(.*)（HTTP (\d{3})）$/);
-  return match
-    ? t("{message}（HTTP {status}）", {
-        message: t(match[1]),
-        status: match[2],
-      })
-    : t(sourceFailure.value);
-});
-async function addSource() {
-  if (installingSource.value || !sourceInfo.value) return;
-  sourceError.value = "";
-  submittingSource.value = true;
-  try {
-    const id = await host.installExtensionSource({
-      source: shell.customInstallSource.trim(),
-      version:
-        sourceInfo.value.kind === "archive"
-          ? ""
-          : shell.customInstallVersion.trim(),
-    });
-    await refresh();
-    if (active && shell.route === "extensions" && shell.customInstallOpen)
-      choose(id);
-    say(packageSuccess(extensionOf(id), false));
-  } catch (e) {
-    await refresh().catch(problem);
-    if (sourceOperation.value?.status !== "cancelled")
-      sourceError.value = e instanceof Error ? e.message : String(e);
-  } finally {
-    submittingSource.value = false;
-  }
-}
 
 const installedOpen = ref(true);
 const ui = computed(() => uiOf(current.value));
 const installedExtensions = computed(
   () => state.value?.extensions.filter((x) => x.installed) ?? [],
 );
-const submitting = ref("");
+
 const enabling = ref("");
 const enableErrors = reactive<Record<string, string>>({});
-onUnmounted(() => {
-  active = false;
-});
-
 const operation = computed(() => current.value?.operation);
-function isInstalling(x: ExtensionState) {
-  return x.operation?.status === "running" || submitting.value === x.id;
-}
 const installing = computed(() => current.value && isInstalling(current.value));
-function packageSuccess(x: ExtensionState | undefined, updated: boolean) {
-  if (x?.automaticSetup && !uiOf(x).Settings)
-    return t(updated ? "插件已更新" : "插件已安装");
-  return t(
-    updated
-      ? "插件已更新，请重新验证账号后启用"
-      : "插件已安装，请配置并验证账号",
-  );
-}
 const result = computed(() => {
   const op = operation.value;
   if (op?.status === "failed")
@@ -184,42 +70,17 @@ const result = computed(() => {
   return "";
 });
 
-async function packageAction(
-  action: "install" | "update",
-  target?: ExtensionState,
-) {
-  const x = target ?? current.value;
-  if (!x) return;
-  if (isInstalling(x)) return;
-  submitting.value = x.id;
-  try {
-    await (action === "update"
-      ? host.updateExtension(x.id)
-      : host.installExtension(x.id));
-    await refresh();
-    say(packageSuccess(extensionOf(x.id), action === "update"));
-  } catch (error) {
-    await refresh().catch(() => {});
-    const op = extensionOf(x.id)?.operation;
-    if (op?.status !== "failed" && op?.status !== "cancelled") problem(error);
-  } finally {
-    submitting.value = "";
-  }
-}
-
-function installFromDirectory(x: ExtensionState) {
-  choose(x.id);
-  void packageAction("install", x);
-}
-
-async function cancelInstall(id?: string) {
-  try {
-    if (id) await host.cancelExtensionInstallation(id);
-    else await host.cancelExtensionSourceInstallation();
-    await refresh();
-  } catch (error) {
-    problem(error);
-  }
+function installLabel(x: ExtensionState) {
+  if (installing.value) return t(x.installed ? "更新中…" : "安装中…");
+  if (!x.installed)
+    return t(
+      ["failed", "cancelled"].includes(x.operation.status)
+        ? "重新安装"
+        : "安装",
+    );
+  return x.packageSource === "registry"
+    ? t("更新至 {version}", { version: x.version })
+    : t("检查更新");
 }
 
 function uninstall(x: ExtensionState) {
@@ -242,99 +103,12 @@ const enabled = computed(() => !!current.value?.enabled);
 const status = computed(() => ui.value.status?.());
 const workArea = computed(() => ui.value.workArea?.());
 
-function sourceOf(x: ExtensionState): ExtensionSourceFilter {
-  if (x.builtin) return "builtin";
-  if (x.packageSource && x.packageSource !== "registry") return "custom";
-  return "recommended";
-}
-
-const sources = {
-  all: "全部来源",
-  builtin: "内置",
-  recommended: "官方推荐",
-  custom: "自定义",
-} as const;
-
-function openSourceFilter(event: MouseEvent) {
-  const keys = Object.keys(sources) as ExtensionSourceFilter[];
-  popup(
-    event.currentTarget as Element,
-    keys.map((key) => ({
-      label: sources[key],
-      run: () => {
-        shell.extensionSource = key;
-      },
-    })),
-  );
-}
-
-const categories = computed(() => {
-  const terms = shell.extensionQuery.toLowerCase().split(/\s+/).filter(Boolean);
-  const core: ExtensionState[] = [];
-  const channel: ExtensionState[] = [];
-  for (const x of state.value?.extensions ?? []) {
-    if (
-      shell.extensionSource !== "all" &&
-      sourceOf(x) !== shell.extensionSource
-    )
-      continue;
-    const isChannel = x.categories.includes("消息渠道");
-    const text = [
-      t(x.name),
-      x.id,
-      "aicat",
-      t(x.summary),
-      ...x.categories.map((c) => t(c)),
-    ]
-      .join(" ")
-      .toLowerCase();
-    if (
-      terms.every((term) =>
-        term.startsWith("tag:")
-          ? term === "tag:channel" && isChannel
-          : text.includes(term),
-      )
-    )
-      (isChannel ? channel : core).push(x);
-  }
-  return [
-    { key: "core", title: t("核心能力"), items: core },
-    { key: "channel", title: t("消息渠道"), items: channel },
-  ] as const;
-});
-const tabs = computed(() => [
-  {
-    key: "all" as const,
-    title: t("全部"),
-    count: categories.value.reduce((n, g) => n + g.items.length, 0),
-  },
-  ...categories.value.map((g) => ({
-    key: g.key,
-    title: g.title,
-    count: g.items.length,
-  })),
-]);
-const directoryGroups = computed(() =>
-  categories.value.filter(
-    (g) =>
-      g.items.length &&
-      (shell.extensionCategory === "all" || shell.extensionCategory === g.key),
-  ),
-);
-
 function choose(id: string) {
   shell.customInstallOpen = false;
   navigate("extensions", { extension: id });
 }
 
-function resetFilters() {
-  shell.extensionQuery = "";
-  shell.extensionCategory = "all";
-  shell.extensionSource = "all";
-}
-
 function detailStateLabel(x: ExtensionState) {
-  if (!x.installed) return t("未安装");
   if (enabling.value === x.id) return t("正在启用…");
   if (!x.enabled) return t("未开启");
   const channel = state.value?.messageChannels[x.id];
@@ -351,22 +125,17 @@ function toggleDisabled(x: ExtensionState) {
 async function set(x: ExtensionState, on: boolean) {
   enableErrors[x.id] = "";
   if (on) enabling.value = x.id;
-  try {
-    if (
-      !(await run(async () => {
-        try {
-          await host.setExtensionEnabled(x.id, on);
-        } catch (error) {
-          const code = error instanceof Error ? error.message : String(error);
-          enableErrors[x.id] = x.statusMessages?.[locale.value]?.[code] ?? code;
-          throw new Error(enableErrors[x.id]);
-        }
-      }))
-    )
-      return;
-  } finally {
-    enabling.value = "";
-  }
+  const ok = await run(async () => {
+    try {
+      await host.setExtensionEnabled(x.id, on);
+    } catch (error) {
+      const code = errorMessage(error);
+      enableErrors[x.id] = x.statusMessages?.[locale.value]?.[code] ?? code;
+      throw new Error(enableErrors[x.id]);
+    }
+  });
+  enabling.value = "";
+  if (!ok) return;
   const done = t(on ? "已启用 {name}" : "已停用 {name}", { name: t(x.name) });
   say(
     x.restart
@@ -519,239 +288,12 @@ function openExtensionMenu(event: MouseEvent, x: ExtensionState) {
       </MainHeader>
 
       <div class="main-scroll">
-        <div v-if="shell.customInstallOpen" class="xd">
-          <header class="xd-head-below">
-            <h1 class="xd-page-title">{{ t("自定义安装") }}</h1>
-            <p class="lede">
-              {{
-                t(
-                  "填写 NPM 包名、公开 GitHub 仓库、下载地址或本地安装包的完整路径（.tgz 或 .tar.gz）。",
-                )
-              }}
-            </p>
-          </header>
-          <section class="extension-panel">
-            <form
-              class="form custom-install-form"
-              id="channel-package-form"
-              @submit.prevent="addSource"
-            >
-              <label for="custom-source">{{ t("安装来源") }}</label>
-              <div class="acts">
-                <input
-                  id="custom-source"
-                  class="field grow"
-                  v-model="shell.customInstallSource"
-                  :placeholder="t('包名、仓库地址、下载链接或本地路径')"
-                  :disabled="installingSource"
-                  autocomplete="off"
-                  spellcheck="false"
-                  :aria-invalid="!!sourceParseError"
-                  aria-describedby="custom-source-hint"
-                />
-                <button
-                  class="btn primary"
-                  id="custom-install"
-                  :disabled="!sourceInfo || installingSource"
-                >
-                  {{ t(installingSource ? "安装中…" : "安装") }}
-                </button>
-              </div>
-              <p
-                class="wide custom-source-hint"
-                id="custom-source-hint"
-                aria-live="polite"
-              >
-                {{ sourceParseError ? t(sourceParseError) : sourceHint }}
-              </p>
-              <details
-                v-if="sourceInfo?.kind !== 'archive'"
-                class="wide"
-                id="custom-more-options"
-              >
-                <summary>{{ t("更多选项") }}</summary>
-                <div class="form">
-                  <label for="custom-version">{{ t("版本") }}</label>
-                  <input
-                    id="custom-version"
-                    class="field"
-                    v-model="shell.customInstallVersion"
-                    :disabled="installingSource"
-                    :placeholder="
-                      t(
-                        sourceInfo?.kind === 'github'
-                          ? '分支、标签或 commit；留空使用默认分支'
-                          : '固定版本或标签；留空使用 latest',
-                      )
-                    "
-                    autocomplete="off"
-                    spellcheck="false"
-                  />
-                </div>
-              </details>
-              <section
-                v-if="
-                  installingSource ||
-                  sourceOperation?.status === 'cancelled' ||
-                  sourceFailure
-                "
-                class="wide extension-install-status"
-                id="custom-install-status"
-                :aria-busy="installingSource"
-                aria-live="polite"
-              >
-                <InstallProgress
-                  v-if="installingSource"
-                  custom
-                  :operation="sourceOperation"
-                  @cancel="cancelInstall()"
-                />
-                <p
-                  v-else-if="
-                    sourceOperation?.status === 'cancelled' && !sourceFailure
-                  "
-                >
-                  {{ t("安装已取消。") }}
-                </p>
-                <p v-if="sourceFailure" role="alert" id="custom-install-error">
-                  {{ sourceFailureText }}
-                </p>
-              </section>
-              <div class="acts wide">
-                <button
-                  class="btn"
-                  type="button"
-                  @click="shell.customInstallOpen = false"
-                >
-                  {{ t("返回扩展") }}
-                </button>
-              </div>
-            </form>
-          </section>
-        </div>
-
-        <div v-else-if="!current" class="ext-dir" id="extensions-directory">
-          <header class="ext-dir-head">
-            <div>
-              <h1 class="ext-dir-title">{{ t("扩展") }}</h1>
-              <p class="ext-dir-sub">
-                {{ t("连接核心能力与消息渠道，扩展你的 aicat 网关") }}
-              </p>
-            </div>
-            <div class="ext-dir-toolbar">
-              <SearchField
-                id="extension-search"
-                v-model="shell.extensionQuery"
-                :label="t('在扩展中搜索')"
-                :placeholder="t('搜索扩展')"
-              />
-              <button
-                id="extension-source-filter"
-                type="button"
-                class="btn ext-pill-btn"
-                aria-haspopup="menu"
-                @click="openSourceFilter"
-              >
-                <span>{{ t(sources[shell.extensionSource]) }}</span>
-                <Icon name="chev" class="ext-chev-down" />
-              </button>
-              <button
-                id="channel-package-add"
-                type="button"
-                class="btn primary ext-pill-btn"
-                @click="shell.customInstallOpen = true"
-              >
-                <Icon name="plus" />
-                <span>{{ t("添加") }}</span>
-              </button>
-            </div>
-          </header>
-
-          <div
-            class="ext-filter-pills"
-            role="tablist"
-            :aria-label="t('扩展分类')"
-          >
-            <button
-              v-for="tab in tabs"
-              :key="tab.key"
-              :id="'extension-cat-' + tab.key"
-              type="button"
-              class="ext-pill-tab"
-              :class="{ active: shell.extensionCategory === tab.key }"
-              :aria-selected="shell.extensionCategory === tab.key"
-              @click="shell.extensionCategory = tab.key"
-            >
-              <span>{{ tab.title }}</span>
-              <span class="ext-pill-count num">{{ tab.count }}</span>
-            </button>
-          </div>
-
-          <template v-if="directoryGroups.length">
-            <section
-              v-for="group in directoryGroups"
-              :key="group.key"
-              class="ext-dir-section"
-              :data-group="group.key"
-            >
-              <div class="ext-dir-section-head">
-                <h2>{{ group.title }}</h2>
-                <span class="num">{{ group.items.length }}</span>
-              </div>
-              <div class="ext-dir-grid">
-                <div
-                  v-for="x in group.items"
-                  :key="x.id"
-                  :id="'directory-extension-' + x.id"
-                  class="ext-dir-row"
-                  role="button"
-                  tabindex="0"
-                  @click="choose(x.id)"
-                  @keydown.enter.self="choose(x.id)"
-                >
-                  <ExtensionIcon :extension="x" class="ext-dir-icon" />
-                  <div class="ext-dir-info">
-                    <div class="ext-dir-name-line">
-                      <span class="ext-dir-name">{{ t(x.name) }}</span>
-                      <span v-if="x.enabled" class="ext-badge on">{{
-                        t("已启用")
-                      }}</span>
-                      <span v-else-if="x.installed" class="ext-badge">{{
-                        t("未开启")
-                      }}</span>
-                    </div>
-                    <p class="ext-dir-desc">{{ t(x.summary) }}</p>
-                  </div>
-                  <div class="ext-dir-act" @click.stop>
-                    <IconButton
-                      v-if="!x.installed"
-                      :id="'directory-install-' + x.id"
-                      :disabled="busy"
-                      icon="plus"
-                      :label="t('安装')"
-                      @click="installFromDirectory(x)"
-                    />
-                    <IconButton
-                      v-else
-                      :id="'directory-menu-' + x.id"
-                      aria-haspopup="menu"
-                      icon="more"
-                      :label="t('更多操作')"
-                      @click="openExtensionMenu($event, x)"
-                    />
-                  </div>
-                </div>
-              </div>
-            </section>
-          </template>
-          <div v-else class="ext-dir-empty">
-            <p>{{ t("没有匹配的扩展。") }}</p>
-            <button type="button" class="btn" @click="resetFilters">
-              {{ t("重置筛选") }}
-            </button>
-          </div>
-        </div>
-
+        <ExtensionSource v-if="shell.customInstallOpen" @installed="choose" />
+        <ExtensionDirectory
+          v-else-if="!current"
+          @choose="choose"
+          @menu="openExtensionMenu"
+        />
         <div
           v-else-if="current"
           class="xd extension-detail"
@@ -800,37 +342,19 @@ function openExtensionMenu(event: MouseEvent, x: ExtensionState) {
 
               <div class="xd-head-acts">
                 <button
-                  v-if="!current.installed"
-                  id="extension-install"
-                  type="button"
-                  class="btn primary ext-pill-btn"
-                  :disabled="busy || installing"
-                  @click="packageAction('install')"
-                >
-                  {{
-                    installing
-                      ? t("安装中…")
-                      : operation?.status === "failed" ||
-                          operation?.status === "cancelled"
-                        ? t("重新安装")
-                        : t("安装")
-                  }}
-                </button>
-                <button
-                  v-if="current.updateAvailable"
-                  id="extension-update"
+                  v-if="!current.installed || current.updateAvailable"
+                  :id="
+                    current.installed ? 'extension-update' : 'extension-install'
+                  "
                   type="button"
                   class="btn"
-                  :disabled="enabled || busy || installing"
-                  @click="packageAction('update')"
+                  :class="{ 'primary ext-pill-btn': !current.installed }"
+                  :disabled="
+                    (current.installed && enabled) || busy || installing
+                  "
+                  @click="installPackage(current, current.installed)"
                 >
-                  {{
-                    installing
-                      ? t("更新中…")
-                      : current.packageSource !== "registry"
-                        ? t("检查更新")
-                        : t("更新至 {version}", { version: current.version })
-                  }}
+                  {{ installLabel(current) }}
                 </button>
                 <button
                   v-if="diagnostics"
@@ -914,7 +438,13 @@ function openExtensionMenu(event: MouseEvent, x: ExtensionState) {
           >
             <component
               :is="diagnostics ? ui.Diagnostics : ui.Settings"
-              :key="current.id + shell.route"
+              :key="
+                current.id +
+                shell.route +
+                (diagnostics
+                  ? state?.messageChannels[current.id]?.accountRevision
+                  : 0)
+              "
             />
           </section>
           <section v-if="!diagnostics && ui.Body" class="extension-panel">

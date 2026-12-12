@@ -1,5 +1,5 @@
 import { computed, reactive, shallowRef, watch } from "vue";
-import type { DesktopState } from "../generated/mygo";
+import type { DesktopState, StateChange } from "../generated/mygo";
 import { host } from "../host";
 import { language, t } from "../i18n";
 
@@ -80,8 +80,11 @@ function show(text: string, kind: "bad" | "", ms: number) {
     notice.value = "";
   }, ms);
 }
+export function errorMessage(error: unknown) {
+  return error instanceof Error ? error.message : String(error);
+}
 export function problem(error: unknown) {
-  show(error instanceof Error ? error.message : String(error), "bad", 5000);
+  show(errorMessage(error), "bad", 5000);
 }
 // say shows a short confirmation; text is already translated.
 export function say(text: string) {
@@ -134,6 +137,18 @@ export function travel(delta: number) {
   shell.historyAt = next;
   navigate(shell.history[next].route, shell.history[next], false);
 }
+// Late state responses must not undo newer list notifications.
+export const activity = reactive({
+  rooms: 0,
+  schedules: 0,
+  records: {} as Record<string, number>,
+});
+function updateActivity(change: StateChange) {
+  activity.rooms = Math.max(activity.rooms, change.roomsRevision);
+  activity.schedules = Math.max(activity.schedules, change.schedulesRevision);
+  for (const [id, revision] of Object.entries(change.recordsRevision))
+    activity.records[id] = Math.max(activity.records[id] ?? 0, revision);
+}
 let refreshTask: Promise<void> | undefined;
 let dirty = false;
 export async function refresh() {
@@ -143,6 +158,7 @@ export async function refresh() {
     while (dirty) {
       dirty = false;
       const next = await host.state();
+      updateActivity(next);
       state.value = next;
       language(next.language);
       if (!next.trafficEnabled && shell.route === "traffic")
@@ -155,15 +171,18 @@ export async function refresh() {
     refreshTask = undefined;
   }
 }
-export async function run(operation: () => Promise<unknown>): Promise<boolean> {
+export async function run(
+  operation: () => Promise<unknown>,
+  scope: "desktop" | "activity" = "desktop",
+): Promise<boolean> {
   if (busy.value) return false;
   busy.value = true;
   try {
     await operation();
-    await refresh();
+    if (scope === "desktop") await refresh();
     return true;
   } catch (error) {
-    await refresh().catch(() => {});
+    if (scope === "desktop") await refresh().catch(() => {});
     problem(error);
     return false;
   } finally {
@@ -182,8 +201,10 @@ watch(state, applyTheme);
 dark.addEventListener("change", applyTheme);
 watch(busy, (value) => document.body.classList.toggle("busy", value));
 export async function startDesktop() {
-  const off = host.onStateChanged(() => {
-    void refresh().catch(problem);
+  const off = host.onStateChanged((change) => {
+    updateActivity(change);
+    if (change.revision > (state.value?.revision ?? -1))
+      void refresh().catch(problem);
   });
   const initial = refresh().then(() => {
     if (shell.historyAt < 0) navigate("overview");

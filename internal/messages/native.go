@@ -12,28 +12,11 @@ import (
 	"github.com/fishioon/aicat/internal/config"
 )
 
-func (c *Channel) configuredIdentity() (source, self string) {
-	c.mu.Lock()
-	m := c.manifest
-	c.mu.Unlock()
-	if m == nil || (len(m.IdentityFields) == 0 && m.SelfField == "") {
-		return c.nativeIdentity(m, nil)
-	}
-	values, err := config.ReadExtension(c.home, c.id)
-	if err != nil && len(m.IdentityFields) > 0 {
-		return "", ""
-	}
-	settings, _ := values["settings"].(map[string]any)
-	return c.nativeIdentity(m, settings)
-}
-
-func (c *Channel) nativeIdentity(m *channelplugin.Manifest, settings map[string]any) (source, self string) {
+func (c *Channel) identity(account AccountConfig, m *channelplugin.Manifest, settings map[string]any) (source, self string) {
 	if m == nil {
-		return "aicat-channel://" + c.id + "/local", ""
+		return c.accountSource(account.AccountID), ""
 	}
-	if m.SelfField != "" {
-		self, _ = settings[m.SelfField].(string)
-	}
+	self, _ = settings[m.SelfField].(string)
 	return c.sourceForSettings(*m, settings), self
 }
 
@@ -138,19 +121,11 @@ func (c *Channel) bindOpenConfiguration(m channelplugin.Manifest, current, patch
 			return "", err
 		}
 	}
+	maps.Copy(current, settings)
 	return source, nil
 }
 
-func (c *Channel) configureNative(patch map[string]any) error {
-	c.mu.Lock()
-	defer c.mu.Unlock()
-	if c.account != nil || c.state.Phase == "connecting" {
-		return errors.New("请先停用渠道再修改配置")
-	}
-	m, err := channelplugin.New(c.home).Manifest(c.id)
-	if err != nil {
-		return err
-	}
+func (c *Channel) configureNative(m channelplugin.Manifest, patch map[string]any) error {
 	values, err := config.ReadExtension(c.home, c.id)
 	if err != nil {
 		return err
@@ -170,7 +145,12 @@ func (c *Channel) configureNative(patch map[string]any) error {
 	if err := validateNativeSettings(m, settings, true); err != nil {
 		return err
 	}
-	return c.saveNativeSettings(m, settings)
+	if err := c.saveNativeSettings(m, settings); err != nil {
+		return err
+	}
+	c.manifest = &m
+	c.bindIdentity(c.identity(account, &m, settings))
+	return nil
 }
 
 func (c *Channel) saveNativeSettings(m channelplugin.Manifest, settings map[string]any) error {

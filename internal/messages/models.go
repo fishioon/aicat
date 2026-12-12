@@ -4,37 +4,51 @@ import (
 	"context"
 	"errors"
 	"path/filepath"
+	"slices"
 
 	"github.com/fishioon/aicat/internal/agent"
 	"github.com/fishioon/aicat/internal/config"
 )
 
 func ListRoomModels(ctx context.Context, home, id string) ([]agent.Model, error) {
-	cfg, err := config.Load(home)
-	if err != nil {
-		return nil, err
-	}
 	if id == "" {
+		cfg, err := config.Load(home)
+		if err != nil {
+			return nil, err
+		}
 		return agent.ListModels(ctx, home, cfg.MessageExecution, cfg.RoomDefaults.Settings().Agent, home)
 	}
-	record, err := readRoomRecord(home, id)
+	room, err := loadRoom(home, id)
 	if err != nil {
 		return nil, err
 	}
-	store := newRoomStore(home, record.Channel)
-	settings, err := store.settingsFor(record, cfg)
-	if err != nil {
-		return nil, err
-	}
-	return agent.ListModels(ctx, home, cfg.MessageExecution, settings.Agent, filepath.Join(home, "rooms", id))
+	return agent.ListModels(ctx, home, room.cfg.MessageExecution, room.settings.Agent, filepath.Join(home, "rooms", id))
 }
 
-func (s *roomStore) settingsFor(record RoomRecord, cfg config.Config) (config.RoomSettings, error) {
-	base, err := s.channelSettings(record.Source, cfg.RoomDefaults.Settings())
+func (p RoomPatch) checkModel(ctx context.Context, home, id string, pin bool) (string, error) {
+	room, err := loadRoom(home, id)
 	if err != nil {
-		return config.RoomSettings{}, err
+		return "", err
 	}
-	return effectiveRoomSettings(base, record.Settings)
+	current := room.settings
+	next := p.apply(current)
+	if err := next.Validate(); err != nil {
+		return "", err
+	}
+	if !pin && (next.Agent != config.DefaultMessageAgent || next.Agent == current.Agent && next.Model == current.Model) {
+		return current.Agent, nil
+	}
+	models, err := agent.ListModels(ctx, home, room.cfg.MessageExecution, next.Agent, filepath.Join(home, "rooms", id))
+	if err != nil {
+		return "", err
+	}
+	if slices.ContainsFunc(models, func(m agent.Model) bool { return m.Model == next.Model }) {
+		return current.Agent, nil
+	}
+	if pin {
+		return "", errors.New("model is unavailable; use an exact model ID from rooms_models_list")
+	}
+	return "", errors.New("模型不可用，请选择 aicat 中已启用的供应商模型")
 }
 
 func SetRoomModel(ctx context.Context, home, id, model string) error {

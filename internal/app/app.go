@@ -24,7 +24,7 @@ type application struct {
 	ready             atomic.Bool
 	revision          atomic.Uint64
 	schedulesRevision atomic.Uint64
-	previewNotify     func(StateChange)
+	previewNotify     func()
 	trayState         *trayState
 	trayIcons         [2][]byte
 	trayMotion        *trayIconMotion
@@ -153,8 +153,8 @@ func Run(o Options, version string) error {
 			a.recording = r.initialRecording
 			a.captureStarted = r.capture.Recording()
 			r.providers.OnChange(a.notifyState)
-			r.extensions.OnChange(a.notifyState)
-			r.schedules.OnChange(func() { a.schedulesRevision.Add(1); a.notifyState() })
+			r.extensions.OnChange(a.notifyState, a.notifyActivity)
+			r.schedules.OnChange(func() { a.schedulesRevision.Add(1); a.notifyActivity() })
 			stop, err := desktopPreview(a.service)
 			result <- startupResult{runtime: r, stopPreview: stop, err: err}
 			if err != nil {

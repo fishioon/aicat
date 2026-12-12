@@ -54,6 +54,9 @@ type Store struct {
 	home       string
 	mu         sync.Mutex
 	operations operationState
+	statusMu   sync.Mutex
+	statuses   map[string]Status
+	checkedAt  time.Time
 }
 
 func New(home string) *Store { return &Store{home: home} }
@@ -76,14 +79,6 @@ func RuntimeDir() (string, error) {
 
 func (s *Store) root(id string) string {
 	return filepath.Join(s.home, "extensions", id)
-}
-
-func (s *Store) Current(id string) (Installation, error) {
-	d, ok := s.Descriptor(id)
-	if !ok {
-		return Installation{}, errors.New("未知渠道插件")
-	}
-	return s.current(d)
 }
 
 func (s *Store) current(d Descriptor) (Installation, error) {
@@ -119,7 +114,14 @@ type Status struct {
 	Manifest           Manifest
 }
 
+// Statuses is a read-only display snapshot. Opening or changing a package
+// always verifies the files afresh, independently of this snapshot.
 func (s *Store) Statuses() map[string]Status {
+	s.statusMu.Lock()
+	defer s.statusMu.Unlock()
+	if s.statuses != nil && time.Since(s.checkedAt) < 10*time.Second {
+		return s.statuses
+	}
 	all, err := s.Descriptors()
 	if err != nil {
 		return nil
@@ -138,7 +140,14 @@ func (s *Store) Statuses() map[string]Status {
 		}
 		out[d.ID] = status
 	}
+	s.statuses, s.checkedAt = out, time.Now()
 	return out
+}
+
+func (s *Store) invalidateStatuses() {
+	s.statusMu.Lock()
+	s.statuses = nil
+	s.statusMu.Unlock()
 }
 
 type pluginFiles struct {
@@ -175,6 +184,7 @@ func (s *Store) verifyFiles(d Descriptor, installed Installation) (pluginFiles, 
 
 // Resolved is a verified entry and its native capabilities for one open attempt.
 type Resolved struct {
+	Version  string
 	Entry    string
 	Manifest *Manifest
 }
@@ -191,7 +201,7 @@ func (s *Store) Resolve(id string) (Resolved, error) {
 	if err := files.checkRuntime(d.Format); err != nil {
 		return Resolved{}, err
 	}
-	result := Resolved{Entry: files.entry}
+	result := Resolved{Entry: files.entry, Version: files.version}
 	if d.Format == "aicat" {
 		result.Manifest = &files.manifest
 	}
@@ -410,7 +420,9 @@ func (s *Store) Update(ctx context.Context, id string) error {
 
 func (s *Store) Uninstall(ctx context.Context, id string) error {
 	return s.operate(ctx, id, "uninstall", func(ctx context.Context) error {
-		s.stage(id, "removing")
+		if err := s.stage(ctx, id, "removing"); err != nil {
+			return err
+		}
 		if _, ok := s.Descriptor(id); !ok {
 			return errors.New("未知渠道插件")
 		}
@@ -461,7 +473,9 @@ func (s *Store) installInto(ctx context.Context, d Descriptor, stage, dependency
 	cmd := exec.CommandContext(installCtx, BunPath(runtime), args...)
 	cmd.Dir = stage
 	cmd.Env = append(RuntimeEnv(runtime, stage, os.TempDir()), "BUN_INSTALL_CACHE_DIR="+filepath.Join(s.home, "cache", "channel-packages"))
-	s.stage(operation, "downloading")
+	if err := s.stage(ctx, operation, "downloading"); err != nil {
+		return Installation{}, err
+	}
 	output, err := cmd.CombinedOutput()
 	if err != nil {
 		if errors.Is(installCtx.Err(), context.DeadlineExceeded) {
@@ -482,7 +496,9 @@ func (s *Store) installInto(ctx context.Context, d Descriptor, stage, dependency
 	if err = installCtx.Err(); err != nil {
 		return Installation{}, err
 	}
-	s.stage(operation, "verifying")
+	if err := s.stage(ctx, operation, "verifying"); err != nil {
+		return Installation{}, err
+	}
 	if _, err = inspect(stage, d); err != nil {
 		return Installation{}, err
 	}
@@ -512,7 +528,7 @@ func (s *Store) commitInstallation(ctx context.Context, id, operation, stage str
 	if err = ctx.Err(); err != nil {
 		return err
 	}
-	if err = s.activate(ctx, operation); err != nil {
+	if err = s.stage(ctx, operation, "activating"); err != nil {
 		return err
 	}
 	if err = replacePath(filepath.Join(parent, installationDirectory(installed)), stage); err != nil {

@@ -380,6 +380,9 @@ async function verify({
       "e2e/certificate-fixture.cjs",
       "ui/src/components/TunnelView.vue",
       "ui/src/components/ExtensionsPage.vue",
+      "ui/src/components/ExtensionDirectory.vue",
+      "ui/src/components/ExtensionSource.vue",
+      "ui/src/state/packages.ts",
       "ui/src/state/desktop.ts",
     ]) {
       const target = path.join(root, "sources", source);

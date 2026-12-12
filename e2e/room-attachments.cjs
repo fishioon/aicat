@@ -1,12 +1,12 @@
 const { sendFixture } = require("./fixtures/channel-control.cjs");
-const { launchBrowser, freePort, desktopRPC, startDesktop, waitForPreview } = require("./preview.cjs");
+const { launchBrowser, freePort, roomDesktop, sha256 } = require("./preview.cjs");
 const assert = require("node:assert/strict");
 const { execFileSync } = require("node:child_process");
 const crypto = require("node:crypto");
 const fs = require("node:fs");
 const { createRegistry } = require("./fixtures/channel-registry.cjs");
 const path = require("node:path");
-const { once } = require("node:events");
+const { rows: readJSONL } = require("./fixtures/room.cjs");
 
 const binary = path.resolve(process.argv[2] || "bin/aicat-e2e");
 const root = path.resolve(process.argv[3] || "build/room-attachments-" + Date.now());
@@ -32,14 +32,12 @@ const channelMediaID = "fixture/image:original:1";
 const slowMediaID = "fixture/image:slow";
 const eagerFilename = "原图 1.png";
 const lazyFilename = "原图 2.png";
-const report = { passed: false, realModel, checks: [], command: process.argv, binarySHA256: crypto.createHash("sha256").update(fs.readFileSync(binary)).digest("hex") };
+const report = { passed: false, realModel, checks: [], command: process.argv, binarySHA256: sha256(binary) };
 const reportFile = path.join(root, "report.json");
 const scopeHash = (value) => crypto.createHash("sha256").update(value).digest("hex");
 const imageMD5 = (bytes) => crypto.createHash("md5").update(bytes).digest("hex");
-const readJSONL = (file) => fs.existsSync(file)
-  ? fs.readFileSync(file, "utf8").trim().split("\n").filter(Boolean).map(JSON.parse) : [];
-
-let app, browser, registry, preview, call;
+const {start: startApp, stop: stopApp, rpc} = roomDesktop(binary, root, home, 30000);
+let browser, registry, preview;
 let visionCode, detailCode, expectedMD5, phase;
 const providerRequests = [];
 const fixtureErrors = [];
@@ -54,7 +52,6 @@ async function wait(read, timeout = 30_000) {
   throw Error("Timed out: " + read);
 }
 
-const rpc = (method, ...args) => call(method, args);
 
 function mark(description) {
   report.checks.push(description);
@@ -355,23 +352,9 @@ async function main() {
     messageExecution: { codexBinary: entry },
     roomDefaults: { automatic: false },
   }));
-  const previewFile = path.join(root, "preview-url");
   const osState = path.join(root, "os-state.json");
   fs.writeFileSync(osState, JSON.stringify({ services: [], trusted: true, recordProxyWrites: true }));
-  async function startApp() {
-    fs.rmSync(previewFile, { force: true });
-    app = startDesktop(binary, { home, previewFile, osState, append: true });
-    preview = await waitForPreview(app, previewFile, 30000);
-    call = desktopRPC(preview);
-    await wait(async () => (await rpc("State").catch(() => null))?.gateway.state === "ready");
-  }
-  async function stopApp() {
-    const exited = once(app, "exit");
-    app.kill("SIGTERM");
-    await exited;
-    assert.equal(app.exitCode, 0);
-  }
-  await startApp();
+  preview = await startApp();
   const providerID = await rpc("SaveProvider", { name: generateImage ? "netcat" : "Responses fixture",
     baseUrl: realModel ? process.env.AICAT_TEST_PROVIDER_URL : fixtureURL + "/v1",
     key: realModel ? process.env.AICAT_TEST_PROVIDER_KEY : "fixture-provider-key" });
@@ -587,7 +570,7 @@ async function main() {
     assert(!fs.existsSync(path.join(isolated, "auth.json")));
     const beforeRestart = JSON.parse(fs.readFileSync(path.join(roomDir, "room.json"))).runtime.threadId;
     await stopApp();
-    await startApp();
+    preview = await startApp();
     await wait(async () => (await rpc("State")).messageChannels[channel].phase === "connected");
     phase = { id: "api-after-restart", roomID: room.id, plainReply: "API_RESTART_OK" };
     await emit({ ...seed, msgid: phase.id, text: { content: "Reply API_RESTART_OK" } });
@@ -641,13 +624,11 @@ main().catch((error) => {
   process.exitCode = 1;
 }).finally(async () => {
   if (browser) await browser.close();
-  if (app?.exitCode === null) {
-    const exited = once(app, "exit");
-    app.kill("SIGTERM");
-    const fallback = setTimeout(() => app.kill("SIGKILL"), 6000);
-    await exited;
-    clearTimeout(fallback);
-  }
+  await stopApp().catch(error => {
+    report.passed = false;
+    report.error ??= error.stack;
+    process.exitCode = 1;
+  });
   await registry?.close();
   if (!realModel) {
     report.providerRequests = providerRequests;

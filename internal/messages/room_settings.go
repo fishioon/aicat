@@ -4,10 +4,7 @@ import (
 	"context"
 	"errors"
 	"maps"
-	"path/filepath"
-	"slices"
 
-	"github.com/fishioon/aicat/internal/agent"
 	"github.com/fishioon/aicat/internal/config"
 )
 
@@ -33,16 +30,32 @@ type roomPatternOverrides struct {
 	Pattern *string `json:"pattern,omitempty"`
 }
 
-func (s *roomStore) readSettings(id string) (config.RoomSettings, error) {
-	record, err := readRoomRecord(s.home, id)
+// A single read for one decision. Queued work resolves settings again at execution.
+type roomSnapshot struct {
+	record             RoomRecord
+	cfg                config.Config
+	defaults, settings config.RoomSettings
+}
+
+func loadRoom(home, id string) (roomSnapshot, error) {
+	record, err := readRoomRecord(home, id)
 	if err != nil {
-		return config.RoomSettings{}, err
+		return roomSnapshot{}, err
 	}
-	settings, err := s.defaultSettings(record.Source)
+	return record.resolve(home)
+}
+
+func (r RoomRecord) resolve(home string) (roomSnapshot, error) {
+	cfg, err := config.Load(home)
 	if err != nil {
-		return config.RoomSettings{}, err
+		return roomSnapshot{}, err
 	}
-	return effectiveRoomSettings(settings, record.Settings)
+	snapshot := roomSnapshot{record: r, cfg: cfg}
+	snapshot.defaults, err = r.channelSettings(home, cfg.RoomDefaults.Settings())
+	if err == nil {
+		snapshot.settings, err = effectiveRoomSettings(snapshot.defaults, r.Settings)
+	}
+	return snapshot, err
 }
 
 func effectiveRoomSettings(settings config.RoomSettings, overrides *roomOverrides) (config.RoomSettings, error) {
@@ -92,52 +105,25 @@ func (p RoomPatch) save(ctx context.Context, home, id string, pinModel bool) err
 	if err := ctx.Err(); err != nil {
 		return err
 	}
-	record, err := readRoomRecord(home, id)
-	if err != nil {
-		return err
-	}
-	store := newRoomStore(home, record.Channel)
-	cfg, err := config.Load(home)
-	if err != nil {
-		return err
-	}
-	// Model discovery may start an external Agent. Keep it outside roomCatalogMu.
+	// Only a model change needs a preliminary read. Discovery can start an
+	// external Agent, so the commit below rechecks the Agent under the lock.
 	var selectedAgent string
 	if p.Model != nil && *p.Model != "" {
-		current, err := store.settingsFor(record, cfg)
+		var err error
+		selectedAgent, err = p.checkModel(ctx, home, id, pinModel)
 		if err != nil {
 			return err
 		}
-		next := p.apply(current)
-		if err := next.Validate(); err != nil {
-			return err
-		}
-		selectedAgent = current.Agent
-		if pinModel || next.Agent == config.DefaultMessageAgent && (next.Agent != current.Agent || next.Model != current.Model) {
-			models, err := agent.ListModels(ctx, home, cfg.MessageExecution, next.Agent, filepath.Join(home, "rooms", id))
-			if err != nil {
-				return err
-			}
-			if !slices.ContainsFunc(models, func(m agent.Model) bool { return m.Model == next.Model }) {
-				if pinModel {
-					return errors.New("model is unavailable; use an exact model ID from rooms_models_list")
-				}
-				return errors.New("模型不可用，请选择 aicat 中已启用的供应商模型")
-			}
-		}
 	}
-	return store.updateRecord(id, func(record *RoomRecord) error {
+	return updateRoomRecord(home, id, func(record *RoomRecord) error {
 		if err := ctx.Err(); err != nil {
 			return err
 		}
-		defaults, err := store.defaultSettings(record.Source)
+		room, err := record.resolve(home)
 		if err != nil {
 			return err
 		}
-		current, err := effectiveRoomSettings(defaults, record.Settings)
-		if err != nil {
-			return err
-		}
+		current := room.settings
 		if selectedAgent != "" && current.Agent != selectedAgent {
 			return errors.New("Room Agent 已更改，请重新选择模型")
 		}
@@ -146,11 +132,11 @@ func (p RoomPatch) save(ctx context.Context, home, id string, pinModel bool) err
 			return err
 		}
 		if next.Agent != config.DefaultMessageAgent {
-			if _, err = cfg.MessageExecution.ACPCommand(next.Agent); err != nil {
+			if _, err = room.cfg.MessageExecution.ACPCommand(next.Agent); err != nil {
 				return err
 			}
 		}
-		record.Settings = p.merge(record.Settings, defaults, next, pinModel)
+		record.Settings = p.merge(record.Settings, room.defaults, next, pinModel)
 		return nil
 	})
 }

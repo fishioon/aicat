@@ -420,12 +420,16 @@ func (s *Store) updateSource(ctx context.Context, id string, current Descriptor)
 func (s *Store) prepareSource(ctx context.Context, source Source, operation string, guard func(Descriptor) error) (Descriptor, error) {
 	ctx, cancel := context.WithTimeout(ctx, 3*time.Minute)
 	defer cancel()
-	s.stage(operation, "downloading")
+	if err := s.stage(ctx, operation, "downloading"); err != nil {
+		return Descriptor{}, err
+	}
 	data, revision, expected, err := downloadSource(ctx, source)
 	if err != nil {
 		return Descriptor{}, err
 	}
-	s.stage(operation, "verifying")
+	if err := s.stage(ctx, operation, "verifying"); err != nil {
+		return Descriptor{}, err
+	}
 	d, err := sourceDescriptor(data, source, expected)
 	if err != nil {
 		return Descriptor{}, err
@@ -460,7 +464,7 @@ func (s *Store) prepareSource(ctx context.Context, source Source, operation stri
 	sum := sha256.Sum256(data)
 	installed.SourceSHA256, installed.Revision = hex.EncodeToString(sum[:]), revision
 	installed.Directory = installed.Version + "-" + installed.SourceSHA256[:16] + "-" + installed.LockSHA256[:8]
-	if err = s.activate(ctx, operation); err != nil {
+	if err = s.stage(ctx, operation, "activating"); err != nil {
 		return Descriptor{}, err
 	}
 	if err = s.register(d, true); err != nil {

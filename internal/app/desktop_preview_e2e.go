@@ -40,13 +40,13 @@ func desktopPreview(desktop *Desktop) (func(), error) {
 	}
 	token := hex.EncodeToString(b[:])
 	var mu sync.Mutex
-	listeners := make(map[chan StateChange]struct{})
-	desktop.app.previewNotify = func(change StateChange) {
+	listeners := make(map[chan struct{}]struct{})
+	desktop.app.previewNotify = func() {
 		mu.Lock()
 		defer mu.Unlock()
 		for ch := range listeners {
 			select {
-			case ch <- change:
+			case ch <- struct{}{}:
 			default:
 			}
 		}
@@ -96,21 +96,21 @@ func desktopPreview(desktop *Desktop) (func(), error) {
 	})
 	mux.HandleFunc("/events", func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/x-ndjson")
-		ch := make(chan StateChange, 1)
+		ch := make(chan struct{}, 1)
 		mu.Lock()
 		listeners[ch] = struct{}{}
 		mu.Unlock()
 		defer func() { mu.Lock(); delete(listeners, ch); mu.Unlock() }()
 		select {
-		case ch <- StateChange{Revision: desktop.app.revision.Load()}:
+		case ch <- struct{}{}:
 		default:
 		}
 		for {
 			select {
 			case <-r.Context().Done():
 				return
-			case change := <-ch:
-				if err := previewEncode(w, change); err != nil {
+			case <-ch:
+				if err := previewEncode(w, desktop.app.stateChange()); err != nil {
 					return
 				}
 				if err := http.NewResponseController(w).Flush(); err != nil {

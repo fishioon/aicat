@@ -37,13 +37,13 @@ func (c *Channel) Deliver(ctx context.Context, source string, event Event, befor
 		return Receipt{}, errors.New("不支持的外发消息类型")
 	}
 	room := roomID(c.id, source, m.RoomID)
-	if _, err := c.rooms.readSettings(room); err != nil {
+	if _, err := loadRoom(c.home, room); err != nil {
 		return Receipt{}, err
 	}
 	var receipt Receipt
 	sendErr := beforeSend()
 	if sendErr == nil {
-		receipt, sendErr = c.send(ctx, event)
+		receipt, sendErr = c.send(ctx, source, event)
 	}
 	if sendErr != nil || receipt.Status != "sent" {
 		if receipt.Status != "failed" {

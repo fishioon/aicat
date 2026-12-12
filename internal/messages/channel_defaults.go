@@ -14,23 +14,15 @@ import (
 
 const DefaultsUpdated = "org.aicat.channel.defaults.updated.v1"
 
-func (s *roomStore) defaultsPath(source string) string {
-	return filepath.Join(s.home, "state", "channel-defaults", digest([]byte(s.channel+"\x00"+source))+".json")
+func defaultsPath(home, channel, source string) string {
+	return filepath.Join(home, "state", "channel-defaults", digest([]byte(channel+"\x00"+source))+".json")
 }
 
-func (s *roomStore) defaultSettings(source string) (config.RoomSettings, error) {
-	cfg, err := config.Load(s.home)
-	if err != nil {
-		return config.RoomSettings{}, err
-	}
-	return s.channelSettings(source, cfg.RoomDefaults.Settings())
-}
-
-func (s *roomStore) channelSettings(source string, settings config.RoomSettings) (config.RoomSettings, error) {
-	if manifest, err := channelplugin.New(s.home).Manifest(s.channel); err == nil {
+func (r RoomIdentity) channelSettings(home string, settings config.RoomSettings) (config.RoomSettings, error) {
+	if manifest, err := channelplugin.New(home).Manifest(r.Channel); err == nil {
 		settings = config.ApplyRoomTemplate(settings, manifest.Room)
 	}
-	raw, err := os.ReadFile(s.defaultsPath(source))
+	raw, err := os.ReadFile(defaultsPath(home, r.Channel, r.Source))
 	if os.IsNotExist(err) {
 		return settings, nil
 	}
@@ -67,5 +59,5 @@ func (c *Channel) updateDefaults(source string, raw json.RawMessage) error {
 	if err != nil {
 		return err
 	}
-	return writeJSON(c.rooms.defaultsPath(source), template)
+	return writeJSON(defaultsPath(c.home, c.id, source), template)
 }

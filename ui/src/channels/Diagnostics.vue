@@ -3,6 +3,7 @@ import { computed, ref, watch } from "vue";
 import { useList } from "../state/list";
 import { host } from "../host";
 import {
+  activity,
   busy,
   problem,
   run,
@@ -15,7 +16,7 @@ const id = computed(() => shell.extension);
 const channel = computed(() => state.value?.messageChannels[id.value]);
 const { items: records, error } = useList(
   async (id) => (await host.recentMessages(id)).reverse(),
-  () => channel.value?.recordsRevision,
+  () => activity.records[id.value],
   () => channel.value && id.value,
 );
 watch(error, (message) => {
@@ -96,7 +97,7 @@ async function send() {
         : t("{recipient} 发送结果不明，请勿重新发送", {
             recipient: pending.room,
           });
-  });
+  }, "activity");
 }
 </script>
 <template>

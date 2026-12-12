@@ -140,5 +140,5 @@ type State struct {
 	Phase           string `json:"phase"`
 	Error           string `json:"error"`
 	PID             int    `json:"pid"`
-	RecordsRevision uint64 `json:"recordsRevision"`
+	AccountRevision uint64 `json:"accountRevision"`
 }

@@ -7,7 +7,6 @@ import (
 	"errors"
 	"log/slog"
 	"path/filepath"
-	"slices"
 	"sync"
 	"time"
 
@@ -42,14 +41,7 @@ type Dispatcher struct {
 	source  string
 }
 
-func newDispatcher(ctx context.Context, c *Channel) *Dispatcher {
-	var source, self string
-	if c.native {
-		source, self = c.configuredIdentity()
-	} else {
-		credentials, _ := c.credentials()
-		source = c.accountSource(credentials.AccountID)
-	}
+func newDispatcher(ctx context.Context, c *Channel, source, self string) *Dispatcher {
 	c.rooms.tasks.reset()
 	return &Dispatcher{
 		ctx: ctx, channel: c, rooms: c.rooms, selfID: self, source: source,
@@ -57,26 +49,16 @@ func newDispatcher(ctx context.Context, c *Channel) *Dispatcher {
 	}
 }
 
-func (d *Dispatcher) Enqueue(source string, record Record) {
-	d.enqueueRoom(source, []*Record{&record}, "")
-}
-
-func (d *Dispatcher) enqueueRoom(source string, records []*Record, batch string) {
-	if !slices.ContainsFunc(records, func(record *Record) bool { return !record.Event.Data.Historical }) {
-		return
-	}
+func (d *Dispatcher) enqueueRoom(records []*Record, batch string, snapshot *roomSnapshot, settingsErr error) {
 	room := records[0].Event.Data.RoomID
-	dir := d.rooms.directory(source, room)
-	settings, settingsErr := d.rooms.readSettings(filepath.Base(dir))
+	dir := d.rooms.directory(d.source, room)
+	settings := snapshot.settings
 	if settingsErr == nil && !settings.Automatic {
 		return
 	}
 	raw, _ := json.Marshal(settings)
 	version := digest(raw)
-	maxAge := 10 * time.Minute
-	if cfg, err := config.Load(d.rooms.home); err == nil {
-		maxAge, _ = cfg.TriggerMaxAge()
-	}
+	maxAge, _ := snapshot.cfg.TriggerMaxAge()
 	var tasks []queuedTask
 	for _, record := range records {
 		message := record.Event.Data
@@ -101,7 +83,7 @@ func (d *Dispatcher) enqueueRoom(source string, records []*Record, batch string)
 		if settingsErr == nil && !shouldTrigger(settings.Trigger, message, d.selfID) {
 			continue
 		}
-		task := Task{ID: record.ID, Account: d.channel.id, Source: source, Room: room, Log: filepath.Join(dir, "context", "messages.log"),
+		task := Task{ID: record.ID, Account: d.channel.id, Source: d.source, Room: room, Log: filepath.Join(dir, "context", "messages.log"),
 			Status: "pending", CreatedAt: record.RecordedAt, Trigger: message, Settings: settings, ConfigurationVersion: version}
 		if settingsErr != nil {
 			task.Status, task.Error = "failed", settingsErr.Error()
@@ -202,7 +184,8 @@ func (d *Dispatcher) process(dir string) {
 		if len(tasks) == 0 {
 			return
 		}
-		settings, settingsErr := d.rooms.readSettings(filepath.Base(dir))
+		snapshot, settingsErr := loadRoom(d.rooms.home, filepath.Base(dir))
+		settings := snapshot.settings
 		raw, _ := json.Marshal(settings)
 		version := digest(raw)
 		valid := tasks[:0]
@@ -224,7 +207,7 @@ func (d *Dispatcher) process(dir string) {
 			return
 		}
 		d.saveTasks(tasks, "running", nil)
-		session, err := d.session(dir, tasks[0].task)
+		session, err := d.session(dir, tasks[0].task, &snapshot)
 		if err != nil {
 			d.saveTasks(tasks, "failed", err)
 			continue
@@ -291,7 +274,7 @@ func (d *Dispatcher) process(dir string) {
 	}
 }
 
-func (d *Dispatcher) session(dir string, task Task) (agent.Session, error) {
+func (d *Dispatcher) session(dir string, task Task, snapshot *roomSnapshot) (agent.Session, error) {
 	stableRoomID := filepath.Base(dir)
 	instructions := "roomid: " + stableRoomID + "\n" + roomInstructions
 	if task.Settings.Trigger.Proactive.Enabled {
@@ -300,14 +283,7 @@ func (d *Dispatcher) session(dir string, task Task) (agent.Session, error) {
 	if task.Settings.Prompt != "" {
 		instructions += "\nRoom prompt:\n" + task.Settings.Prompt
 	}
-	cfg, err := config.Load(d.rooms.home)
-	if err != nil {
-		return nil, err
-	}
-	record, err := readRoomRecord(d.rooms.home, stableRoomID)
-	if err != nil {
-		return nil, err
-	}
+	cfg, record := &snapshot.cfg, snapshot.record
 	var previous agent.SessionState
 	if record.Runtime != nil {
 		previous = *record.Runtime
@@ -325,7 +301,7 @@ func (d *Dispatcher) session(dir string, task Task) (agent.Session, error) {
 		return nil, err
 	}
 	if previous != next {
-		if err = d.rooms.updateRecord(stableRoomID, func(record *RoomRecord) error { record.Runtime = &next; return nil }); err != nil {
+		if err = updateRoomRecord(d.rooms.home, stableRoomID, func(record *RoomRecord) error { record.Runtime = &next; return nil }); err != nil {
 			session.Close()
 			return nil, err
 		}
