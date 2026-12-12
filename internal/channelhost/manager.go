@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"log/slog"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -181,6 +182,7 @@ func (a *Account) read(stdout io.ReadCloser, native bool, onEvent EventHandler, 
 				Event     json.RawMessage `json:"event"`
 				Phase     string          `json:"phase"`
 				Error     string          `json:"error"`
+				RateLimit json.RawMessage `json:"rateLimit"`
 			} `json:"params"`
 			response
 		}
@@ -203,6 +205,9 @@ func (a *Account) read(stdout io.ReadCloser, native bool, onEvent EventHandler, 
 			continue
 		}
 		if frame.Method == "channel_status" {
+			if len(frame.Params.RateLimit) > 0 {
+				logRateLimit(a.AccountID, frame.Params.RateLimit)
+			}
 			onStatus(frame.Params.Phase, frame.Params.Error)
 		}
 		batch := native && frame.Method == "message_publish"
@@ -230,6 +235,29 @@ func (a *Account) read(stdout io.ReadCloser, native bool, onEvent EventHandler, 
 	_ = a.cmd.Wait()
 	timer.Stop()
 	close(a.done)
+}
+
+func logRateLimit(channel string, raw json.RawMessage) {
+	var quota struct {
+		Scope, Window    string
+		Limit, Remaining int
+		RetryAt          int64
+	}
+	if json.Unmarshal(raw, &quota) != nil || quota.RetryAt <= 0 {
+		return
+	}
+	switch quota.Scope {
+	case "app", "user", "connections":
+	default:
+		quota.Scope = "unknown"
+	}
+	switch quota.Window {
+	case "1s", "15m", "24h":
+	default:
+		quota.Window = "unknown"
+	}
+	slog.Warn("channel rate limit", "channel", channel, "scope", quota.Scope, "window", quota.Window,
+		"limit", quota.Limit, "remaining", quota.Remaining, "retryAt", time.UnixMilli(quota.RetryAt))
 }
 
 func (a *Account) stop() {

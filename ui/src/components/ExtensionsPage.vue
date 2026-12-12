@@ -113,6 +113,7 @@ function detailStateLabel(x: ExtensionState) {
   if (!x.enabled) return t("未开启");
   const channel = state.value?.messageChannels[x.id];
   if (channel) {
+    if (channel.phase === "error") return t("未连接");
     return channel.phase === "connected" ? t("已连接") : t("正在连接");
   }
   return t("已启用");

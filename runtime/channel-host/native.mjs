@@ -67,23 +67,26 @@ async function open(binding) {
   let attachmentDirectory = binding.attachmentDirectory;
   const dynamic = !binding.source;
   let activated;
+  let reported;
   const ready = dynamic && new Promise(resolve => { activated = resolve; });
+  const status = (phase, error = "", rateLimit) => {
+    if (account.closing) return;
+    reported = { accountId: binding.accountId, session: binding.session, phase, error, rateLimit };
+    if (account.active) emit({ method: "channel_status", params: reported });
+  };
   account.activate = dynamic ? (source, directory) => {
     if (!source || !directory || account.active) throw Error("INVALID_ACCOUNT_BINDING");
     fs.mkdirSync(directory, {recursive:true, mode:0o700});
     binding.source = source;
     attachmentDirectory = directory;
     account.active = true;
+    if (reported) emit({ method: "channel_status", params: reported });
+    else status("connected");
     activated();
   } : undefined;
   account.active = !dynamic;
   account.controller.signal.addEventListener("abort", () => activated?.(), {once:true});
   if (attachmentDirectory) fs.mkdirSync(attachmentDirectory, { recursive: true, mode: 0o700 });
-  const status = (phase, error = "") => {
-    if (!account.closing && account.active) emit({ method: "channel_status", params: {
-      accountId: binding.accountId, session: binding.session, phase, error,
-    } });
-  };
   function waitForAck(id) {
     return new Promise((resolve, reject) => {
       const list = waiters.get(id) ?? [];
@@ -215,7 +218,7 @@ async function open(binding) {
     account.plugin = await module.createChannel(api);
     if (!account.plugin || typeof account.plugin.open !== "function") throw Error("INVALID_CHANNEL_LIFECYCLE");
     const result = await account.plugin.open();
-    if (!dynamic) status("connected");
+    if (!dynamic && !reported) status("connected");
     return result ?? { opened: true };
   } catch (error) {
     await close(account).catch(() => {});
@@ -246,7 +249,6 @@ async function handle(method, params) {
     throw Error("ACCOUNT_SESSION_CLOSED");
   if (method === "channel_bound" && account.activate) {
     account.activate(params.source, params.attachmentDirectory);
-    emit({ method: "channel_status", params: { accountId:params.accountId, session:params.session, phase:"connected" } });
     return { accepted:true };
   }
   if (method === "channel_close") { await close(account); return { closed: true }; }
