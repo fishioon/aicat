@@ -1,10 +1,13 @@
 <script setup lang="ts">
+import { isWindows, shell, sidebarId } from "../state/desktop";
+import SidebarToggle from "./SidebarToggle.vue";
 import SearchField from "./SearchField.vue";
 import { computed, nextTick, ref } from "vue";
 import { t } from "../i18n";
 import Icon from "./Icon.vue";
 
 const props = defineProps<{
+  id: string;
   heading: string;
   search?: { id: string; label: string };
 }>();
@@ -35,9 +38,12 @@ function closeSearch() {
 </script>
 
 <template>
-  <aside class="side">
+  <aside :id="id" class="side">
     <div class="side-head">
       <span class="side-head-title">{{ heading }}</span>
+      <SidebarToggle
+        v-if="isWindows && !shell.sidebarHidden && id === sidebarId"
+      />
       <div v-if="search || $slots.actions" class="side-head-acts">
         <button
           v-if="search"

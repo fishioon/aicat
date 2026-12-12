@@ -37,8 +37,10 @@ function savePending() {
   try { fs.writeFileSync(fd, JSON.stringify(pending)); fs.fsyncSync(fd); }
   finally { fs.closeSync(fd); }
   fs.renameSync(file, pendingFile);
-  const dir = fs.openSync(root, "r");
-  try { fs.fsyncSync(dir); } finally { fs.closeSync(dir); }
+  if (process.platform !== "win32") {
+    const dir = fs.openSync(root, "r");
+    try { fs.fsyncSync(dir); } finally { fs.closeSync(dir); }
+  }
 }
 
 function removePending(key) {

@@ -3,7 +3,7 @@ VERSION ?= $(shell python3 -c 'import json; print(json.load(open("mygo.json"))["
 LDFLAGS := -s -w -X main.version=$(VERSION)
 DESKTOP_LDFLAGS := $(LDFLAGS) -X github.com/egoist/mygo.production=1
 .DEFAULT_GOAL := build
-.PHONY: build cli app dist app-icon run bindings frontend frontend-assets frontend-check frontend-typecheck frontend-e2e check-fast e2e-fast e2e-build vet fmt-check verify e2e clean e2e-clean tray-icons channel-check
+.PHONY: build cli app dist windows app-icon run bindings frontend frontend-assets frontend-check frontend-typecheck frontend-e2e check-fast e2e-fast e2e-build vet fmt-check verify e2e clean e2e-clean artifacts-check tray-icons channel-check
 
 APP_ICON_NAME := aicat
 APP_ICON_SOURCE := packaging/darwin/$(APP_ICON_NAME).icon
@@ -14,6 +14,7 @@ build/go.mod:
 	@printf 'module aicat-build-artifacts\n' > $@
 
 bindings cli check-fast e2e-fast: | build/go.mod
+build cli app dist run verify e2e-build e2e-fast: | e2e-clean
 
 assets/tray-motion.json: assets/logo.svg scripts/icon/gen.go scripts/icon/tail.go | build/go.mod
 	$(GO) run ./scripts/icon/*.go tray-motion assets/logo.svg assets
@@ -40,7 +41,7 @@ frontend: frontend-typecheck
 frontend-e2e: frontend-typecheck
 	npm --prefix ui run build:e2e
 
-bin/channel-host/.ready: runtime/channel-host/host.mjs runtime/channel-host/native.mjs runtime/channel-host/validate.mjs runtime/channel-host/prepare.mjs runtime/channel-host/shim/sdk.mjs runtime/channel-host/shim/text.mjs runtime/channel-host/shim/package.json
+bin/channel-host/.ready: runtime/channel-host/host.mjs runtime/channel-host/native.mjs runtime/channel-host/validate.mjs runtime/channel-host/prepare.mjs runtime/channel-host/bun.json runtime/channel-host/shim/sdk.mjs runtime/channel-host/shim/text.mjs runtime/channel-host/shim/package.json
 	node runtime/channel-host/prepare.mjs
 
 build: tray-icons frontend bin/channel-host/.ready
@@ -77,7 +78,11 @@ app: build app-icon
 	sed 's/@VERSION@/$(VERSION)/g' packaging/darwin/Info.plist > "build/desktop/aicat.app/Contents/Info.plist"
 
 dist: tray-icons
+	@case "$(MYGO_BUILD_FLAGS)" in *windows/*) echo 'Use make windows (WINDOWS_BUILD_FLAGS="--arch arm64" for ARM64) to package the matching Windows runtime'; exit 1;; esac
 	$(GO) tool mygo build -version "$(VERSION)" $(MYGO_BUILD_FLAGS)
+
+windows:
+	python3 scripts/build-windows.py $(WINDOWS_BUILD_FLAGS)
 
 run: frontend bin/channel-host/.ready
 	$(GO) build -tags aicat_embed -ldflags "$(LDFLAGS)" -o bin/aicat-dev ./cmd/aicat
@@ -100,6 +105,7 @@ verify: frontend-check fmt-check vet build cli app
 	bin/aicat-cli --version
 	bin/aicat-cli serve --help
 	python3 e2e/build.py
+	python3 e2e/artifacts-check.py
 
 check-fast:
 	$(GO) test ./...
@@ -123,6 +129,9 @@ e2e: e2e-build
 
 e2e-clean:
 	python3 e2e/artifacts.py prune
+
+artifacts-check:
+	python3 e2e/artifacts-check.py
 
 clean:
 	rm -rf build bin .mygo ui/dist ui/dist-e2e

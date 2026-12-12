@@ -27,9 +27,9 @@ func (c *Channel) Send(ctx context.Context, event Event) (Receipt, error) {
 		if !validOutgoingText(event.Data.TextContent()) {
 			return Receipt{}, errors.New("无效的外发文本")
 		}
-	case "image":
+	case "file":
 		if event.Source != "aicat-agent://mcp" || event.Subject == "" || event.Data.TextContent() != "" {
-			return Receipt{}, errors.New("无效的图片发送请求")
+			return Receipt{}, errors.New("无效的文件发送请求")
 		}
 	default:
 		return Receipt{}, errors.New("不支持的外发消息类型")
@@ -44,19 +44,19 @@ func (c *Channel) Send(ctx context.Context, event Event) (Receipt, error) {
 		return Receipt{}, errors.New("账号尚未连接")
 	}
 	outbound := event
-	if event.Data.Type == "image" {
+	if event.Data.Type == "file" {
 		rejected := Receipt{Delivery: Delivery{Status: "failed"}}
-		if !a.SendImage {
-			return rejected, errors.New("这个渠道不支持发送图片")
+		if !a.SendFile {
+			return rejected, errors.New("这个渠道不支持发送文件")
 		}
 		if err := CheckRoomBinding(c.id, a.Source, event); err != nil {
 			return rejected, err
 		}
-		file, err := roomImagePath(c.rooms.directory(a.Source, event.Data.RoomID), event.Data.Image)
+		file, err := roomFilePath(c.rooms.directory(a.Source, event.Data.RoomID), event.Data.File)
 		if err != nil {
 			return rejected, err
 		}
-		outbound.Data.Image, _ = json.Marshal(outboundImage{Path: file})
+		outbound.Data.File, _ = json.Marshal(outboundFile{Path: file})
 	}
 	receipt := Receipt{Delivery: Delivery{Source: event.Source, ID: event.ID}}
 	sendCtx, cancel := context.WithTimeout(ctx, 30*time.Second)

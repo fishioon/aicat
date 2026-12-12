@@ -1,8 +1,13 @@
 package messages
 
 import (
+	"context"
+	"errors"
 	"maps"
+	"path/filepath"
+	"slices"
 
+	"github.com/fishioon/aicat/internal/agent"
 	"github.com/fishioon/aicat/internal/config"
 )
 
@@ -76,6 +81,19 @@ func (s *roomStore) writeSettings(id string, settings config.RoomSettings) error
 	if settings.Agent != config.DefaultMessageAgent {
 		if _, err = cfg.MessageExecution.ACPCommand(settings.Agent); err != nil {
 			return err
+		}
+	}
+	current, err := effectiveRoomSettings(defaults, record.Settings)
+	if err != nil {
+		return err
+	}
+	if settings.Agent == config.DefaultMessageAgent && settings.Model != "" && (settings.Agent != current.Agent || settings.Model != current.Model) {
+		models, err := agent.ListModels(context.Background(), s.home, cfg.MessageExecution, settings.Agent, filepath.Join(s.home, "rooms", id))
+		if err != nil {
+			return err
+		}
+		if !slices.ContainsFunc(models, func(m agent.Model) bool { return m.Model == settings.Model }) {
+			return errors.New("模型不可用，请选择 aicat 中已启用的供应商模型")
 		}
 	}
 	overrides := diffRoomOverrides(defaults, settings)

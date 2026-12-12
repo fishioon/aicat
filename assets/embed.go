@@ -8,6 +8,7 @@ import (
 	"image"
 	"image/draw"
 	"image/png"
+	"runtime"
 	"time"
 )
 
@@ -15,6 +16,9 @@ import (
 //
 //go:embed tray.png
 var TrayIcon []byte
+
+//go:embed window-icon.png
+var WindowIcon []byte
 
 // These PNG frames are rendered from logo.svg at build time. The native tray
 // accepts PNGs; the SVG controls the shape and each frame has a fixed canvas.
@@ -47,10 +51,19 @@ func LoadTrayAnimation() ([][]byte, time.Duration, error) {
 	if metadata.FrameCount < 2 || metadata.Width < 1 || metadata.Height < 1 || metadata.DurationMS < 1 || sprite.Bounds().Dx() != metadata.Width*metadata.FrameCount || sprite.Bounds().Dy() != metadata.Height {
 		return nil, 0, fmt.Errorf("invalid tray animation dimensions")
 	}
+	content := image.Rect(0, 0, metadata.Width, metadata.Height)
+	canvas := content
+	if runtime.GOOS == "windows" {
+		// MyGo creates a square HICON. Center the intact artwork on transparent
+		// padding so Windows won't stretch it, even during a tail transition.
+		side := max(metadata.Width, metadata.Height)
+		canvas = image.Rect(0, 0, side, side)
+		content = content.Add(canvas.Size().Sub(content.Size()).Div(2))
+	}
 	frames := make([][]byte, metadata.FrameCount)
 	for i := range frames {
-		frame := image.NewNRGBA(image.Rect(0, 0, metadata.Width, metadata.Height))
-		draw.Draw(frame, frame.Bounds(), sprite, image.Pt(i*metadata.Width, 0), draw.Src)
+		frame := image.NewNRGBA(canvas)
+		draw.Draw(frame, content, sprite, image.Pt(i*metadata.Width, 0), draw.Src)
 		var out bytes.Buffer
 		if err := png.Encode(&out, frame); err != nil {
 			return nil, 0, err

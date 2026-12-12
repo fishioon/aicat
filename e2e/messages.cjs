@@ -18,7 +18,7 @@ const report = {
   passed: false,
   command: process.argv,
   coverage:
-    "Headless Chromium, hidden e2e desktop, installed NPM channel, real Room storage and settings services. Codex model list and platform are protocol fixtures; no native-window or live-platform coverage.",
+    "Headless Chromium, hidden e2e desktop, installed NPM channel, real Room storage and settings services. Provider model catalog and platform are fixtures; no native-window or live-platform coverage.",
   hashes: Object.fromEntries(
     [
       binary,
@@ -159,6 +159,7 @@ async function screenshot(name) {
     const port = await freePort();
     base = "http://127.0.0.1:" + port;
     const quote = (s) => "'" + s.replaceAll("'", "'\\''") + "'";
+    require("./fixtures/room-provider.cjs").seedRoomProvider(home);
     const codex = path.join(root, "codex");
     fs.copyFileSync(
       "e2e/fixtures/codex-room-agent.cjs",
@@ -341,7 +342,7 @@ async function screenshot(name) {
     assert.equal((await room("orders")).settings.automatic, true);
     assert.equal((await room("notice")).settings.automatic, true);
     await configure("notice", { automatic: false });
-    await configure("orders", { model: "room-a", name: "旧别名" });
+    await configure("orders", { model: "fixture/room-a", name: "旧别名" });
     assert.equal((await room("orders")).displayName, "订单协作群");
     assert.equal((await room("notice")).displayName, "notice");
     await wait(async () => (await item.innerText()).includes("订单协作群"));
@@ -409,10 +410,10 @@ async function screenshot(name) {
     const currentModelLabel = () => model.locator("option:checked").innerText();
     await page.locator("#room-settings").getByRole("status").filter({ hasText: "正在读取…" }).waitFor({ timeout: 5000 });
     await firstModelRequest.promise;
-    assert.equal(await currentModelLabel(), "room-a");
+    assert.equal(await currentModelLabel(), "fixture/room-a");
     assert(await model.isDisabled());
     releaseModels.resolve();
-    await model.locator('option[value="room-b"]').waitFor({ state: "attached" });
+    await model.locator('option[value="fixture/room-b"]').waitFor({ state: "attached" });
     assert(await model.isEnabled());
     assert.equal(
       await page.locator("#messages-page").getByRole("heading", { level: 1 }).innerText(),
@@ -446,17 +447,17 @@ async function screenshot(name) {
     await memberTiles.getByText("成员乙（已同步）", { exact: true }).click();
     await page.unroute("**/rpc", orderRoomMembers);
     check("Room members keep their positions and selection when refreshed data arrives in a different order");
-    assert.deepEqual(await model.locator("option").allTextContents(), ["跟随 Agent 默认模型", "room-a", "room-b"]);
-    assert.equal(await currentModelLabel(), "room-a");
+    assert.deepEqual(await model.locator("option").allTextContents(), ["请选择供应商模型", "fixture/room-a", "fixture/room-b"]);
+    assert.equal(await currentModelLabel(), "fixture/room-a");
     await page.locator("#room-drawer-toggle[aria-expanded=true]").click();
     await openRoom(orders.id);
     const retry = page.locator("#room-settings").getByRole("button", { name: "重试", exact: true });
     await retry.waitFor();
-    assert.equal(await currentModelLabel(), "room-a");
-    assert.equal(await model.inputValue(), "room-a");
+    assert.equal(await currentModelLabel(), "fixture/room-a");
+    assert.equal(await model.inputValue(), "fixture/room-a");
     await retry.click();
-    await model.locator('option[value="room-b"]').waitFor({ state: "attached" });
-    assert.equal(await currentModelLabel(), "room-a");
+    await model.locator('option[value="fixture/room-b"]').waitFor({ state: "attached" });
+    assert.equal(await currentModelLabel(), "fixture/room-a");
     await page.unroute("**/rpc", modelResponses);
     check("Opening Room settings loads model choices before dropdown interaction, preserves model IDs and can retry errors");
 
@@ -502,8 +503,8 @@ async function screenshot(name) {
     assert.equal(await proactive.getAttribute("aria-checked"), "false");
     await proactive.click();
     await page.locator('#room-trigger-proactive[aria-checked="true"]').waitFor();
-    await model.selectOption("room-b");
-    await wait(async () => (await rpc("ReadRoomByID", orders.id)).settings.model === "room-b");
+    await model.selectOption("fixture/room-b");
+    await wait(async () => (await rpc("ReadRoomByID", orders.id)).settings.model === "fixture/room-b");
     const saved = (await rpc("ReadRoomByID", orders.id)).settings;
     assert.deepEqual(saved.trigger, {
       chat: { enabled: true },
@@ -513,7 +514,7 @@ async function screenshot(name) {
     });
     assert(
       saved.automatic &&
-        saved.model === "room-b" &&
+        saved.model === "fixture/room-b" &&
         saved.prompt === "UNSAVED_ROOM_PROMPT" &&
         saved.context.scope === "message-e2e",
     );

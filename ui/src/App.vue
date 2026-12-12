@@ -8,6 +8,7 @@ import {
   refresh,
   run,
   menu,
+  isWindows,
   railWidth,
   sidebarMinWidth,
 } from "./state/desktop";
@@ -15,6 +16,8 @@ import { host } from "./host";
 import { t } from "./i18n";
 import { clearSelection } from "./state/traffic";
 import Icon from "./components/Icon.vue";
+import BrandMark from "./components/BrandMark.vue";
+import SidebarToggle from "./components/SidebarToggle.vue";
 import NavIcon from "./components/NavIcon.vue";
 import Overlays from "./components/Overlays.vue";
 import TrafficPage from "./components/TrafficPage.vue";
@@ -48,20 +51,7 @@ function resized() {
 const settings = computed(
   () => shell.route === "proxy" || shell.route === "general",
 );
-const hasSidebar = computed(() => true);
-const sidebarExpanded = computed(
-  () => hasSidebar.value && !shell.sidebarHidden,
-);
-const sidebarLabel = computed(() =>
-  t(shell.sidebarHidden ? "展开侧边栏" : "收起侧边栏"),
-);
-const sidebarId = computed(() =>
-  hasSidebar.value
-    ? shell.route === "traffic"
-      ? "traffic-sidebar"
-      : "module-sidebar"
-    : undefined,
-);
+const sidebarExpanded = computed(() => !shell.sidebarHidden);
 const overview = computed(
   () =>
     shell.route === "overview" ||
@@ -144,18 +134,8 @@ if (import.meta.env.MODE === "e2e") {
     :style="layoutStyle"
     id="titlebar"
   >
-    <button
-      id="sidebar-toggle"
-      class="icon-btn"
-      :disabled="!hasSidebar"
-      :aria-label="sidebarLabel"
-      :title="sidebarLabel"
-      :aria-expanded="hasSidebar ? !shell.sidebarHidden : undefined"
-      :aria-controls="sidebarId"
-      @click="shell.sidebarHidden = !shell.sidebarHidden"
-    >
-      <Icon name="sidebar" />
-    </button>
+    <span v-if="isWindows" class="window-brand"> <BrandMark /> AiCat </span>
+    <SidebarToggle v-if="!isWindows || !sidebarExpanded" />
     <span class="grow"></span>
     <span class="hist">
       <button

@@ -13,11 +13,12 @@ import (
 	"path/filepath"
 	"regexp"
 	"strings"
-	"syscall"
 	"time"
 	"unicode"
 
 	"github.com/fishioon/aicat/internal/config"
+
+	"github.com/fishioon/aicat/internal/fileio"
 )
 
 const (
@@ -142,7 +143,7 @@ func openRoomUploadFile(home, roomID, relPath string, maxBytes int64) (*os.File,
 	}
 	defer root.Close()
 
-	file, err := root.OpenFile(relPath, os.O_RDONLY|syscall.O_NOFOLLOW|syscall.O_NONBLOCK, 0)
+	file, err := fileio.OpenRegular(root, relPath)
 	if err != nil {
 		return nil, nil, errors.New("无法读取当前 Room 工作区文件")
 	}

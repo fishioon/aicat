@@ -9,10 +9,11 @@ import (
 	"path/filepath"
 	"regexp"
 	"strings"
-	"syscall"
 	"unicode"
 
 	"github.com/fishioon/aicat/internal/channelhost"
+
+	"github.com/fishioon/aicat/internal/fileio"
 )
 
 const (
@@ -86,9 +87,9 @@ func (attachment imageAttachment) storeWithLimit(directory, room string, maxByte
 		return err
 	}
 	defer root.Close()
-	input, err := root.OpenFile(attachment.name, os.O_RDONLY|syscall.O_NOFOLLOW|syscall.O_NONBLOCK, 0)
+	input, err := fileio.OpenRegular(root, attachment.name)
 	if err != nil {
-		if errors.Is(err, syscall.ELOOP) {
+		if errors.Is(err, fileio.ErrNotRegular) {
 			return channelhost.ErrInvalidAttachment
 		}
 		return err
@@ -137,12 +138,12 @@ func (attachment imageAttachment) storeWithLimit(directory, room string, maxByte
 	if err != nil {
 		return err
 	}
-	return errors.Join(syncDir(filepath.Join(room, parent)), syncDir(filepath.Join(room, "attachments")), syncDir(room))
+	return errors.Join(fileio.SyncDir(filepath.Join(room, parent)), fileio.SyncDir(filepath.Join(room, "attachments")), fileio.SyncDir(room))
 }
 
 func compareStoredImage(root *os.Root, target string, source *os.File, size int64) error {
-	file, err := root.OpenFile(target, os.O_RDONLY|syscall.O_NOFOLLOW|syscall.O_NONBLOCK, 0)
-	if errors.Is(err, syscall.ELOOP) {
+	file, err := fileio.OpenRegular(root, target)
+	if errors.Is(err, fileio.ErrNotRegular) {
 		return channelhost.ErrInvalidAttachment
 	}
 	if err != nil {

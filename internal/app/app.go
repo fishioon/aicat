@@ -7,11 +7,13 @@ import (
 	"errors"
 	"log/slog"
 	"os"
+	goruntime "runtime"
 	"sync"
 	"sync/atomic"
 	"time"
 
 	"github.com/egoist/mygo"
+	"github.com/fishioon/aicat/assets"
 	"github.com/fishioon/aicat/internal/app/locales"
 	"github.com/fishioon/aicat/internal/certificate"
 	"github.com/fishioon/aicat/internal/config"
@@ -174,9 +176,15 @@ func Run(o Options, version string) error {
 				a.win = mygo.NewWindow(mygo.WindowOptions{
 					Title: "aicat", Width: 1180, Height: 900, MinWidth: 900, MinHeight: 600,
 					TitleBarStyle: mygo.TitleBarHiddenInset, TitleBarHeight: 44,
-					URL:    "/",
-					Hidden: background,
+					AutoHideMenuBar: goruntime.GOOS == "windows",
+					URL:             "/",
+					Hidden:          background,
 				})
+				if goruntime.GOOS == "windows" {
+					if err := a.win.SetIcon(assets.WindowIcon); err != nil {
+						slog.Warn("set Windows window icon", "err", err)
+					}
+				}
 				if !background {
 					a.win.OnReadyToShow(func() { a.win.Focus(); mygo.App.Focus() })
 				}

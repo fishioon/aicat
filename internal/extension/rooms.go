@@ -42,9 +42,9 @@ func (h *Host) SendRoomMessage(ctx context.Context, targetRoomID, text string) (
 	return h.sendRoom(ctx, targetRoomID, messages.Message{Type: "text", ArchiveBody: messages.ArchiveBody{Text: &messages.Text{Content: text}}})
 }
 
-func (h *Host) SendRoomImage(ctx context.Context, targetRoomID, path string) (messages.Receipt, error) {
-	image, _ := json.Marshal(map[string]string{"path": path})
-	return h.sendRoom(ctx, targetRoomID, messages.Message{Type: "image", ArchiveBody: messages.ArchiveBody{Image: image}})
+func (h *Host) SendRoomFile(ctx context.Context, targetRoomID, path string) (messages.Receipt, error) {
+	file, _ := json.Marshal(map[string]string{"path": path})
+	return h.sendRoom(ctx, targetRoomID, messages.Message{Type: "file", ArchiveBody: messages.ArchiveBody{File: file}})
 }
 
 func (h *Host) sendRoom(ctx context.Context, targetRoomID string, message messages.Message) (messages.Receipt, error) {

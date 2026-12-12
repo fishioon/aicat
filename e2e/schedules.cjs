@@ -3,6 +3,7 @@ const { freePort: port } = require("./preview.cjs");
 const fs=require('node:fs'),path=require('node:path'),http=require('node:http'),crypto=require('node:crypto');
 const {spawn,execFileSync}=require('node:child_process'),assert=require('node:assert/strict');
 const realAgent=process.argv[4]==='real-agent';
+if(realAgent && (!process.env.AICAT_TEST_PROVIDER_URL || !process.env.AICAT_TEST_PROVIDER_KEY || !process.env.AICAT_TEST_MODEL)) throw Error('real-agent requires AICAT_TEST_PROVIDER_URL, AICAT_TEST_PROVIDER_KEY and AICAT_TEST_MODEL');
 const binary=path.resolve(process.argv[2]||'bin/aicat-e2e'),root=path.resolve(process.argv[3]||'build/schedules-'+Date.now());
 if(fs.existsSync(root))throw Error('Use a fresh output directory');
 fs.mkdirSync(root,{recursive:true,mode:0o700});const home=path.join(root,'home');fs.mkdirSync(home,{mode:0o700});
@@ -43,13 +44,13 @@ async function trigger(conversation,msgid){return (await tasks(conversation)).fi
 async function delivered(conversation,id){const messages=await occurrences(conversation,id);return messages.length&&await completed(conversation,messages.at(-1).msgid);}
 async function agentActions(conversation,id,actions){await emit(conversation,id,'schedule-actions:'+JSON.stringify(actions));await wait(()=>completed(conversation,id));}
 (async()=>{try{
+ require('./fixtures/room-provider.cjs').seedRoomProvider(home);
  const p=await port();base='http://127.0.0.1:'+p;
  const fake=path.join(root,'codex-room-agent.cjs');fs.copyFileSync('e2e/fixtures/codex-room-agent.cjs',fake);
  const codex=path.join(root,'codex');const q=s=>"'"+s.replaceAll("'","'\\''")+"'";fs.writeFileSync(codex,'#!/bin/sh\nexec '+q(process.execPath)+' '+q(fake)+' "$@"\n',{mode:0o700});
  if(realAgent){
   const realBinary=process.env.AICAT_CODEX_BINARY||execFileSync('which',['codex'],{encoding:'utf8'}).trim();
-  const authHome=process.env.CODEX_HOME||path.join(require('node:os').homedir(),'.codex'),isolatedCodex=path.join(root,'codex-home');fs.mkdirSync(isolatedCodex,{mode:0o700});
-  const auth=path.join(authHome,'auth.json');if(fs.existsSync(auth))fs.symlinkSync(auth,path.join(isolatedCodex,'auth.json'));
+  const isolatedCodex=path.join(root,'codex-home');fs.mkdirSync(isolatedCodex,{mode:0o700});
   fs.writeFileSync(path.join(isolatedCodex,'config.toml'),'model = "gpt-6.1-sol"\nmodel_reasoning_effort = "low"\n');
   const bridge=path.join(root,'codex-bridge.cjs');
   fs.writeFileSync(bridge,`const fs=require('node:fs'),readline=require('node:readline'),{spawn}=require('node:child_process');const child=spawn(${JSON.stringify(realBinary)},process.argv.slice(2),{env:{...process.env,CODEX_HOME:${JSON.stringify(isolatedCodex)}},stdio:['pipe','pipe','inherit']});const log=(direction,line)=>{try{const frame=JSON.parse(line);fs.appendFileSync(${JSON.stringify(path.join(root,'real-codex-trace.jsonl'))},JSON.stringify({direction,...frame})+'\\n');}catch{}};readline.createInterface({input:process.stdin}).on('line',line=>{log('request',line);child.stdin.write(line+'\\n')});readline.createInterface({input:child.stdout}).on('line',line=>{log('response',line);process.stdout.write(line+'\\n')});child.on('exit',code=>process.exit(code||0));`);
@@ -71,7 +72,8 @@ async function agentActions(conversation,id,actions){await emit(conversation,id,
  await rpc('ConfigureMessageChannel',channel,{accountId:'',secret:'',values:{account:'account-a'}});await rpc('SetExtensionEnabled',channel,true);await wait(async()=> (await rpc('State')).messageChannels[channel].phase==='connected');
  await emit('chat-a','seed-a');await emit('chat-b','seed-b');const a=await room('chat-a'),b=await room('chat-b');
  if(realAgent){
-  await configure('chat-a',{automatic:true,prompt:'这是隔离的定时工具验收。只使用 aicat MCP 的 schedules_set、schedules_list、schedules_delete 和 messages_send，不调用 shell 或其他工具，不访问外部消息渠道。发送时使用当前 thread 的 roomid 作为 target_room_id。按用户要求实际操作，不能只描述步骤。',model:''});
+  const providerID=await rpc('SaveProvider',{name:'Schedule test provider',baseUrl:process.env.AICAT_TEST_PROVIDER_URL,key:process.env.AICAT_TEST_PROVIDER_KEY});
+  await configure('chat-a',{automatic:true,prompt:'这是隔离的定时工具验收。只使用 aicat MCP 的 schedules_set、schedules_list、schedules_delete 和 messages_send，不调用 shell 或其他工具，不访问外部消息渠道。发送时使用当前 thread 的 roomid 作为 target_room_id。按用户要求实际操作，不能只描述步骤。',model:providerID+'/'+process.env.AICAT_TEST_MODEL});
   const realCompleted=id=>wait(async()=>{const task=(await tasks('chat-a')).find(t=>t.trigger.msgid===id);if(task&&['failed','unknown'].includes(task.status))throw Error(JSON.stringify(task));return task?.status==='completed';},180000);
   await emit('chat-a','real-create','请为当前 Room 创建一条每日总结规则，id 固定为 real-daily，name 为每日总结，prompt 为总结本 Room 当天的讨论并通过 messages_send 发到当前 thread 的 roomid 指定的 Room，cron 为 0 18 * * *，timezone 为 Asia/Taipei，enabled 为 true。创建后调用 schedules_list 核对，保留规则，然后通过 messages_send 正式回复 REAL_SCHEDULE_CREATED。');
   await realCompleted('real-create');const created=(await schedules(a.id)).find(x=>x.id==='real-daily');assert(created&&created.schedule.enabled&&created.schedule.cron==='0 18 * * *'&&created.schedule.timezone==='Asia/Taipei');assert(sent().some(x=>x.data.text.content.includes('REAL_SCHEDULE_CREATED')));
@@ -80,7 +82,7 @@ async function agentActions(conversation,id,actions){await emit(conversation,id,
   await realCompleted('real-remove');assert.equal((await schedules(a.id)).length,0);assert(sent().some(x=>x.data.text.content.includes('REAL_SCHEDULE_DELETED')));
   check('real Codex model pauses, lists and deletes the persisted rule through aicat MCP');report.passed=true;return;
  }
- await configure('chat-a',{automatic:true,model:'room-a'});await configure('chat-b',{automatic:true,model:'room-b'});
+ await configure('chat-a',{automatic:true,model:'fixture/room-a'});await configure('chat-b',{automatic:true,model:'fixture/room-b'});
  const listed=await tool('',{},true,'tools/list');for(const name of ['schedules_set','schedules_list','schedules_delete'])assert(listed.result.tools.some(t=>t.name===name));
  assert.equal((await tool('schedules_list',{room_id:a.id},false)).httpStatus,401);
  check('public MCP advertises schedule tools and enforces bearer authentication');
@@ -153,4 +155,4 @@ async function agentActions(conversation,id,actions){await emit(conversation,id,
  check('account change never delivers old Room work into the new account');
  check('only rules are persisted in aicat.yaml; no scheduler state file exists',!fs.existsSync(path.join(home,'state/schedules.json'))&&fs.readFileSync(path.join(home,'aicat.yaml'),'utf8').includes('schedules:'));
  report.passed=true;
- }catch(e){report.error=e.stack;if(page)await page.screenshot({path:path.join(root,'failure.png'),fullPage:true}).catch(()=>{});throw e;}finally{await stop();if(realAgent)fs.rmSync(path.join(root,'codex-home/auth.json'),{force:true});if(browser)await browser.close();if(server)await new Promise(r=>server.close(r));if(log!==undefined)fs.closeSync(log);fs.writeFileSync(path.join(root,'mcp.json'),JSON.stringify(transcript,null,2),{mode:0o600});fs.writeFileSync(path.join(root,'report.json'),JSON.stringify(report,null,2),{mode:0o600});console.log(JSON.stringify({passed:report.passed,checks:report.checks.length,root}));}})().catch(e=>{console.error(e);process.exitCode=1;});
+ }catch(e){report.error=e.stack;if(page)await page.screenshot({path:path.join(root,'failure.png'),fullPage:true}).catch(()=>{});throw e;}finally{await stop();if(browser)await browser.close();if(server)await new Promise(r=>server.close(r));if(log!==undefined)fs.closeSync(log);fs.writeFileSync(path.join(root,'mcp.json'),JSON.stringify(transcript,null,2),{mode:0o600});fs.writeFileSync(path.join(root,'report.json'),JSON.stringify(report,null,2),{mode:0o600});console.log(JSON.stringify({passed:report.passed,checks:report.checks.length,root}));}})().catch(e=>{console.error(e);process.exitCode=1;});

@@ -76,6 +76,7 @@ def run_suite(args, root):
         for name, flag in (('provider-appearance', '--appearance'), ('provider-model-path', '--model-path'), ('overview-provider', '--overview-provider')):
             stages[name] = ['node', 'e2e/provider.cjs', args.binary, str(root / name), flag]
         stages['wecom-agent'].append('agent')
+        stages['room-background'] = ['node', 'e2e/room-attachments.cjs', args.binary, str(root / 'room-background'), 'background-tasks']
         stages['tray-assets'] = ['node', 'e2e/tray-assets.cjs', str(root / 'tray-assets')]
         stages['websocket'] = [str(Path(args.binary).resolve().parent / 'websocket-e2e'), str(root / 'websocket'), args.cli]
         stages['channel-install-failure'] = ['node', 'e2e/channel-install-failure.cjs', args.binary, str(root / 'channel-install-failure')]

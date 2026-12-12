@@ -46,7 +46,7 @@ const sourceHint = computed(() =>
         {
           npm: t("NPM 包"),
           github: t("GitHub 仓库"),
-          archive: t("安装包地址"),
+          archive: t("安装包地址或路径"),
         } as Record<string, string>
       )[sourceInfo.value.kind] ?? "")
     : t(
@@ -657,7 +657,7 @@ function openExtensionMenu(event: MouseEvent, target?: ExtensionState) {
           <header class="xd-head-below">
             <h1 class="xd-page-title">{{ t("自定义安装") }}</h1>
             <p class="lede">
-              {{ t("填写 NPM 包名、公开 GitHub 仓库或安装包地址。") }}
+              {{ t("填写 NPM 包名、公开 GitHub 仓库、下载地址或本地安装包的完整路径（.tgz 或 .tar.gz）。") }}
             </p>
           </header>
           <section class="extension-panel">
@@ -672,7 +672,7 @@ function openExtensionMenu(event: MouseEvent, target?: ExtensionState) {
                   id="custom-source"
                   class="field grow"
                   v-model="shell.customInstallSource"
-                  :placeholder="t('NPM 包名、GitHub 仓库或安装包地址')"
+                  :placeholder="t('包名、仓库地址、下载链接或本地路径')"
                   :disabled="installingSource"
                   autocomplete="off"
                   spellcheck="false"
@@ -1055,6 +1055,18 @@ function openExtensionMenu(event: MouseEvent, target?: ExtensionState) {
                   {{ t("取消安装") }}
                 </button>
               </template>
+              <button
+                v-if="
+                  operation?.status === 'failed' &&
+                  !current.installed &&
+                  current.packageFormat === 'aicat'
+                "
+                type="button"
+                class="btn"
+                @click="openCustomInstall"
+              >
+                {{ t("从其他来源安装") }}
+              </button>
               <details v-if="operation?.status === 'failed'">
                 <summary>{{ t("错误详情") }}</summary>
                 <pre>{{ operation.error }}</pre>

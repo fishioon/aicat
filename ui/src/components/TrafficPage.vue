@@ -47,6 +47,7 @@ import Splitter from "./Splitter.vue";
 import TrafficSidebar from "./TrafficSidebar.vue";
 import TunnelView from "./TunnelView.vue";
 
+const searchShortcut = /Mac/i.test(navigator.platform) ? "⌘K" : "Ctrl+K";
 const ROW = 28;
 const recordingAction = computed(() =>
   state.value?.recording
@@ -148,7 +149,7 @@ async function key(event: KeyboardEvent) {
             v-model="shell.query"
             class="traffic-header-search"
             :label="t('搜索 URL')"
-            shortcut="⌘K"
+            :shortcut="searchShortcut"
         /></template>
         <template #actions>
           <button

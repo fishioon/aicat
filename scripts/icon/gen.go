@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"image"
 	"image/color"
+	"image/draw"
 	"image/png"
 	"math"
 	"os"
@@ -28,8 +29,12 @@ func main() {
 		if err := trayMotion(os.Args[2], os.Args[3], frames); err != nil {
 			fail(err)
 		}
-	case len(os.Args) == 4 && os.Args[1] == "tray":
-		picture, err := tray(os.Args[2])
+	case len(os.Args) == 4 && (os.Args[1] == "tray" || os.Args[1] == "window"):
+		render := tray
+		if os.Args[1] == "window" {
+			render = windowIcon
+		}
+		picture, err := render(os.Args[2])
 		if err != nil {
 			fail(err)
 		}
@@ -37,9 +42,41 @@ func main() {
 			fail(err)
 		}
 	default:
-		fmt.Fprintln(os.Stderr, "usage: gen tray-motion <logo.svg> <out-dir> | gen tray <logo.svg> <out.png>")
+		fmt.Fprintln(os.Stderr, "usage: gen tray-motion <logo.svg> <out-dir> | gen tray|window <logo.svg> <out.png>")
 		os.Exit(2)
 	}
+}
+
+// The taskbar does not tint window icons. Give the navy mark a light backing
+// on dark taskbars and a fine outline so the tile stays visible on light ones.
+func windowIcon(svgPath string) (image.Image, error) {
+	marks, err := read(svgPath)
+	if err != nil {
+		return nil, err
+	}
+	const size, radius = 256, 54
+	tile := image.NewNRGBA(image.Rect(0, 0, size, size))
+	for y := range size {
+		for x := range size {
+			dx := max(0, radius-min(x, size-1-x))
+			dy := max(0, radius-min(y, size-1-y))
+			edge := radius + 0.5 - math.Hypot(float64(dx), float64(dy))
+			c := color.NRGBA{R: 255, G: 255, B: 255, A: 255}
+			if edge < 4 {
+				c = color.NRGBA{R: 198, G: 210, B: 224, A: channel(edge * 255)}
+			}
+			tile.SetNRGBA(x, y, c)
+		}
+	}
+	k, ox, oy := fit(box(marks), size, 208)
+	mask := image.NewAlpha(tile.Bounds())
+	for _, m := range marks {
+		for i, a := range coverage([]mark{m}, size, 8, k, ox, oy) {
+			mask.Pix[i] = channel(a * 255)
+		}
+		draw.DrawMask(tile, tile.Bounds(), image.NewUniform(m.fill), image.Point{}, mask, image.Point{}, draw.Over)
+	}
+	return tile, nil
 }
 
 func fail(err error) {

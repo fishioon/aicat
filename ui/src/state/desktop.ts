@@ -1,4 +1,4 @@
-import { reactive, shallowRef, watch } from "vue";
+import { computed, reactive, shallowRef, watch } from "vue";
 import type { DesktopState } from "../generated/mygo";
 import { host } from "../host";
 import { language, t } from "../i18n";
@@ -36,6 +36,7 @@ export interface Location {
   provider: string;
 }
 export const state = shallowRef<DesktopState | null>(null);
+export const isWindows = navigator.platform.startsWith("Win");
 export const railWidth = 52;
 export const sidebarMinWidth = 290 - railWidth;
 export const shell = reactive({
@@ -63,6 +64,9 @@ export const shell = reactive({
   historyAt: -1,
   history: [] as Location[],
 });
+export const sidebarId = computed(() =>
+  shell.route === "traffic" ? "traffic-sidebar" : "module-sidebar",
+);
 export const busy = shallowRef(false);
 export const notice = shallowRef("");
 export const noticeKind = shallowRef<"bad" | "">("");

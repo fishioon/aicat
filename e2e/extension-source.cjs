@@ -519,6 +519,12 @@ async function main() {
       1,
     );
     assert.equal((await extension("wecom-local")).name, "企业微信客户端");
+    const local = path.join(root, "企业微信 客户端.tgz");
+    fs.copyFileSync(path.join(root, "wecom-local.tgz"), local);
+    await rejection(local, /不支持单独指定版本/, "1.0.0");
+    await rejection(malicious, /越界路径/);
+    await install(local, "wecom-local");
+    assert.equal((await extension("wecom-local")).packageOrigin, local);
     await stop();
     await start();
     for (const id of [
@@ -530,6 +536,16 @@ async function main() {
     ])
       assert.equal((await extension(id)).installed, true, id);
     assert.equal((await extension("wecom-local")).packageSource, "archive");
+    await rpc("UninstallExtension", "wecom-local");
+    fs.renameSync(local, local + ".bak");
+    await assert.rejects(rpc("InstallExtension", "wecom-local"), /本地安装包/);
+    fs.renameSync(local + ".bak", local);
+    await rpc("InstallExtension", "wecom-local");
+    assert.equal((await extension("wecom-local")).installed, true);
+    assert.equal((await extension("wecom-local")).packageOrigin, local);
+    report.checks.push(
+      "本地归档支持中文和空格路径，校验归档，重启后从原路径重装，缺失时提示且不切换来源",
+    );
     assert.equal(
       (await state()).extensions.filter((x) => x.id === "wecom-local").length,
       1,

@@ -10,6 +10,8 @@ import (
 	"strings"
 	"sync"
 	"unicode/utf8"
+
+	"github.com/fishioon/aicat/internal/fileio"
 )
 
 const PresentationUpdated = "org.aicat.room.presentation.updated.v1"
@@ -110,7 +112,7 @@ func (s *Inbox) updatePresentations(source string, raw json.RawMessage) error {
 			break
 		}
 	}
-	if err := errors.Join(mkdirErr, syncDir(parent)); err != nil {
+	if err := errors.Join(mkdirErr, fileio.SyncDir(parent)); err != nil {
 		return err
 	}
 	for chunk := range slices.Chunk(rooms, 8) {

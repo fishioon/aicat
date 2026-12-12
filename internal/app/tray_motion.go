@@ -55,11 +55,15 @@ func (m *trayIconMotion) display(frame int, generation uint64) {
 	})
 }
 
-func (m *trayIconMotion) play(active bool) {
+func (m *trayIconMotion) transition(active bool) {
 	generation := m.generation.Add(1)
+	from, to := int(m.frame.Load()), m.endpoint(active)
+	if from == to || mygo.Theme.Preferences().ReduceMotion {
+		m.running.Store(0)
+		m.display(to, generation)
+		return
+	}
 	m.running.Store(generation)
-	from := m.endpoint(active)
-	to := len(m.frames) - 1 - from
 	m.display(from, generation)
 	go func() {
 		ticker := time.NewTicker(time.Second / 60)
@@ -70,7 +74,7 @@ func (m *trayIconMotion) play(active bool) {
 				return
 			}
 			progress := min(1, float64(now.Sub(start))/float64(m.duration))
-			amount := math.Pow(math.Sin(math.Pi*progress), 2)
+			amount := (1 - math.Cos(math.Pi*progress)) / 2
 			frame := int(math.Round(float64(from) + float64(to-from)*amount))
 			m.display(frame, generation)
 			if progress == 1 {

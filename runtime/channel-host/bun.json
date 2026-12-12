@@ -1,0 +1,13 @@
+{
+  "version": "1.4.5",
+  "windows": {
+    "amd64": {
+      "asset": "bun-windows-x64.zip",
+      "sha256": "815ab45ec7f549abf87e6869584b506eab088e24225683957b7e150b47d6de30"
+    },
+    "arm64": {
+      "asset": "bun-windows-aarch64.zip",
+      "sha256": "41f57d49c3c6811888d9633c569e40b4eb1f7e92b5e5336e3abd3af03187d77a"
+    }
+  }
+}

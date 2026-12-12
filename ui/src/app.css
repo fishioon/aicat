@@ -509,6 +509,28 @@ select.field {
   --app-region: drag;
   -webkit-app-region: drag;
 }
+#app:has(.window-brand) {
+  --brand-width: 84px;
+  --brand-offset: calc(var(--brand-width) + var(--titlebar-gap));
+}
+.window-brand {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: var(--brand-width);
+  padding-left: 6px;
+  font-size: var(--t14);
+  font-weight: 600;
+  color: var(--ink);
+  user-select: none;
+}
+.window-brand .brand-mark {
+  width: 24px;
+  height: auto;
+}
+.window-brand .brand-mark path {
+  opacity: 1;
+}
 .window-controls button {
   --app-region: no-drag;
   -webkit-app-region: no-drag;
@@ -552,7 +574,7 @@ select.field {
 .page.sidebar-hidden .main-header {
   padding-left: calc(
     var(--titlebar-start) + 3 * var(--control-sm) + 2 * var(--titlebar-gap) +
-      var(--control-gutter-md) - var(--rail-width)
+      var(--control-gutter-md) - var(--rail-width) + var(--brand-offset, 0px)
   );
 }
 .mh-left {
@@ -742,6 +764,9 @@ select.field {
   font-weight: 600;
   line-height: 24px;
   color: var(--ink);
+}
+.side-head #sidebar-toggle {
+  margin: 0 auto 0 6px;
 }
 .side-head-acts {
   display: flex;

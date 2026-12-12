@@ -25,9 +25,9 @@ func Deliver(ctx context.Context, home, channel, source string, event Event, sen
 		if !validOutgoingText(m.TextContent()) {
 			return Receipt{}, errors.New("无效外发请求")
 		}
-	case "image":
+	case "file":
 		if event.Source != "aicat-agent://mcp" || event.Subject == "" || m.TextContent() != "" {
-			return Receipt{}, errors.New("无效的图片发送请求")
+			return Receipt{}, errors.New("无效的文件发送请求")
 		}
 	default:
 		return Receipt{}, errors.New("不支持的外发消息类型")

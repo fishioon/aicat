@@ -128,8 +128,8 @@ func findRoomMediaType(ctx context.Context, roomDir, mediaID string) (string, er
 		if json.Unmarshal(scanner.Bytes(), &message) != nil {
 			continue
 		}
-		if mediaIDOf(message) == mediaID {
-			return message.Type, nil
+		if kind := messageMediaType(message, mediaID, 0); kind != "" {
+			return kind, nil
 		}
 	}
 	if err = scanner.Err(); err != nil {
@@ -168,4 +168,43 @@ func imageMediaID(message Message) string {
 		return ""
 	}
 	return mediaIDOf(message)
+}
+
+func messageMediaType(message Message, mediaID string, depth int) string {
+	if depth > 32 {
+		return ""
+	}
+	if mediaIDOf(message) == mediaID {
+		return message.Type
+	}
+	for _, raw := range []json.RawMessage{message.ChatRecord, message.Mixed} {
+		var container struct {
+			Item []struct {
+				Type    string `json:"type"`
+				Content string `json:"content"`
+			} `json:"item"`
+		}
+		if json.Unmarshal(raw, &container) != nil {
+			continue
+		}
+		for _, item := range container.Item {
+			kind := strings.ToLower(strings.TrimPrefix(item.Type, "ChatRecord"))
+			content := json.RawMessage(item.Content)
+			if !json.Valid(content) {
+				continue
+			}
+			encoded, err := json.Marshal(map[string]any{"msgtype": kind, kind: content})
+			if err != nil {
+				continue
+			}
+			var nested Message
+			if json.Unmarshal(encoded, &nested) != nil {
+				continue
+			}
+			if found := messageMediaType(nested, mediaID, depth+1); found != "" {
+				return found
+			}
+		}
+	}
+	return ""
 }

@@ -93,6 +93,7 @@ const messageKey = (msg: Message, index: number) =>
   msg.msgid || msg.local_id || `${msg.msgtime ?? 0}-${index}`;
 
 const senderDisplayName = (msg: Message) => {
+  if (msg.sender_kind === "room") return room.value?.displayName || "—";
   const from = msg.from ?? "";
   return members.value[from]?.name || msg.sender_remark || from || "—";
 };

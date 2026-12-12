@@ -14,6 +14,8 @@ import (
 	"sync"
 
 	"github.com/lqqyt2423/go-mitmproxy/cert"
+
+	"github.com/fishioon/aicat/internal/fileio"
 )
 
 // Authority owns one root identity. Signing and its leaf cache stay upstream;
@@ -177,7 +179,7 @@ func (a *Authority) Create() error {
 		return err
 	}
 	a.root, a.ca, a.pending = ca.GetRootCA(), ca, false
-	return syncDirectory(a.directory)
+	return fileio.SyncDir(a.directory)
 }
 
 func (a *Authority) Delete(ctx context.Context, disconnect func()) error {
@@ -231,7 +233,7 @@ func (a *Authority) Delete(ctx context.Context, disconnect func()) error {
 			return err
 		}
 	}
-	if err = syncDirectory(a.directory); err != nil {
+	if err = fileio.SyncDir(a.directory); err != nil {
 		return err
 	}
 	a.mu.Lock()
@@ -257,13 +259,5 @@ func writePublic(path string, data []byte) error {
 	if err = os.Rename(f.Name(), path); err != nil {
 		return err
 	}
-	return syncDirectory(filepath.Dir(path))
-}
-func syncDirectory(path string) error {
-	f, err := os.Open(path)
-	if err != nil {
-		return err
-	}
-	defer f.Close()
-	return f.Sync()
+	return fileio.SyncDir(filepath.Dir(path))
 }

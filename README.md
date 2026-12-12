@@ -10,7 +10,7 @@ Inspired by netcat.
 
 aicat connects agents, models, tools, and messaging channels on your own machine, with traffic inspection built in. Work in the agent of your choice while aicat runs in the background. Use the desktop window for setup, configuration, authorization, and troubleshooting.
 
-Currently available for macOS. The Go process runs the gateway, and messaging extensions start the bundled Bun host as needed. All services share one endpoint, defaulting to `127.0.0.1:9981`.
+Currently available for macOS, with a separate Windows build entry point; see [Development](docs/development.md#windows-主程序) for native acceptance status. The Go process runs the gateway, and messaging extensions start the bundled Bun host as needed. All services share one endpoint, defaulting to `127.0.0.1:9981`.
 
 ## Features
 
@@ -56,7 +56,12 @@ curl --proxy http://127.0.0.1:9981 http://example.com
 - **System proxy:** Enable it in Settings → Proxy. It is off by default, and the original settings are restored when aicat quits.
 - **HTTPS decryption:** Install the certificate in Settings → Proxy, then add domains in Extensions → Traffic, including patterns such as `*.example.com`. You can also enable decryption for a domain from its CONNECT details. Other domains remain in passthrough mode.
 - **Model providers:** Add a provider and save its key in Home → Connect provider, then point your agent at aicat with `ANTHROPIC_BASE_URL=http://127.0.0.1:9981` or `OPENAI_BASE_URL=http://127.0.0.1:9981/v1`. Use model names in the form `provider-id/model`.
+- **Codex in Rooms:** Codex launched by aicat automatically uses its local model API. Select `provider-id/model` in the Room or `roomDefaults.model`; aicat supplies the provider key, so Codex sign-in is not required. The upstream must support the Responses API.
 - **MCP:** Use `http://127.0.0.1:9981/mcp` with Streamable HTTP and `Authorization: Bearer <token>`. The token is stored in `mcp-token` under the data directory. Client configuration snippets are available in Home → Connect Agent.
+
+All Room agents share the `images_generate` tool. Configure a provider with the ID `netcat` to generate images from text with `gpt-image-2`. The tool saves a PNG in the requesting Room. On channels that support sending files, the agent can send it with `messages_send` using the returned path as `file.path`.
+
+`rooms_list` searches Room summaries; `rooms_get` returns basic Room details and known members' names, usernames and avatar URLs. Members are keyed by the `from` ID in messages. Profiles come from the channel cache, may not cover every member, and do not grant personal account authorization.
 
 The API, MCP, and model forwarding endpoints accept local requests only. Query traffic with:
 

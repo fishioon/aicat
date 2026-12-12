@@ -3,7 +3,7 @@ module github.com/fishioon/aicat
 go 1.27.4
 
 require (
-	github.com/egoist/mygo v1.0.0-beta.2
+	github.com/egoist/mygo v1.0.0-beta.11
 	github.com/google/jsonschema-go v0.4.3
 	github.com/gorilla/websocket v1.5.3
 	github.com/klauspost/compress v1.20.5

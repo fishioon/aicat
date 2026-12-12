@@ -16,7 +16,7 @@ func ListRoomModels(ctx context.Context, home, id string) ([]agent.Model, error)
 		return nil, err
 	}
 	if id == "" {
-		return agent.ListModels(ctx, cfg.MessageExecution, cfg.RoomDefaults.Settings().Agent, home)
+		return agent.ListModels(ctx, home, cfg.MessageExecution, cfg.RoomDefaults.Settings().Agent, home)
 	}
 	identity, err := readRoomIdentity(home, id)
 	if err != nil {
@@ -26,7 +26,7 @@ func ListRoomModels(ctx context.Context, home, id string) ([]agent.Model, error)
 	if err != nil {
 		return nil, err
 	}
-	return agent.ListModels(ctx, cfg.MessageExecution, settings.Agent, filepath.Join(home, "rooms", id))
+	return agent.ListModels(ctx, home, cfg.MessageExecution, settings.Agent, filepath.Join(home, "rooms", id))
 }
 
 func SetRoomModel(ctx context.Context, home, id, model string) error {
@@ -46,7 +46,7 @@ func SetRoomModel(ctx context.Context, home, id, model string) error {
 	if err != nil {
 		return err
 	}
-	models, err := agent.ListModels(ctx, cfg.MessageExecution, settings.Agent, filepath.Join(home, "rooms", id))
+	models, err := agent.ListModels(ctx, home, cfg.MessageExecution, settings.Agent, filepath.Join(home, "rooms", id))
 	if err != nil {
 		return err
 	}

@@ -156,25 +156,9 @@ readline.createInterface({ input: process.stdin }).on("line", async (line) => {
     return;
   }
   if (message.method === "initialized") return;
-  if (message.method === "model/list") {
-    if (fs.existsSync(path.join(root, "codex-models-error"))) {
-      emit({id: message.id, error: {code: -1, message: "MODEL_LIST_UNAVAILABLE"}});
-      return;
-    }
-    emit({
-      id: message.id,
-      result: {
-        data: params.cursor
-          ? [{ model: "room-b", displayName: "Room B", isDefault: false }]
-          : [{ model: "room-a", displayName: "Room A", isDefault: true }],
-        nextCursor: params.cursor ? null : "page2",
-      },
-    });
-    return;
-  }
   if (["thread/start", "thread/resume"].includes(message.method)) {
     assert(!params.dynamicTools);
-    if (params.model === "bad-model") {
+    if (params.model === "fixture/bad-model") {
       emit({ id: message.id, error: { code: -1, message: "MODEL_UNAVAILABLE" } });
       return;
     }
@@ -229,7 +213,7 @@ readline.createInterface({ input: process.stdin }).on("line", async (line) => {
       scheduleActions: [],
     });
     emit({ id: message.id, result: { turn: { id } } });
-    if (params.model === "rerouted") {
+    if (params.model === "fixture/rerouted") {
       setTimeout(
         () =>
           emit({

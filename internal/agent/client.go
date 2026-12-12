@@ -48,8 +48,14 @@ type rpcClient struct {
 	nextID  atomic.Uint64
 }
 
-func startCodexClient(binary, workspace, mcpURL, mcpTokenFile string, mcpServers map[string]config.MCPServer) (*rpcClient, error) {
-	args := []string{"app-server", "--stdio", "-c", `permissions.aicat-room={filesystem={":project_roots"="write",":root"="read",":tmpdir"="write",":slash_tmp"="write"},network={enabled=true}}`, "-c", `default_permissions="aicat-room"`}
+func startCodexClient(binary, workspace, modelBaseURL, mcpURL, mcpTokenFile string, mcpServers map[string]config.MCPServer) (*rpcClient, error) {
+	if modelBaseURL == "" {
+		return nil, errors.New("未配置 aicat 模型 API 地址")
+	}
+	args := []string{"app-server", "--stdio",
+		"-c", `model_provider="aicat"`,
+		"-c", fmt.Sprintf(`model_providers.aicat={name="aicat",base_url=%q,wire_api="responses",requires_openai_auth=false}`, modelBaseURL),
+		"-c", `permissions.aicat-room={filesystem={":project_roots"="write",":root"="read",":tmpdir"="write",":slash_tmp"="write"},network={enabled=true}}`, "-c", `default_permissions="aicat-room"`}
 	env := os.Environ()
 	customEnv := false
 	if mcpURL != "" {
@@ -63,6 +69,7 @@ func startCodexClient(binary, workspace, mcpURL, mcpTokenFile string, mcpServers
 		}
 		args = append(args,
 			"-c", fmt.Sprintf("mcp_servers.aicat.url=%q", mcpURL),
+			"-c", `mcp_servers.aicat.tool_timeout_sec=200`,
 			"-c", `mcp_servers.aicat.bearer_token_env_var="AICAT_MCP_TOKEN"`,
 			"-c", `mcp_servers.aicat.default_tools_approval_mode="approve"`,
 		)

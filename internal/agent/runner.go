@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"github.com/fishioon/aicat/internal/config"
+	"github.com/fishioon/aicat/internal/provider"
 )
 
 var ErrTurnEnded = errors.New("Codex turn 已结束")
@@ -30,6 +31,7 @@ type codexRunner struct {
 	mcpTokenFile     string
 	mcpServers       map[string]config.MCPServer
 	publishDirectory string
+	modelBaseURL     string
 }
 
 type turnSession struct {
@@ -39,6 +41,8 @@ type turnSession struct {
 }
 
 type Options struct {
+	ModelBaseURL     string
+	Providers        *provider.Store
 	MCPURL           string
 	MCPTokenFile     string
 	MCPServers       map[string]config.MCPServer
@@ -46,7 +50,7 @@ type Options struct {
 }
 
 func newCodex(options Options) *codexRunner {
-	return &codexRunner{sessions: make(map[string]*turnSession), loaded: map[string]bool{}, mcpURL: options.MCPURL, mcpTokenFile: options.MCPTokenFile, mcpServers: options.MCPServers, publishDirectory: options.PublishDirectory}
+	return &codexRunner{sessions: make(map[string]*turnSession), loaded: map[string]bool{}, mcpURL: options.MCPURL, mcpTokenFile: options.MCPTokenFile, mcpServers: options.MCPServers, publishDirectory: options.PublishDirectory, modelBaseURL: options.ModelBaseURL}
 }
 
 func executable(binary string) (string, error) {
@@ -77,7 +81,7 @@ func (r *codexRunner) connect(binary, workspace string) (*rpcClient, error) {
 	if err != nil {
 		return nil, err
 	}
-	client, err := startCodexClient(path, workspace, r.mcpURL, r.mcpTokenFile, r.mcpServers)
+	client, err := startCodexClient(path, workspace, r.modelBaseURL, r.mcpURL, r.mcpTokenFile, r.mcpServers)
 	if err != nil {
 		return nil, err
 	}
@@ -146,7 +150,7 @@ func (r *codexRunner) Thread(ctx context.Context, binary, workspace, threadID st
 	if r.publishDirectory != "" {
 		roots = append(roots, r.publishDirectory)
 	}
-	params := map[string]any{"cwd": workspace, "approvalPolicy": "never", "permissions": "aicat-room", "runtimeWorkspaceRoots": roots, "developerInstructions": options.Instructions}
+	params := map[string]any{"cwd": workspace, "modelProvider": "aicat", "approvalPolicy": "never", "permissions": "aicat-room", "runtimeWorkspaceRoots": roots, "developerInstructions": options.Instructions}
 	if options.Model != "" {
 		params["model"] = options.Model
 	}

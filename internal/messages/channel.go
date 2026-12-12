@@ -276,7 +276,7 @@ func (c *Channel) open(ctx context.Context, credentials AccountConfig, manifest 
 	timeout := 30 * time.Second
 	if manifest != nil {
 		binding.MediaPull = manifest.Capabilities.GetMedia
-		binding.SendImage = manifest.Capabilities.SendImage
+		binding.SendFile = manifest.Capabilities.SendFile
 		if manifest.HasOpenConfiguration() {
 			timeout = 90 * time.Second
 			binding.Source, binding.AttachmentDirectory = "", ""

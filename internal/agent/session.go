@@ -4,7 +4,9 @@ import (
 	"context"
 	"crypto/sha256"
 	"encoding/json"
+	"errors"
 	"fmt"
+	"slices"
 
 	"github.com/fishioon/aicat/internal/config"
 )
@@ -48,6 +50,14 @@ func NewWithMCP(options Options) *Runner { return &Runner{newCodex(options), opt
 func (r *Runner) Close()                 { r.codex.Close() }
 
 func (r *Runner) Open(ctx context.Context, execution config.MessageExecution, room RoomSession, previous SessionState) (Session, SessionState, error) {
+	if room.Agent == config.DefaultMessageAgent {
+		if room.Model == "" {
+			return nil, SessionState{}, errors.New("请在 Room 或默认设置中选择 aicat 供应商模型")
+		}
+		if r.options.Providers == nil || !slices.ContainsFunc(providerModels(r.options.Providers), func(m Model) bool { return m.Model == room.Model }) {
+			return nil, SessionState{}, fmt.Errorf("模型 %s 不可用，请在 aicat 接入供应商并选择已启用的模型", room.Model)
+		}
+	}
 	if previous.Agent == "" {
 		previous.Agent = config.DefaultMessageAgent
 	}

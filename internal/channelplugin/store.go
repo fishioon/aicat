@@ -1,6 +1,7 @@
 package channelplugin
 
 import (
+	"bytes"
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
@@ -11,9 +12,12 @@ import (
 	"os/exec"
 	"path/filepath"
 	"regexp"
+	"runtime"
 	"strings"
 	"sync"
 	"time"
+
+	"github.com/fishioon/aicat/internal/fileio"
 )
 
 type Descriptor struct {
@@ -186,8 +190,21 @@ func (s *Store) RefreshRuntime(id string) error {
 	return bindRuntime(s.Directory(id), runtime)
 }
 
-func runtimeBound(dir, runtime string) bool {
-	target := filepath.Join(runtime, "shim")
+func runtimeBound(dir, directory string) bool {
+	target := filepath.Join(directory, "shim")
+	if runtime.GOOS == "windows" {
+		for _, name := range []string{"package.json", "sdk.mjs", "text.mjs"} {
+			want, err := os.ReadFile(filepath.Join(target, name))
+			if err != nil {
+				return false
+			}
+			got, err := os.ReadFile(filepath.Join(dir, "node_modules", "openclaw", name))
+			if err != nil || !bytes.Equal(got, want) {
+				return false
+			}
+		}
+		return true
+	}
 	link, err := os.Readlink(filepath.Join(dir, "node_modules", "openclaw"))
 	if err != nil || link != target {
 		return false
@@ -196,20 +213,26 @@ func runtimeBound(dir, runtime string) bool {
 	return err == nil
 }
 
-func bindRuntime(dir, runtime string) error {
-	if runtimeBound(dir, runtime) {
+func bindRuntime(dir, directory string) error {
+	if runtimeBound(dir, directory) {
 		return nil
 	}
-	if _, err := os.Stat(filepath.Join(runtime, "shim", "package.json")); err != nil {
+	if _, err := os.Stat(filepath.Join(directory, "shim", "package.json")); err != nil {
 		return err
 	}
 	modules := filepath.Join(dir, "node_modules")
 	link := filepath.Join(modules, ".openclaw-next")
-	_ = os.Remove(link)
-	if err := os.Symlink(filepath.Join(runtime, "shim"), link); err != nil {
+	_ = os.RemoveAll(link)
+	var err error
+	if runtime.GOOS == "windows" {
+		err = os.CopyFS(link, os.DirFS(filepath.Join(directory, "shim")))
+	} else {
+		err = os.Symlink(filepath.Join(directory, "shim"), link)
+	}
+	if err != nil {
 		return err
 	}
-	defer os.Remove(link)
+	defer os.RemoveAll(link)
 	return replacePath(filepath.Join(modules, "openclaw"), link)
 }
 
@@ -239,12 +262,7 @@ func replacePath(target, next string) error {
 	if backup != "" {
 		_ = os.RemoveAll(backup)
 	}
-	dir, err := os.Open(parent)
-	if err != nil {
-		return err
-	}
-	defer dir.Close()
-	return dir.Sync()
+	return fileio.SyncDir(parent)
 }
 
 func inspect(dir string, d Descriptor) (string, error) {
@@ -414,9 +432,9 @@ func (s *Store) installInto(ctx context.Context, d Descriptor, stage, dependency
 	installCtx, cancel := context.WithTimeout(ctx, 3*time.Minute)
 	defer cancel()
 	args := []string{"install", "--ignore-scripts", "--save-text-lockfile", "--no-progress", "--registry", d.Registry}
-	cmd := exec.CommandContext(installCtx, filepath.Join(runtime, "bun"), args...)
+	cmd := exec.CommandContext(installCtx, BunPath(runtime), args...)
 	cmd.Dir = stage
-	cmd.Env = []string{"HOME=" + stage, "PATH=" + runtime, "TMPDIR=" + os.TempDir(), "BUN_INSTALL_CACHE_DIR=" + filepath.Join(s.home, "cache", "channel-packages")}
+	cmd.Env = append(RuntimeEnv(runtime, stage, os.TempDir()), "BUN_INSTALL_CACHE_DIR="+filepath.Join(s.home, "cache", "channel-packages"))
 	s.stage(operation, "downloading")
 	output, err := cmd.CombinedOutput()
 	if err != nil {
@@ -489,10 +507,5 @@ func (s *Store) commitInstallation(ctx context.Context, id, operation, stage str
 	if err = os.Rename(f.Name(), filepath.Join(parent, "current.json")); err != nil {
 		return err
 	}
-	dir, err := os.Open(parent)
-	if err != nil {
-		return err
-	}
-	defer dir.Close()
-	return dir.Sync()
+	return fileio.SyncDir(parent)
 }

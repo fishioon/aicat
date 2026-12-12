@@ -8,6 +8,8 @@ import (
 	"path/filepath"
 	"strings"
 	"sync"
+
+	"github.com/fishioon/aicat/internal/fileio"
 )
 
 var catalogMu sync.Mutex
@@ -153,10 +155,5 @@ func (s *Store) register(d Descriptor, source bool) error {
 	if err = os.Rename(f.Name(), filepath.Join(s.home, "channel-catalog.json")); err != nil {
 		return err
 	}
-	dir, err := os.Open(s.home)
-	if err != nil {
-		return err
-	}
-	defer dir.Close()
-	return dir.Sync()
+	return fileio.SyncDir(s.home)
 }

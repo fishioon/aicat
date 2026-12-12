@@ -42,8 +42,20 @@ var repositoryName = regexp.MustCompile(`^[a-zA-Z0-9_.-]+/[a-zA-Z0-9_.-]+$`)
 
 func ParseSource(value, version string) (Source, error) {
 	value, version = strings.TrimSpace(value), strings.TrimSpace(version)
-	if len(value) == 0 || len(value) > 8192 || strings.ContainsAny(value, "\x00\r\n\\") || len(version) > 128 {
+	local := strings.Trim(value, "\"")
+	isLocal := filepath.IsAbs(local) && !strings.HasPrefix(filepath.ToSlash(local), "//")
+	if len(value) == 0 || len(value) > 8192 || strings.ContainsAny(value, "\x00\r\n") || len(version) > 128 || (!isLocal && strings.Contains(value, "\\")) {
 		return Source{}, errors.New("请输入有效的 NPM 包名、GitHub 仓库或安装包地址")
+	}
+	if isLocal {
+		if version != "" {
+			return Source{}, errors.New("安装包地址不支持单独指定版本")
+		}
+		name := strings.ToLower(local)
+		if !strings.HasSuffix(name, ".tgz") && !strings.HasSuffix(name, ".tar.gz") {
+			return Source{}, errors.New("本地安装包必须是 .tgz 或 .tar.gz 文件")
+		}
+		return Source{Kind: "archive", Address: local}, nil
 	}
 	setVersion := func(inline string) error {
 		if inline != "" && version != "" && inline != version {
@@ -196,6 +208,23 @@ type registryPackage struct {
 }
 
 func downloadSource(ctx context.Context, source Source) ([]byte, string, string, error) {
+	const archiveLimit = 64 << 20
+	if source.Kind == "archive" && filepath.IsAbs(source.Address) {
+		file, err := os.Open(source.Address)
+		if err != nil {
+			return nil, "", "", errors.New("无法打开本地安装包，请检查文件路径和权限")
+		}
+		defer file.Close()
+		info, err := file.Stat()
+		if err != nil || !info.Mode().IsRegular() {
+			return nil, "", "", errors.New("本地安装包必须是普通文件")
+		}
+		data, err := io.ReadAll(io.LimitReader(file, archiveLimit+1))
+		if err != nil || len(data) > archiveLimit {
+			return nil, "", "", errors.New("本地安装包不可读或超过 64 MB")
+		}
+		return data, "", "", nil
+	}
 	address, revision := source.Address, ""
 	var pkg registryPackage
 	if source.Kind == "npm" {
@@ -247,7 +276,7 @@ func downloadSource(ctx context.Context, source Source) ([]byte, string, string,
 		revision = commit.SHA
 		address = "https://api.github.com/repos/" + repo + "/tarball/" + revision
 	}
-	data, err := sourceBytes(ctx, address, 64<<20)
+	data, err := sourceBytes(ctx, address, archiveLimit)
 	if err != nil {
 		return nil, "", "", err
 	}
@@ -363,6 +392,12 @@ func (s *Store) InstallSource(ctx context.Context, request SourceRequest, guard 
 	err = s.operate(ctx, SourceOperationID, "install", func(ctx context.Context) error {
 		var err error
 		descriptor, err = s.prepareSource(ctx, source, SourceOperationID, guard)
+		if err == nil {
+			// A successful custom install supersedes the previous catalog attempt.
+			s.operations.mu.Lock()
+			delete(s.operations.values, descriptor.ID)
+			s.operations.mu.Unlock()
+		}
 		return err
 	})
 	return descriptor, err

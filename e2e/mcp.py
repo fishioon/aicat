@@ -21,6 +21,7 @@ def main():
     original_config = cfg.read_bytes()
     seen = []
     release_stream = threading.Event()
+    image_png = base64.b64decode('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAIAAACQd1PeAAAADElEQVR4nGNg+M8AAAICAQB7CYF4AAAAAElFTkSuQmCC')
 
     class Upstream(http.server.BaseHTTPRequestHandler):
         def do_POST(self):
@@ -38,6 +39,12 @@ def main():
             else:
                 body = self.rfile.read(int(self.headers.get('Content-Length', 0)))
             seen.append({'path': self.path, 'body': body, 'label': self.headers.get('X-Fixture')})
+            if self.path == '/v1/images/generations':
+                args = json.loads(body)
+                assert self.headers['Authorization'] == 'Bearer fixture-image-key'
+                assert args['model'] == 'gpt-image-2' and args['n'] == 1
+                data = image_png if args['prompt'] == '画一只猫' else b'invalid PNG'
+                body = json.dumps({'data': [{'b64_json': base64.b64encode(data).decode()}]}).encode()
             self.send_response(200)
             self.send_header('Content-Type', 'application/octet-stream')
             self.send_header('Content-Length', str(len(body)))
@@ -64,6 +71,10 @@ def main():
     upstream = http.server.ThreadingHTTPServer(('127.0.0.1', 0), Upstream)
     upstream.daemon_threads = True
     threading.Thread(target=upstream.serve_forever, daemon=True).start()
+    (home / 'providers.json').write_text(json.dumps({'providers': [{
+        'id': 'netcat', 'name': 'netcat', 'baseUrl': f'http://127.0.0.1:{upstream.server_port}/v1',
+        'key': 'fixture-image-key',
+    }]}))
     binary = str(Path(opts.binary).resolve())
     env = dict(os.environ, AICAT_E2E_BACKGROUND='1')
     report = {'passed': False, 'scope': 'CLI proxy + bounded traffic + MCP; no native windows or real credentials', 'checks': [], 'binary': binary,
@@ -139,11 +150,28 @@ def main():
         code, tools = rpc('tools/list')
         names = {value['name'] for value in tools['result']['tools']}
         check('traffic, Room messaging, image retrieval and schedule MCP tools are advertised', names == {
-            'traffic_list', 'traffic_get', 'traffic_body', 'rooms_list', 'messages_send', 'messages_get_media',
+            'images_generate', 'traffic_list', 'traffic_get', 'traffic_body', 'rooms_list', 'rooms_get', 'messages_send', 'messages_get_media',
             'schedules_set', 'schedules_list', 'schedules_delete',
             'rooms_models_list', 'rooms_model_set',
         })
         check('rooms_list returns an empty items array without configured message channels', tool('rooms_list', {}) == {'items': []})
+        room_id = hashlib.sha256(b'image-test\0account\0room').hexdigest()
+        room_dir = home / 'rooms' / room_id
+        room_dir.mkdir(parents=True)
+        (room_dir / 'room.json').write_text(json.dumps({'version': 2, 'id': room_id, 'source': 'account',
+                                                         'channel': 'image-test', 'conversation': 'room'}))
+        headers = {'X-Aicat-Room': room_id, 'X-Aicat-Channel': 'image-test', 'X-Aicat-Scope': 'account'}
+        draw = {'name': 'images_generate', 'arguments': {'prompt': '画一只猫'}}
+        _, missing = rpc('tools/call', draw)
+        check('generation requires current Room context before contacting the provider',
+              missing['result']['isError'] and not any(row['path'] == '/v1/images/generations' for row in seen))
+        _, generated = rpc('tools/call', draw, extra=headers)
+        generated_path = generated['result']['structuredContent']['path']
+        check('generation returns a Room-relative PNG with the original provider bytes',
+              Path(generated_path).name == generated_path and (room_dir / generated_path).read_bytes() == image_png)
+        _, invalid = rpc('tools/call', {'name': 'images_generate', 'arguments': {'prompt': 'damaged'}}, extra=headers)
+        check('invalid image response leaves no partial file',
+              invalid['result']['isError'] and sorted(p.name for p in room_dir.iterdir()) == sorted([generated_path, 'room.json']))
         check('MCP without token is rejected', rpc('tools/list', authorized=False)[0] == 401)
         check('MCP with browser Origin is rejected', rpc('tools/list', extra={'Origin': 'http://localhost'})[0] == 403)
         body = bytes(range(256)) * 8

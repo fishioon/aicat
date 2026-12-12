@@ -10,6 +10,8 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+
+	"github.com/fishioon/aicat/internal/fileio"
 )
 
 func newID() string {
@@ -26,15 +28,6 @@ func NewEventID() string {
 
 func digest(b []byte) string { sum := sha256.Sum256(b); return hex.EncodeToString(sum[:]) }
 
-func syncDir(dir string) error {
-	f, err := os.Open(dir)
-	if err != nil {
-		return err
-	}
-	defer f.Close()
-	return f.Sync()
-}
-
 func prepareDir(dir string) error {
 	if info, err := os.Stat(dir); err == nil {
 		if !info.IsDir() {
@@ -50,7 +43,7 @@ func prepareDir(dir string) error {
 	if err := os.Mkdir(dir, 0700); err != nil && !os.IsExist(err) {
 		return err
 	}
-	return syncDir(filepath.Dir(dir))
+	return fileio.SyncDir(filepath.Dir(dir))
 }
 
 func writeJSON(file string, value any) error {
@@ -74,7 +67,7 @@ func writeJSON(file string, value any) error {
 	if err = os.Rename(f.Name(), file); err != nil {
 		return err
 	}
-	return syncDir(dir)
+	return fileio.SyncDir(dir)
 }
 
 func appendJSONL(file string, records []*Record) error {
@@ -128,5 +121,5 @@ func appendJSONL(file string, records []*Record) error {
 	if err = f.Sync(); err != nil {
 		return err
 	}
-	return syncDir(dir)
+	return fileio.SyncDir(dir)
 }

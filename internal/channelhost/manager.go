@@ -29,7 +29,7 @@ type Binding struct {
 	UserInitiated       bool                            `json:"userInitiated,omitempty"`
 	AttachmentDirectory string                          `json:"attachmentDirectory,omitempty"`
 	MediaPull           *channelplugin.MediaPullOptions `json:"-"`
-	SendImage           bool                            `json:"-"`
+	SendFile            bool                            `json:"-"`
 	NativeContext       map[string]string               `json:"nativeContext,omitempty"`
 	Configuration       map[string]any                  `json:"configuration,omitempty"`
 	AccountID           string                          `json:"accountId"`
@@ -99,7 +99,7 @@ func (m *Manager) Open(ctx context.Context, binding Binding, onEvent EventHandle
 			script = "native.mjs"
 
 		}
-		for _, file := range []string{"bun", script} {
+		for _, file := range []string{filepath.Base(channelplugin.BunPath(dir)), script} {
 			if _, err = os.Stat(filepath.Join(dir, file)); err != nil {
 				return nil, errors.New("应用渠道运行资源不完整，请重新构建或修复应用")
 			}
@@ -116,9 +116,10 @@ func (m *Manager) Open(ctx context.Context, binding Binding, onEvent EventHandle
 		if err != nil {
 			return nil, err
 		}
-		cmd := exec.Command(filepath.Join(dir, "bun"), filepath.Join(dir, script), state, entry)
+		cmd := exec.Command(channelplugin.BunPath(dir), filepath.Join(dir, script), state, entry)
+		configureHostProcess(cmd)
 		cmd.Dir = dir
-		cmd.Env = []string{"HOME=" + state, "TMPDIR=" + filepath.Join(state, "tmp"), "PATH=" + dir, "LANG=en_US.UTF-8"}
+		cmd.Env = channelplugin.RuntimeEnv(dir, state, filepath.Join(state, "tmp"))
 		stdout, err := cmd.StdoutPipe()
 		if err != nil {
 			return nil, err
@@ -349,9 +350,9 @@ func (m *Manager) Validate(ctx context.Context, id, botID, secret, endpoint stri
 	ctx, cancel := context.WithTimeout(ctx, 15*time.Second)
 	defer cancel()
 	raw, _ := json.Marshal(map[string]string{"botId": botID, "secret": secret, "endpoint": endpoint})
-	cmd := exec.CommandContext(ctx, filepath.Join(dir, "bun"), filepath.Join(dir, "validate.mjs"), entry)
+	cmd := exec.CommandContext(ctx, channelplugin.BunPath(dir), filepath.Join(dir, "validate.mjs"), entry)
 	cmd.Stdin = strings.NewReader(string(raw) + "\n")
-	cmd.Env = []string{"HOME=" + m.home, "PATH=" + dir, "TMPDIR=" + os.TempDir()}
+	cmd.Env = channelplugin.RuntimeEnv(dir, m.home, os.TempDir())
 	output, err := cmd.Output()
 	if err != nil || !bytes.Contains(output, []byte(`"validated":true`)) {
 		return errors.New("机器人鉴权验证失败，请检查 Bot ID、Secret 和网络连接")

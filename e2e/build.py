@@ -10,13 +10,14 @@ from pathlib import Path
 import plistlib
 import socket
 import subprocess
-import tempfile
 import time
 import zipfile
+from artifacts import Run
 
 
 def main():
-    root = Path(tempfile.mkdtemp(prefix='build-e2e-', dir=Path('build').resolve()))
+    run = Run()
+    root = run.work
     binary = Path('bin/aicat').resolve()
     report = {'passed': False, 'checks': [], 'startedAt': time.strftime('%Y-%m-%dT%H:%M:%S%z')}
     try:
@@ -112,7 +113,7 @@ state.certificate.Trusted;
         report['passed'] = True
     finally:
         (root / 'report.json').write_text(json.dumps(report, ensure_ascii=False, indent=2))
-        print(json.dumps({'passed': report['passed'], 'artifacts': str(root)}, ensure_ascii=False))
+        run.finish(report['passed'])
 
 
 if __name__ == '__main__':

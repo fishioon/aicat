@@ -33,6 +33,9 @@ async function main() {
         binary,
         "ui/src/App.vue",
         "ui/src/app.css",
+        "ui/src/components/SidebarPanel.vue",
+        "ui/src/components/SidebarToggle.vue",
+        "ui/src/state/desktop.ts",
         "e2e/titlebar-navigation.cjs",
       ].map((file) => [file, sha256(file)]),
     ),
@@ -51,8 +54,13 @@ async function main() {
       deviceScaleFactor: 2,
     });
     page.on("pageerror", (error) => report.errors.push(error.message));
-    await page.goto(fs.readFileSync(previewFile, "utf8"));
+    await page.addInitScript(() => {
+      Object.defineProperty(navigator, "platform", { value: "MacIntel" });
+    });
+    const url = fs.readFileSync(previewFile, "utf8");
+    await page.goto(url);
     await page.locator("#overview").waitFor();
+    assert.equal(await page.locator(".window-brand").count(), 0);
     for (const theme of ["light", "dark"]) {
       if ((await page.locator("html").getAttribute("data-theme")) !== theme) {
         await page.locator("#nav-settings").click();
@@ -160,6 +168,40 @@ async function main() {
     assert((await page.locator("#breadcrumb").boundingBox()).x > collapsedX);
     report.checks.push(
       "All five modules retain sidebar visibility and alignment through navigation/history",
+    );
+    await page.close();
+    const win = await browser.newPage({ viewport: { width: 900, height: 600 } });
+    win.on("pageerror", (error) => report.errors.push(error.message));
+    await win.addInitScript(() => {
+      Object.defineProperty(navigator, "platform", { value: "Win32" });
+    });
+    await win.goto(url);
+    await win.locator("#overview").waitFor();
+    await win.addStyleTag({
+      content: ":root { --mygo-titlebar-inset-right: 138px !important }",
+    });
+    const toggle = win.locator("#sidebar-toggle");
+    const brand = win.locator("#titlebar .window-brand");
+    assert.equal((await brand.innerText()).trim(), "AiCat");
+    for (const module of ["overview", "messages", "traffic", "extensions", "settings"]) {
+      await win.locator("#nav-" + module).click();
+      const side = win.locator(".side:visible");
+      await side.locator(".side-head #sidebar-toggle").waitFor();
+      assert.equal(await toggle.getAttribute("aria-controls"), await side.getAttribute("id"));
+      await toggle.press("Enter");
+      await side.waitFor({ state: "hidden" });
+      await win.locator("#titlebar #sidebar-toggle").waitFor();
+      assert(await toggle.evaluate((el) => el === document.activeElement));
+      const controls = await win.locator("#titlebar").boundingBox();
+      const lead = await win.locator(".main:visible > .main-header > :first-child").first().boundingBox();
+      assert(lead.x >= controls.x + controls.width);
+      await win.keyboard.press("Space");
+      await side.waitFor();
+      assert(await toggle.evaluate((el) => el === document.activeElement));
+    }
+    await win.screenshot({ path: path.join(root, "windows-narrow.png") });
+    report.checks.push(
+      "Windows layout at 900×600 keeps the brand and a single accessible toggle, restores keyboard focus and clears the header in all five modules",
     );
     assert.deepEqual(report.errors, []);
     report.passed = true;

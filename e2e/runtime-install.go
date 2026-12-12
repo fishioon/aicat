@@ -1,0 +1,30 @@
+//go:build ignore
+
+package main
+
+import (
+	"context"
+	"encoding/json"
+	"os"
+	"time"
+
+	"github.com/fishioon/aicat/internal/channelplugin"
+	"github.com/fishioon/aicat/internal/config"
+)
+
+func main() {
+	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Minute)
+	defer cancel()
+	store := channelplugin.New(os.Args[1])
+	d, err := store.InstallSource(ctx, channelplugin.SourceRequest{Source: os.Args[2]}, func(channelplugin.Descriptor) error { return nil })
+	if err != nil {
+		panic(err)
+	}
+	if err := config.SetExtensionEnabled(os.Args[1], d.ID, true); err != nil {
+		panic(err)
+	}
+	if _, err := store.Entry(d.ID); err != nil {
+		panic(err)
+	}
+	json.NewEncoder(os.Stdout).Encode(d)
+}

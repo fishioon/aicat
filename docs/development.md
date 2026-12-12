@@ -1,6 +1,6 @@
 # 开发说明
 
-Go、Node、Bun 和 UI 依赖版本分别以 `go.mod`、`ui/package.json`、`runtime/channel-host/prepare.mjs` 和 lockfile 为准；当前需要 Go 1.27.4+、Node 22.12+、Bun 1.4.5。应用打包另需带 `actool` 的 Xcode 26+。
+Go、Node、Bun 和 UI 依赖版本分别以 `go.mod`、`ui/package.json`、`runtime/channel-host/bun.json` 和 lockfile 为准；当前需要 Go 1.27.4+、Node 22.12+、Bun 1.4.5。macOS 应用打包另需带 `actool` 的 Xcode 26+。
 
 ## 构建
 
@@ -20,6 +20,33 @@ Go、Node、Bun 和 UI 依赖版本分别以 `go.mod`、`ui/package.json`、`run
 
 前端开发可分别运行 `npm --prefix ui run dev` 和 `MYGO_DEV_URL=http://127.0.0.1:5173 bin/aicat-dev --home <隔离目录>`；先生成绑定和开发二进制。生产构建忽略开发 URL。生成绑定不能启动服务、读取 Home 或操作 OS。
 
+## Windows 主程序
+
+在 macOS、Linux 或 Windows 上运行 `python3 scripts/build-windows.py`（Windows 可用 `python`），或在有 Make 的环境运行 `make windows`。需要 Go、Node.js、npm 和 Python 3.9+；无需 Xcode 或本机 Bun。默认构建 Windows x64，`--arch arm64` 构建 Windows ARM64。只有复用本轮已构建的前端时才加 `--skip-frontend`。
+
+脚本从固定的官方 Bun release 下载目标架构的 ZIP，并校验 `bun.json` 中的 SHA-256。它独立准备 Windows 运行资源，不覆盖 `bin/channel-host` 的本机资源。产物位于 `build/windows-<arch>/aicat-<version>-windows-<arch>.zip`，同目录保存构建命令、日志和文件摘要。不要用 `GOOS=windows make build` 或 MyGo 的跨平台 `dist` 命令代替此入口，后者的资源列表仍用于本机打包。
+
+解压后保留整个 `aicat/` 目录：`aicat.exe` 是嵌入前端的桌面程序，`aicat-cli.exe serve` 是控制台入口，`channel-host/` 包含同架构的 `bun.exe` 和渠道脚本。桌面运行需要 WebView2 Runtime。用户不必安装 Node.js、Bun 或 Go；Agent 可执行文件仍按现有配置单独提供。当前交付便携 ZIP，不包含安装器或 Windows 签名。
+
+Windows 文件读取沿用 `os.Root` 的目录边界，并校验普通文件及打开前后身份。文件内容仍在重命名前同步；Windows 不对目录句柄执行 `fsync`，不能承诺与 Unix 目录同步相同的断电持久性。OpenClaw 兼容层在 Windows 复制包内文件并校验内容，避免要求管理员或开发者模式来创建符号链接。
+
+本轮验证范围为交叉构建、实际 ZIP 内容检查和 macOS 上的生产入口回归；Windows 真机桌面与渠道运行验收仍待执行。企业微信客户端的 Windows 读取和发送、系统代理及系统证书信任不在本轮范围。
+
+可以在构建机检查实际 ZIP：
+
+```sh
+python3 e2e/windows-package.py build/windows-amd64/aicat-0.1.0-windows-amd64.zip --output build/windows-amd64/inspection
+```
+
+在 Windows 测试机的仓库中，以解压到 `C:\aicat-test\aicat` 为例，编译验收安装工具并运行生产入口验收（PowerShell）：
+
+```powershell
+go build -o C:\aicat-test\aicat\runtime-install.exe e2e/runtime-install.go
+python e2e/runtime.py --binary C:\aicat-test\aicat\aicat-cli.exe --installer C:\aicat-test\aicat\runtime-install.exe --output build\windows-runtime-check
+```
+
+该验收只使用本机夹具和全新隔离 Home，检查真实插件安装、内置 Bun 启动、Room/图片落盘、错误文件拒绝、正常退出与重启。输出目录必须不存在，报告和日志保存在其中。它不操作真实聊天账号、不验证 Windows 企微，也不代替双击桌面程序后的 WebView2 和界面验收。
+
 ## 验证
 
 | 范围 | 命令 |
@@ -32,7 +59,7 @@ Go、Node、Bun 和 UI 依赖版本分别以 `go.mod`、`ui/package.json`、`run
 | 生产构建、打包和 smoke | `make verify` |
 | 整轮结束的完整后台 E2E | `make e2e` |
 
-按改动选择检查，不重复运行已经通过且未受后续改动影响的项目。不在只读检查中运行 `format` 改写文件。
+按改动选择检查，不重复运行已经通过且未受后续改动影响的项目。全套 E2E 在确有需要时放到开发结束执行，不要求每次修改都跑全量；产物回收机制使用 `make artifacts-check`，涉及构建接入时再验证实际构建入口。不在只读检查中运行 `format` 改写文件。
 
 后台验收的统一入口会管理隔离环境和证据。首次准备依赖执行 `npm --prefix e2e ci`，构建后可指定场景：
 
@@ -40,17 +67,32 @@ Go、Node、Bun 和 UI 依赖版本分别以 `go.mod`、`ui/package.json`、`run
 python3 e2e/prototype.py --background --scenarios rooms messages --output build/check-<run>
 ```
 
+Room 详情 MCP 的定向验收覆盖渠道资料入库、成员 ID 匹配、头像缺失、资料更新及错误请求。使用当前构建运行：
+
+```sh
+python3 e2e/prototype.py --background --scenarios rooms messages connect mcp mcp-aggregate --output build/room-details-<run>
+node e2e/rooms.cjs bin/aicat-e2e build/room-details-live-<run> details-live
+```
+
+第二条命令使用本机已登录的 Codex 和真实模型，沿用生产 Room 指引，让两位同名成员分别请求自己的头像链接。渠道与头像资料使用夹具，回复只进入隔离渠道；输出包含模型记录、MCP 调用及报告，不向真实聊天发送消息。可用 `AICAT_LIVE_CODEX` 指定 Codex 可执行文件。
+
 常用场景名：`provider`、`codex`、`mcp-aggregate`、`extension-lifecycle`、`extension-source`、`rooms`、`messages`、`schedules`、`traffic-browse`、`traffic-content`、`certificate`、`system-proxy`、`sidebar-resize`。完整列表和命令映射在 `e2e/prototype.py`，单场景也可直接运行对应脚本并指定全新输出目录。
 
-ACP 的定向入口为 `node e2e/rooms.cjs bin/aicat-e2e build/agents-<run> agents`；`agents-cli` 使用已安装的真实 CLI、隔离认证配置和本地模型夹具。附件入口为 `node e2e/room-attachments.cjs bin/aicat-e2e build/attachments-<run>`，验证真实 Codex app-server 和本地模型夹具的图片读取与显式回复；其中无历史子线程是测试场景指定的读取方式，不是产品强制策略。
+ACP 的定向入口为 `node e2e/rooms.cjs bin/aicat-e2e build/agents-<run> agents`；`agents-cli` 使用已安装的真实 CLI、隔离认证配置和本地模型夹具。附件入口为 `node e2e/room-attachments.cjs bin/aicat-e2e build/attachments-<run>`，验证真实 Codex app-server 和本地模型夹具的图片读取与显式回复，同时验证供应商 API 接入、无登录运行、多 Room 模型及重启恢复；其中无历史子线程是测试场景指定的读取方式，不是产品强制策略。
+
+`room-background` 场景使用真实 Codex 和本地模型夹具，验证主回合结束后能先回答同一 Room 的新消息，子任务随后通过 `messages_send` 直接回报结果或失败。
 
 默认浏览器 headless，应用设置 `AICAT_E2E_BACKGROUND=1`。测试使用隔离 `--home`、本地平台和模型夹具，OS 授权使用适配器，不修改真实账号、钥匙串或系统代理。浏览器默认使用已安装 Chrome，可由 `AICAT_CHROMIUM` 指定路径。
 
-`e2e/desktop.cjs` 与 `prototype.py --only desktop` 会操作真实窗口，须先取得同意；`prototype.py` 无参数同样会操作桌面。真实模型、平台发送和系统授权单独明确范围。后台通过不代表这些入口通过。
+`e2e/desktop.cjs` 与 `prototype.py --only desktop` 会操作真实窗口，须先取得同意；`prototype.py` 无参数同样会操作桌面。真实模型、平台发送和系统授权单独明确范围。`room-attachments.cjs ... real-model` 和 `schedules.cjs ... real-agent` 须显式设置 `AICAT_TEST_PROVIDER_URL`、`AICAT_TEST_PROVIDER_KEY`、`AICAT_TEST_MODEL`，经 aicat 供应商 API 调用，不复用个人 ChatGPT 登录。后台通过不代表这些入口通过。
 
 从正常用户入口走通受影响场景，并核对落盘文件或实际调用结果。报告标明夹具和未覆盖部分，保存命令、二进制摘要、日志与必要截图；不把凭据写入可分享的证据。
 
-统一入口将证据保存到本轮 `evidence/`，成功后回收工作环境，保留最近三轮失败环境，普通证据保留 14 天；`--archive` 永久保留证据。`make e2e-clean` 只回收登记过的工件。直接运行脚本不自动管理产物，可用 `python3 e2e/artifacts.py run -- <命令> '{work}'` 包装。外部扩展的专属验收在各自仓库运行 `npm run e2e -- --aicat ../aicat`。
+统一入口和构建验收 `e2e/build.py` 将报告、日志、截图与依赖信息保存到本轮 `evidence/`。成功后删除 `work/`（包括测试安装环境和验收 ZIP）；最近三轮普通失败环境最多保留 14 天，普通证据也保留 14 天。`--archive` 永久保留证据，不永久保留工作环境。运行开始和结束都会清理；如果进程异常退出，下次清理会把无人占用的运行标记为中断，收集已有证据，再按失败规则回收。
+
+`make e2e-clean` 同时回收登记工件和 `build/` 下超过 14 天未修改的临时文件、独立脚本输出及审查目录，以目录内最新修改时间判断。它保留 `go.mod`、`app-icon/`、`desktop/`、活跃进程使用的路径及归档证据；不跟随符号链接。常用构建入口会自动执行它，期限到后在下次构建、测试或显式清理时回收，不依赖后台定时任务。长期资料、安装备份不要直接放在临时目录，应移到仓库外。
+
+单独验收或临时调查优先使用 `python3 e2e/artifacts.py run -- <命令> '{work}'`，将产物写进 `{work}`，获得成功后即时回收；直接运行脚本的输出只受上述 14 天兜底清理。`make artifacts-check` 在隔离目录验证整个生命周期，包括中断、到期、进程占用和符号链接；`make verify` 也包含此检查。外部扩展的专属验收在各自仓库运行 `npm run e2e -- --aicat ../aicat`。
 
 ## 重启运行中的应用
 

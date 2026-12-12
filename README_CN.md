@@ -10,7 +10,7 @@
 
 aicat 在你自己的机器上连接 Agent、模型、工具与消息渠道，并提供流量检查。你在自己选用的 Agent 里工作，aicat 在后台运行；桌面窗口用于接入、配置、授权和排查问题。
 
-当前支持 macOS，Go 主进程承载网关，消息扩展按需启动应用内 Bun 宿主；共用一个入口（默认 `127.0.0.1:9981`）。
+当前支持 macOS；Windows 主程序提供独立构建入口，真机验收状态见 [开发说明](docs/development.md#windows-主程序)。Go 主进程承载网关，消息扩展按需启动应用内 Bun 宿主；共用一个入口（默认 `127.0.0.1:9981`）。
 
 ## 能做什么
 
@@ -56,7 +56,12 @@ curl --proxy http://127.0.0.1:9981 http://example.com
 - **系统代理**：在「设置 → 代理」开启，默认关闭；退出时恢复原设置。
 - **HTTPS 解密**：在「设置 → 代理」安装证书，再到「扩展 → 流量」添加要解密的域名（支持 `*.example.com`）；也可在流量详情里对某个 CONNECT 记录直接启用。未列入的域名保持直通。
 - **模型供应商**：在「主页 → 接入供应商」选择供应商并保存密钥，然后让 Agent 指向 aicat（`ANTHROPIC_BASE_URL=http://127.0.0.1:9981` 或 `OPENAI_BASE_URL=http://127.0.0.1:9981/v1`），模型名写作 `供应商 ID/模型`。
+- **Room 内的 Codex**：由 aicat 启动时自动连接本机模型 API；在 Room 或 `roomDefaults.model` 中选择 `供应商ID/模型ID`，使用供应商密钥，无须 Codex 登录。上游须兼容 Responses API。
 - **MCP**：地址为 `http://127.0.0.1:9981/mcp`（Streamable HTTP），`Authorization: Bearer <token>`，token 在数据目录的 `mcp-token`。各客户端的配置片段见「主页 → 接入 Agent」。
+
+所有 Room Agent 共用 `images_generate`。在 aicat 中保存 ID 为 `netcat` 的供应商后，Agent 可以调用 `gpt-image-2` 按文字描述绘图。工具将 PNG 保存到发起请求的 Room；支持文件发送的渠道可通过 `messages_send` 的 `file.path` 发回图片。
+
+`rooms_list` 搜索会话摘要，`rooms_get` 返回会话基本信息及已知成员的姓名、账号名和头像链接。成员以消息中的 `from` 为键；资料来自渠道缓存，不保证覆盖全部成员，也不代表个人账号授权。
 
 API、MCP 与模型转发只接受本机访问。查询流量：
 

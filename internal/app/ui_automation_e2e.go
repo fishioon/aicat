@@ -77,8 +77,6 @@ func (a *application) previewTray(w http.ResponseWriter, r *http.Request) {
 				return
 			}
 			a.trayToggle.Click(a.trayToggle, nil)
-		case "click":
-			go a.clickTray(false)
 		default:
 			http.Error(w, "invalid action", 400)
 			return

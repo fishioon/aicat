@@ -652,12 +652,13 @@ async function runRecovery() {
 (async () => {
   try {
     await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
+    require("./fixtures/room-provider.cjs").seedRoomProvider(home);
     const port = await freePort();
     fs.writeFileSync(
       path.join(home, "aicat.yaml"),
       "ui:\n  language: zh-Hans\n  theme: light\ngateway:\n  addr: 127.0.0.1:" +
         port +
-        "\nroomDefaults:\n  automatic: false\nmessageExecution:\n  codexBinary: " + JSON.stringify(path.join(root,"codex-fixture")) + "\nextensions:\n  traffic:\n    enabled: false\n",
+        "\nroomDefaults:\n  model: fixture/room-a\n  automatic: false\nmessageExecution:\n  codexBinary: " + JSON.stringify(path.join(root,"codex-fixture")) + "\nextensions:\n  traffic:\n    enabled: false\n",
       { mode: 0o600 },
     );
     fs.writeFileSync(

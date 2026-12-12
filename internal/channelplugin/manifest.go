@@ -35,9 +35,9 @@ func (m Manifest) HasOpenConfiguration() bool {
 }
 
 type Capabilities struct {
-	Send      bool              `json:"send"`
-	SendImage bool              `json:"sendImage,omitempty"`
-	GetMedia  *MediaPullOptions `json:"getMedia,omitempty"`
+	Send     bool              `json:"send"`
+	SendFile bool              `json:"sendFile,omitempty"`
+	GetMedia *MediaPullOptions `json:"getMedia,omitempty"`
 }
 
 type MediaPullOptions struct {
@@ -94,8 +94,8 @@ func inspectManifest(packageDir string, d Descriptor) (Manifest, string, error) 
 	if options := m.Capabilities.GetMedia; options != nil && (options.TimeoutMS < 0 || options.TimeoutMS > 30_000) {
 		return Manifest{}, "", errors.New("渠道取媒体超时声明无效")
 	}
-	if m.Capabilities.SendImage && !m.Capabilities.Send {
-		return Manifest{}, "", errors.New("图片外发需要声明发送能力")
+	if m.Capabilities.SendFile && !m.Capabilities.Send {
+		return Manifest{}, "", errors.New("文件外发需要声明发送能力")
 	}
 	if m.Room != nil {
 		if err = m.Room.Validate(); err != nil {

@@ -43,8 +43,10 @@ function save() {
   const fd = fs.openSync(file + '.tmp', 'w', 0o600);
   try {fs.writeFileSync(fd, JSON.stringify(pending)); fs.fsyncSync(fd);} finally {fs.closeSync(fd);}
   fs.renameSync(file + '.tmp', file);
-  const dir = fs.openSync(root, 'r');
-  try {fs.fsyncSync(dir);} finally {fs.closeSync(dir);}
+  if (process.platform !== 'win32') {
+    const dir = fs.openSync(root, 'r');
+    try {fs.fsyncSync(dir);} finally {fs.closeSync(dir);}
+  }
 }
 function state(account, phase, error = '') {
   account.phase = phase;

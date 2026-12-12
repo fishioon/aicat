@@ -14,6 +14,8 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+
+	"github.com/fishioon/aicat/internal/fileio"
 )
 
 type service struct {
@@ -311,12 +313,7 @@ func (m *Manager) save(s snapshot) error {
 	if err = os.Rename(f.Name(), m.path); err != nil {
 		return err
 	}
-	dir, err := os.Open(filepath.Dir(m.path))
-	if err != nil {
-		return err
-	}
-	defer dir.Close()
-	return dir.Sync()
+	return fileio.SyncDir(filepath.Dir(m.path))
 }
 
 func clone(value map[string]any) map[string]any {

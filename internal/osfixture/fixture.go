@@ -6,7 +6,6 @@ package osfixture
 import (
 	"encoding/json"
 	"fmt"
-	"golang.org/x/sys/unix"
 	"os"
 	"path/filepath"
 	"sync"
@@ -26,10 +25,11 @@ func Update(fn func(map[string]json.RawMessage) error) error {
 		return err
 	}
 	defer lock.Close()
-	if err = unix.Flock(int(lock.Fd()), unix.LOCK_EX); err != nil {
+	unlock, err := lockExclusive(lock)
+	if err != nil {
 		return err
 	}
-	defer unix.Flock(int(lock.Fd()), unix.LOCK_UN)
+	defer unlock()
 	b, err := os.ReadFile(path)
 	if err != nil {
 		return err

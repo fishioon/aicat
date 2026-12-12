@@ -476,7 +476,13 @@ watch(
             :disabled="saving || modelsLoading"
             @change="changeModel"
           >
-            <option value="">{{ t("跟随 Agent 默认模型") }}</option>
+            <option value="">
+              {{
+                settings.agent === "codex"
+                  ? t("请选择供应商模型")
+                  : t("跟随 Agent 默认模型")
+              }}
+            </option>
             <option v-if="modelMissing" :value="settings.model">
               {{ settings.model }}
             </option>
@@ -498,6 +504,13 @@ watch(
             {{ t("重试") }}
           </button>
         </div>
+        <p
+          v-else-if="settings.agent === 'codex' && models.length === 0"
+          class="room-drawer-empty"
+          role="status"
+        >
+          {{ t("请先在主页接入供应商并启用模型。") }}
+        </p>
 
         <button
           type="button"

@@ -10,7 +10,13 @@ const { once } = require("node:events");
 
 const binary = path.resolve(process.argv[2] || "bin/aicat-e2e");
 const root = path.resolve(process.argv[3] || "build/room-attachments-" + Date.now());
-const realModel = process.argv[4] === "real-model";
+const generateImage = process.argv[4] === "generate-image";
+const realModel = generateImage || process.argv[4] === "real-model";
+const backgroundTasks = process.argv[4] === "background-tasks";
+const upstreamModel = realModel ? process.env.AICAT_TEST_MODEL : "gpt-6.2-sol";
+if (realModel && (!upstreamModel || !process.env.AICAT_TEST_PROVIDER_URL || !process.env.AICAT_TEST_PROVIDER_KEY)) {
+  throw Error("real-model requires AICAT_TEST_PROVIDER_URL, AICAT_TEST_PROVIDER_KEY and AICAT_TEST_MODEL");
+}
 const codex = process.env.AICAT_CODEX_BINARY || "codex";
 const home = path.join(root, "home");
 const channel = "fixture.room-attachments";
@@ -26,7 +32,7 @@ const channelMediaID = "fixture/image:original:1";
 const slowMediaID = "fixture/image:slow";
 const eagerFilename = "原图 1.png";
 const lazyFilename = "原图 2.png";
-const report = { passed: false, realModel, checks: [] };
+const report = { passed: false, realModel, checks: [], command: process.argv, binarySHA256: crypto.createHash("sha256").update(fs.readFileSync(binary)).digest("hex") };
 const reportFile = path.join(root, "report.json");
 const scopeHash = (value) => crypto.createHash("sha256").update(value).digest("hex");
 const imageMD5 = (bytes) => crypto.createHash("md5").update(bytes).digest("hex");
@@ -67,7 +73,7 @@ function wrapCodex() {
   const wrapper = path.join(root, "codex-bridge.cjs");
   const isolated = path.join(root, "codex-home");
   const fixtureEnv = {
-    CODEX_HOME: isolated, HTTP_PROXY: "http://127.0.0.1:1",
+    CODEX_HOME: isolated, OPENAI_API_KEY: "wrong-personal-key", HTTP_PROXY: "http://127.0.0.1:1",
     HTTPS_PROXY: "http://127.0.0.1:1", ALL_PROXY: "http://127.0.0.1:1", NO_PROXY: "127.0.0.1,localhost",
   };
   fs.writeFileSync(wrapper, `
@@ -75,12 +81,12 @@ const { spawn } = require("node:child_process");
 const { createInterface } = require("node:readline");
 const fs = require("node:fs");
 const child = spawn(${JSON.stringify(codex)}, process.argv.slice(2), {
-  env: { ...process.env, ...${JSON.stringify(realModel ? {} : fixtureEnv)} },
+  env: { ...process.env, AICAT_TEST_PROVIDER_KEY: undefined, ...${JSON.stringify(generateImage ? { CODEX_HOME: isolated } : realModel ? {} : fixtureEnv)} },
   stdio: ["pipe", "pipe", fs.openSync(${JSON.stringify(path.join(root, "codex.log"))}, "a")],
 });
 createInterface({ input: process.stdin }).on("line", (line) => {
   const request = JSON.parse(line);
-  if (request.method === "thread/start") request.params.ephemeral = true;
+
   if (request.method === "turn/start" || request.method === "turn/steer") {
     const { clientUserMessageId, threadId, input } = request.params;
     fs.appendFileSync(${JSON.stringify(trace)}, JSON.stringify({
@@ -114,7 +120,7 @@ function fixtureArchive() {
   fs.mkdirSync(dir);
   fs.writeFileSync(path.join(dir, "package.json"), JSON.stringify({
     name: "@fixture/room-attachments", version: "1.0.0", type: "module",
-    aicat: { api: 3, id: channel, entry: "index.mjs", identityFields: ["account"], capabilities: { send: true },
+    aicat: { api: 3, id: channel, entry: "index.mjs", identityFields: ["account"], capabilities: { send: true, sendFile: generateImage },
       fields: [{ key: "account", type: "string", required: true, label: "测试账号" }] },
   }));
   fs.copyFileSync(path.join(__dirname, "fixtures/channel-control.cjs"), path.join(dir, "channel-control.cjs"));
@@ -170,11 +176,17 @@ export function createChannel(api) {
 
 async function serve(archive) {
   server = http.createServer(async (req, res) => {
+    if (req.url === "/v1/models") {
+      res.setHeader("Content-Type", "application/json");
+      return res.end(JSON.stringify({ data: [{id: upstreamModel}, {id: "fixture-second-model"}] }));
+    }
     if (req.url === "/v1/responses" && !realModel) {
       try {
         const chunks = [];
         for await (const chunk of req) chunks.push(chunk);
         const body = JSON.parse(Buffer.concat(chunks));
+        assert.equal(req.headers.authorization, "Bearer fixture-provider-key");
+        assert.equal(body.model, phase.model ?? upstreamModel);
         responseFixture(req.headers, body, res);
       } catch (error) {
         fixtureErrors.push(error.stack);
@@ -223,7 +235,7 @@ function responseFixture(headers, body, res) {
   const child = headers["x-openai-subagent"] === "collab_spawn";
   const threadId = headers["x-codex-window-id"]?.split(":")[0];
   const images = imageInputs(body.input);
-  const record = { phase: phase.id, child, threadId, parentThreadId: headers["x-codex-parent-thread-id"], images };
+  const record = { model: body.model, phase: phase.id, child, threadId, parentThreadId: headers["x-codex-parent-thread-id"], images };
   providerRequests.push(record);
   assert(threadId, "missing Codex window identity");
   const rendered = JSON.stringify(body.input);
@@ -253,9 +265,31 @@ function responseFixture(headers, body, res) {
     content: [{ type: "output_text", text: value, annotations: [] }],
   });
   const toolOutput = (callId) => body.input.find((item) => item.type === "function_call_output" && item.call_id === callId)?.output;
+  const write = (output) => {
+    res.writeHead(200, { "Content-Type": "text/event-stream" });
+    for (const event of [
+      { type: "response.created", response: { id } },
+      { type: "response.output_item.done", output_index: 0, item: output },
+      { type: "response.completed", response: { id, status: "completed", output: [output],
+        usage: { input_tokens: 1, output_tokens: 1, total_tokens: 2 } } },
+    ]) res.write("event: " + event.type + "\ndata: " + JSON.stringify(event) + "\n\n");
+    res.end();
+  };
+  if (phase.background) {
+    const output = phase.background.respond({ child, rendered, id, call, exec, text, tools, responseTool, toolOutput }, write);
+    if (output) write(output);
+    return;
+  }
   const reading = "识图结果（" + phase.spawnCall + "）：" + phase.result;
   let output;
-  if (child) {
+  if (phase.plainReply) {
+    if (!phase.sent) {
+      phase.sent = true;
+      output = exec("text(await tools.mcp__aicat__messages_send(" + JSON.stringify({ target_room_id: phase.roomID, text: phase.plainReply }) + ")); ");
+    } else {
+      output = text("delivered");
+    }
+  } else if (child) {
     assert(phase.spawnCall && phase.result && rendered.includes(attachment), "subagent did not receive the Room attachment path");
     assert(!rendered.includes(imageSender), "subagent inherited the main Room history");
     if (images.length === 0) {
@@ -308,14 +342,7 @@ function responseFixture(headers, body, res) {
       output = call("wait_agent", args);
     }
   }
-  res.writeHead(200, { "Content-Type": "text/event-stream" });
-  for (const event of [
-    { type: "response.created", response: { id } },
-    { type: "response.output_item.done", output_index: 0, item: output },
-    { type: "response.completed", response: { id, status: "completed", output: [output],
-      usage: { input_tokens: 1, output_tokens: 1, total_tokens: 2 } } },
-  ]) res.write("event: " + event.type + "\ndata: " + JSON.stringify(event) + "\n\n");
-  res.end();
+  write(output);
 }
 
 async function emit(message, bytes) {
@@ -337,11 +364,11 @@ async function main() {
   report.codex = execFileSync(codex, ["--version"], { encoding: "utf8" }).trim();
   const fixtureURL = await serve(fixtureArchive());
   const { entry, isolated } = wrapCodex();
-  if (!realModel) {
+  if (!realModel || generateImage) {
     fs.mkdirSync(isolated, { mode: 0o700 });
     fs.writeFileSync(path.join(isolated, "config.toml"), [
       'model = "gpt-6.2-sol"', 'model_provider = "fixture"', '[model_providers.fixture]',
-      'name = "Loopback Responses fixture"', 'base_url = "' + fixtureURL + '/v1"', 'wire_api = "responses"',
+      'name = "Loopback Responses fixture"', 'base_url = "http://127.0.0.1:1/v1"', 'wire_api = "responses"',
       '[features]', 'code_mode = true',
     ].join("\n") + "\n");
   }
@@ -360,13 +387,27 @@ async function main() {
   const osState = path.join(root, "os-state.json");
   fs.writeFileSync(osState, JSON.stringify({ services: [], trusted: true, recordProxyWrites: true }));
   log = fs.openSync(path.join(root, "app.log"), "a");
-  app = spawn(binary, ["--home", home], { env: {
-    ...process.env, AICAT_E2E_BACKGROUND: "1", AICAT_E2E_PREVIEW: previewFile, AICAT_E2E_OS_STATE: osState,
-  }, stdio: ["ignore", log, log] });
-  await wait(() => fs.existsSync(previewFile));
-  preview = fs.readFileSync(previewFile, "utf8").trim();
-  token = new URL(preview).searchParams.get("token");
-  await wait(async () => (await rpc("State").catch(() => null))?.gateway.state === "ready");
+  async function startApp() {
+    fs.rmSync(previewFile, { force: true });
+    app = spawn(binary, ["--home", home], { env: {
+      ...process.env, AICAT_E2E_BACKGROUND: "1", AICAT_E2E_PREVIEW: previewFile, AICAT_E2E_OS_STATE: osState,
+    }, stdio: ["ignore", log, log] });
+    await wait(() => fs.existsSync(previewFile));
+    preview = fs.readFileSync(previewFile, "utf8").trim();
+    token = new URL(preview).searchParams.get("token");
+    await wait(async () => (await rpc("State").catch(() => null))?.gateway.state === "ready");
+  }
+  async function stopApp() {
+    const exited = once(app, "exit");
+    app.kill("SIGTERM");
+    await exited;
+    assert.equal(app.exitCode, 0);
+  }
+  await startApp();
+  const providerID = await rpc("SaveProvider", { name: generateImage ? "netcat" : "Responses fixture",
+    baseUrl: realModel ? process.env.AICAT_TEST_PROVIDER_URL : fixtureURL + "/v1",
+    key: realModel ? process.env.AICAT_TEST_PROVIDER_KEY : "fixture-provider-key" });
+  const modelID = providerID + "/" + upstreamModel;
   await rpc("InstallChannelPackage", {
     id: channel, name: "图片渠道夹具", package: "@fixture/room-attachments", version: "1.0.0",
     format: "aicat", registry: fixtureURL, publisher: "fixture", summary: "Room 图片附件验收",
@@ -377,7 +418,37 @@ async function main() {
   const seed = { msgid: "room-seed", roomid, room_type: "direct", from: "fixture", msgtype: "text", text: { content: "seed" } };
   await emit(seed);
   const [room] = (await rpc("ListRooms")).filter((item) => item.channel === channel);
-  await rpc("UpdateRoomSettings", room.id, { ...room.settings, automatic: true,
+  if (generateImage) {
+    await rpc("UpdateRoomSettings", room.id, { ...room.settings, model: modelID, automatic: true });
+    await emit({ ...seed, msgid: "draw", text: { content: "请画一只拿着铅笔的橘猫，把画好的图片发给我。" } });
+    const sent = await wait(() => readJSONL(sentLog).find(event => event.data.msgtype === "file"), 300_000);
+    const task = await completed("draw");
+    report.task = { id: task.id, status: task.status };
+    const png = sent.data.file.path;
+    assert.equal(path.dirname(png), path.join(home, "rooms", room.id));
+    assert.equal(sent.data.roomid, roomid);
+    assert.equal(fs.readFileSync(png).subarray(0, 8).toString("hex"), "89504e470d0a1a0a");
+    fs.copyFileSync(png, path.join(root, "generated.png"));
+    mark("真实 Room 消息触发 Agent，生成的 PNG 通过 messages_send 发回原测试会话");
+    report.roomID = room.id;
+    report.imageModel = "netcat/gpt-image-2";
+    report.imageSHA256 = crypto.createHash("sha256").update(fs.readFileSync(png)).digest("hex");
+    report.coverage = "Real Codex Room agent and image provider, synthetic channel with local file delivery.";
+    report.passed = true;
+    return;
+  }
+  if (backgroundTasks) {
+    await rpc("UpdateRoomSettings", room.id, { ...room.settings, model: modelID, automatic: true });
+    report.coverage = "Real Codex app-server, production Room policy, loopback model responses and fixture channel. No live model decision or external chat delivery.";
+    await require("./fixtures/room-background.cjs").checkBackgroundTasks({
+      roomID: room.id, seed, emit, completed, wait,
+      sent: () => readJSONL(sentLog), setPhase: value => { phase = value; }, mark,
+    });
+    report.roomID = room.id;
+    report.passed = true;
+    return;
+  }
+  await rpc("UpdateRoomSettings", room.id, { ...room.settings, model: modelID, automatic: true,
     prompt: "这是合成图验收。查看图片时委派无历史的视觉子线程读取原图，主线程根据文字结果通过 messages_send 向当前 Room 回复。数字题只回复被问到的数字。对于要求回复 TEXT_OK 的纯文本，只回复 TEXT_OK。" });
 
   browser = await launchBrowser();
@@ -542,11 +613,53 @@ async function main() {
     assert.deepEqual(readJSONL(imageRequests), [channelMediaID, slowMediaID]);
     mark("未声明 Room 上下文能力时只传媒体参数与暂存目录，调用保留默认超时且无重试");
   }
+  if (!realModel) {
+    const models = await rpc("ListRoomModels", room.id);
+    assert.deepEqual(models.map(m => m.model), [modelID, providerID + "/fixture-second-model"]);
+    assert(!fs.existsSync(path.join(isolated, "auth.json")));
+    const beforeRestart = JSON.parse(fs.readFileSync(path.join(roomDir, "room.json"))).runtime.threadId;
+    await stopApp();
+    await startApp();
+    await wait(async () => (await rpc("State")).messageChannels[channel].phase === "connected");
+    phase = { id: "api-after-restart", roomID: room.id, plainReply: "API_RESTART_OK" };
+    await emit({ ...seed, msgid: phase.id, text: { content: "Reply API_RESTART_OK" } });
+    await completed(phase.id);
+    assert.equal(JSON.parse(fs.readFileSync(path.join(roomDir, "room.json"))).runtime.threadId, beforeRestart);
+    assert(readJSONL(sentLog).some(event => event.data.text.content === "API_RESTART_OK"));
+    mark("真实 Codex 无登录且个人 provider 地址不可达时，通过 aicat 调用供应商；重启恢复原会话并显式回复");
+
+    const secondSeed = { ...seed, roomid: "second-api-room", msgid: "second-seed" };
+    await emit(secondSeed);
+    const secondRoom = (await rpc("ListRooms")).find(r => r.conversation === secondSeed.roomid);
+    await rpc("UpdateRoomSettings", secondRoom.id, { ...secondRoom.settings, automatic: true, model: providerID + "/fixture-second-model" });
+    phase = { id: "api-second-room", roomID: secondRoom.id, model: "fixture-second-model", plainReply: "SECOND_MODEL_OK" };
+    await emit({ ...secondSeed, msgid: phase.id, text: { content: "Reply SECOND_MODEL_OK" } });
+    await completed(phase.id);
+    assert(readJSONL(sentLog).some(event => event.data.roomid === secondSeed.roomid && event.data.text.content === "SECOND_MODEL_OK"));
+    phase = { id: "api-first-room-again", roomID: room.id, plainReply: "FIRST_MODEL_OK" };
+    await emit({ ...seed, msgid: phase.id, text: { content: "Reply FIRST_MODEL_OK" } });
+    await completed(phase.id);
+    assert.equal(JSON.parse(fs.readFileSync(path.join(roomDir, "room.json"))).runtime.threadId, beforeRestart);
+    mark("两个 Room 共用 Codex 进程，分别使用各自的供应商模型");
+
+    await assert.rejects(rpc("UpdateRoomSettings", room.id, { ...(await rpc("ReadRoomByID", room.id)).settings, model: "missing/model" }));
+    await rpc("SetProviderModels", providerID, ["fixture-second-model"]);
+    const requestCount = providerRequests.length;
+    await emit({ ...seed, msgid: "disabled-model", text: { content: "must not call model" } });
+    const failed = await wait(async () => (await rpc("State")).messageChannels[channel].tasks.find(t => t.trigger.msgid === "disabled-model" && t.status === "failed"));
+    assert.match(failed.error, /模型.*不可用/);
+    assert.equal(providerRequests.length, requestCount);
+    await rpc("SetProviderModels", providerID, [upstreamModel, "fixture-second-model"]);
+    mark("未知模型不能保存，停用模型不会退回个人登录或其他模型");
+  }
   await page.goto(preview);
   await page.locator("#nav-messages").click();
   await page.locator('[data-room-id="' + room.id + '"]').click();
   await page.locator('#room-drawer-toggle[aria-expanded=false]').click();
   await page.locator("#room-settings").waitFor();
+  await page.locator("#room-model option[value=\"" + modelID + "\"]").waitFor({ state: "attached" });
+  await wait(async () => await page.locator("#room-model").isEnabled());
+  assert.equal(await page.locator("#room-agent").inputValue(), "codex");
   await page.screenshot({ path: path.join(root, "room.png"), fullPage: true });
   report.roomID = room.id;
   report.attachment = { id: attachmentID, filename: eagerFilename, md5sum: expectedMD5 };
@@ -573,6 +686,7 @@ main().catch((error) => {
     report.providerRequests = providerRequests;
     if (fixtureErrors.length) report.fixtureErrors = fixtureErrors;
   }
+  if (generateImage) fs.rmSync(path.join(home, "providers.json"), { force: true });
   if (fs.existsSync(home)) fs.writeFileSync(reportFile, JSON.stringify(report, null, 2) + "\n", { mode: 0o600 });
   console.log(JSON.stringify({ passed: report.passed, report: reportFile }));
 });
