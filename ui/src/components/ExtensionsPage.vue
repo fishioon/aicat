@@ -21,7 +21,7 @@ import {
 import type { MenuEntry, ExtensionSourceFilter } from "../state/desktop";
 import { copy } from "../state/traffic";
 import { host } from "../host";
-import { t } from "../i18n";
+import { locale, t } from "../i18n";
 import { uiOf } from "../extensions";
 import InstallProgress from "./InstallProgress.vue";
 import type { ExtensionState, Source } from "../generated/mygo";
@@ -127,7 +127,7 @@ async function addSource() {
     await refresh();
     if (active && shell.route === "extensions" && shell.customInstallOpen)
       choose(id);
-    say(t("插件已安装，请配置并验证账号"));
+    say(packageSuccess(extensionOf(id), false));
   } catch (e) {
     await refresh().catch(problem);
     if (sourceOperation.value?.status !== "cancelled")
@@ -154,6 +154,15 @@ function isInstalling(x: ExtensionState) {
   return x.operation?.status === "running" || submitting.value === x.id;
 }
 const installing = computed(() => current.value && isInstalling(current.value));
+function packageSuccess(x: ExtensionState | undefined, updated: boolean) {
+  if (x?.automaticSetup && !uiOf(x).Settings)
+    return t(updated ? "插件已更新" : "插件已安装");
+  return t(
+    updated
+      ? "插件已更新，请重新验证账号后启用"
+      : "插件已安装，请配置并验证账号",
+  );
+}
 const result = computed(() => {
   const op = operation.value;
   if (op?.status === "failed")
@@ -169,13 +178,9 @@ const result = computed(() => {
       op.action === "update" ? "更新已取消，原版本仍可使用。" : "安装已取消。",
     );
   if (op?.status === "completed")
-    return t(
-      op.action === "uninstall"
-        ? "扩展已卸载，配置和数据已保留"
-        : op.action === "update"
-          ? "插件已更新，请重新验证账号后启用"
-          : "插件已安装，请配置并验证账号",
-    );
+    return op.action === "uninstall"
+      ? t("扩展已卸载，配置和数据已保留")
+      : packageSuccess(current.value, op.action === "update");
   return "";
 });
 
@@ -192,13 +197,7 @@ async function packageAction(
       ? host.updateExtension(x.id)
       : host.installExtension(x.id));
     await refresh();
-    say(
-      t(
-        action === "update"
-          ? "插件已更新，请重新验证账号后启用"
-          : "插件已安装，请配置并验证账号",
-      ),
-    );
+    say(packageSuccess(extensionOf(x.id), action === "update"));
   } catch (error) {
     await refresh().catch(() => {});
     const op = extensionOf(x.id)?.operation;
@@ -362,9 +361,9 @@ async function set(x: ExtensionState, on: boolean) {
         try {
           await host.setExtensionEnabled(x.id, on);
         } catch (error) {
-          enableErrors[x.id] =
-            error instanceof Error ? error.message : String(error);
-          throw error;
+          const code = error instanceof Error ? error.message : String(error);
+          enableErrors[x.id] = x.statusMessages?.[locale.value]?.[code] ?? code;
+          throw new Error(enableErrors[x.id]);
         }
       }))
     )
@@ -897,7 +896,7 @@ function openExtensionMenu(event: MouseEvent, x: ExtensionState) {
               {{ enableErrors[current.id] }}
             </p>
             <p
-              v-if="status && current.installed && !installing"
+              v-else-if="status && current.installed && !installing"
               class="xd-status"
               :id="status.id"
             >

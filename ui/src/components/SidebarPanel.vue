@@ -12,6 +12,8 @@ const props = defineProps<{
   search?: { id: string; label: string };
 }>();
 const query = defineModel<string>("query", { default: "" });
+const scroll = ref<HTMLElement>();
+defineExpose({ scrollToTop: () => scroll.value?.scrollTo(0, 0) });
 const searchOpen = ref(false);
 const searchInput = ref<InstanceType<typeof SearchField> | null>(null);
 const searchButton = ref<HTMLButtonElement | null>(null);
@@ -72,7 +74,8 @@ function closeSearch() {
         @escape.stop.prevent="closeSearch"
       />
     </div>
-    <div class="side-scroll">
+    <slot name="filters" />
+    <div ref="scroll" class="side-scroll">
       <slot />
     </div>
     <footer v-if="$slots.footer" class="side-foot">

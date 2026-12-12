@@ -6,11 +6,9 @@ import { computed, onBeforeUnmount, ref, watch } from "vue";
 import { host } from "../host";
 import { channelName, navigate, shell, state } from "../state/desktop";
 import { copy } from "../state/traffic";
-import { shortDateTime } from "../state/format";
+import { shortDateTime, roomMode, roomModeText } from "../state/format";
 import { t } from "../i18n";
-import SidebarPanel from "./SidebarPanel.vue";
-import SidebarItem from "./SidebarItem.vue";
-import SidebarGroup from "./SidebarGroup.vue";
+import RoomSidebar from "./RoomSidebar.vue";
 import IconButton from "./IconButton.vue";
 import Icon from "./Icon.vue";
 import RoomSettings from "./RoomSettings.vue";
@@ -20,7 +18,6 @@ import type { Message, RoomSummary, View } from "../generated/mygo";
 const rooms = ref<RoomSummary[]>([]);
 const schedules = ref<View[]>([]);
 const messages = ref<Message[]>([]);
-const query = ref("");
 const roomSearch = ref("");
 const expanded = ref("");
 const error = ref("");
@@ -33,46 +30,6 @@ let loadedRoom = "";
 let pending = false;
 let refreshing = false;
 
-const roomMode = (item: RoomSummary): "proactive" | "automatic" | "paused" => {
-  if (!item.settings.automatic) return "paused";
-  return item.settings.trigger.proactive.enabled ? "proactive" : "automatic";
-};
-const roomModeText = (item: RoomSummary) => {
-  const mode = roomMode(item);
-  if (mode === "proactive") return t("主动模式");
-  if (mode === "paused") return t("未自动处理");
-  return "";
-};
-
-const filteredRooms = computed(() => {
-  const search = query.value.trim().toLocaleLowerCase();
-  if (!search) return rooms.value;
-  return rooms.value.filter((item) =>
-    [
-      item.displayName,
-      item.conversation,
-      item.id,
-      channelName(item.channel),
-    ].some((text) => text.toLocaleLowerCase().includes(search)),
-  );
-});
-const collapsedChannels = ref(new Set<string>());
-const roomGroups = computed(() => {
-  const groups = new Map<string, RoomSummary[]>();
-  for (const item of filteredRooms.value) {
-    const group = groups.get(item.channel);
-    if (group) group.push(item);
-    else groups.set(item.channel, [item]);
-  }
-  return Array.from(groups, ([channel, items]) => ({ channel, items }));
-});
-const channelOpen = (channel: string) =>
-  Boolean(query.value.trim()) || !collapsedChannels.value.has(channel);
-function toggleChannel(channel: string) {
-  if (collapsedChannels.value.has(channel))
-    collapsedChannels.value.delete(channel);
-  else collapsedChannels.value.add(channel);
-}
 const room = computed(() => rooms.value.find((item) => item.id === shell.room));
 const roomSchedules = computed(() =>
   room.value
@@ -216,16 +173,6 @@ function openSchedules() {
   navigate("messages", { schedulesOpen: true });
 }
 
-function addChannel() {
-  shell.customInstallOpen = false;
-  navigate("extensions", {
-    extensionQuery: "",
-    extensionCategory: "channel",
-    extensionSource: "all",
-    extension: "",
-  });
-}
-
 async function loadMessages(roomID: string) {
   const req = ++messagesGeneration;
   if (roomID !== loadedRoom) {
@@ -298,85 +245,12 @@ onBeforeUnmount(() => {
 
 <template>
   <div class="split" id="messages-page">
-    <SidebarPanel
-      v-model:query="query"
-      :search="{ id: 'room-search', label: t('搜索 Room 或渠道') }"
-      :heading="t('消息')"
-      class="room-sidebar"
-      id="module-sidebar"
-      :aria-label="t('Room 列表')"
-    >
-      <template #actions>
-        <IconButton
-          id="room-add-channel"
-          icon="plus"
-          :label="t('添加消息渠道')"
-          @click="addChannel"
-        />
-      </template>
-
-      <SidebarGroup
-        v-for="group in roomGroups"
-        :key="group.channel"
-        :data-channel="group.channel"
-        :label="channelName(group.channel)"
-        :expanded="channelOpen(group.channel)"
-        :count="group.items.length"
-        @toggle="toggleChannel(group.channel)"
-      >
-        <div class="side-group-list">
-          <SidebarItem
-            v-for="item in group.items"
-            :key="item.id"
-            class="room-item"
-            :data-room-id="item.id"
-            :current="!shell.schedulesOpen && shell.room === item.id"
-            @click="choose(item.id)"
-            :label="item.displayName"
-          >
-            <template #icon>
-              <Icon name="messages" />
-            </template>
-            <i
-              v-if="roomMode(item) !== 'automatic'"
-              class="side-dot"
-              :class="{ proactive: roomMode(item) === 'proactive' }"
-              :title="roomModeText(item)"
-            ></i>
-          </SidebarItem>
-        </div>
-      </SidebarGroup>
-      <p v-if="!filteredRooms.length" class="room-empty-list">
-        {{
-          rooms.length
-            ? t("没有匹配的 Room")
-            : t("渠道收到消息后，Room 会显示在这里。")
-        }}
-        <button
-          v-if="!rooms.length"
-          class="btn primary"
-          id="room-empty-add-channel"
-          @click="addChannel"
-        >
-          {{ t("添加消息渠道") }}
-        </button>
-      </p>
-
-      <template #footer>
-        <span>{{ t("{n} 个 Room", { n: filteredRooms.length }) }}</span>
-        <button
-          class="btn ghost"
-          id="room-schedules-entry"
-          type="button"
-          :aria-current="shell.schedulesOpen ? 'true' : undefined"
-          @click="openSchedules"
-        >
-          <Icon name="schedule" />
-          <span>{{ t("定时规则") }}</span>
-          <span class="room-schedules-count">{{ schedules.length }}</span>
-        </button>
-      </template>
-    </SidebarPanel>
+    <RoomSidebar
+      :rooms="rooms"
+      :schedule-count="schedules.length"
+      @choose="choose"
+      @schedules="openSchedules"
+    />
 
     <section class="main room-main" :aria-label="t('消息流水')">
       <MainHeader

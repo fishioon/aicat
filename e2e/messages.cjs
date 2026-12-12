@@ -17,11 +17,17 @@ const report = {
   passed: false,
   command: process.argv,
   coverage:
-    "Headless Chromium, hidden e2e desktop, installed NPM channel, real Room storage and settings services. Provider model catalog and platform are fixtures; no native-window or live-platform coverage.",
+    "Headless Chromium, hidden e2e desktop, installed NPM channels, real Room storage and settings services. Provider model catalog and platform are fixtures; no native-window or live-platform coverage.",
   hashes: Object.fromEntries(
     [
       binary,
       "ui/src/components/MessagesPage.vue",
+      "ui/src/components/RoomSidebar.vue",
+      "ui/src/components/RoomChannelFilter.vue",
+      "ui/src/components/RoomChannelIcon.vue",
+      "ui/src/components/SidebarPanel.vue",
+      "ui/src/state/format.ts",
+      "ui/src/translations.json",
       "ui/src/components/RoomSettings.vue",
       "ui/src/components/ScheduleList.vue",
       "ui/index.html",
@@ -43,7 +49,8 @@ const check = (name, condition = true) => {
   report.checks.push(name);
   console.log("PASS", name);
 };
-let browser, page, registry, preview;
+let browser, page, preview;
+const registries = [];
 const channel = "fixture.messages";
 const list = () => rpc("ListRooms");
 async function room(conversation) {
@@ -55,8 +62,8 @@ async function configure(conversation, patch) {
   const value = await room(conversation);
   await rpc("UpdateRoomSettings", value.id, { ...value.settings, ...patch });
 }
-async function emit(conversation, id, text, extra = {}) {
-  await sendFixture(home, channel, {
+async function emit(conversation, id, text, extra = {}, target = channel) {
+  await sendFixture(home, target, {
     message: {
       msgid: id,
       roomid: conversation,
@@ -86,6 +93,51 @@ async function screenshot(name) {
   });
 }
 
+async function installChannel(id, name) {
+  const packageName = "@fixture/" + id.split(".").at(-1);
+  const registry = await createRegistry(path.join(root, id), {
+    name: packageName,
+    version: "1.0.0",
+    type: "module",
+    aicat: {
+      api: 3,
+      id,
+      entry: "index.mjs",
+      identityFields: ["account"],
+      fields: [
+        { key: "account", type: "string", required: true, label: "账号" },
+      ],
+      capabilities: { send: true },
+      room: {
+        trigger: {
+          chat: { enabled: true },
+          regex: { enabled: true, pattern: ".*" },
+        },
+      },
+    },
+  }, `import {fixtureChannel} from './channel-control.cjs';import fs from 'node:fs';import path from 'node:path';export function createChannel(api){return fixtureChannel(api,{open(){return {}},close(){},async receive(query){if(query.presentation)await api.updateRoom(query.presentation);const messages=query.messages || (query.message?[query.message]:[]);if(messages.length)await api.publish(messages);return {}},send(event){fs.appendFileSync(path.join(api.stateDirectory,'sent.jsonl'),JSON.stringify(event)+'\\n');if(event.data.text.content.includes('uncertain'))throw Error('PLATFORM_UNCERTAIN');return {confirmation:'fixture_platform',chatId:event.data.roomid}}})}`, { control: true, archiveName: "channel.tgz" });
+  registries.push(registry);
+  await rpc("InstallChannelPackage", {
+    id,
+    name,
+    package: packageName,
+    version: "1.0.0",
+    format: "aicat",
+    registry: registry.url,
+    publisher: "fixture",
+  });
+  await rpc("ConfigureMessageChannel", id, {
+    accountId: "",
+    secret: "",
+    values: { account: "fixture-account" },
+  });
+  await rpc("SetExtensionEnabled", id, true);
+  await wait(
+    async () =>
+      (await rpc("State")).messageChannels[id].phase === "connected",
+  );
+}
+
 (async () => {
   try {
     const port = await freePort();
@@ -105,27 +157,6 @@ async function screenshot(name) {
       path.join(root, "os-state.json"),
       JSON.stringify({ services: [], trusted: true, recordProxyWrites: true }),
     );
-    registry = await createRegistry(root, {
-      name: "@fixture/messages",
-      version: "1.0.0",
-      type: "module",
-      aicat: {
-        api: 3,
-        id: channel,
-        entry: "index.mjs",
-        identityFields: ["account"],
-        fields: [
-          { key: "account", type: "string", required: true, label: "账号" },
-        ],
-        capabilities: { send: true },
-        room: {
-          trigger: {
-            chat: { enabled: true },
-            regex: { enabled: true, pattern: ".*" },
-          },
-        },
-      },
-    }, `import {fixtureChannel} from './channel-control.cjs';import fs from 'node:fs';import path from 'node:path';export function createChannel(api){return fixtureChannel(api,{open(){return {}},close(){},async receive(query){if(query.presentation)await api.updateRoom(query.presentation);const messages=query.messages || (query.message?[query.message]:[]);if(messages.length)await api.publish(messages);return {}},send(event){fs.appendFileSync(path.join(api.stateDirectory,'sent.jsonl'),JSON.stringify(event)+'\\n');if(event.data.text.content.includes('uncertain'))throw Error('PLATFORM_UNCERTAIN');return {confirmation:'fixture_platform',chatId:event.data.roomid}}})}`, { control: true, archiveName: "channel.tgz" });
     preview = await start();
     browser = await launchBrowser();
     page = await browser.newPage({ viewport: { width: 1280, height: 900 } });
@@ -180,26 +211,8 @@ async function screenshot(name) {
     check(
       "add-channel entry selects the channel category, combines text search and restores through navigation history",
     );
-    await rpc("InstallChannelPackage", {
-      id: channel,
-      name: "验收渠道",
-      package: "@fixture/messages",
-      version: "1.0.0",
-      format: "aicat",
-      registry: registry.url,
-      publisher: "fixture",
-    });
-    await rpc("ConfigureMessageChannel", channel, {
-      accountId: "",
-      secret: "",
-      values: { account: "fixture-account" },
-    });
-    await rpc("SetExtensionEnabled", channel, true);
-    await wait(
-      async () =>
-        (await rpc("State")).messageChannels[channel].phase === "connected",
-    );
-    await emit("orders", "order-1", "订单 1001 已创建", { room_type: "group" });
+    await installChannel(channel, "验收渠道");
+    await emit("orders", "order-1", "订单 1001 已创建", { room_type: "group", msgtime: Date.now() - 3 * 86400000 });
     await emit("notice", "notice-1", "系统公告");
     const orderPresentation = (name) => ({
       roomid: "orders",
@@ -217,9 +230,9 @@ async function screenshot(name) {
     await wait(async () => (await page.locator(".room-item").count()) === 2);
     const item = page.locator('[data-room-id="' + orders.id + '"]');
     await wait(async () => (await item.innerText()).includes("订单协作群"));
-    const group = page.locator(`[data-channel="${channel}"]`);
-    assert.equal(await group.locator(".side-group-btn").getAttribute("aria-expanded"), "true");
-    assert.match(await group.locator(".side-group-btn").innerText(), /验收渠道/);
+    assert.equal(await item.locator(".channel-icon").getAttribute("title"), "验收渠道");
+    assert.equal(await item.locator(".room-summary").innerText(), "订单 1001 已创建");
+    assert.equal(await item.locator("time").getAttribute("datetime"), orders.updatedAt);
     assert.equal(await item.locator(".side-dot").count(), 0);
     assert.equal((await room("orders")).settings.automatic, true);
     assert.equal((await room("notice")).settings.automatic, true);
@@ -235,8 +248,11 @@ async function screenshot(name) {
     assert.equal(await page.locator(".room-item").count(), 1);
     await page.locator("#room-search").fill(notice.id.slice(0, 12));
     assert.equal(await page.locator(".room-item").count(), 1);
+    assert.equal(await page.locator("#room-search").getAttribute("placeholder"), "搜索 Room");
+    await page.locator("#room-search").fill("orders");
+    assert.equal(await page.locator(".room-item").count(), 1);
     await page.locator("#room-search").fill("验收渠道");
-    assert.equal(await page.locator(".room-item").count(), 2);
+    assert.equal(await page.locator(".room-item").count(), 0);
     await page.locator("#room-search").fill("missing-room");
     assert.equal(await page.locator(".room-item").count(), 0);
     assert(
@@ -250,7 +266,7 @@ async function screenshot(name) {
     assert.equal(await page.locator(".room-item").count(), 2);
 
     check(
-      "Room sidebar groups conversations by channel, omits default mode badges, and searches by name, channel and ID",
+      "Room sidebar shows the latest preview and searches by Room name, conversation and ID only",
     );
     let memberOrder = ["member-a", "member-b"];
     const orderRoomMembers = async (route) => {
@@ -443,7 +459,10 @@ async function screenshot(name) {
     fs.writeFileSync(configFile, fs.readFileSync(configFile, "utf8").trimEnd().replace(/}$/, ", roomDefaults: {automatic: false}}\n"));
     preview = await start();
     await wait(async () => (await rpc("State")).messageChannels[channel].phase === "connected");
-    await emit("opt-out", "opt-out-1", "遵循全局关闭设置");
+    const yesterday = new Date();
+    yesterday.setDate(yesterday.getDate() - 1);
+    yesterday.setHours(12, 0, 0, 0);
+    await emit("opt-out", "opt-out-1", "遵循全局关闭设置", { msgtime: yesterday.getTime() });
     assert.equal((await room("opt-out")).settings.automatic, false);
     assert.equal((await room("orders")).settings.automatic, false);
     await configure("orders", { automatic: true });
@@ -544,6 +563,7 @@ async function screenshot(name) {
     await page.locator("#dialog footer button").last().click();
     await wait(async () => (await rpc("ListSchedules")).length === 1);
     check("Room settings and Messages overview display, toggle, navigate and delete schedules");
+    await checkChannelFilter();
     assert.deepEqual(report.pageErrors, []);
     report.passed = true;
   } catch (e) {
@@ -559,7 +579,7 @@ async function screenshot(name) {
   } finally {
     if (browser) await browser.close();
     await stop();
-    await registry?.close();
+    await Promise.all(registries.map((registry) => registry.close()));
     fs.writeFileSync(
       path.join(root, "report.json"),
       JSON.stringify(report, null, 2),
@@ -577,3 +597,74 @@ async function screenshot(name) {
   console.error(e);
   process.exitCode = 1;
 });
+
+async function checkChannelFilter() {
+  const team = "fixture.team";
+  const bot = "fixture.alerts";
+  await installChannel(team, "团队聊天");
+  await installChannel(bot, "构建通知");
+  const now = Date.now();
+  await emit("build", "build-1", "构建完成", { msgtime: now - 60000 }, bot);
+  await emit("team-orders", "team-1", "确认发货时间", { msgtime: now - 120000 }, team);
+  await sendFixture(home, team, {
+    presentation: { roomid: "team-orders", name: "订单协作群", kind: "group" },
+  });
+  await emit("notice", "notice-2", "发布公告", { msgtime: now });
+  await page.locator("#nav-overview").click();
+  await page.locator("#nav-messages").click();
+  const rows = page.locator(".room-item");
+  const previews = () => rows.locator(".room-summary").allTextContents();
+  const toggle = page.locator("#room-channel-filter");
+  const option = (id) => page.locator(`[role=menuitemcheckbox][data-channel="${id}"]`);
+  await wait(async () => await rows.count() === 5);
+  assert.deepEqual((await previews()).slice(0, 3), ["发布公告", "构建完成", "确认发货时间"]);
+  assert.equal(await rows.nth(3).locator("time").innerText(), "昨天");
+  assert.match(await rows.last().locator("time").innerText(), /^\d{2}\/\d{2}$/);
+  await rows.first().click();
+  await toggle.click();
+  await option(team).click();
+  assert.deepEqual(await previews(), ["确认发货时间"]);
+  assert.equal(await rows.locator(".channel-icon").count(), 0);
+  await option(channel).click();
+  assert.equal(await toggle.innerText(), "已选 2 个渠道");
+  assert.equal(await rows.count(), 4);
+  assert.equal(await rows.locator(".channel-icon").count(), 4);
+  assert.equal(await option(bot).getAttribute("aria-checked"), "false");
+  await screenshot("room-channel-filter");
+  await page.keyboard.press("Escape");
+  assert.equal(await toggle.getAttribute("aria-expanded"), "false");
+  await emit("team-orders", "team-2", "今天可以发货", {}, team);
+  await wait(async () => (await previews())[0] === "今天可以发货");
+  assert.equal((await previews())[1], "发布公告");
+  assert.equal(await page.locator(".room-main h1").innerText(), "notice");
+  await screenshot("room-latest");
+  await page.locator("#room-search-toggle").click();
+  const search = page.locator("#room-search");
+  await search.fill("订单协作群");
+  assert.equal(await rows.count(), 2);
+  await toggle.click();
+  await option(channel).click();
+  assert.equal(await rows.count(), 1);
+  await option(team).click();
+  assert.equal(await toggle.innerText(), "全部渠道");
+  await option(bot).click();
+  await page.keyboard.press("Escape");
+  assert.equal(await rows.count(), 0);
+  await page.locator(".room-empty-list .link").click();
+  assert.equal(await rows.count(), 2);
+  assert.equal(await search.inputValue(), "订单协作群");
+  await search.press("Escape");
+  await toggle.click();
+  await option(team).click();
+  await option("").click();
+  assert.equal(await rows.count(), 5);
+  await toggle.click();
+  await page.keyboard.press("ArrowDown");
+  await page.keyboard.press("Space");
+  assert.equal(await page.locator('[role=menuitemcheckbox][aria-checked=true]').count(), 1);
+  assert.notEqual(await toggle.innerText(), "全部渠道");
+  await page.locator("#room-channel-clear").click();
+  assert.equal(await rows.count(), 5);
+  await screenshot("room-all-channels");
+  check("Three channels merge by message time, preserve the open Room on updates, and support multi-select, Room search and reset");
+}

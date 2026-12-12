@@ -199,6 +199,9 @@ func (p *process) call(ctx context.Context, method string, params any) (json.Raw
 	select {
 	case reply := <-ch:
 		if reply.Error != nil {
+			if method == "channel_open" && reply.Error.Message != "" {
+				return nil, errors.New(reply.Error.Message)
+			}
 			return nil, fmt.Errorf("渠道请求失败：%s", reply.Error.Message)
 		}
 		return reply.Result, nil

@@ -142,13 +142,8 @@ type channelFailure struct {
 }
 
 func (c *Channel) status(phase, err string) {
-	if err != "" {
-		slog.Error("message channel status", "channel", c.id, "phase", phase)
-	} else {
-		slog.Info("message channel status", "channel", c.id, "phase", phase)
-	}
-
 	c.mu.Lock()
+	manifest := c.manifest
 	if phase == "failed" || phase == "blocked" {
 		select {
 		case c.failures <- channelFailure{retry: phase == "failed", message: err}:
@@ -160,6 +155,20 @@ func (c *Channel) status(phase, err string) {
 	c.state.Error = err
 	dispatcher := c.dispatcher
 	c.mu.Unlock()
+	if err != "" {
+		code := "CHANNEL_ERROR"
+		if manifest != nil {
+			for _, messages := range manifest.StatusMessages {
+				if _, known := messages[err]; known {
+					code = err
+					break
+				}
+			}
+		}
+		slog.Error("message channel status", "channel", c.id, "phase", phase, "code", code)
+	} else {
+		slog.Info("message channel status", "channel", c.id, "phase", phase)
+	}
 	if phase == "connected" && dispatcher != nil {
 		dispatcher.Signal()
 	}

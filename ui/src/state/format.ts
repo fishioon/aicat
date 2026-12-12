@@ -1,5 +1,18 @@
-import type { Summary } from "../generated/mygo";
+import type { RoomSummary, Summary } from "../generated/mygo";
 import { locale, t } from "../i18n";
+
+export const roomMode = (
+  item: RoomSummary,
+): "proactive" | "automatic" | "paused" => {
+  if (!item.settings.automatic) return "paused";
+  return item.settings.trigger.proactive.enabled ? "proactive" : "automatic";
+};
+export const roomModeText = (item: RoomSummary) => {
+  const mode = roomMode(item);
+  if (mode === "proactive") return t("主动模式");
+  if (mode === "paused") return t("未自动处理");
+  return "";
+};
 
 export function shortDateTime(value: string) {
   const date = new Date(value);
