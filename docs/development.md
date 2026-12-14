@@ -102,6 +102,25 @@ aicat 可能承载当前聊天的网络。先准备构建产物、启动和检�
 
 `make app` 生成待签名应用，`make verify` 不包含证书签名或安装，不覆盖已安装应用。Go 的 macOS arm64 可执行文件可能带有编译器生成的 ad-hoc 临时签名；这种本机构建可以启动，但不代表整个 `.app` 的资源签名完整，也不提供跨版本固定的证书身份。不得将待签名产物直接覆盖安装。
 
+### macOS 正式发布
+
+在 Apple Silicon 开发机上操作。Xcode 需要已登录的公司团队账号，登录钥匙串中需要该团队的一张有效 `Developer ID Application` 证书和对应私钥。用 `security find-identity -v -p codesigning` 核对身份。将 `TEAM_ID` 设为公司团队编号，`BUILD_NUMBER` 设为本次构建号，例如 `2612.14.1`。每次新提交使用独立目录。
+
+```sh
+release="build/install-${BUILD_NUMBER}"
+python3 scripts/release-macos.py submit --team "$TEAM_ID" --build "$BUILD_NUMBER" "$release"
+```
+
+`submit` 运行 `make verify`，复制应用，写入构建号与 Git 提交号，依次为 Bun、应用签名，最后用 Xcode 向苹果提交公证。Xcode 导出时可能再次签名。钥匙串弹窗由本机用户处理，私钥留在开发机。主程序允许申请 Apple 事件权限。仅 Bun 启用 JIT 和加载独立签名的渠道原生库，供插件的 FFI 调用使用。
+
+若返回码为 2，苹果仍在处理。用原目录续查，无需重新签名或上传。
+
+```sh
+python3 scripts/release-macos.py finish "$release" --wait 1800
+```
+
+成功后核对 `release.json` 和 `release.zip`。发布脚本会检查证书团队、时间戳、Hardened Runtime、权限、嵌入的公证票据和 Gatekeeper。上传或导出失败时检查 Xcode Organizer 里的原归档，避免重复提交。安装前还应在目标机复核摘要、签名和公证，再按下文的正常退出、替换、启动和验收流程切换应用。
+
 ### 固定本机签名身份
 
 本机安装使用下列固定身份，后续更新直接沿用，不重新生成或替换证书。用户已授权以此身份更新本机 aicat，无需每次重新确认签名身份；macOS 钥匙串要求的密码或授权仍由用户在系统弹窗中完成。
