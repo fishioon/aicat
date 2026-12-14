@@ -1,6 +1,16 @@
 #!/usr/bin/env python3
-import argparse, base64, hashlib, http.client, http.server, json, os, signal, socket, subprocess, tempfile, threading, time
+import argparse
+import base64
+import hashlib
+import http.client
+import http.server
+import json
+import os
 from pathlib import Path
+import subprocess
+import threading
+
+from support import free_port, http_req, make_home, read_chunked, start_cli, stop_proc, wait_for
 
 
 def main():
@@ -8,16 +18,14 @@ def main():
     parser.add_argument('--binary', default='bin/aicat-cli-e2e')
     parser.add_argument('--output')
     opts = parser.parse_args()
-    Path('build').mkdir(exist_ok=True)
-    root = Path(opts.output).resolve() if opts.output else Path(tempfile.mkdtemp(prefix='mcp-e2e-', dir='build')).resolve()
-    root.mkdir(parents=True, exist_ok=True)
-    home = root / 'home'
-    home.mkdir(mode=0o700)
-    with socket.socket() as sock:
-        sock.bind(('127.0.0.1', 0))
-        port = sock.getsockname()[1]
+    root, home = make_home(opts.output, 'mcp-e2e-')
+    port = free_port()
     cfg = home / 'aicat.yaml'
-    cfg.write_text(f'# preserve-mcp-fixture\nfutureSetting: keep\nextensions:\n  traffic:\n    enabled: true\ntraffic:\n  recording: true\n  maxBodyBytes: 64\n  maxTotalBodyBytes: 4096\ngateway:\n  addr: 127.0.0.1:{port}\n  bufferedBodyLimit: 256\n')
+    cfg.write_text(
+        f'# preserve-mcp-fixture\nfutureSetting: keep\nextensions:\n  traffic:\n    enabled: true\n'
+        f'traffic:\n  recording: true\n  maxBodyBytes: 64\n  maxTotalBodyBytes: 4096\n'
+        f'gateway:\n  addr: 127.0.0.1:{port}\n  bufferedBodyLimit: 256\n'
+    )
     original_config = cfg.read_bytes()
     seen = []
     release_stream = threading.Event()
@@ -25,19 +33,7 @@ def main():
 
     class Upstream(http.server.BaseHTTPRequestHandler):
         def do_POST(self):
-            if self.headers.get('Transfer-Encoding', '').lower() == 'chunked':
-                chunks = []
-                while True:
-                    size = int(self.rfile.readline().split(b';', 1)[0], 16)
-                    if not size:
-                        while self.rfile.readline() not in (b'\r\n', b'\n', b''):
-                            pass
-                        break
-                    chunks.append(self.rfile.read(size))
-                    assert self.rfile.read(2) == b'\r\n'
-                body = b''.join(chunks)
-            else:
-                body = self.rfile.read(int(self.headers.get('Content-Length', 0)))
+            body = read_chunked(self.rfile, self.headers)
             seen.append({'path': self.path, 'body': body, 'label': self.headers.get('X-Fixture')})
             if self.path == '/v1/images/generations':
                 args = json.loads(body)
@@ -77,9 +73,14 @@ def main():
     }]}))
     binary = str(Path(opts.binary).resolve())
     env = dict(os.environ, AICAT_E2E_BACKGROUND='1')
-    report = {'passed': False, 'scope': 'CLI proxy + bounded traffic + MCP; no native windows or real credentials', 'checks': [], 'binary': binary,
-              'binarySHA256': hashlib.sha256(Path(binary).read_bytes()).hexdigest(), 'command': ['python3', 'e2e/mcp.py', '--binary', binary],
-              'sources': {str(p): hashlib.sha256(p.read_bytes()).hexdigest() for directory in ['internal/mcpserver', 'internal/config', 'internal/gateway/addons/traffic', 'internal/traffic'] for p in Path(directory).glob('*.go')}}
+    report = {
+        'passed': False,
+        'scope': 'CLI proxy + bounded traffic + MCP; no native windows or real credentials',
+        'checks': [],
+        'binary': binary,
+        'binarySHA256': hashlib.sha256(Path(binary).read_bytes()).hexdigest(),
+        'command': ['python3', 'e2e/mcp.py', '--binary', binary],
+    }
     process = None
     token = ''
     rpc_id = 0
@@ -89,25 +90,9 @@ def main():
         assert condition, label
         report['checks'].append(label)
 
-    def wait(fn):
-        deadline = time.monotonic() + 12
-        while time.monotonic() < deadline:
-            try:
-                value = fn()
-                if value:
-                    return value
-            except (ConnectionError, OSError):
-                pass
-            time.sleep(.03)
-        raise RuntimeError('readiness timeout')
-
     def request(method, target, body=None, headers=None):
-        c = http.client.HTTPConnection('127.0.0.1', port, timeout=8)
-        c.request(method, target, body=body, headers=headers or {})
-        r = c.getresponse()
-        result = (r.status, r.read())
-        c.close()
-        return result
+        status, _, data = http_req('127.0.0.1', port, target, method=method, body=body, headers=headers)
+        return status, data
 
     def rpc(method, params=None, extra=None, authorized=True):
         nonlocal rpc_id
@@ -124,26 +109,18 @@ def main():
         code, result = rpc('tools/call', {'name': name, 'arguments': arguments})
         assert code == 200 and 'error' not in result and not result['result'].get('isError'), result
         payload = result['result']
-        if 'structuredContent' in payload:
-            return payload['structuredContent']
-        return json.loads(payload['content'][0]['text'])
+        return payload['structuredContent'] if 'structuredContent' in payload else json.loads(payload['content'][0]['text'])
 
     def stop():
         nonlocal process
         if process and process.poll() is None:
-            process.send_signal(signal.SIGTERM)
-            try:
-                check('CLI exits cleanly', process.wait(timeout=12) == 0)
-            except subprocess.TimeoutExpired:
-                process.kill()
-                process.wait()
-                raise
+            check('CLI exits cleanly', stop_proc(process) == 0)
         process = None
 
     try:
-        process = subprocess.Popen([binary, 'serve', '--home', str(home)], env=env, stdout=log, stderr=log)
+        process = start_cli(binary, home, log, env=env)
         report['pid'] = process.pid
-        wait(lambda: process.poll() is None and (home / 'mcp-token').exists() and request('GET', '/api/traffic')[0] == 200)
+        wait_for(lambda: process.poll() is None and (home / 'mcp-token').exists() and request('GET', '/api/traffic')[0] == 200, 12)
         token = (home / 'mcp-token').read_text().strip()
         code, initialized = rpc('initialize', {'protocolVersion': '2025-06-18', 'capabilities': {}, 'clientInfo': {'name': 'mcp-e2e', 'version': '1'}})
         check('MCP initializes with the supported protocol', code == 200 and initialized['result']['protocolVersion'] == '2025-06-18')
@@ -151,15 +128,13 @@ def main():
         names = {value['name'] for value in tools['result']['tools']}
         check('traffic, Room messaging, image retrieval and schedule MCP tools are advertised', names == {
             'images_generate', 'traffic_list', 'traffic_get', 'traffic_body', 'rooms_list', 'rooms_get', 'messages_send', 'messages_get_media',
-            'schedules_set', 'schedules_list', 'schedules_delete',
-            'rooms_models_list', 'rooms_model_set',
+            'schedules_set', 'schedules_list', 'schedules_delete', 'rooms_models_list', 'rooms_model_set',
         })
         check('rooms_list returns an empty items array without configured message channels', tool('rooms_list', {}) == {'items': []})
         room_id = hashlib.sha256(b'image-test\0account\0room').hexdigest()
         room_dir = home / 'rooms' / room_id
         room_dir.mkdir(parents=True)
-        (room_dir / 'room.json').write_text(json.dumps({'version': 2, 'id': room_id, 'source': 'account',
-                                                         'channel': 'image-test', 'conversation': 'room'}))
+        (room_dir / 'room.json').write_text(json.dumps({'version': 2, 'id': room_id, 'source': 'account', 'channel': 'image-test', 'conversation': 'room'}))
         headers = {'X-Aicat-Room': room_id, 'X-Aicat-Channel': 'image-test', 'X-Aicat-Scope': 'account'}
         draw = {'name': 'images_generate', 'arguments': {'prompt': '画一只猫'}}
         _, missing = rpc('tools/call', draw)
@@ -177,9 +152,9 @@ def main():
         body = bytes(range(256)) * 8
         code, returned = request('POST', f'http://127.0.0.1:{upstream.server_port}/echo', body, {'Content-Type': 'application/octet-stream', 'X-Fixture': 'unchanged'})
         check('proxy forwards full binary body unchanged despite capture limit', code == 200 and returned == body and seen[-1]['body'] == body and seen[-1]['label'] == 'unchanged')
-        page = wait(lambda: (value if (value := tool('traffic_list', {'limit': 20}))['items'] else None))
+        page = wait_for(lambda: (value if (value := tool('traffic_list', {'limit': 20}))['items'] else None), 12)
         echo = next(value for value in page['items'] if value['url'].endswith('/echo'))
-        record = wait(lambda: (value if (value := tool('traffic_get', {'id': echo['id']}))['state'] == 'completed' else None))
+        record = wait_for(lambda: (value if (value := tool('traffic_get', {'id': echo['id']}))['state'] == 'completed' else None), 12)
         captured = tool('traffic_body', {'id': record['requestReceived']['body']['id']})
         check('MCP reads bounded body prefix without changing transit bytes', base64.b64decode(captured['data']) == body[:64] and captured['info']['captured'] == 64 and captured['info']['observed'] == len(body) and captured['info']['state'] == 'truncated' and not captured['returnedTruncated'])
         _, invalid = rpc('tools/call', {'name': 'traffic_list', 'arguments': {'limit': 201}})

@@ -11,9 +11,43 @@ import (
 	"github.com/fishioon/aicat/internal/channelplugin"
 	"github.com/fishioon/aicat/internal/config"
 	"github.com/fishioon/aicat/internal/messages"
+	"github.com/fishioon/aicat/internal/scheduler"
 )
 
-// Host holds the registered extensions and turns them on and off.
+type Extension struct {
+	StatusMessages map[string]map[string]string `json:"statusMessages,omitempty"`
+	AutomaticSetup bool                         `json:"automaticSetup"`
+	CanSend        bool                         `json:"canSend"`
+	PackageSource  string                       `json:"packageSource,omitempty"`
+	PackageOrigin  string                       `json:"packageOrigin,omitempty"`
+	PackageFormat  string                       `json:"packageFormat,omitempty"`
+	ConfigFields   []channelplugin.Field        `json:"configFields"`
+	ID             string                       `json:"id"`
+	Package        string                       `json:"package"`
+	Registry       string                       `json:"registry"`
+	Version        string                       `json:"version"`
+	Publisher      string                       `json:"publisher"`
+	Name           string                       `json:"name"`
+	Summary        string                       `json:"summary"`
+	Lede           string                       `json:"lede"`
+	Categories     []string                     `json:"categories"`
+	NeedsTrust     bool                         `json:"needsTrust"`
+	Restart        string                       `json:"restart,omitempty"`
+}
+
+type State struct {
+	Extension
+	Enabled          bool                    `json:"enabled"`
+	Installed        bool                    `json:"installed"`
+	Builtin          bool                    `json:"builtin"`
+	CanEnable        bool                    `json:"canEnable"`
+	Ready            bool                    `json:"ready"`
+	InstalledVersion string                  `json:"installedVersion"`
+	UpdateAvailable  bool                    `json:"updateAvailable"`
+	PackagePresent   bool                    `json:"packagePresent"`
+	Operation        channelplugin.Operation `json:"operation"`
+}
+
 type Host struct {
 	runner            *agent.Runner
 	itemsMu           sync.RWMutex
@@ -26,7 +60,6 @@ type Host struct {
 	roomsRevision     atomic.Uint64
 }
 
-// Item is one registration. Only the host changes its enabled state.
 type Item struct {
 	Extension
 	Run     func(context.Context)
@@ -51,11 +84,11 @@ func New(ctx context.Context, home string, runner *agent.Runner, builtins []*Ite
 	if err != nil {
 		return nil, err
 	}
-	for _, descriptor := range descriptors {
-		if err := h.plugins.RefreshRuntime(descriptor.ID); err != nil {
+	for _, d := range descriptors {
+		if err := h.plugins.RefreshRuntime(d.ID); err != nil {
 			return nil, fmt.Errorf("渠道兼容层更新失败：%w", err)
 		}
-		if err := h.addChannel(descriptor); err != nil {
+		if err := h.addChannel(d); err != nil {
 			return nil, err
 		}
 	}
@@ -73,78 +106,69 @@ func (h *Host) find(id string) *Item {
 	return nil
 }
 
-// State is a registered extension and whether it is on.
-type State struct {
-	Extension
-	Enabled          bool                    `json:"enabled"`
-	Installed        bool                    `json:"installed"`
-	Builtin          bool                    `json:"builtin"`
-	CanEnable        bool                    `json:"canEnable"`
-	Ready            bool                    `json:"ready"`
-	InstalledVersion string                  `json:"installedVersion"`
-	UpdateAvailable  bool                    `json:"updateAvailable"`
-	PackagePresent   bool                    `json:"packagePresent"`
-	Operation        channelplugin.Operation `json:"operation"`
+func (h *Host) registered() []*Item {
+	h.itemsMu.RLock()
+	defer h.itemsMu.RUnlock()
+	return append([]*Item{}, h.items...)
 }
 
-// Snapshot builds both desktop views from the same validated packages.
+func (h *Host) addChannel(d channelplugin.Descriptor) error {
+	if h.find(d.ID) != nil {
+		return fmt.Errorf("扩展 ID 重复：%s", d.ID)
+	}
+	ext := Extension{PackageSource: "registry", PackageFormat: d.Format, ID: d.ID, Name: d.Name, Summary: d.Summary, Lede: d.Summary, Categories: []string{"消息渠道"}, Registry: d.Registry, Package: d.Package, Version: d.Version, Publisher: d.Publisher}
+	ch := messages.New(h.home, d, platformEndpoint(), h.runner, h.notifyChange, h.notifyRooms)
+	h.itemsMu.Lock()
+	h.items = append(h.items, &Item{Extension: ext, channel: ch})
+	h.itemsMu.Unlock()
+	return nil
+}
+
 func (h *Host) Snapshot(cfg config.Config) ([]State, map[string]messages.State) {
-	items := h.registered()
-	packages := h.plugins.Statuses()
-	channels := make(map[string]messages.State)
-	out := make([]State, 0, len(items))
+	items, packages := h.registered(), h.plugins.Statuses()
+	channels, out := make(map[string]messages.State), make([]State, 0, len(items))
 	for _, it := range items {
-		descriptor := it.Extension
+		ext := it.Extension
 		if it.Package == "" {
-			out = append(out, State{Extension: descriptor, Enabled: it.on.Load(), Builtin: true, Installed: true, Ready: true, CanEnable: true})
+			out = append(out, State{Extension: ext, Enabled: it.on.Load(), Builtin: true, Installed: true, Ready: true, CanEnable: true})
 			continue
 		}
 		d, ok := packages[it.ID]
 		if ok {
-			descriptor.Version = d.Version
-			descriptor.Name, descriptor.Summary, descriptor.Lede = d.Name, d.Summary, d.Summary
-			descriptor.PackageOrigin = d.Registry
+			ext.Version, ext.Name, ext.Summary, ext.Lede, ext.PackageOrigin = d.Version, d.Name, d.Summary, d.Summary, d.Registry
 			if d.Source != "" {
-				descriptor.PackageOrigin = channelplugin.DisplaySource(d.Source)
-				if source, err := channelplugin.ParseSource(d.Source, d.Reference); err == nil {
-					descriptor.PackageSource = source.Kind
+				ext.PackageOrigin = channelplugin.DisplaySource(d.Source)
+				if src, err := channelplugin.ParseSource(d.Source, d.Reference); err == nil {
+					ext.PackageSource = src.Kind
 				}
 			}
 		}
-		if descriptor.PackageFormat == "aicat" {
-			descriptor.CanSend = d.Manifest.Capabilities.Send
-			descriptor.AutomaticSetup = d.Manifest.HasOpenConfiguration()
-			descriptor.ConfigFields = d.Manifest.Fields
-			descriptor.StatusMessages = d.Manifest.StatusMessages
+		if ext.PackageFormat == "aicat" {
+			ext.CanSend, ext.AutomaticSetup, ext.ConfigFields, ext.StatusMessages = d.Manifest.Capabilities.Send, d.Manifest.HasOpenConfiguration(), d.Manifest.Fields, d.Manifest.StatusMessages
 		} else {
-			descriptor.CanSend = true
+			ext.CanSend = true
 		}
-		channel := it.channel.Snapshot(d, cfg.Extensions[it.ID])
-		channels[it.ID] = channel
+		ch := it.channel.Snapshot(d, cfg.Extensions[it.ID])
+		channels[it.ID] = ch
 		out = append(out, State{
-			Extension: descriptor, Enabled: it.on.Load(), Installed: d.Installed, Ready: channel.Validated,
-			CanEnable: d.Installed && (descriptor.PackageFormat == "aicat" || channel.Validated),
-			Operation: h.plugins.Operation(it.ID), PackagePresent: d.Present,
-			InstalledVersion: d.InstalledVersion,
-			UpdateAvailable:  d.Installed && (d.InstalledVersion != descriptor.Version || descriptor.PackageSource != "registry"),
+			Extension: ext, Enabled: it.on.Load(), Installed: d.Installed, Ready: ch.Validated,
+			CanEnable: d.Installed && (ext.PackageFormat == "aicat" || ch.Validated),
+			Operation: h.plugins.Operation(it.ID), PackagePresent: d.Present, InstalledVersion: d.InstalledVersion,
+			UpdateAvailable: d.Installed && (d.InstalledVersion != ext.Version || ext.PackageSource != "registry"),
 		})
 	}
 	return out, channels
 }
 
-// Set turns an extension on or off. Turning one off stops its background work
-// and waits for it.
-func (h *Host) Set(id string, on bool) error {
-	return h.set(id, on, false, nil)
+func (h *Host) Set(id string, on bool) error { return h.set(id, on, false, nil) }
+
+func (h *Host) SetEnabled(id string, on bool, requireTrust func() error) error {
+	return h.set(id, on, true, requireTrust)
 }
 
 func (h *Host) Enabled(id string) bool {
 	it := h.find(id)
 	return it != nil && it.on.Load()
-}
-
-func (h *Host) SetEnabled(id string, on bool, requireTrust func() error) error {
-	return h.set(id, on, true, requireTrust)
 }
 
 func (h *Host) set(id string, on, persist bool, requireTrust func() error) error {
@@ -189,7 +213,6 @@ func (h *Host) set(id string, on, persist bool, requireTrust func() error) error
 	return nil
 }
 
-// Only a user-initiated channel start waits for the first account binding.
 func (h *Host) activateChannel(it *Item) error {
 	opened := make(chan error, 1)
 	it.start(h.ctx, func(ctx context.Context) {
@@ -238,27 +261,27 @@ func (it *Item) stop() {
 	}
 }
 
-// Close turns every extension off.
 func (h *Host) Close() {
 	for _, it := range h.registered() {
 		_ = h.Set(it.ID, false)
 	}
 }
 
-func (h *Host) RecentMessages(id string) ([]messages.Record, error) {
+func (h *Host) ReadConfig(id string) (map[string]any, error) {
 	it := h.find(id)
 	if it == nil || it.channel == nil {
-		return nil, errors.New("没有这个消息渠道")
+		return nil, fmt.Errorf("扩展没有配置：%s", id)
 	}
-	return it.channel.RecentMessages(), nil
+	it.mu.Lock()
+	defer it.mu.Unlock()
+	return config.ReadExtension(h.home, id)
 }
 
-func (h *Host) MessageLogDir(id string) (string, error) {
-	it := h.find(id)
-	if it == nil || it.channel == nil {
-		return "", errors.New("没有这个消息渠道")
+func (h *Host) RecentMessages(id string) ([]messages.Record, error) {
+	if it := h.find(id); it != nil && it.channel != nil {
+		return it.channel.RecentMessages(), nil
 	}
-	return it.channel.RoomDir(), nil
+	return nil, errors.New("没有这个消息渠道")
 }
 
 func (h *Host) notifyChange() {
@@ -286,18 +309,6 @@ func (h *Host) notifyActivity() {
 
 func (h *Host) RoomsRevision() uint64 { return h.roomsRevision.Load() }
 
-func (h *Host) RecordRevisions() map[string]uint64 {
-	h.itemsMu.RLock()
-	defer h.itemsMu.RUnlock()
-	revisions := make(map[string]uint64)
-	for _, it := range h.items {
-		if it.channel != nil {
-			revisions[it.ID] = it.channel.RecordsRevision()
-		}
-	}
-	return revisions
-}
-
 func (h *Host) OnChange(fn, activity func()) {
 	h.itemsMu.Lock()
 	h.changed, h.activity = fn, activity
@@ -318,45 +329,30 @@ func (h *Host) ConfigureMessageChannel(ctx context.Context, id string, account m
 	return it.channel.Configure(ctx, account)
 }
 
-func (h *Host) SendMessage(ctx context.Context, channel string, event messages.Event) (messages.Receipt, error) {
-	it := h.find(channel)
-	if it == nil || it.channel == nil || !it.on.Load() {
-		return messages.Receipt{}, fmt.Errorf("消息渠道未启用")
-	}
-	if !it.channel.CanSend() {
-		return messages.Receipt{}, fmt.Errorf("这个渠道不支持外部发送")
-	}
-	source, err := it.channel.BoundSource()
-	if err != nil {
-		return messages.Receipt{}, err
-	}
-	receipt, err := it.channel.Deliver(ctx, source, event, func() error {
-		if !it.on.Load() {
-			return fmt.Errorf("消息渠道已停用")
-		}
-		return nil
-	})
-	if err == nil {
-		h.notifyActivity()
-	}
-	return receipt, err
-}
-
 func (h *Host) Install(ctx context.Context, id string) error {
 	return h.changePackage(ctx, id, h.plugins.Install)
 }
-
 func (h *Host) Update(ctx context.Context, id string) error {
 	return h.changePackage(ctx, id, h.plugins.Update)
 }
-
 func (h *Host) Uninstall(ctx context.Context, id string) error {
 	return h.changePackage(ctx, id, h.plugins.Uninstall)
 }
-
 func (h *Host) CancelInstallation(id string) error { return h.plugins.Cancel(id) }
+func (h *Host) SourceInstallation() channelplugin.Operation {
+	return h.plugins.Operation(channelplugin.SourceOperationID)
+}
+func (h *Host) CancelSourceInstallation() error {
+	return h.plugins.Cancel(channelplugin.SourceOperationID)
+}
 
-func (h *Host) changePackage(ctx context.Context, id string, operation func(context.Context, string) error) error {
+func (h *Host) withHostCancel(ctx context.Context) (context.Context, func()) {
+	opCtx, cancel := context.WithCancel(ctx)
+	stop := context.AfterFunc(h.ctx, cancel)
+	return opCtx, func() { stop(); cancel() }
+}
+
+func (h *Host) changePackage(ctx context.Context, id string, op func(context.Context, string) error) error {
 	it := h.find(id)
 	if it == nil || it.Package == "" {
 		return fmt.Errorf("没有可安装的渠道插件：%s", id)
@@ -374,12 +370,71 @@ func (h *Host) changePackage(ctx context.Context, id string, operation func(cont
 	if err := config.SetExtensionEnabled(h.home, id, false); err != nil {
 		return err
 	}
-	operationCtx, cancel := context.WithCancel(ctx)
-	stop := context.AfterFunc(h.ctx, cancel)
-	defer func() { stop(); cancel() }()
-	err := operation(operationCtx, id)
+	opCtx, done := h.withHostCancel(ctx)
+	defer done()
+	err := op(opCtx, id)
 	if err == nil {
 		h.notifyRooms()
 	}
 	return err
+}
+
+func (h *Host) InstallSource(ctx context.Context, request channelplugin.SourceRequest) (string, error) {
+	if !h.packageMu.TryLock() {
+		return "", errors.New("正在登记其他渠道包")
+	}
+	defer h.packageMu.Unlock()
+	var unlock func()
+	defer func() {
+		if unlock != nil {
+			unlock()
+		}
+	}()
+	opCtx, done := h.withHostCancel(ctx)
+	defer done()
+	d, err := h.plugins.InstallSource(opCtx, request, func(d channelplugin.Descriptor) error {
+		if it := h.find(d.ID); it != nil {
+			if it.Package == "" || it.Package != d.Package || it.PackageFormat != d.Format {
+				return errors.New("扩展标识已被其他包或内置扩展占用")
+			}
+			if !it.mu.TryLock() {
+				return errors.New("扩展正在执行其他操作")
+			}
+			unlock = it.mu.Unlock
+			if it.on.Load() {
+				return errors.New("请先停用渠道插件")
+			}
+		}
+		return nil
+	})
+	if err != nil {
+		return "", err
+	}
+	if h.find(d.ID) == nil {
+		if err := h.addChannel(d); err != nil {
+			return "", err
+		}
+	}
+	h.notifyRooms()
+	return d.ID, nil
+}
+
+func (h *Host) ScheduledRoomExists(_ context.Context, id string) error {
+	_, err := messages.RoomIdentityByID(h.home, id)
+	return err
+}
+
+func (h *Host) DeliverScheduled(ctx context.Context, id string, occurrence scheduler.Occurrence) error {
+	room, err := messages.RoomIdentityByID(h.home, id)
+	if err != nil {
+		return err
+	}
+	it := h.find(room.Channel)
+	if it == nil || !it.on.Load() {
+		return errors.New("消息渠道未启用，跳过本次定时消息")
+	}
+	if it.channel == nil {
+		return errors.New("消息渠道不支持定时消息")
+	}
+	return it.channel.ReceiveScheduled(ctx, room, occurrence)
 }

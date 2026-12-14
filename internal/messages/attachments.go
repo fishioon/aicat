@@ -1,10 +1,13 @@
 package messages
 
 import (
+	"bufio"
 	"bytes"
+	"context"
 	"encoding/json"
 	"errors"
 	"io"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -12,7 +15,6 @@ import (
 	"unicode"
 
 	"github.com/fishioon/aicat/internal/channelhost"
-
 	"github.com/fishioon/aicat/internal/fileio"
 )
 
@@ -23,18 +25,42 @@ const (
 
 var attachmentMD5 = regexp.MustCompile(`^[a-f0-9]{32}$`)
 
-type imageAttachment struct {
-	name, id string
+type imageAttachment struct{ name, id string }
+type outboundFile struct {
+	Path string `json:"path"`
+}
+
+func SaveGeneratedImage(home string, room RoomIdentity, data []byte) (string, error) {
+	name := "image-" + newID() + ".png"
+	return name, fileio.ReplaceSynced(filepath.Join(home, "rooms", room.ID, name), data)
 }
 
 func validAttachmentName(name string) bool {
-	return name != "" && name != "." && name != ".." &&
-		!strings.ContainsAny(name, "/\\") && !strings.ContainsFunc(name, unicode.IsControl)
+	return name != "" && name != "." && name != ".." && !strings.ContainsAny(name, "/\\") && !strings.ContainsFunc(name, unicode.IsControl)
 }
 
 func validAttachmentID(id string) bool {
 	md5sum, filename, nested := strings.Cut(id, "/")
 	return nested && attachmentMD5.MatchString(md5sum) && validAttachmentName(filename)
+}
+
+func openRegularRootFile(root *os.Root, name string, maxBytes int64) (*os.File, os.FileInfo, error) {
+	file, err := fileio.OpenRegular(root, name)
+	if err != nil {
+		if errors.Is(err, fileio.ErrNotRegular) {
+			return nil, nil, channelhost.ErrInvalidAttachment
+		}
+		return nil, nil, err
+	}
+	info, err := file.Stat()
+	if err != nil || !info.Mode().IsRegular() || (maxBytes > 0 && info.Size() > maxBytes) {
+		file.Close()
+		if err != nil {
+			return nil, nil, err
+		}
+		return nil, nil, channelhost.ErrInvalidAttachment
+	}
+	return file, info, nil
 }
 
 func normalizeImageAttachment(message *Message, directory string) (*imageAttachment, error) {
@@ -50,8 +76,7 @@ func normalizeImageAttachment(message *Message, directory string) (*imageAttachm
 		return nil, nil
 	}
 	var name, md5sum string
-	if directory == "" || message.Type != "image" ||
-		json.Unmarshal(rawName, &name) != nil || json.Unmarshal(fields["md5sum"], &md5sum) != nil {
+	if directory == "" || message.Type != "image" || json.Unmarshal(rawName, &name) != nil || json.Unmarshal(fields["md5sum"], &md5sum) != nil {
 		return nil, channelhost.ErrInvalidAttachment
 	}
 	filename := name
@@ -77,31 +102,21 @@ func newImageAttachment(name, filename, md5sum string) (*imageAttachment, error)
 	return &imageAttachment{name: name, id: md5sum + "/" + filename}, nil
 }
 
-func (attachment imageAttachment) store(directory, room string) error {
-	return attachment.storeWithLimit(directory, room, maxImageBytes)
+func (a imageAttachment) store(directory, room string) error {
+	return a.storeWithLimit(directory, room, maxImageBytes)
 }
 
-func (attachment imageAttachment) storeWithLimit(directory, room string, maxBytes int64) error {
+func (a imageAttachment) storeWithLimit(directory, room string, maxBytes int64) error {
 	root, err := os.OpenRoot(directory)
 	if err != nil {
 		return err
 	}
 	defer root.Close()
-	input, err := fileio.OpenRegular(root, attachment.name)
+	input, _, err := openRegularRootFile(root, a.name, maxBytes)
 	if err != nil {
-		if errors.Is(err, fileio.ErrNotRegular) {
-			return channelhost.ErrInvalidAttachment
-		}
 		return err
 	}
 	defer input.Close()
-	info, err := input.Stat()
-	if err != nil {
-		return err
-	}
-	if !info.Mode().IsRegular() || info.Size() > maxBytes {
-		return channelhost.ErrInvalidAttachment
-	}
 	if err = prepareDir(room); err != nil {
 		return err
 	}
@@ -110,7 +125,7 @@ func (attachment imageAttachment) storeWithLimit(directory, room string, maxByte
 		return err
 	}
 	defer dest.Close()
-	target := "attachments/" + attachment.id
+	target := "attachments/" + a.id
 	parent := filepath.Dir(target)
 	if err = dest.MkdirAll(parent, 0700); err != nil {
 		return err
@@ -142,19 +157,12 @@ func (attachment imageAttachment) storeWithLimit(directory, room string, maxByte
 }
 
 func compareStoredImage(root *os.Root, target string, source *os.File, size int64) error {
-	file, err := fileio.OpenRegular(root, target)
-	if errors.Is(err, fileio.ErrNotRegular) {
-		return channelhost.ErrInvalidAttachment
-	}
+	file, info, err := openRegularRootFile(root, target, 0)
 	if err != nil {
 		return err
 	}
 	defer file.Close()
-	info, err := file.Stat()
-	if err != nil {
-		return err
-	}
-	if !info.Mode().IsRegular() || info.Size() != size {
+	if info.Size() != size {
 		return channelhost.ErrInvalidAttachment
 	}
 	stored, err := io.ReadAll(io.LimitReader(file, size+1))
@@ -181,8 +189,7 @@ func roomImageForAgent(message Message) json.RawMessage {
 	}
 	delete(fields, "md5sum")
 	var id string
-	if message.MediaStatus == "available" &&
-		json.Unmarshal(fields["attachment_id"], &id) == nil && validAttachmentID(id) {
+	if message.MediaStatus == "available" && json.Unmarshal(fields["attachment_id"], &id) == nil && validAttachmentID(id) {
 		fields["path"], _ = json.Marshal("attachments/" + id)
 		if len(fields["filename"]) == 0 {
 			fields["filename"], _ = json.Marshal(filepath.Base(id))
@@ -193,4 +200,221 @@ func roomImageForAgent(message Message) json.RawMessage {
 	}
 	result, _ := json.Marshal(fields)
 	return result
+}
+
+func availableRoomMedia(id string) RoomMedia {
+	return RoomMedia{Status: "available", Path: "attachments/" + id, Filename: filepath.Base(id)}
+}
+
+func cachedRoomMedia(roomDir, refFile string) (RoomMedia, error) {
+	raw, err := os.ReadFile(refFile)
+	if os.IsNotExist(err) {
+		return RoomMedia{}, nil
+	}
+	if err != nil {
+		return RoomMedia{}, err
+	}
+	var ref map[string]string
+	if json.Unmarshal(raw, &ref) != nil || !validAttachmentID(ref["attachment_id"]) {
+		return RoomMedia{}, nil
+	}
+	root, err := os.OpenRoot(roomDir)
+	if err != nil {
+		return RoomMedia{}, nil
+	}
+	defer root.Close()
+	media := availableRoomMedia(ref["attachment_id"])
+	if info, err := root.Lstat(media.Path); err == nil && info.Mode().IsRegular() {
+		return media, nil
+	}
+	return RoomMedia{}, nil
+}
+
+func (c *Channel) GetRoomMedia(ctx context.Context, room RoomIdentity, mediaID string) (RoomMedia, error) {
+	if room.Channel != c.id || room.ID != roomID(c.id, room.Source, room.Conversation) || strings.TrimSpace(mediaID) == "" || len(mediaID) > 1024 {
+		return RoomMedia{}, errors.New("无效媒体引用")
+	}
+	roomDir := c.rooms.directory(room.Source, room.Conversation)
+	if err := ctx.Err(); err != nil {
+		return RoomMedia{}, err
+	}
+	msgtype, err := findRoomMediaType(ctx, roomDir, mediaID)
+	if err != nil {
+		return RoomMedia{}, err
+	}
+	refFile := filepath.Join(roomDir, "attachments", ".media-"+digest([]byte(msgtype+"\x00"+mediaID))+".json")
+	if media, err := cachedRoomMedia(roomDir, refFile); err != nil || media.Status == "available" {
+		return media, err
+	}
+	c.mu.Lock()
+	account := c.account
+	c.mu.Unlock()
+	if account == nil || account.Source != room.Source || account.AttachmentDirectory == "" {
+		return RoomMedia{Status: "unavailable"}, nil
+	}
+	directory, err := os.MkdirTemp(account.AttachmentDirectory, ".pull-")
+	if err != nil {
+		return RoomMedia{}, err
+	}
+	defer os.RemoveAll(directory)
+	raw, err := account.GetMedia(ctx, room.Conversation, msgtype, mediaID, directory)
+	if err != nil {
+		return RoomMedia{}, err
+	}
+	var staged *struct {
+		Path   string `json:"path"`
+		MD5Sum string `json:"md5sum"`
+	}
+	if err = json.Unmarshal(raw, &staged); err != nil {
+		return RoomMedia{}, errors.New("渠道返回无效附件")
+	}
+	if staged == nil {
+		return RoomMedia{Status: "unavailable"}, nil
+	}
+	attachment, err := newImageAttachment(staged.Path, staged.Path, staged.MD5Sum)
+	if err != nil {
+		return RoomMedia{}, err
+	}
+	maxBytes := int64(maxFileBytes)
+	if msgtype == "image" {
+		maxBytes = maxImageBytes
+	}
+	c.imageMu.Lock()
+	defer c.imageMu.Unlock()
+	if err := ctx.Err(); err != nil {
+		return RoomMedia{}, err
+	}
+	if media, err := cachedRoomMedia(roomDir, refFile); err != nil || media.Status == "available" {
+		return media, err
+	}
+	if err = attachment.storeWithLimit(directory, roomDir, maxBytes); err != nil {
+		return RoomMedia{}, err
+	}
+	if err = writeJSON(refFile, map[string]string{"attachment_id": attachment.id}); err != nil {
+		return RoomMedia{}, err
+	}
+	return availableRoomMedia(attachment.id), nil
+}
+
+func findRoomMediaType(ctx context.Context, roomDir, mediaID string) (string, error) {
+	file, err := os.Open(filepath.Join(roomDir, "context", "messages.log"))
+	if err != nil {
+		return "", err
+	}
+	defer file.Close()
+	scanner := bufio.NewScanner(file)
+	scanner.Buffer(make([]byte, 4096), 2<<20)
+	for scanner.Scan() {
+		if err = ctx.Err(); err != nil {
+			return "", err
+		}
+		var message Message
+		if json.Unmarshal(scanner.Bytes(), &message) != nil {
+			continue
+		}
+		if kind := messageMediaType(message, mediaID, 0); kind != "" {
+			return kind, nil
+		}
+	}
+	if err = scanner.Err(); err != nil {
+		return "", err
+	}
+	return "", errors.New("Room 中没有这个媒体文件")
+}
+
+func mediaIDOf(message Message) string {
+	rawByType := map[string]json.RawMessage{"image": message.Image, "file": message.File, "voice": message.Voice, "video": message.Video, "emotion": message.Emotion}
+	raw := rawByType[message.Type]
+	if len(raw) == 0 {
+		return ""
+	}
+	var body struct {
+		MediaID string `json:"media_id"`
+	}
+	if json.Unmarshal(raw, &body) != nil {
+		return ""
+	}
+	return body.MediaID
+}
+
+func imageMediaID(message Message) string {
+	if message.Type != "image" {
+		return ""
+	}
+	return mediaIDOf(message)
+}
+
+func messageMediaType(message Message, mediaID string, depth int) string {
+	if depth > 32 {
+		return ""
+	}
+	if mediaIDOf(message) == mediaID {
+		return message.Type
+	}
+	for _, raw := range []json.RawMessage{message.ChatRecord, message.Mixed} {
+		var container struct {
+			Item []struct {
+				Type    string `json:"type"`
+				Content string `json:"content"`
+			} `json:"item"`
+		}
+		if json.Unmarshal(raw, &container) != nil {
+			continue
+		}
+		for _, item := range container.Item {
+			kind := strings.ToLower(strings.TrimPrefix(item.Type, "ChatRecord"))
+			content := json.RawMessage(item.Content)
+			if !json.Valid(content) {
+				continue
+			}
+			encoded, err := json.Marshal(map[string]any{"msgtype": kind, kind: content})
+			if err != nil {
+				continue
+			}
+			var nested Message
+			if json.Unmarshal(encoded, &nested) != nil {
+				continue
+			}
+			if found := messageMediaType(nested, mediaID, depth+1); found != "" {
+				return found
+			}
+		}
+	}
+	return ""
+}
+
+func roomFilePath(roomDir string, raw json.RawMessage) (string, error) {
+	var fileRequest outboundFile
+	if json.Unmarshal(raw, &fileRequest) != nil || !fs.ValidPath(fileRequest.Path) || fileRequest.Path == "." ||
+		strings.ContainsRune(fileRequest.Path, '\\') || strings.ContainsFunc(fileRequest.Path, unicode.IsControl) {
+		return "", errors.New("文件路径必须是目标 Room 内的相对路径")
+	}
+	root, err := os.OpenRoot(roomDir)
+	if err != nil {
+		return "", errors.New("无法打开目标 Room")
+	}
+	defer root.Close()
+	input, info, err := openRegularRootFile(root, fileRequest.Path, 0)
+	if err != nil {
+		return "", errors.New("无法读取 Room 文件")
+	}
+	defer input.Close()
+	roomPath, err := filepath.Abs(roomDir)
+	if err == nil {
+		roomPath, err = filepath.EvalSymlinks(roomPath)
+	}
+	if err != nil {
+		return "", errors.New("无法解析 Room 目录")
+	}
+	file, err := filepath.EvalSymlinks(filepath.Join(roomPath, filepath.FromSlash(fileRequest.Path)))
+	if err != nil {
+		return "", errors.New("无法解析 Room 文件路径")
+	}
+	if rel, err := filepath.Rel(roomPath, file); err != nil || !filepath.IsLocal(rel) {
+		return "", errors.New("文件路径超出了目标 Room")
+	}
+	if resolved, err := os.Stat(file); err != nil || !os.SameFile(info, resolved) {
+		return "", errors.New("Room 文件在校验时发生变化")
+	}
+	return file, nil
 }

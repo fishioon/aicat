@@ -36,7 +36,7 @@ function roomScenario(name, { channel = "fixture.room-channel", sender = "peer",
   }
   async function configure(conversation, patch) {
     const r = await room(conversation);
-    await rpc("UpdateRoomSettings", r.id, { ...r.settings, ...patch });
+    await rpc("UpdateRoomSettings", r.id, patch);
     return r.id;
   }
   async function tasks(conversation) {

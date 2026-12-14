@@ -17,9 +17,10 @@ import (
 	"github.com/fishioon/aicat/internal/provider"
 )
 
-var ErrTurnEnded = errors.New("Codex turn 已结束")
-
-var ErrUnknown = errors.New("Agent 任务结果不明")
+var (
+	ErrTurnEnded = errors.New("Codex turn 已结束")
+	ErrUnknown   = errors.New("Agent 任务结果不明")
+)
 
 type codexRunner struct {
 	mu               sync.Mutex
@@ -49,8 +50,14 @@ type Options struct {
 	PublishDirectory string
 }
 
-func newCodex(options Options) *codexRunner {
-	return &codexRunner{sessions: make(map[string]*turnSession), loaded: map[string]bool{}, mcpURL: options.MCPURL, mcpTokenFile: options.MCPTokenFile, mcpServers: options.MCPServers, publishDirectory: options.PublishDirectory, modelBaseURL: options.ModelBaseURL}
+type ThreadOptions struct {
+	Instructions string
+	Model        string
+	Config       map[string]any
+}
+
+func newCodex(o Options) *codexRunner {
+	return &codexRunner{sessions: map[string]*turnSession{}, loaded: map[string]bool{}, mcpURL: o.MCPURL, mcpTokenFile: o.MCPTokenFile, mcpServers: o.MCPServers, publishDirectory: o.PublishDirectory, modelBaseURL: o.ModelBaseURL}
 }
 
 func executable(binary string) (string, error) {
@@ -85,8 +92,7 @@ func (r *codexRunner) connect(binary, workspace string) (*rpcClient, error) {
 	if err != nil {
 		return nil, err
 	}
-	r.client = client
-	r.loaded = map[string]bool{}
+	r.client, r.loaded = client, map[string]bool{}
 	go r.route(client)
 	return client, nil
 }
@@ -104,35 +110,30 @@ func (r *codexRunner) route(client *rpcClient) {
 			r.mu.Lock()
 			session := r.sessions[p.ThreadID]
 			r.mu.Unlock()
-			if session != nil {
-				important := event.Method == "turn/completed" || event.Method == "model/rerouted" || len(event.ID) > 0
-				if important {
-					select {
-					case session.events <- event:
-					case <-session.done:
-					case <-client.done:
-						return
-					}
-				} else {
-					select {
-					case session.events <- event:
-					case <-session.done:
-					case <-client.done:
-						return
-					default:
-					}
+			if session == nil {
+				if len(event.ID) > 0 {
+					_ = client.rejectServerRequest(event)
 				}
-			} else if len(event.ID) > 0 {
-				_ = client.rejectServerRequest(event)
+				continue
+			}
+			if event.Method == "turn/completed" || event.Method == "model/rerouted" || len(event.ID) > 0 {
+				select {
+				case session.events <- event:
+				case <-session.done:
+				case <-client.done:
+					return
+				}
+			} else {
+				select {
+				case session.events <- event:
+				case <-session.done:
+				case <-client.done:
+					return
+				default:
+				}
 			}
 		}
 	}
-}
-
-type ThreadOptions struct {
-	Instructions string
-	Model        string
-	Config       map[string]any
 }
 
 func (r *codexRunner) Thread(ctx context.Context, binary, workspace, threadID string, options ThreadOptions) (string, error) {
@@ -161,9 +162,7 @@ func (r *codexRunner) Thread(ctx context.Context, binary, workspace, threadID st
 	if threadID == "" {
 		params["serviceName"] = "aicat_messages"
 	} else {
-		method = "thread/resume"
-		params["threadId"] = threadID
-		params["excludeTurns"] = true
+		method, params["threadId"], params["excludeTurns"] = "thread/resume", threadID, true
 	}
 	callCtx, cancel := context.WithTimeout(ctx, 30*time.Second)
 	defer cancel()
@@ -171,25 +170,25 @@ func (r *codexRunner) Thread(ctx context.Context, binary, workspace, threadID st
 	if err != nil {
 		return "", err
 	}
-	var response struct {
+	var resp struct {
 		Model  string `json:"model"`
 		Thread struct {
 			ID string `json:"id"`
 		} `json:"thread"`
 	}
-	if json.Unmarshal(result, &response) != nil || response.Thread.ID == "" {
+	if json.Unmarshal(result, &resp) != nil || resp.Thread.ID == "" {
 		return "", errors.New("Codex 未返回 thread.id")
 	}
-	if options.Model != "" && response.Model != "" && response.Model != options.Model {
-		slog.Warn("codex thread model differs from Room model", "thread", response.Thread.ID, "room", options.Model, "codex", response.Model)
+	if options.Model != "" && resp.Model != "" && resp.Model != options.Model {
+		slog.Warn("codex thread model differs from Room model", "thread", resp.Thread.ID, "room", options.Model, "codex", resp.Model)
 	}
-	if threadID != "" && threadID != response.Thread.ID {
+	if threadID != "" && threadID != resp.Thread.ID {
 		return "", errors.New("Codex 恢复了不同的会话")
 	}
 	r.mu.Lock()
-	r.loaded[response.Thread.ID] = true
+	r.loaded[resp.Thread.ID] = true
 	r.mu.Unlock()
-	return response.Thread.ID, nil
+	return resp.Thread.ID, nil
 }
 
 func (r *codexRunner) Unsubscribe(ctx context.Context, threadID string) error {
@@ -230,8 +229,7 @@ func (r *codexRunner) TurnWithModel(ctx context.Context, threadID, taskID, promp
 		r.mu.Unlock()
 		return errors.New("Room 已有任务运行")
 	}
-	events := make(chan rpcMessage, 1024)
-	session := &turnSession{events: events, done: make(chan struct{})}
+	session := &turnSession{events: make(chan rpcMessage, 1024), done: make(chan struct{})}
 	r.sessions[threadID] = session
 	r.mu.Unlock()
 	defer func() { close(session.done); r.mu.Lock(); delete(r.sessions, threadID); r.mu.Unlock() }()
@@ -245,15 +243,15 @@ func (r *codexRunner) TurnWithModel(ctx context.Context, threadID, taskID, promp
 	if err != nil {
 		return fmt.Errorf("%w: %v", ErrUnknown, err)
 	}
-	var response struct {
+	var resp struct {
 		Turn struct {
 			ID string `json:"id"`
 		} `json:"turn"`
 	}
-	if json.Unmarshal(result, &response) != nil || response.Turn.ID == "" {
+	if json.Unmarshal(result, &resp) != nil || resp.Turn.ID == "" {
 		return fmt.Errorf("%w: 未返回 turn.id", ErrUnknown)
 	}
-	turnID := response.Turn.ID
+	turnID := resp.Turn.ID
 	r.mu.Lock()
 	session.id = turnID
 	r.mu.Unlock()
@@ -269,7 +267,7 @@ func (r *codexRunner) TurnWithModel(ctx context.Context, threadID, taskID, promp
 			return fmt.Errorf("%w: %v", ErrUnknown, ctx.Err())
 		case <-client.done:
 			return fmt.Errorf("%w: 进程退出", ErrUnknown)
-		case event := <-events:
+		case event := <-session.events:
 			if event.Method == "model/rerouted" && model != "" {
 				var changed struct {
 					TurnID  string `json:"turnId"`
@@ -309,10 +307,9 @@ func (r *codexRunner) TurnWithModel(ctx context.Context, threadID, taskID, promp
 
 func (r *codexRunner) Steer(ctx context.Context, threadID, prompt string) error {
 	r.mu.Lock()
-	client := r.client
-	turn := ""
-	if session := r.sessions[threadID]; session != nil {
-		turn = session.id
+	client, turn := r.client, ""
+	if s := r.sessions[threadID]; s != nil {
+		turn = s.id
 	}
 	r.mu.Unlock()
 	if client == nil || turn == "" {

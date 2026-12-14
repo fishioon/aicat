@@ -6,10 +6,19 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"os"
 	"slices"
+	"strings"
 
 	"github.com/fishioon/aicat/internal/config"
+	"github.com/fishioon/aicat/internal/provider"
 )
+
+type Model struct {
+	Model       string `json:"model"`
+	DisplayName string `json:"displayName"`
+	IsDefault   bool   `json:"isDefault"`
+}
 
 type SessionState struct {
 	CallerHash       string `json:"callerHash,omitempty"`
@@ -49,6 +58,61 @@ type Runner struct {
 func New(options Options) *Runner { return &Runner{newCodex(options), options} }
 func (r *Runner) Close()          { r.codex.Close() }
 
+func providerModels(store *provider.Store) []Model {
+	models := []Model{}
+	for _, m := range store.ResponsesModels() {
+		name := m.Name
+		if name == "" {
+			name = m.ID
+		}
+		models = append(models, Model{Model: m.Provider + "/" + m.ID, DisplayName: m.ProviderName + " / " + name})
+	}
+	return models
+}
+
+func ListModels(ctx context.Context, home string, execution config.MessageExecution, id, workspace string) ([]Model, error) {
+	if id == config.DefaultMessageAgent {
+		store, err := provider.Open(home)
+		if err != nil {
+			return nil, err
+		}
+		return providerModels(store), nil
+	}
+	cmd, err := execution.ACPCommand(id)
+	if err != nil {
+		return nil, err
+	}
+	s, err := openACP(ctx, cmd, Options{}, RoomSession{Workspace: workspace}, "")
+	if err != nil {
+		return nil, err
+	}
+	defer s.Close()
+	return s.selection.models, nil
+}
+
+func readTokenFile(path, label string) (string, error) {
+	raw, err := os.ReadFile(path)
+	if err != nil {
+		return "", fmt.Errorf("read %s token: %w", label, err)
+	}
+	val := strings.TrimSpace(string(raw))
+	if val == "" {
+		return "", fmt.Errorf("%s token is empty", label)
+	}
+	return val, nil
+}
+
+func shaHex(v any) string {
+	var raw []byte
+	switch x := v.(type) {
+	case string:
+		raw = []byte(x)
+	default:
+		raw, _ = json.Marshal(x)
+	}
+	return fmt.Sprintf("%x", sha256.Sum256(raw))
+}
+
 func (r *Runner) Open(ctx context.Context, execution config.MessageExecution, room RoomSession, previous SessionState) (Session, SessionState, error) {
 	if room.Agent == config.DefaultMessageAgent {
 		if room.Model == "" {
@@ -69,15 +133,11 @@ func (r *Runner) Open(ctx context.Context, execution config.MessageExecution, ro
 		}
 		previous = SessionState{}
 	}
-	rawHeaders, _ := json.Marshal(struct {
+	headersHash := shaHex(struct {
 		Headers map[string]string
 		Servers []string
 	}{room.Headers, room.HeaderServers})
-	headersHash := fmt.Sprintf("%x", sha256.Sum256(rawHeaders))
-	// A profile edit can resume the thread. A different private caller must
-	// never inherit the previous caller's tool results or pending instructions.
-	caller, _ := json.Marshal([]string{room.Headers["X-Aicat-Peer"], room.Headers["X-Aicat-Peer-Identity"]})
-	callerHash := fmt.Sprintf("%x", sha256.Sum256(caller))
+	callerHash := shaHex([]string{room.Headers["X-Aicat-Peer"], room.Headers["X-Aicat-Peer-Identity"]})
 	if previous.ThreadID != "" && previous.Agent == config.DefaultMessageAgent && previous.HeadersHash != headersHash {
 		if err := r.codex.Unsubscribe(ctx, previous.ThreadID); err != nil {
 			return nil, SessionState{}, err
@@ -86,7 +146,7 @@ func (r *Runner) Open(ctx context.Context, execution config.MessageExecution, ro
 	if previous.HeadersHash != headersHash && previous.CallerHash != callerHash {
 		previous = SessionState{}
 	}
-	next := SessionState{CallerHash: callerHash, HeadersHash: headersHash, Agent: room.Agent, Model: room.Model, InstructionsHash: fmt.Sprintf("%x", sha256.Sum256([]byte(room.Instructions))), ContextHash: fmt.Sprintf("%x", sha256.Sum256([]byte(room.Context)))}
+	next := SessionState{CallerHash: callerHash, HeadersHash: headersHash, Agent: room.Agent, Model: room.Model, InstructionsHash: shaHex(room.Instructions), ContextHash: shaHex(room.Context)}
 	if room.Agent != config.DefaultMessageAgent {
 		cmd, err := execution.ACPCommand(room.Agent)
 		if err != nil {

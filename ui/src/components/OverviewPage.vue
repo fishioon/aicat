@@ -114,11 +114,20 @@ const modelTop = computed(() =>
 );
 const empty = computed(() => !total.value?.requests);
 let timer: ReturnType<typeof setInterval> | undefined;
+const onVisibility = () => {
+  if (!document.hidden) void loadUsage();
+};
 onMounted(() => {
   void loadUsage();
-  timer = setInterval(() => void loadUsage(), 5000);
+  timer = setInterval(() => {
+    if (!document.hidden) void loadUsage();
+  }, 5000);
+  document.addEventListener("visibilitychange", onVisibility);
 });
-onUnmounted(() => clearInterval(timer));
+onUnmounted(() => {
+  clearInterval(timer);
+  document.removeEventListener("visibilitychange", onVisibility);
+});
 watch(period, () => void loadUsage());
 </script>
 <template>

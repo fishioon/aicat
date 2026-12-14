@@ -21,7 +21,7 @@ Currently available for macOS, with a separate Windows build entry point; see [D
 | Model providers | Add a provider with a name, endpoint, and API key. Keep its model list and transparently forward requests, returning upstream errors directly. |
 | Codex extension | Use provider models in Codex's model list while keeping ChatGPT sign-in. |
 | WeCom desktop client | An NPM channel that checks sign-in and prepares database access and keys when enabled. Reads the local database and WAL with stock SQLite3MC, saves incremental messages to Rooms, resumes after restart, triggers agents per conversation, and requests text sends through MCP. |
-| WeCom BOT | Install the official plugin from the recommended extensions, configure it, verify Bot authentication, and enable it. Receive direct messages, persist Room history, configure each Room's model and automatic processing in Messages, and explicitly publish replies or authorize outbound sends through MCP. |
+| WeCom BOT | Install the official plugin from the recommended extensions, configure it, verify Bot authentication, and enable it. Receive direct messages, persist Room history, configure each Room's model and automatic processing in Messages, and send replies explicitly through MCP. |
 | Agent interfaces | Query requests that actually passed through the gateway using HTTP API and MCP. |
 | Unified messaging | Route WeCom channel conversations into Rooms. Choose Codex or an ACP agent and configure models and triggers per Room, and send replies explicitly through MCP. |
 
@@ -76,6 +76,8 @@ curl http://127.0.0.1:9981/api/traffic
 | `GET /api/bodies/{id}` | Retained body bytes; `X-Aicat-Body-State` indicates capture state |
 
 ## Configuration
+
+After editing the listen address or port in Settings → Proxy, click Save. The proxy, API and MCP keep using the current address until you click Restart to apply or launch aicat again. Restarting interrupts running tasks. Update any external clients you configured manually.
 
 Behavior is configured in `aicat.yaml` under the data directory, created on first run. Node settings are saved here; each Room keeps its settings in its own room.json:
 

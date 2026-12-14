@@ -83,9 +83,18 @@ async function checkRealRoomAgents() {
   }
 }
 
-(async()=>{try{
- require('./fixtures/room-provider.cjs').seedRoomProvider(home,['room-a','room-b','bad-model','rerouted']);
- const p=await port();base='http://127.0.0.1:'+p;
+const descriptor=name=>({id:'fixture.'+name,name,package:'@fixture/'+name,version:'1.0.0',format:'aicat',registry,publisher:'fixture',summary:'协议夹具'});
+const trace=()=>rows(path.join(root,'codex-trace.jsonl'));
+const sent=channelSends;
+const turnInput = frame => JSON.parse(frame.params.input[0].text);
+const defaults=values=>sendFixture(home, channel,{defaults:values});
+const contexts = (threadID, frames = trace()) => frames
+   .filter(frame => frame.method === 'thread/inject_items' && frame.params.threadId === threadID)
+   .flatMap(frame => frame.params.items)
+   .filter(item => item.role === 'user')
+   .map(item => JSON.parse(item.content[0].text).room_context);
+
+async function installRoomChannel(p) {
  const codex = require("./fixtures/codex-launcher.cjs").installCodex(root);
  if(process.argv[4]==='agents-cli') {
    cliFixture=await require('./fixtures/room-agent-model.cjs').startRoomAgentModel(root);
@@ -106,7 +115,6 @@ async function checkRealRoomAgents() {
  server=http.createServer((req,res)=>{const name=['bad-channel','bad-entry','bad-template','bad-field','bad-status'].find(n=>req.url.includes(n))||'room-channel';if(req.url.endsWith('.tgz'))return res.end(archives[req.url.includes('room-channel-v2')?'room-channel-v2':name]);const v={name:'@fixture/'+name,'dist-tags':{latest:'1.0.0'},versions:{'1.0.0':{name:'@fixture/'+name,version:'1.0.0',dist:{tarball:registry+'/'+name+'.tgz',shasum:crypto.createHash('sha1').update(archives[name]).digest('hex')}}}};if(name==='room-channel')v.versions['1.0.1']={name:'@fixture/room-channel',version:'1.0.1',dist:{tarball:registry+'/room-channel-v2.tgz',shasum:crypto.createHash('sha1').update(archives['room-channel-v2']).digest('hex')}};res.setHeader('Content-Type','application/json');res.end(JSON.stringify(v));});
  await new Promise(r=>server.listen(0,'127.0.0.1',r));registry='http://127.0.0.1:'+server.address().port;
  preview = await start(cliFixture?.env);
- const descriptor=name=>({id:'fixture.'+name,name,package:'@fixture/'+name,version:'1.0.0',format:'aicat',registry,publisher:'fixture',summary:'协议夹具'});
  await assert.rejects(rpc('InstallChannelPackage',descriptor('bad-channel')));
  check('unsupported channel API is rejected during actual NPM installation',!fs.existsSync(path.join(home,'extensions/fixture.bad-channel/current.json')));
  for(const name of ['bad-entry','bad-template','bad-field','bad-status'])await assert.rejects(rpc('InstallChannelPackage',descriptor(name)));
@@ -115,6 +123,233 @@ async function checkRealRoomAgents() {
  await rpc('InstallChannelPackage',descriptor('room-channel'));
  check('third-party NPM channel installs without rebuilding host and installation scripts stay disabled',!fs.existsSync(path.join(home,'extensions',channel,'1.0.0/node_modules/@fixture/room-channel/INSTALL_SCRIPT_RAN')));
  await rpc('ConfigureMessageChannel',channel,{accountId:'',secret:'',values:{account:'account-a'}});await rpc('SetExtensionEnabled',channel,true);await wait(async()=> (await rpc('State')).messageChannels[channel].phase==='connected');
+}
+
+async function checkInboundStorage(a, storedTrigger) {
+ const roomLog = path.join(home, 'rooms', a.id, 'context/messages.log');
+ const kept = roomLog + '.kept';
+ fs.renameSync(roomLog, kept);
+ fs.mkdirSync(roomLog);
+ const beforeFailure=(await rpc('ChannelTasks',channel)).length;
+ await emit('chat-a','write-failed');assert.equal((await rpc('ChannelTasks',channel)).length,beforeFailure);
+ fs.rmdirSync(roomLog);
+ fs.renameSync(kept, roomLog);
+ await emit('chat-a', 'write-restored');
+ await wait(() => completed('chat-a', 'write-restored'));
+ check('Room write failure is logged without starting a task or blocking the next publish',
+   fs.readFileSync(path.join(home,'logs','aicat.log'),'utf8').includes('msg="room message write failed"') &&
+   !(await messages('chat-a')).some(message=>message.msgid==='write-failed'));
+ const beforeReplay=await messages('chat-a');
+ const replayData={...storedTrigger,msgid:'replayed-room-record'};
+ fs.appendFileSync(roomLog,JSON.stringify(replayData)+'\n');
+ const replayEvent={specversion:'1.0',id:replayData.msgid,source:a.source,type:'org.aicat.message.received.v1',datacontenttype:'application/json'};
+ const receive=data=>fetch(base+'/api/messages/receive/'+channel,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({...replayEvent,data})});
+ const replay=await receive(replayData);assert.equal(replay.status,200);assert.equal((await replay.json()).status,'duplicate');
+ const conflict=await receive({...replayData,text:{content:'changed'}});assert.equal(conflict.status,400);
+ const replayedRows=await (await fetch(base+'/api/rooms/'+channel+'/chat-a')).json();
+ assert.deepEqual(replayedRows.messages.find(m=>m.msgid===replayData.msgid),replayData);
+ check('stored messages deduplicate without replaying tasks and still reject changed content',(await messages('chat-a')).length===beforeReplay.length+1&&!(await tasks('chat-a')).some(t=>t.trigger.msgid===replayData.msgid));
+ const invalidSettings={model:'bad\nmodel'};await assert.rejects(rpc('UpdateRoomSettings',a.id,invalidSettings));
+ const unknownSettings=await fetch(base+'/api/rooms/'+a.id+'/settings',{method:'PUT',headers:{'Content-Type':'application/json'},body:JSON.stringify({...a.settings,source:'forged'})});assert.equal(unknownSettings.status,400);
+ check('invalid Room settings and source mutation are rejected without saving',(await room('chat-a')).settings.model==='fixture/room-a');
+}
+
+async function checkDispatchRules(a) {
+ check('MCP messages_send invokes the channel sender without writing Agent output into messages.log',sent().some(x=>x.data.text.content==='MCP reply reply-a')&&!(await messages('chat-a')).some(x=>x.self||x.from==='codex'));
+ const sentToA = () => sent().filter(event => event.data.roomid === 'chat-a');
+ async function expectSilent(id, extra = {}) {
+   const before = sentToA().length;
+   await emit('chat-a', id, 'ordinary-only', extra);
+   await wait(() => completed('chat-a', id));
+   assert.equal(sentToA().length, before, id + ' should not send any message');
+   const record = (await rpc('RecentMessages', channel)).find(r => r.event.data.msgid === id);
+   assert.equal(record.taskStatus, 'completed');
+ }
+ await expectSilent('ordinary');
+ check('ordinary Agent output completes the task without a channel send');
+ const c=(await tasks('chat-a')).length;await emit('chat-a','old','old',{msgtime:Date.now()-1200000});await emit('chat-a','self','self',{self:true});await emit('chat-a','historical','historical',{historical:true});await pause(250);check('records older than the configured trigger window, historical and self records are stored without starting tasks while the self trigger is off',(await tasks('chat-a')).length===c&&(await messages('chat-a')).some(x=>x.msgid==='old')&&(await messages('chat-a')).some(x=>x.msgid==='self'&&x.self));await emit('chat-a','older-in-window','older-in-window',{msgtime:Date.now()-720000});await wait(()=>completed('chat-a','older-in-window'));check('messageExecution.triggerMaxAge widens the window beyond the 10m default',true);
+ await configure('chat-a',{trigger:{chat:{enabled:false},regex:{enabled:true,pattern:'.*'},self:{enabled:true,pattern:'^self-run'}}});await emit('chat-a','self-skip','self-skip',{self:true});await emit('chat-a','self-run','self-run',{self:true});await wait(()=>completed('chat-a','self-run'));
+ check('self trigger only dispatches matching self messages',!(await tasks('chat-a')).some(t=>t.trigger.msgid==='self-skip')&&sent().some(x=>x.data.text.content==='MCP reply self-run'));
+ await emit('chat-a','regex-peer','a matching message',{room_type:'group'});
+ await wait(()=>completed('chat-a','regex-peer'));
+ await configure('chat-a',{trigger:{chat:{enabled:true},regex:{enabled:false,pattern:''},self:{enabled:false,pattern:''}}});
+ const group = { room_type: 'group', mention_status: 'parsed' };
+ await emit('chat-a','group-plain','plain',group);
+ await emit('chat-a','group-all','@all',{...group,mention_all:true});
+ await emit('chat-a','group-me','@account-a',{...group,mention_ids:['account-a']});
+ await wait(()=>completed('chat-a','group-me'));
+ await emit('chat-a','image-direct','',{room_type:'direct',msgtype:'image',text:undefined,image:{url:'https://example.invalid/a.png'}});
+ await wait(()=>completed('chat-a','image-direct'));
+ const archiveLink = { title: '归档链接标题', description: '归档摘要', link_url: 'https://example.invalid/doc', image_url: 'https://example.invalid/cover.png' };
+ const archiveCard = { corpname: '示例企业', userid: 'zhangsan' };
+ const archiveNews = { item: [{ title: '图文一', description: '图文摘要', url: 'https://example.invalid/news/1', picurl: 'https://example.invalid/news/1.png' }] };
+ await emit('chat-a','archive-link','',{room_type:'direct',action:'send',msgtype:'link',text:undefined,link:archiveLink});
+ await wait(()=>completed('chat-a','archive-link'));
+ await emit('chat-a','archive-card','',{room_type:'direct',action:'send',msgtype:'card',text:undefined,card:archiveCard});
+ await wait(()=>completed('chat-a','archive-card'));
+ await emit('chat-a','archive-news','',{room_type:'direct',action:'send',msgtype:'news',text:undefined,info:archiveNews});
+ await wait(()=>completed('chat-a','archive-news'));
+ const turnMessages = trace().filter(frame => ['turn/start', 'turn/steer'].includes(frame.method)).flatMap(frame => turnInput(frame).trigger_messages);
+ const roomTasks = await tasks('chat-a');
+ const ignoredGroup = new Set(['group-all', 'group-plain']);
+ const history = await messages('chat-a');
+ assert(history.some(message => message.msgid === 'group-all' && !Object.hasOwn(message, 'mention_all')));
+ assert(!roomTasks.some(task => ignoredGroup.has(task.trigger.msgid)));
+ assert(!turnMessages.some(message => ignoredGroup.has(message.msgid)));
+ assert.deepEqual(turnMessages.find(message => message.msgid === 'group-me').mention_ids, ['account-a']);
+ assert.equal(turnMessages.find(message => message.msgid === 'image-direct').image.url, 'https://example.invalid/a.png');
+ assert(!Object.hasOwn(turnMessages.find(message => message.msgid === 'image-direct'), 'text'));
+ for (const [id, msgtype, field, expected] of [
+   ['archive-link', 'link', 'link', archiveLink],
+   ['archive-card', 'card', 'card', archiveCard],
+   ['archive-news', 'news', 'info', archiveNews],
+ ]) {
+   const stored = history.find(message => message.msgid === id);
+   const delivered = turnMessages.find(message => message.msgid === id);
+   assert.equal(stored.msgtype, msgtype);
+   assert.equal(stored.action, 'send');
+   assert.deepEqual(stored[field], expected);
+   assert(!Object.hasOwn(stored, 'text'));
+   assert.equal(delivered.msgtype, msgtype);
+   assert.equal(delivered.action, 'send');
+   assert.deepEqual(delivered[field], expected);
+   assert(!Object.hasOwn(delivered, 'text'));
+ }
+ assert(roomTasks.every(task => !Object.hasOwn(task, 'triggerReason')));
+ assert(turnMessages.every(message => !Object.hasOwn(message, 'trigger_reason') && !Object.hasOwn(message, 'mention_all')));
+ const taskLog = fs.readFileSync(path.join(home,'logs','aicat.log'),'utf8').split('\n').filter(line => /msg="message task (updated|failed)"/.test(line));
+ assert(taskLog.some(line => line.includes('message=group-me')));
+ assert(taskLog.every(line => !line.includes(' reason=')));
+ check('chat dispatches explicit mentions and direct images, ignores legacy @all, and omits trigger reasons from tasks, logs and model input');
+ assert.equal((await room('chat-a')).settings.trigger.proactive.enabled, false);
+ await configure('chat-a', { trigger: { chat: { enabled: true }, proactive: { enabled: true }, regex: { enabled: false, pattern: '' }, self: { enabled: false, pattern: '' } } });
+ await expectSilent('proactive-quiet', group);
+ const beforeReply = sentToA().length;
+ await emit('chat-a', 'proactive-reply', 'anyone know this?', group);
+ await wait(() => completed('chat-a', 'proactive-reply'));
+ assert.deepEqual(sentToA().slice(beforeReply).map(x => x.data.text.content), ['MCP reply proactive-reply']);
+ await emit('chat-a', 'proactive-mention', '@account-a please check', { ...group, mention_ids: ['account-a'] });
+ await wait(() => completed('chat-a', 'proactive-mention'));
+ await emit('chat-a', 'proactive-hold', 'hold-agent', group);
+ await wait(() => completed('chat-a', 'proactive-hold', 'running'));
+ await sendFixture(home, channel, { input: [
+  { msgid: 'proactive-steer-plain', from: 'alice', roomid: 'chat-a', msgtype: 'text', text: { content: 'side chatter' }, ...group },
+  { msgid: 'proactive-steer-mention', from: 'bob', roomid: 'chat-a', msgtype: 'text', text: { content: 'release-agent' }, ...group, mention_ids: ['account-a'] },
+ ] });
+ await wait(async () => await completed('chat-a', 'proactive-hold') && await completed('chat-a', 'proactive-steer-plain') && await completed('chat-a', 'proactive-steer-mention'));
+ const proactiveFrames = trace();
+ const proactiveTurn = proactiveFrames.find(frame => frame.method === 'turn/start' && frame.params.clientUserMessageId === 'proactive-quiet');
+ const proactiveDev = proactiveFrames.filter(frame => frame.method === 'thread/inject_items' && frame.params.threadId === proactiveTurn.params.threadId)
+  .flatMap(frame => frame.params.items).filter(item => item.role === 'developer');
+ const initialPolicy = proactiveFrames.find(frame => frame.method === 'thread/start' && frame.params.cwd.endsWith(a.id) &&
+   frame.params.developerInstructions.includes('proactive: true'));
+ assert(initialPolicy || proactiveDev.at(-1)?.content[0].text.includes('proactive: true'));
+ const proactiveTurnMsgs = proactiveFrames.filter(frame => ['turn/start', 'turn/steer'].includes(frame.method)).flatMap(frame => turnInput(frame).trigger_messages);
+ assert.equal(proactiveTurnMsgs.find(m => m.msgid === 'proactive-quiet').proactive, true);
+ assert.equal(proactiveTurnMsgs.find(m => m.msgid === 'proactive-reply').proactive, true);
+ assert(!Object.hasOwn(proactiveTurnMsgs.find(m => m.msgid === 'proactive-mention'), 'proactive'));
+ const proactiveSteer = turnInput(proactiveFrames.find(frame => frame.method === 'turn/steer' && frame.params.input[0].text.includes('proactive-steer-mention')));
+ assert.deepEqual(proactiveSteer.trigger_messages.map(m => [m.msgid, Boolean(m.proactive)]), [['proactive-steer-plain', true], ['proactive-steer-mention', false]]);
+ const beforeProactiveFilter = (await tasks('chat-a')).length;
+ await emit('chat-a', 'proactive-self', 'my own message', { ...group, self: true });
+ await emit('chat-a', 'proactive-historical', 'old group message', { ...group, historical: true });
+ await pause(200);
+ assert.equal((await tasks('chat-a')).length, beforeProactiveFilter);
+ await configure('chat-a', { trigger: { chat: { enabled: true }, proactive: { enabled: false }, regex: { enabled: false, pattern: '' }, self: { enabled: false, pattern: '' } } });
+ await emit('chat-a', 'proactive-off', 'should not trigger', group);
+ await pause(200);
+ assert.equal((await tasks('chat-a')).length, beforeProactiveFilter);
+ check('proactive mode injects instructions, marks unaddressed group turns and steers as proactive, preserves @ mentions and filters, and stops after disabling');
+ await configure('chat-a',{trigger:{chat:{enabled:true},regex:{enabled:true,pattern:'.*'},self:{enabled:false,pattern:''}}});
+}
+
+async function checkDelivery(a) {
+ const denied = await tool('messages_send', sendArgs('not-a-room', 'no'));
+ check('unknown target Room is rejected before channel work', denied.result.isError);
+ await emit('chat-a', 'send-linked', 'send linked');
+ await wait(() => completed('chat-a', 'send-linked'));
+ const direct = receipt(await tool('messages_send', sendArgs(a.id, 'direct reply')));
+ check('messages_send passes the target conversation and text without reply metadata',
+   direct.status === 'sent' && sent().some(x => x.data.roomid === 'chat-a' && x.data.text.content === 'direct reply' && !('reply_to' in x.data)));
+ const count = sent().length;
+ const result = receipt(await tool('messages_send', sendArgs(a.id, 'uncertain platform')));
+ assert.equal(result.status, 'unknown');
+ assert.equal(sent().length, count + 1);
+ assert(!(await messages('chat-a')).some(x => x.text?.content === 'uncertain platform'));
+ const records = await rpc('RecentMessages', channel);
+ const delivery = records.find(r => r.id === direct.id);
+ assert.equal(delivery.status, 'sent');
+ assert.equal(delivery.confirmation, 'fixture_platform');
+ assert.equal(delivery.taskStatus, undefined);
+ assert.equal(records.find(r => r.id === result.id).status, 'unknown');
+ const activityLog = fs.readFileSync(path.join(home, 'logs', 'aicat.log'), 'utf8').split('\n');
+ check('uncertain delivery is logged once without a retry or Room history entry',
+   activityLog.filter(l => l.includes('room message not confirmed') && l.includes('request=' + result.id)).length === 1);
+ const binding = 'room_id=' + a.id + ' conversation=chat-a';
+ assert(activityLog.some(l => l.includes(binding) && l.includes('message=send-linked')));
+ assert(activityLog.some(l => l.includes(binding) && l.includes('request=' + direct.id)));
+ check('Agent tasks and delivery receipts use the same Room and conversation identifiers');
+ assert.equal((await tool('messages_send',sendArgs(a.id,'no'),false)).httpStatus,401);
+ assert((await tool('messages_send',{text:'missing target'})).result.isError);check('MCP authentication and required target are enforced');
+}
+
+async function checkRestart(a, b, p, before) {
+ await defaults({prompt:'PERSISTED_ACCOUNT_PROFILE'});
+ const nextAddress = '127.0.0.1:' + await port();
+ await rpc('SetListener', nextAddress);
+ assert.equal((await rpc('State')).gateway.addr, '127.0.0.1:' + p);
+ await emit('profile-room', 'before-listener-restart');
+ await wait(() => completed('profile-room', 'before-listener-restart'));
+ assert(sent().some(x => x.data.text.content === 'MCP reply before-listener-restart'));
+ const sentBeforeRestart = sent().length;
+ await stop();
+ const bRecordPath = path.join(home, 'rooms', b.id, 'room.json');
+ const savedB = JSON.parse(fs.readFileSync(bRecordPath, 'utf8'));
+ const { threadId } = savedB.runtime;
+ preview = await start(cliFixture?.env);
+ await wait(async()=> (await rpc('State')).messageChannels[channel].phase === 'connected');
+ check('restart restores account defaults without triggering or replacing explicit Room settings',(await room('profile-room')).settings.prompt==='PERSISTED_ACCOUNT_PROFILE');
+ check('restart retains Room settings and history, discards tasks, and never resends', (await messages('chat-a')).length === before && (await tasks('chat-a')).length === 0 && (await room(groupRoom)).settings.prompt === 'UPDATED_ROOM_PROMPT' && sent().length === sentBeforeRestart);
+ check('MCP-selected model survives restart', (await room('model-room')).settings.model==='fixture/room-b');
+ assert.equal((await rpc('State')).gateway.addr, nextAddress);
+ base = 'http://' + nextAddress;
+ const beforeResume = trace().length;
+ await emit(groupRoom, 'resume-current-context');
+ await wait(() => completed(groupRoom, 'resume-current-context'));
+ assert(sent().some(x => x.data.text.content === 'MCP reply resume-current-context'));
+ check('Agent MCP replies use the running gateway before and after applying a saved port on restart');
+ await emit(groupRoom, 'resume-follow');
+ await wait(() => completed(groupRoom, 'resume-follow'));
+ const resumed = trace().slice(beforeResume);
+ const resume = resumed.find(frame => frame.method === 'thread/resume' && frame.params.threadId === threadId);
+ assert.equal(resume.params.developerInstructions.split('\n')[0], 'roomid: ' + b.id);
+ const firstResumedTurn = resumed.findIndex(frame => frame.method === 'turn/start' && frame.params.clientUserMessageId === 'resume-current-context');
+ assert(firstResumedTurn >= 0);
+ const beforeResumedTurn = resumed.slice(0, firstResumedTurn);
+ const instructionUpdate = beforeResumedTurn.filter(frame => frame.method === 'thread/inject_items' && frame.params.threadId === threadId)
+   .flatMap(frame => frame.params.items).filter(item => item.role === 'developer');
+ assert.equal(instructionUpdate.length, 1);
+ assert(instructionUpdate[0].content[0].text.includes('UPDATED_ROOM_PROMPT'));
+ assert.deepEqual(contexts(threadId, beforeResumedTurn), []);
+ assert.deepEqual(contexts(threadId, resumed), []);
+ check('resuming a Room updates changed instructions and preserves its saved context and stable ID');
+ await stop();
+ preview = await start(cliFixture?.env);
+ await wait(async()=> (await rpc('State')).messageChannels[channel].phase === 'connected');
+ const beforeSecondResume = trace().length;
+ await emit(groupRoom, 'resume-saved-context');
+ await wait(() => completed(groupRoom, 'resume-saved-context'));
+ const secondResume = trace().slice(beforeSecondResume);
+ assert(secondResume.some(frame => frame.method === 'thread/resume' && frame.params.threadId === threadId));
+ assert.deepEqual(contexts(threadId, secondResume), []);
+ check('a resumed thread keeps its saved context without a duplicate user item');
+ check('no outbound ledger is written for Room sends',!fs.existsSync(path.join(home,'rooms',a.id,'outbound'))&&!fs.existsSync(path.join(home,'rooms',a.id,'deliveries')));
+}
+
+(async()=>{try{
+ require('./fixtures/room-provider.cjs').seedRoomProvider(home,['room-a','room-b','bad-model','rerouted']);
+ const p=await port();base='http://127.0.0.1:'+p;
+ await installRoomChannel(p);
  await assert.rejects(sendFixture(home, channel,{input:{msgid:'invalid-single',roomid:'chat-a',msgtype:'text'}}),/INVALID_CHANNEL_BATCH/);
  await emit('chat-a','seed-a');await emit(groupRoom,'seed-b');const a=await room('chat-a'),b=await room(groupRoom);assert.notEqual(a.id,b.id);
  check('channels submit through installed package and Room acknowledgement while automatic processing is off',(await messages('chat-a')).length===1&&(await tasks('chat-a')).length===0&&(await tasks(groupRoom)).length===0);
@@ -197,20 +432,12 @@ async function checkRealRoomAgents() {
  check('large historical messages read back in order across storage blocks and never dispatch an Agent');
  await configure('chat-a',{automatic:true,model:'fixture/room-a',prompt:'ROOM_PROMPT_A',context:{seat:'3'}});await configure(groupRoom,{automatic:true,model:'fixture/room-b',prompt:'ROOM_PROMPT_B'});
  assert.deepEqual((await rpc('ListRoomModels',a.id)).map(x=>x.model),['fixture/room-a','fixture/room-b','fixture/bad-model','fixture/rerouted']);
- const trace=()=>rows(path.join(root,'codex-trace.jsonl'));
  check('listing Room models reads aicat providers without starting Codex',trace().length===0);
  const channelMetadata={room_type:'direct',local_id:'db-local',server_id:'db-server',sequence:'42',content_type:9,flag:2,tolist:['account-a'],mention_status:'parsed'};
  const messageData={summary:'business summary',context_key:'business-42',mention_ids:['account-a'],sender_remark:'ai.fixture',sender_identity:{authority:'1970325000000000',subject:'fixture'}};
  await emit('chat-a','reply-a','reply-a',{...channelMetadata,...messageData});await emit(groupRoom,'reply-b','reply-b',{room_type:'group'});await wait(async()=> await completed('chat-a','reply-a')&&await completed(groupRoom,'reply-b'));
  let turnA=trace().find(x=>x.method==='turn/start'&&x.params.clientUserMessageId==='reply-a'),turnB=trace().find(x=>x.method==='turn/start'&&x.params.clientUserMessageId==='reply-b');
- const sent=channelSends;
- const turnInput = frame => JSON.parse(frame.params.input[0].text);
  const inputA = turnInput(turnA), inputB = turnInput(turnB);
- const contexts = (threadID, frames = trace()) => frames
-   .filter(frame => frame.method === 'thread/inject_items' && frame.params.threadId === threadID)
-   .flatMap(frame => frame.params.items)
-   .filter(item => item.role === 'user')
-   .map(item => JSON.parse(item.content[0].text).room_context);
  const initialFrames = trace();
  const initFor = room => initialFrames.find(frame => frame.method === 'thread/start' &&
    frame.params.developerInstructions.split('\n')[0] === 'roomid: ' + room.id);
@@ -243,11 +470,10 @@ async function checkRealRoomAgents() {
  const configFile=path.join(home,'aicat.yaml'),globalConfig=JSON.parse(execFileSync(path.join(path.dirname(binary),'channel-host/bun'),['-e','console.log(JSON.stringify(Bun.YAML.parse(await Bun.file(process.argv.at(-1)).text())))',configFile],{encoding:'utf8'}));
  globalConfig.roomDefaults={automatic:false,model:'fixture/room-a',prompt:'GLOBAL_PROFILE',context:{global:'profile'}};fs.writeFileSync(configFile,JSON.stringify(globalConfig));
  await emit('profile-room','profile-seed');const profileRoom=await room('profile-room');
- await configure('profile-room',{automatic:true,model:'fixture/room-a'});
+ await configure('profile-room',{automatic:true});
  assert.equal((await room('profile-room')).settings.prompt,'GLOBAL_PROFILE');
  globalConfig.roomDefaults.prompt='GLOBAL_PROFILE_UPDATED';fs.writeFileSync(configFile,JSON.stringify(globalConfig));
  assert.equal((await room('profile-room')).settings.prompt,'GLOBAL_PROFILE_UPDATED');
- const defaults=values=>sendFixture(home, channel,{defaults:values});
  const profileCount=(await messages('profile-room')).length,profileTasks=(await tasks('profile-room')).length;
  await defaults({prompt:'CHANNEL_PROFILE_ONE',context:{self_avatar:'https://avatars.fixture.test/one.png'}});
  assert.equal((await room('profile-room')).settings.prompt,'CHANNEL_PROFILE_ONE');
@@ -392,129 +618,9 @@ async function checkRealRoomAgents() {
  await configure('chat-a',{model:''});await emit('chat-a','default-model');await wait(()=>completed('chat-a','default-model','failed'));
  check('missing Room model fails visibly without falling back to the personal Codex default',!trace().some(x=>x.method==='turn/start'&&x.params.clientUserMessageId==='default-model'));
  await configure('chat-a',{model:'fixture/room-a'});
- const roomLog=path.join(home,'rooms',a.id,'context/messages.log'),kept=roomLog+'.kept';fs.renameSync(roomLog,kept);fs.mkdirSync(roomLog);
- const beforeFailure=(await rpc('ChannelTasks',channel)).length;
- await emit('chat-a','write-failed');assert.equal((await rpc('ChannelTasks',channel)).length,beforeFailure);
- fs.rmdirSync(roomLog);fs.renameSync(kept,roomLog);await emit('chat-a','write-restored');await wait(()=>completed('chat-a','write-restored'));
- check('Room write failure is logged without starting a task or blocking the next publish',
-   fs.readFileSync(path.join(home,'logs','aicat.log'),'utf8').includes('msg="room message write failed"') &&
-   !(await messages('chat-a')).some(message=>message.msgid==='write-failed'));
- const beforeReplay=await messages('chat-a');
- const replayData={...storedTrigger,msgid:'replayed-room-record'};
- fs.appendFileSync(roomLog,JSON.stringify(replayData)+'\n');
- const replayEvent={specversion:'1.0',id:replayData.msgid,source:a.source,type:'org.aicat.message.received.v1',datacontenttype:'application/json'};
- const receive=data=>fetch(base+'/api/messages/receive/'+channel,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({...replayEvent,data})});
- const replay=await receive(replayData);assert.equal(replay.status,200);assert.equal((await replay.json()).status,'duplicate');
- const conflict=await receive({...replayData,text:{content:'changed'}});assert.equal(conflict.status,400);
- const replayedRows=await (await fetch(base+'/api/rooms/'+channel+'/chat-a')).json();
- assert.deepEqual(replayedRows.messages.find(m=>m.msgid===replayData.msgid),replayData);
- check('stored messages deduplicate without replaying tasks and still reject changed content',(await messages('chat-a')).length===beforeReplay.length+1&&!(await tasks('chat-a')).some(t=>t.trigger.msgid===replayData.msgid));
- const invalidSettings={...(await room('chat-a')).settings,model:'bad\nmodel'};await assert.rejects(rpc('UpdateRoomSettings',a.id,invalidSettings));
- const unknownSettings=await fetch(base+'/api/rooms/'+a.id+'/settings',{method:'PUT',headers:{'Content-Type':'application/json'},body:JSON.stringify({...a.settings,source:'forged'})});assert.equal(unknownSettings.status,400);
- check('invalid Room settings and source mutation are rejected without saving',(await room('chat-a')).settings.model==='fixture/room-a');
- check('MCP messages_send invokes the channel sender without writing Agent output into messages.log',sent().some(x=>x.data.text.content==='MCP reply reply-a')&&!(await messages('chat-a')).some(x=>x.self||x.from==='codex'));
- await emit('chat-a','ordinary','ordinary-only');await wait(()=>completed('chat-a','ordinary'));check('ordinary Agent final output creates no formal reply',!sent().some(x=>x.data.text.content==='MCP reply ordinary'));
- const c=(await tasks('chat-a')).length;await emit('chat-a','old','old',{msgtime:Date.now()-1200000});await emit('chat-a','self','self',{self:true});await emit('chat-a','historical','historical',{historical:true});await pause(250);check('records older than the configured trigger window, historical and self records are stored without starting tasks while the self trigger is off',(await tasks('chat-a')).length===c&&(await messages('chat-a')).some(x=>x.msgid==='old')&&(await messages('chat-a')).some(x=>x.msgid==='self'&&x.self));await emit('chat-a','older-in-window','older-in-window',{msgtime:Date.now()-720000});await wait(()=>completed('chat-a','older-in-window'));check('messageExecution.triggerMaxAge widens the window beyond the 10m default',true);
- await configure('chat-a',{trigger:{chat:{enabled:false},regex:{enabled:true,pattern:'.*'},self:{enabled:true,pattern:'^self-run'}}});await emit('chat-a','self-skip','self-skip',{self:true});await emit('chat-a','self-run','self-run',{self:true});await wait(()=>completed('chat-a','self-run'));
- check('self trigger only dispatches matching self messages',!(await tasks('chat-a')).some(t=>t.trigger.msgid==='self-skip')&&sent().some(x=>x.data.text.content==='MCP reply self-run'));
- await emit('chat-a','regex-peer','a matching message',{room_type:'group'});
- await wait(()=>completed('chat-a','regex-peer'));
- await configure('chat-a',{trigger:{chat:{enabled:true},regex:{enabled:false,pattern:''},self:{enabled:false,pattern:''}}});
- const group = { room_type: 'group', mention_status: 'parsed' };
- await emit('chat-a','group-plain','plain',group);
- await emit('chat-a','group-all','@all',{...group,mention_all:true});
- await emit('chat-a','group-me','@account-a',{...group,mention_ids:['account-a']});
- await wait(()=>completed('chat-a','group-me'));
- await emit('chat-a','image-direct','',{room_type:'direct',msgtype:'image',text:undefined,image:{url:'https://example.invalid/a.png'}});
- await wait(()=>completed('chat-a','image-direct'));
- const archiveLink = { title: '归档链接标题', description: '归档摘要', link_url: 'https://example.invalid/doc', image_url: 'https://example.invalid/cover.png' };
- const archiveCard = { corpname: '示例企业', userid: 'zhangsan' };
- const archiveNews = { item: [{ title: '图文一', description: '图文摘要', url: 'https://example.invalid/news/1', picurl: 'https://example.invalid/news/1.png' }] };
- await emit('chat-a','archive-link','',{room_type:'direct',action:'send',msgtype:'link',text:undefined,link:archiveLink});
- await wait(()=>completed('chat-a','archive-link'));
- await emit('chat-a','archive-card','',{room_type:'direct',action:'send',msgtype:'card',text:undefined,card:archiveCard});
- await wait(()=>completed('chat-a','archive-card'));
- await emit('chat-a','archive-news','',{room_type:'direct',action:'send',msgtype:'news',text:undefined,info:archiveNews});
- await wait(()=>completed('chat-a','archive-news'));
- const turnMessages = trace().filter(frame => ['turn/start', 'turn/steer'].includes(frame.method)).flatMap(frame => turnInput(frame).trigger_messages);
- const roomTasks = await tasks('chat-a');
- const ignoredGroup = new Set(['group-all', 'group-plain']);
- const history = await messages('chat-a');
- assert(history.some(message => message.msgid === 'group-all' && !Object.hasOwn(message, 'mention_all')));
- assert(!roomTasks.some(task => ignoredGroup.has(task.trigger.msgid)));
- assert(!turnMessages.some(message => ignoredGroup.has(message.msgid)));
- assert.deepEqual(turnMessages.find(message => message.msgid === 'group-me').mention_ids, ['account-a']);
- assert.equal(turnMessages.find(message => message.msgid === 'image-direct').image.url, 'https://example.invalid/a.png');
- assert(!Object.hasOwn(turnMessages.find(message => message.msgid === 'image-direct'), 'text'));
- for (const [id, msgtype, field, expected] of [
-   ['archive-link', 'link', 'link', archiveLink],
-   ['archive-card', 'card', 'card', archiveCard],
-   ['archive-news', 'news', 'info', archiveNews],
- ]) {
-   const stored = history.find(message => message.msgid === id);
-   const delivered = turnMessages.find(message => message.msgid === id);
-   assert.equal(stored.msgtype, msgtype);
-   assert.equal(stored.action, 'send');
-   assert.deepEqual(stored[field], expected);
-   assert(!Object.hasOwn(stored, 'text'));
-   assert.equal(delivered.msgtype, msgtype);
-   assert.equal(delivered.action, 'send');
-   assert.deepEqual(delivered[field], expected);
-   assert(!Object.hasOwn(delivered, 'text'));
- }
- assert(roomTasks.every(task => !Object.hasOwn(task, 'triggerReason')));
- assert(turnMessages.every(message => !Object.hasOwn(message, 'trigger_reason') && !Object.hasOwn(message, 'mention_all')));
- const taskLog = fs.readFileSync(path.join(home,'logs','aicat.log'),'utf8').split('\n').filter(line => /msg="message task (updated|failed)"/.test(line));
- assert(taskLog.some(line => line.includes('message=group-me')));
- assert(taskLog.every(line => !line.includes(' reason=')));
- check('chat dispatches explicit mentions and direct images, ignores legacy @all, and omits trigger reasons from tasks, logs and model input');
- assert.equal((await room('chat-a')).settings.trigger.proactive.enabled, false);
- await configure('chat-a', { trigger: { chat: { enabled: true }, proactive: { enabled: true }, regex: { enabled: false, pattern: '' }, self: { enabled: false, pattern: '' } } });
- await emit('chat-a', 'proactive-quiet', 'ordinary-only', group);
- await wait(() => completed('chat-a', 'proactive-quiet'));
- assert(!sent().some(x => x.data.text.content === 'MCP reply proactive-quiet'));
- await emit('chat-a', 'proactive-reply', 'anyone know this?', group);
- await wait(() => completed('chat-a', 'proactive-reply'));
- assert(sent().some(x => x.data.text.content === 'MCP reply proactive-reply'));
- await emit('chat-a', 'proactive-mention', '@account-a please check', { ...group, mention_ids: ['account-a'] });
- await wait(() => completed('chat-a', 'proactive-mention'));
- await emit('chat-a', 'proactive-hold', 'hold-agent', group);
- await wait(() => completed('chat-a', 'proactive-hold', 'running'));
- await sendFixture(home, channel, { input: [
-  { msgid: 'proactive-steer-plain', from: 'alice', roomid: 'chat-a', msgtype: 'text', text: { content: 'side chatter' }, ...group },
-  { msgid: 'proactive-steer-mention', from: 'bob', roomid: 'chat-a', msgtype: 'text', text: { content: 'release-agent' }, ...group, mention_ids: ['account-a'] },
- ] });
- await wait(async () => await completed('chat-a', 'proactive-hold') && await completed('chat-a', 'proactive-steer-plain') && await completed('chat-a', 'proactive-steer-mention'));
- const proactiveFrames = trace();
- const proactiveTurn = proactiveFrames.find(frame => frame.method === 'turn/start' && frame.params.clientUserMessageId === 'proactive-quiet');
- const proactiveDev = proactiveFrames.filter(frame => frame.method === 'thread/inject_items' && frame.params.threadId === proactiveTurn.params.threadId)
-  .flatMap(frame => frame.params.items).filter(item => item.role === 'developer');
- const initialPolicy = proactiveFrames.find(frame => frame.method === 'thread/start' && frame.params.cwd.endsWith(a.id) &&
-   frame.params.developerInstructions.includes('proactive: true'));
- assert(initialPolicy || proactiveDev.at(-1)?.content[0].text.includes('proactive: true'));
- const proactiveTurnMsgs = proactiveFrames.filter(frame => ['turn/start', 'turn/steer'].includes(frame.method)).flatMap(frame => turnInput(frame).trigger_messages);
- assert.equal(proactiveTurnMsgs.find(m => m.msgid === 'proactive-quiet').proactive, true);
- assert.equal(proactiveTurnMsgs.find(m => m.msgid === 'proactive-reply').proactive, true);
- assert(!Object.hasOwn(proactiveTurnMsgs.find(m => m.msgid === 'proactive-mention'), 'proactive'));
- const proactiveSteer = turnInput(proactiveFrames.find(frame => frame.method === 'turn/steer' && frame.params.input[0].text.includes('proactive-steer-mention')));
- assert.deepEqual(proactiveSteer.trigger_messages.map(m => [m.msgid, Boolean(m.proactive)]), [['proactive-steer-plain', true], ['proactive-steer-mention', false]]);
- const beforeProactiveFilter = (await tasks('chat-a')).length;
- await emit('chat-a', 'proactive-self', 'my own message', { ...group, self: true });
- await emit('chat-a', 'proactive-historical', 'old group message', { ...group, historical: true });
- await pause(200);
- assert.equal((await tasks('chat-a')).length, beforeProactiveFilter);
- await configure('chat-a', { trigger: { chat: { enabled: true }, proactive: { enabled: false }, regex: { enabled: false, pattern: '' }, self: { enabled: false, pattern: '' } } });
- await emit('chat-a', 'proactive-off', 'should not trigger', group);
- await pause(200);
- assert.equal((await tasks('chat-a')).length, beforeProactiveFilter);
- check('proactive mode injects instructions, marks unaddressed group turns and steers as proactive, preserves @ mentions and filters, and stops after disabling');
- await configure('chat-a',{trigger:{chat:{enabled:true},regex:{enabled:true,pattern:'.*'},self:{enabled:false,pattern:''}}});
- const denied=await tool('messages_send',sendArgs('not-a-room','no'));check('unknown target Room is rejected before channel work',denied.result.isError);
- await emit('chat-a','send-linked','send linked');await wait(()=>completed('chat-a','send-linked'));
- const direct=receipt(await tool('messages_send',sendArgs(a.id,'direct reply')));check('messages_send returns channel delivery and passes only the target conversation and text',direct.status==='sent'&&sent().some(x=>x.data.text.content==='direct reply'&&!('reply_to' in x.data)));
- const uncertain=sendArgs(a.id,'uncertain platform');const count=sent().length;const result=receipt(await tool('messages_send',uncertain));check('each send call reaches the channel once, reports an uncertain result and only logs it',result.status==='unknown'&&sent().length===count+1&&!(await messages('chat-a')).some(x=>x.text?.content==='uncertain platform')&&fs.readFileSync(path.join(home,'logs','aicat.log'),'utf8').includes('room message not confirmed'));
- assert.equal((await tool('messages_send',sendArgs(a.id,'no'),false)).httpStatus,401);
- assert((await tool('messages_send',{text:'missing target'})).result.isError);check('MCP authentication and required target are enforced');
+ await checkInboundStorage(a, storedTrigger);
+ await checkDispatchRules(a);
+ await checkDelivery(a);
  await configure(groupRoom,{model:'fixture/bad-model'});await emit(groupRoom,'model-error');await wait(()=>completed(groupRoom,'model-error','failed'));await configure(groupRoom,{model:'fixture/rerouted'});await emit(groupRoom,'rerouted');await wait(()=>completed(groupRoom,'rerouted'));check('an unavailable model fails visibly while a Codex model reroute still completes the turn',!sent().some(x=>x.data.text.content==='MCP reply model-error')&&sent().some(x=>x.data.text.content==='MCP reply rerouted'));
  await configure(groupRoom,{model:'fixture/room-b',context:{seat:'B'}});await emit(groupRoom,'snap-1','first hand state',{context_key:'hand-one',summary:'第一局状态'});await wait(()=>completed(groupRoom,'snap-1'));await emit(groupRoom,'snap-new-hand','updated hand state',{context_key:'hand-one',summary:'第一局新状态'});await wait(()=>completed(groupRoom,'snap-new-hand'));
   check('replies to business messages reach the channel without internal context keys',sent().some(x=>x.data.text.content==='MCP reply snap-1')&&sent().some(x=>x.data.text.content==='MCP reply snap-new-hand')&&sent().every(x=>!x.data.context_key));
@@ -546,46 +652,7 @@ async function checkRealRoomAgents() {
  await page.screenshot({ path: path.join(root, 'profile-draft.png'), fullPage: true });
  check('saving an unrelated Room draft preserves the latest inherited profile and does not pin the old prompt', errors.length === 0);
  const before = (await messages('chat-a')).length;
- await defaults({prompt:'PERSISTED_ACCOUNT_PROFILE'});
- const sentBeforeRestart = sent().length;
- await stop();
- const bRecordPath = path.join(home, 'rooms', b.id, 'room.json');
- const savedB = JSON.parse(fs.readFileSync(bRecordPath, 'utf8'));
- const { threadId } = savedB.runtime;
- preview = await start(cliFixture?.env);
- await wait(async()=> (await rpc('State')).messageChannels[channel].phase === 'connected');
- check('restart restores account defaults without triggering or replacing explicit Room settings',(await room('profile-room')).settings.prompt==='PERSISTED_ACCOUNT_PROFILE');
- check('restart retains Room settings and history, discards tasks, and never resends', (await messages('chat-a')).length === before && (await tasks('chat-a')).length === 0 && (await room(groupRoom)).settings.prompt === 'UPDATED_ROOM_PROMPT' && sent().length === sentBeforeRestart);
- check('MCP-selected model survives restart', (await room('model-room')).settings.model==='fixture/room-b');
- const beforeResume = trace().length;
- await emit(groupRoom, 'resume-current-context');
- await wait(() => completed(groupRoom, 'resume-current-context'));
- await emit(groupRoom, 'resume-follow');
- await wait(() => completed(groupRoom, 'resume-follow'));
- const resumed = trace().slice(beforeResume);
- const resume = resumed.find(frame => frame.method === 'thread/resume' && frame.params.threadId === threadId);
- assert.equal(resume.params.developerInstructions.split('\n')[0], 'roomid: ' + b.id);
- const firstResumedTurn = resumed.findIndex(frame => frame.method === 'turn/start' && frame.params.clientUserMessageId === 'resume-current-context');
- assert(firstResumedTurn >= 0);
- const beforeResumedTurn = resumed.slice(0, firstResumedTurn);
- const instructionUpdate = beforeResumedTurn.filter(frame => frame.method === 'thread/inject_items' && frame.params.threadId === threadId)
-   .flatMap(frame => frame.params.items).filter(item => item.role === 'developer');
- assert.equal(instructionUpdate.length, 1);
- assert(instructionUpdate[0].content[0].text.includes('UPDATED_ROOM_PROMPT'));
- assert.deepEqual(contexts(threadId, beforeResumedTurn), []);
- assert.deepEqual(contexts(threadId, resumed), []);
- check('resuming a Room updates changed instructions and preserves its saved context and stable ID');
- await stop();
- preview = await start(cliFixture?.env);
- await wait(async()=> (await rpc('State')).messageChannels[channel].phase === 'connected');
- const beforeSecondResume = trace().length;
- await emit(groupRoom, 'resume-saved-context');
- await wait(() => completed(groupRoom, 'resume-saved-context'));
- const secondResume = trace().slice(beforeSecondResume);
- assert(secondResume.some(frame => frame.method === 'thread/resume' && frame.params.threadId === threadId));
- assert.deepEqual(contexts(threadId, secondResume), []);
- check('a resumed thread keeps its saved context without a duplicate user item');
- check('no outbound ledger is written for Room sends',!fs.existsSync(path.join(home,'rooms',a.id,'outbound'))&&!fs.existsSync(path.join(home,'rooms',a.id,'deliveries')));
+ await checkRestart(a, b, p, before);
  await checkRoomAgents();
  await defaults({prompt:'ACCOUNT_A_PROFILE'});
  await rpc('SetExtensionEnabled',channel,false);assert((await tool('messages_send',sendArgs(a.id,'off'))).result.isError);await rpc('UninstallExtension',channel);check('disabled or uninstalled channel rejects sending and retains Room history',(await messages('chat-a')).length===before);

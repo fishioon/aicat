@@ -1,15 +1,31 @@
 package locales
 
 import (
+	"embed"
 	"encoding/json"
 	"sync"
 
 	"github.com/egoist/mygo/i18n"
+	_ "github.com/egoist/mygo/locales/zh-Hans"
 )
 
-// Text localizes presentation state kept in the source language, such as
-// progress labels and notices. Request/response payloads do not pass through it.
-// Static UI messages use the generated catalog accessors directly.
+//go:embed *.json
+var files embed.FS
+
+var (
+	catalog   *i18n.Catalog
+	indexOnce sync.Once
+	bySource  map[string]string
+)
+
+func init() {
+	var err error
+	if catalog, err = i18n.NewCatalog(files, "zh-Hans"); err != nil {
+		panic(err)
+	}
+	i18n.Register(catalog)
+}
+
 func Text(source string) string {
 	indexOnce.Do(func() {
 		data, err := files.ReadFile("zh-Hans.json")
@@ -28,10 +44,7 @@ func Text(source string) string {
 		}
 	})
 	if key, ok := bySource[source]; ok {
-		return Catalog.Format(i18n.Locale(), key, nil)
+		return catalog.Format(i18n.Locale(), key, nil)
 	}
 	return source
 }
-
-var indexOnce sync.Once
-var bySource map[string]string

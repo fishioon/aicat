@@ -1,16 +1,24 @@
 package messages
 
 import (
-	"bytes"
+	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"log/slog"
-	"os"
-	"path/filepath"
 	"slices"
+	"strings"
+	"sync"
 	"time"
+	"unicode/utf8"
+
+	"github.com/fishioon/aicat/internal/scheduler"
 )
+
+type Inbox struct {
+	rooms     *roomStore
+	ingressMu sync.Mutex
+}
 
 func (s *Inbox) receiveAndDispatch(source, attachmentDirectory string, events []Event, d *Dispatcher, batch string) ([]Record, error) {
 	s.ingressMu.Lock()
@@ -38,7 +46,7 @@ func (s *Inbox) receiveAndDispatch(source, attachmentDirectory string, events []
 			if batch == "" {
 				return nil, fmt.Errorf("Room %s, message %s: %w", room, groups[room][0].Event.Data.ID, err)
 			}
-			slog.Warn("room message write failed", "channel", s.rooms.channel, "room", room, "count", len(groups[room]), "error", err)
+			slog.Warn("room message write failed", "channel", s.rooms.channel, "room_id", roomID(s.rooms.channel, source, room), "conversation", room, "count", len(groups[room]), "error", err)
 			delete(groups, room)
 			continue
 		}
@@ -48,9 +56,7 @@ func (s *Inbox) receiveAndDispatch(source, attachmentDirectory string, events []
 		}
 	}
 	if len(groups) != len(rooms) {
-		records = slices.DeleteFunc(records, func(record Record) bool {
-			return groups[record.Event.Data.RoomID] == nil
-		})
+		records = slices.DeleteFunc(records, func(record Record) bool { return groups[record.Event.Data.RoomID] == nil })
 	}
 	return records, nil
 }
@@ -72,8 +78,7 @@ func (s *Inbox) prepareRecord(source, attachmentDirectory string, incoming Event
 	stamp := time.Now().UTC()
 	if incoming.Time != "" && (!direct || incoming.Data.Time == nil) {
 		var err error
-		stamp, err = time.Parse(time.RFC3339Nano, incoming.Time)
-		if err != nil {
+		if stamp, err = time.Parse(time.RFC3339Nano, incoming.Time); err != nil {
 			return Record{}, errors.New("无效消息时间")
 		}
 	}
@@ -82,17 +87,16 @@ func (s *Inbox) prepareRecord(source, attachmentDirectory string, incoming Event
 		return Record{}, err
 	}
 	if !direct {
-		duplicate, err := s.findDuplicate(source, incoming)
-		if err != nil {
-			return Record{}, err
-		}
-		if duplicate != nil {
+		if duplicate, err := s.findDuplicate(source, incoming); err != nil || duplicate != nil {
+			if err != nil {
+				return Record{}, err
+			}
 			return *duplicate, nil
 		}
 	}
 	if incoming.Data.Time == nil {
-		value := stamp.UnixMilli()
-		incoming.Data.Time = &value
+		val := stamp.UnixMilli()
+		incoming.Data.Time = &val
 		incoming.Time = stamp.Format(time.RFC3339Nano)
 	}
 	if attachment != nil {
@@ -130,69 +134,6 @@ func (s *Inbox) findDuplicate(source string, incoming Event) (*Record, error) {
 	return nil, nil
 }
 
-func (s *roomStore) readMessages(source, room string, limit int) ([]Message, error) {
-	if room == "" || len(room) > 256 {
-		return nil, errors.New("无效 Room")
-	}
-	if limit < 1 || limit > 200 {
-		limit = 50
-	}
-	s.logMu.Lock()
-	defer s.logMu.Unlock()
-	f, err := os.Open(filepath.Join(s.directory(source, room), "context", "messages.log"))
-	if os.IsNotExist(err) {
-		return []Message{}, nil
-	}
-	if err != nil {
-		return nil, err
-	}
-	defer f.Close()
-	info, err := f.Stat()
-	if err != nil {
-		return nil, err
-	}
-	position := info.Size()
-	lower := max(int64(0), position-(2<<20))
-	blockSize := int64(4096)
-	var pending []byte
-	result := make([]Message, 0, limit)
-	skipTail := true
-	decode := func(line []byte) {
-		var message Message
-		if json.Unmarshal(line, &message) == nil {
-			result = append(result, message)
-		}
-	}
-	for position > lower && len(result) < limit {
-		size := min(blockSize, position-lower)
-		block := make([]byte, int(size)+len(pending))
-		copy(block[size:], pending)
-		position -= size
-		if _, err = f.ReadAt(block[:size], position); err != nil {
-			return nil, err
-		}
-		blockSize *= 2
-		end := len(block)
-		for end > 0 && len(result) < limit {
-			index := bytes.LastIndexByte(block[:end], '\n')
-			if index < 0 {
-				break
-			}
-			if !skipTail {
-				decode(block[index+1 : end])
-			}
-			skipTail = false
-			end = index
-		}
-		if position == 0 && !skipTail && len(result) < limit {
-			decode(block[:end])
-		}
-		pending = block[:end]
-	}
-	slices.Reverse(result)
-	return result, nil
-}
-
 func (s *Inbox) Room(source, room string) (map[string]any, error) {
 	rows, err := s.rooms.readMessages(source, room, 100)
 	if err != nil {
@@ -205,4 +146,156 @@ func (s *Inbox) Room(source, room string) (map[string]any, error) {
 		}
 	}
 	return map[string]any{"roomId": room, "messages": rows, "tasks": tasks}, nil
+}
+
+func (c *Channel) Deliver(ctx context.Context, source string, event Event, beforeSend func() error) (Receipt, error) {
+	if event.Subject != roomID(c.id, source, event.Data.RoomID) {
+		return Receipt{}, errors.New("发送绑定的 Room 或账号已发生变化")
+	}
+	m := event.Data
+	if event.SpecVersion != "1.0" || event.Type != SendRequested || event.ContentType != "application/json" ||
+		event.Source != "aicat-agent://mcp" ||
+		event.ID == "" || len(event.ID) > 256 || m.Action != "send" || m.ID != "" || m.From != "" ||
+		m.Time != nil || m.Schedule != nil || m.ContextKey != "" || m.Self || m.RoomID == "" || len(m.RoomID) > 256 {
+		return Receipt{}, errors.New("无效外发请求")
+	}
+	switch m.Type {
+	case "text":
+		text := m.TextContent()
+		if strings.TrimSpace(text) == "" || len(text) > 256<<10 || !utf8.ValidString(text) {
+			return Receipt{}, errors.New("无效外发请求")
+		}
+	case "file":
+		if m.TextContent() != "" {
+			return Receipt{}, errors.New("无效的文件发送请求")
+		}
+	default:
+		return Receipt{}, errors.New("不支持的外发消息类型")
+	}
+	room := roomID(c.id, source, m.RoomID)
+	if _, err := loadRoom(c.home, room); err != nil {
+		return Receipt{}, err
+	}
+	c.mu.Lock()
+	d := c.dispatcher
+	c.mu.Unlock()
+	var receipt Receipt
+	sendErr := beforeSend()
+	if sendErr == nil {
+		receipt, sendErr = c.send(ctx, source, event)
+	}
+	if sendErr != nil || receipt.Status != "sent" {
+		if receipt.Status != "failed" {
+			receipt.Status = "unknown"
+		}
+		if sendErr != nil {
+			receipt.Error = sendErr.Error()
+		}
+	}
+	receipt.ID, receipt.Source = event.ID, event.Source
+	record := Record{ID: event.ID, Event: event, Status: receipt.Status, Error: receipt.Error, RecordedAt: time.Now().UTC().Format(time.RFC3339Nano)}
+	if receipt.Result != nil {
+		record.Confirmation = receipt.Result.Confirmation
+	}
+	if d != nil && d.source == source {
+		c.remember(d, record)
+	}
+	attrs := []any{"channel", c.id, "room_id", room, "conversation", m.RoomID, "request", event.ID, "source", event.Source, "status", receipt.Status}
+	if receipt.Status == "sent" {
+		slog.Info("room message sent", append(attrs, "confirmation", record.Confirmation)...)
+	} else {
+		slog.Warn("room message not confirmed", append(attrs, "error", receipt.Error)...)
+	}
+	return receipt, nil
+}
+
+func (c *Channel) send(ctx context.Context, source string, event Event) (Receipt, error) {
+	if strings.ContainsAny(event.Data.RoomID, "\r\n") {
+		return Receipt{}, errors.New("无效的发送 CloudEvent")
+	}
+	c.sendMu.Lock()
+	defer c.sendMu.Unlock()
+	c.mu.Lock()
+	a, phase := c.account, c.state.Phase
+	c.mu.Unlock()
+	if a == nil || phase != "connected" {
+		return Receipt{}, errors.New("账号尚未连接")
+	}
+	if a.Source != source {
+		return Receipt{Delivery: Delivery{Status: "failed"}}, errors.New("发送绑定的 Room 或账号已发生变化")
+	}
+	outbound := event
+	if event.Data.Type == "file" {
+		rejected := Receipt{Delivery: Delivery{Status: "failed"}}
+		if !a.SendFile {
+			return rejected, errors.New("这个渠道不支持发送文件")
+		}
+		file, err := roomFilePath(c.rooms.directory(a.Source, event.Data.RoomID), event.Data.File)
+		if err != nil {
+			return rejected, err
+		}
+		outbound.Data.File, _ = json.Marshal(outboundFile{Path: file})
+	}
+	receipt := Receipt{Delivery: Delivery{Source: event.Source, ID: event.ID}}
+	sendCtx, cancel := context.WithTimeout(ctx, 30*time.Second)
+	raw, sendErr := a.Send(sendCtx, outbound)
+	cancel()
+	var platformResult PlatformResult
+	if sendErr == nil {
+		sendErr = json.Unmarshal(raw, &platformResult)
+		if sendErr == nil && platformResult.Confirmation == "" && platformResult.MessageID == "" {
+			sendErr = errors.New("渠道没有返回发送确认")
+		}
+	}
+	if sendErr != nil {
+		receipt.Status, receipt.Error = "unknown", "发送结果不明，请勿重新发送"
+		slog.Error("message send failed", "channel", c.id, "request", event.ID, "error", sendErr)
+	} else {
+		receipt.Status, receipt.Result = "sent", &platformResult
+	}
+	return receipt, nil
+}
+
+func (c *Channel) ReceiveScheduled(ctx context.Context, room RoomIdentity, occurrence scheduler.Occurrence) error {
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	source, err := c.BoundSource()
+	if err != nil {
+		return err
+	}
+	if room.Channel != c.id || room.Source != source {
+		return errors.New("定时任务绑定的 Room 不属于当前渠道账号")
+	}
+	snapshot, err := loadRoom(c.home, room.ID)
+	if err != nil {
+		return err
+	}
+	if !snapshot.settings.Automatic {
+		return errors.New("Room 已关闭自动处理，跳过本次定时消息")
+	}
+	c.mu.Lock()
+	d := c.dispatcher
+	ready := d != nil && d.source == source && c.account != nil && c.state.Phase == "connected"
+	c.mu.Unlock()
+	if !ready {
+		return errors.New("消息渠道未连接，跳过本次定时消息")
+	}
+	now := time.Now().UTC()
+	stamp := now.UnixMilli()
+	id := "schedule-" + newID()
+	event := Event{
+		Subject: room.ID, SpecVersion: "1.0", ID: id, Source: "aicat://scheduler", Type: Received,
+		Time: now.Format(time.RFC3339Nano), ContentType: "application/json",
+		Data: Message{
+			ID: id, Action: "send", From: "aicat://scheduler", RoomID: room.Conversation,
+			Time: &stamp, Type: "text", SenderKind: "system", Schedule: &occurrence,
+			ArchiveBody: ArchiveBody{Text: &Text{Content: "定时任务：" + occurrence.Name + "\n" + occurrence.Prompt}},
+		},
+	}
+	slog.Info("room schedule triggered", "channel", c.id, "room_id", room.ID, "conversation", room.Conversation, "schedule", occurrence.ScheduleID, "trigger", id, "scheduledFor", occurrence.ScheduledFor)
+	record := Record{ID: id, RecordedAt: event.Time, Event: event}
+	c.remember(d, record)
+	d.enqueueRoom([]*Record{&record}, "", &snapshot, nil)
+	return nil
 }

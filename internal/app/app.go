@@ -8,6 +8,7 @@ import (
 	"log/slog"
 	"os"
 	goruntime "runtime"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -21,7 +22,8 @@ import (
 
 type application struct {
 	service           *Desktop
-	ready             atomic.Bool
+	ready, quitting   atomic.Bool
+	pending, restart  atomic.Bool
 	revision          atomic.Uint64
 	schedulesRevision atomic.Uint64
 	previewNotify     func()
@@ -36,8 +38,6 @@ type application struct {
 	mu                sync.Mutex
 	recording         bool
 	captureStarted    bool
-	quitting          atomic.Bool
-	pending           atomic.Bool
 	connection        atomic.Pointer[connection]
 	localeOverride    bool
 	certificate       certificate.Status
@@ -46,6 +46,7 @@ type application struct {
 }
 
 func tr(s string) string { return locales.Text(s) }
+
 func Version(fallback string) string {
 	if v := mygo.App.Version(); v != "" {
 		return v
@@ -72,8 +73,8 @@ func Run(o Options, version string) error {
 		if e.SessionEnding {
 			a.quitting.Store(true)
 			cancel()
-			if connection := a.connection.Load(); connection != nil {
-				if err := connection.prepareQuit(); err != nil {
+			if conn := a.connection.Load(); conn != nil {
+				if err := conn.prepareQuit(); err != nil {
 					slog.Error("restore system proxy at session end", "err", err)
 				}
 			}
@@ -96,15 +97,29 @@ func Run(o Options, version string) error {
 			err := a.r.connection.prepareQuit()
 			a.mu.Unlock()
 			if err != nil {
+				a.restart.Store(false)
 				a.pending.Store(false)
-				if a.quitting.Load() {
-					return
+				if !a.quitting.Load() {
+					a.notifyState()
+					a.showWindowWithIntent(DesktopIntent{Problem: err.Error()})
 				}
-				a.notifyState()
-				a.showWindowWithIntent(DesktopIntent{Problem: err.Error()})
 				return
 			}
 			a.quitting.Store(true)
+			if a.restart.Load() {
+				// Release the listener before MyGo launches the replacement process.
+				a.r.cancel()
+				<-a.r.done
+				args := []string{"--home", o.Home}
+				if o.Intercept != nil {
+					args = append(args, "--intercept="+strings.Join(o.Intercept, ","))
+				}
+				if !a.localeOverride {
+					os.Unsetenv("MYGO_LOCALE")
+				}
+				mygo.App.Relaunch(args...)
+				return
+			}
 			mygo.App.Quit()
 		}()
 	})
@@ -133,8 +148,6 @@ func Run(o Options, version string) error {
 	result := make(chan startupResult, 1)
 	var starting atomic.Bool
 	var windowErr error
-	// Binding generation runs App.Run without invoking WhenReady: no config,
-	// listener, certificate, OS operation or preview is touched by generation.
 	mygo.App.WhenReady(func() {
 		starting.Store(true)
 		go func() {
@@ -149,9 +162,7 @@ func Run(o Options, version string) error {
 			if ctx.Err() == nil {
 				r.connection.startup()
 			}
-			a.r = r
-			a.recording = r.initialRecording
-			a.captureStarted = r.capture.Recording()
+			a.r, a.recording, a.captureStarted = r, r.initialRecording, r.capture.Recording()
 			r.providers.OnChange(a.notifyState)
 			r.extensions.OnChange(a.notifyState, a.notifyActivity)
 			r.schedules.OnChange(func() { a.schedulesRevision.Add(1); a.notifyActivity() })
@@ -176,9 +187,7 @@ func Run(o Options, version string) error {
 				a.win = mygo.NewWindow(mygo.WindowOptions{
 					Title: "aicat", Width: 1180, Height: 900, MinWidth: 900, MinHeight: 600,
 					TitleBarStyle: mygo.TitleBarHiddenInset, TitleBarHeight: 44,
-					AutoHideMenuBar: goruntime.GOOS == "windows",
-					URL:             "/",
-					Hidden:          background,
+					AutoHideMenuBar: goruntime.GOOS == "windows", URL: "/", Hidden: background,
 				})
 				if goruntime.GOOS == "windows" {
 					if err := a.win.SetIcon(assets.WindowIcon); err != nil {
@@ -222,6 +231,7 @@ func (a *application) showWindowWithIntent(intent DesktopIntent) {
 		}
 	})
 }
+
 func (a *application) showWindow() {
 	mygo.RunOnMain(func() {
 		if a.win != nil {
@@ -234,16 +244,18 @@ func (a *application) showWindow() {
 		}
 	})
 }
+
 func (a *application) applyPreferences(p config.Preferences) {
 	if !a.localeOverride {
-		language := p.Language
-		if language == "system" {
-			language = ""
+		lang := p.Language
+		if lang == "system" {
+			lang = ""
 		}
-		mygo.App.SetLocale(language)
+		mygo.App.SetLocale(lang)
 	}
 	mygo.Theme.SetSource(mygo.ThemeSource(p.Theme))
 }
+
 func (a *application) toggleRecording() {
 	defer a.notifyState()
 	a.mu.Lock()

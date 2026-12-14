@@ -20,7 +20,7 @@ type Operation struct {
 type operationState struct {
 	mu      sync.Mutex
 	values  map[string]Operation
-	cancel  context.CancelFunc // operate holds Store.mu for the only running operation.
+	cancel  context.CancelFunc
 	changed func()
 }
 
@@ -38,15 +38,15 @@ func (s *Store) Operation(id string) Operation {
 
 func (s *Store) changeOperation(id string, update func(*Operation) error) error {
 	s.operations.mu.Lock()
-	value := s.operations.values[id]
-	if err := update(&value); err != nil {
+	val := s.operations.values[id]
+	if err := update(&val); err != nil {
 		s.operations.mu.Unlock()
 		return err
 	}
 	if s.operations.values == nil {
-		s.operations.values = make(map[string]Operation)
+		s.operations.values = map[string]Operation{}
 	}
-	s.operations.values[id] = value
+	s.operations.values[id] = val
 	changed := s.operations.changed
 	s.operations.mu.Unlock()
 	if changed != nil {
@@ -56,23 +56,21 @@ func (s *Store) changeOperation(id string, update func(*Operation) error) error 
 }
 
 func (s *Store) stage(ctx context.Context, id, stage string) error {
-	return s.changeOperation(id, func(value *Operation) error {
+	return s.changeOperation(id, func(v *Operation) error {
 		if err := ctx.Err(); err != nil {
 			return err
 		}
-		value.Stage = stage
-		value.Cancellable = stage != "activating" && stage != "removing"
+		v.Stage, v.Cancellable = stage, stage != "activating" && stage != "removing"
 		return nil
 	})
 }
 
 func (s *Store) Cancel(id string) error {
-	return s.changeOperation(id, func(value *Operation) error {
-		if value.Status != "running" || !value.Cancellable {
+	return s.changeOperation(id, func(v *Operation) error {
+		if v.Status != "running" || !v.Cancellable {
 			return errors.New("当前安装不能取消")
 		}
-		value.Cancellable = false
-		value.Stage = "cancelling"
+		v.Cancellable, v.Stage = false, "cancelling"
 		s.operations.cancel()
 		return nil
 	})
@@ -85,25 +83,20 @@ func (s *Store) operate(ctx context.Context, id, action string, run func(context
 	defer s.mu.Unlock()
 	ctx, cancel := context.WithCancel(ctx)
 	defer cancel()
-	s.changeOperation(id, func(value *Operation) error {
-		*value = Operation{Action: action, Status: "running", Stage: "preparing", StartedAt: time.Now().UTC().Format(time.RFC3339Nano), Cancellable: action != "uninstall"}
+	_ = s.changeOperation(id, func(v *Operation) error {
+		*v = Operation{Action: action, Status: "running", Stage: "preparing", StartedAt: time.Now().UTC().Format(time.RFC3339Nano), Cancellable: action != "uninstall"}
 		s.operations.cancel = cancel
 		return nil
 	})
 	err := run(ctx)
 	s.invalidateStatuses()
-	s.changeOperation(id, func(value *Operation) error {
+	_ = s.changeOperation(id, func(v *Operation) error {
 		s.operations.cancel = nil
-		value.Cancellable = false
-		value.FinishedAt = time.Now().UTC().Format(time.RFC3339Nano)
-		value.Status = "completed"
-		if err != nil {
-			value.Status = "failed"
-			value.Error = err.Error()
-			if errors.Is(err, context.Canceled) {
-				value.Status = "cancelled"
-				value.Error = ""
-			}
+		v.Cancellable, v.FinishedAt, v.Status = false, time.Now().UTC().Format(time.RFC3339Nano), "completed"
+		if errors.Is(err, context.Canceled) {
+			v.Status, v.Error = "cancelled", ""
+		} else if err != nil {
+			v.Status, v.Error = "failed", err.Error()
 		}
 		return nil
 	})

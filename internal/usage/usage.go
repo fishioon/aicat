@@ -1,0 +1,318 @@
+package usage
+
+import (
+	"bufio"
+	"cmp"
+	"encoding/json"
+	"errors"
+	"log/slog"
+	"net/http"
+	"os"
+	"path/filepath"
+	"slices"
+	"strings"
+	"sync"
+	"time"
+
+	"github.com/fishioon/aicat/internal/kit"
+)
+
+const (
+	AgentHeader = "X-Aicat-Agent"
+	Path        = "/api/usage"
+	keep        = 31 * 24 * time.Hour
+	minDecodeMs = 100
+)
+
+var (
+	Periods = []string{"today", "7d", "30d"}
+	known   = map[string]string{
+		"claude-cli": "Claude Code", "claude-code": "Claude Code", "claude-desktop": "Claude Desktop",
+		"codex_cli_rs": "Codex", "codex_exec": "Codex", "codex-tui": "Codex",
+		"opencode": "OpenCode", "cursor": "Cursor", "cline": "Cline",
+		"roo-code": "Roo Code", "kilo-code": "Kilo Code", "zed": "Zed",
+		"goose": "Goose", "aider": "Aider", "crush": "Crush",
+		"gemini-cli": "Gemini CLI", "qwen-code": "Qwen Code",
+	}
+)
+
+func AgentOf(h http.Header) string {
+	if name := strings.TrimSpace(h.Get(AgentHeader)); name != "" {
+		return name
+	}
+	ua := strings.TrimSpace(h.Get("User-Agent"))
+	if i := strings.IndexAny(ua, "/ ("); i >= 0 {
+		ua = ua[:i]
+	}
+	if name, ok := known[strings.ToLower(ua)]; ok {
+		return name
+	}
+	return ua
+}
+
+type Record struct {
+	At         time.Time `json:"t"`
+	Agent      string    `json:"agent,omitempty"`
+	Provider   string    `json:"provider"`
+	Model      string    `json:"model"`
+	Served     string    `json:"served,omitempty"`
+	API        string    `json:"api"`
+	Status     int       `json:"status,omitempty"`
+	Error      string    `json:"err,omitempty"`
+	Input      int64     `json:"in,omitempty"`
+	Output     int64     `json:"out,omitempty"`
+	CacheRead  int64     `json:"cache_read,omitempty"`
+	CacheWrite int64     `json:"cache_write,omitempty"`
+	Ms         int64     `json:"ms"`
+	TTFTMs     int64     `json:"ttft_ms,omitempty"`
+}
+
+func (r Record) Failed() bool { return r.Error != "" || r.Status >= 400 || r.Status == 0 }
+
+type Store struct {
+	mu      sync.Mutex
+	path    string
+	file    *os.File
+	records []Record
+}
+
+func Open(home string) (*Store, error) {
+	path := filepath.Join(home, "usage.jsonl")
+	s := &Store{path: path}
+	if f, err := os.Open(path); err == nil {
+		since := time.Now().Add(-keep)
+		scan := bufio.NewScanner(f)
+		scan.Buffer(make([]byte, 64<<10), 1<<20)
+		for scan.Scan() {
+			var r Record
+			if json.Unmarshal(scan.Bytes(), &r) == nil && r.At.After(since) {
+				s.records = append(s.records, r)
+			}
+		}
+		f.Close()
+	} else if !errors.Is(err, os.ErrNotExist) {
+		return nil, err
+	}
+	f, err := os.OpenFile(path, os.O_WRONLY|os.O_APPEND|os.O_CREATE, 0600)
+	if err != nil {
+		return nil, err
+	}
+	if err = f.Chmod(0600); err != nil {
+		f.Close()
+		return nil, err
+	}
+	s.file = f
+	return s, nil
+}
+
+func (s *Store) Append(r Record) {
+	if s == nil {
+		return
+	}
+	line, err := json.Marshal(r)
+	if err != nil {
+		return
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.records = append(s.records, r)
+	if cut := time.Now().Add(-keep); len(s.records) > 0 && s.records[0].At.Before(cut) {
+		i := 0
+		for i < len(s.records) && s.records[i].At.Before(cut) {
+			i++
+		}
+		s.records = append([]Record(nil), s.records[i:]...)
+	}
+	if s.file != nil {
+		if _, err := s.file.Write(append(line, '\n')); err != nil {
+			slog.Error("append usage failed", "err", err)
+		}
+	}
+}
+
+func (s *Store) Close() error {
+	if s == nil {
+		return nil
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.file == nil {
+		return nil
+	}
+	err := s.file.Close()
+	s.file = nil
+	return err
+}
+
+type Group struct {
+	Key        string  `json:"key"`
+	Name       string  `json:"name"`
+	Requests   int     `json:"requests"`
+	Failures   int     `json:"failures"`
+	Input      int64   `json:"input"`
+	Output     int64   `json:"output"`
+	CacheRead  int64   `json:"cacheRead"`
+	CacheWrite int64   `json:"cacheWrite"`
+	AvgMs      float64 `json:"avgMs"`
+	TTFTMs     float64 `json:"ttftMs"`
+	Speed      float64 `json:"speed"`
+
+	ms, ttft, ttftN, decodeOut, decodeMs int64
+}
+
+type Bucket struct {
+	Start    time.Time        `json:"start"`
+	Requests int              `json:"requests"`
+	Tokens   map[string]int64 `json:"tokens"`
+}
+
+type Report struct {
+	Period    string   `json:"period"`
+	Total     Group    `json:"total"`
+	Buckets   []Bucket `json:"buckets"`
+	Models    []Group  `json:"models"`
+	Providers []Group  `json:"providers"`
+	Agents    []Group  `json:"agents"`
+}
+
+func (s *Report) Name(name func(id string) string) {
+	for i := range s.Providers {
+		if n := name(s.Providers[i].Key); n != "" {
+			s.Providers[i].Name = n
+		}
+	}
+}
+
+func (g *Group) add(r Record) {
+	g.Requests++
+	g.Input += r.Input
+	g.Output += r.Output
+	g.CacheRead += r.CacheRead
+	g.CacheWrite += r.CacheWrite
+	if r.Failed() {
+		g.Failures++
+		return
+	}
+	g.ms += r.Ms
+	if r.TTFTMs > 0 {
+		g.ttft += r.TTFTMs
+		g.ttftN++
+		if d := r.Ms - r.TTFTMs; d >= minDecodeMs && r.Output > 0 {
+			g.decodeOut += r.Output
+			g.decodeMs += d
+		}
+	}
+}
+
+func (g *Group) finish() {
+	if n := g.Requests - g.Failures; n > 0 {
+		g.AvgMs = float64(g.ms) / float64(n)
+	}
+	if g.ttftN > 0 {
+		g.TTFTMs = float64(g.ttft) / float64(g.ttftN)
+	}
+	if g.decodeMs > 0 {
+		g.Speed = float64(g.decodeOut) / (float64(g.decodeMs) / 1000)
+	}
+}
+
+func (g Group) tokens() int64 { return g.Input + g.Output + g.CacheRead + g.CacheWrite }
+
+type groupMap map[string]*Group
+
+func (m groupMap) add(key string, r Record) {
+	g := m[key]
+	if g == nil {
+		g = &Group{Key: key, Name: key}
+		m[key] = g
+	}
+	g.add(r)
+}
+
+func (m groupMap) list() []Group {
+	res := make([]Group, 0, len(m))
+	for _, g := range m {
+		g.finish()
+		res = append(res, *g)
+	}
+	slices.SortFunc(res, func(a, b Group) int {
+		return cmp.Or(cmp.Compare(b.tokens(), a.tokens()), cmp.Compare(b.Requests, a.Requests), cmp.Compare(a.Key, b.Key))
+	})
+	return res
+}
+
+func (s *Store) Summary(period string, now time.Time) (Report, error) {
+	days := map[string]int{"today": 1, "7d": 7, "30d": 30}[period]
+	if days == 0 {
+		return Report{}, errors.New("period 只能是 today、7d 或 30d")
+	}
+	y, m, d := now.Date()
+	from := time.Date(y, m, d-days+1, 0, 0, 0, 0, now.Location())
+	out := Report{Period: period, Models: []Group{}, Providers: []Group{}, Agents: []Group{}}
+	hourly, n := period == "today", days
+	if hourly {
+		n = 24
+	}
+	for i := range n {
+		start := time.Date(y, m, d-days+1+i, 0, 0, 0, 0, now.Location())
+		if hourly {
+			start = time.Date(y, m, d, i, 0, 0, 0, now.Location())
+		}
+		out.Buckets = append(out.Buckets, Bucket{Start: start, Tokens: map[string]int64{}})
+	}
+	models, providers, agents := groupMap{}, groupMap{}, groupMap{}
+	fromMid := time.Date(from.Year(), from.Month(), from.Day(), 12, 0, 0, 0, time.UTC)
+	// Append only adds records and copies the retained tail when pruning.
+	s.mu.Lock()
+	records := s.records
+	s.mu.Unlock()
+	for _, r := range records {
+		if r.At.Before(from) {
+			continue
+		}
+		at := r.At.In(now.Location())
+		ry, rm, rd := at.Date()
+		var i int
+		if hourly {
+			if ry != y || rm != m || rd != d {
+				continue
+			}
+			i = at.Hour()
+		} else {
+			i = int(time.Date(ry, rm, rd, 12, 0, 0, 0, time.UTC).Sub(fromMid) / (24 * time.Hour))
+		}
+		if i < 0 || i >= len(out.Buckets) {
+			continue
+		}
+		model := cmp.Or(r.Model, r.Served)
+		out.Total.add(r)
+		out.Buckets[i].Requests++
+		out.Buckets[i].Tokens[model] += r.Input + r.Output + r.CacheRead + r.CacheWrite
+		models.add(model, r)
+		providers.add(r.Provider, r)
+		agents.add(cmp.Or(r.Agent, "other"), r)
+	}
+	out.Total.finish()
+	out.Models, out.Providers, out.Agents = models.list(), providers.list(), agents.list()
+	return out, nil
+}
+
+func Handler(s *Store, name func(id string) string) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Cache-Control", "no-store")
+		w.Header().Set("X-Content-Type-Options", "nosniff")
+		if r.Method != http.MethodGet {
+			http.Error(w, "GET required", http.StatusMethodNotAllowed)
+			return
+		}
+		sum, err := s.Summary(cmp.Or(r.URL.Query().Get("period"), "today"), time.Now())
+		if err != nil {
+			http.Error(w, err.Error(), http.StatusBadRequest)
+			return
+		}
+		if name != nil {
+			sum.Name(name)
+		}
+		kit.WriteJSON(w, http.StatusOK, sum)
+	})
+}

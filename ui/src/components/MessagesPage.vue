@@ -1,20 +1,20 @@
 <script setup lang="ts">
-import BrandMark from "./BrandMark.vue";
-import SearchField from "./SearchField.vue";
-import MainHeader from "./MainHeader.vue";
 import { computed, onBeforeUnmount, ref, watch } from "vue";
 import { host } from "../host";
 import { activity, channelName, navigate, shell } from "../state/desktop";
 import { copy } from "../state/traffic";
 import { shortDateTime, roomMode, roomModeText } from "../state/format";
 import { t } from "../i18n";
+import { useList } from "../state/list";
+import type { Message } from "../generated/mygo";
+import BrandMark from "./BrandMark.vue";
+import SearchField from "./SearchField.vue";
+import MainHeader from "./MainHeader.vue";
 import RoomSidebar from "./RoomSidebar.vue";
 import IconButton from "./IconButton.vue";
 import Icon from "./Icon.vue";
 import RoomSettings from "./RoomSettings.vue";
 import ScheduleList from "./ScheduleList.vue";
-import type { Message } from "../generated/mygo";
-import { useList } from "../state/list";
 
 const roomSearch = ref("");
 const expanded = ref("");
@@ -42,17 +42,15 @@ const {
   () => (shell.schedulesOpen ? undefined : room.value?.id),
 );
 const roomSchedules = computed(() =>
-  room.value
-    ? schedules.value.filter((item) => item.room_id === room.value!.id)
-    : [],
+  room.value ? schedules.value.filter((i) => i.room_id === room.value!.id) : [],
 );
 const enabledScheduleCount = computed(
-  () => schedules.value.filter((item) => item.schedule.enabled).length,
+  () => schedules.value.filter((i) => i.schedule.enabled).length,
 );
 const members = computed(() => room.value?.presentation.members ?? {});
 const memberCount = computed(() => Object.keys(members.value).length);
 const selfID = computed(
-  () => messages.value.find((item) => item.self && item.from)?.from ?? "",
+  () => messages.value.find((i) => i.self && i.from)?.from ?? "",
 );
 
 const messageKey = (msg: Message, index: number) =>
@@ -62,18 +60,6 @@ const senderDisplayName = (msg: Message) => {
   if (msg.sender_kind === "room") return room.value?.displayName || "—";
   const from = msg.from ?? "";
   return members.value[from]?.name || msg.sender_remark || from || "—";
-};
-
-const messageText = (msg: Message) => {
-  const content = msg.text?.content;
-  if (content && content.trim()) return content;
-  const link = msg.link as { link_url?: string; title?: string } | undefined;
-  if (link?.link_url) {
-    return link.title ? `${link.title} ${link.link_url}` : link.link_url;
-  }
-  if (msg.summary && msg.summary.trim()) return msg.summary;
-  const label = messageLabels[msg.msgtype];
-  return label ? t(label) : "[" + (msg.msgtype || "message") + "]";
 };
 
 const messageLabels: Record<string, string> = {
@@ -90,16 +76,25 @@ const messageLabels: Record<string, string> = {
   revoke: "[撤回消息]",
 };
 
+const messageText = (msg: Message) => {
+  if (msg.text?.content?.trim()) return msg.text.content;
+  const link = msg.link as { link_url?: string; title?: string } | undefined;
+  if (link?.link_url)
+    return link.title ? `${link.title} ${link.link_url}` : link.link_url;
+  if (msg.summary?.trim()) return msg.summary;
+  const label = messageLabels[msg.msgtype];
+  return label ? t(label) : "[" + (msg.msgtype || "message") + "]";
+};
+
 const messageSummary = (msg: Message) =>
   messageText(msg).replace(/\s+/g, " ").trim();
 
-const orderedMessages = computed(() => [...messages.value].reverse());
-
 const filteredMessages = computed(() => {
-  const search = roomSearch.value.trim().toLocaleLowerCase();
-  if (!search) return orderedMessages.value;
-  return orderedMessages.value.filter((msg) => {
-    const hay = [
+  const ordered = [...messages.value].reverse();
+  const q = roomSearch.value.trim().toLocaleLowerCase();
+  if (!q) return ordered;
+  return ordered.filter((msg) =>
+    [
       senderDisplayName(msg),
       msg.from ?? "",
       msg.sender_remark ?? "",
@@ -109,30 +104,19 @@ const filteredMessages = computed(() => {
       msg.msgid ?? "",
     ]
       .join(" ")
-      .toLocaleLowerCase();
-    return hay.includes(search);
-  });
+      .toLocaleLowerCase()
+      .includes(q),
+  );
 });
 
-function pad2(n: number) {
-  return String(n).padStart(2, "0");
-}
-
+const pad2 = (n: number) => String(n).padStart(2, "0");
 function formatMessageTime(ms?: number) {
   if (!ms) return "—";
   const d = new Date(ms);
   return `${pad2(d.getMonth() + 1)}-${pad2(d.getDate())} ${pad2(d.getHours())}:${pad2(d.getMinutes())}:${pad2(d.getSeconds())}`;
 }
-
-function mentionsSelf(msg: Message) {
-  return Boolean(selfID.value && msg.mention_ids?.includes(selfID.value));
-}
-
-function mentionNames(msg: Message) {
-  return (msg.mention_ids ?? [])
-    .map((id) => `@${members.value[id]?.name || id} (${id})`)
-    .join(", ");
-}
+const mentionsSelf = (msg: Message) =>
+  Boolean(selfID.value && msg.mention_ids?.includes(selfID.value));
 
 function messageDetails(msg: Message) {
   const fields: {
@@ -144,36 +128,36 @@ function messageDetails(msg: Message) {
     { label: t("时间"), value: formatMessageTime(msg.msgtime), style: "num" },
     { label: t("发送者"), value: senderDisplayName(msg) },
   ];
-  function code(label: string, value: string, copyKey?: string) {
+  const code = (label: string, value: string, copyKey?: string) =>
     fields.push({ label, value, style: "code", copyKey });
-  }
   code("from", msg.from ?? "", "message-from");
   if (msg.sender_remark?.trim())
     fields.push({ label: t("备注"), value: msg.sender_remark });
-  const identity = msg.sender_identity;
-  if (identity?.subject)
-    code(t("已验证身份"), identity.authority + "/" + identity.subject);
+  if (msg.sender_identity?.subject)
+    code(
+      t("已验证身份"),
+      msg.sender_identity.authority + "/" + msg.sender_identity.subject,
+    );
   code(
     t("类型"),
     msg.msgtype + (msg.media_status ? " (" + msg.media_status + ")" : ""),
   );
   code(t("消息 ID"), msg.msgid || msg.local_id || "", "message-id");
   if (msg.mention_ids?.length)
-    fields.push({ label: t("提及"), value: mentionNames(msg) });
+    fields.push({
+      label: t("提及"),
+      value: msg.mention_ids
+        .map((id) => `@${members.value[id]?.name || id} (${id})`)
+        .join(", "),
+    });
   if (msg.reply_to?.trim()) code(t("回复对象"), msg.reply_to, "message-reply");
   return fields;
-}
-
-function copyRoomConversation() {
-  if (room.value?.conversation)
-    void copy("room-conversation", room.value.conversation);
 }
 
 function choose(id: string) {
   if (!shell.schedulesOpen && shell.room === id) return;
   shell.roomDrawerOpen = false;
-  roomSearch.value = "";
-  expanded.value = "";
+  roomSearch.value = expanded.value = "";
   navigate("messages", { room: id, schedulesOpen: false });
 }
 
@@ -207,7 +191,7 @@ onBeforeUnmount(() => {
       @schedules="openSchedules"
     />
 
-    <section class="main room-main" :aria-label="t('消息流水')">
+    <section class="main room-main col" :aria-label="t('消息流水')">
       <MainHeader
         :title="
           shell.schedulesOpen ? t('定时规则') : (room?.displayName ?? t('消息'))
@@ -226,15 +210,15 @@ onBeforeUnmount(() => {
               v-if="room.conversation"
               id="room-conversation-copy"
               type="button"
-              class="room-crumb-id"
+              class="room-crumb-id trunc"
               :title="t('点击复制会话标识')"
-              @click="copyRoomConversation"
+              @click="copy('room-conversation', room.conversation)"
             >
               {{ room.conversation }}
             </button>
             <span
               v-if="roomModeText(room)"
-              class="room-crumb-mode"
+              class="room-crumb-mode t11 ink3"
               :class="roomMode(room)"
               >{{ roomModeText(room) }}</span
             >
@@ -258,7 +242,7 @@ onBeforeUnmount(() => {
         </template>
       </MainHeader>
 
-      <p v-if="error" class="room-page-error" role="alert">
+      <p v-if="error" class="room-page-error wrap" role="alert">
         {{ error }}
         <button
           class="link"
@@ -268,170 +252,165 @@ onBeforeUnmount(() => {
         </button>
       </p>
 
-      <template v-if="shell.schedulesOpen">
-        <div class="room-panel-body">
-          <ScheduleList :items="schedules" :rooms="rooms" @open-room="choose" />
-        </div>
-      </template>
+      <div v-if="shell.schedulesOpen" class="room-panel-body scroll wrap">
+        <ScheduleList :items="schedules" :rooms="rooms" @open-room="choose" />
+      </div>
 
-      <template v-else-if="room">
-        <div class="room-workspace-body">
-          <div class="room-stream-column">
-            <p v-if="messagesError" class="room-page-error" role="alert">
-              {{ messagesError }}
-              <button class="link" @click="reloadMessages">
-                {{ t("重新加载") }}
-              </button>
+      <div v-else-if="room" class="room-workspace-body">
+        <div class="room-stream-column col flex-1 min0">
+          <p v-if="messagesError" class="room-page-error wrap" role="alert">
+            {{ messagesError }}
+            <button class="link" @click="reloadMessages">
+              {{ t("重新加载") }}
+            </button>
+          </p>
+
+          <div class="room-stream-list scroll" id="room-stream-list">
+            <p v-if="messagesLoading && !messages.length" class="room-empty">
+              {{ t("正在加载消息") }}
             </p>
-
-            <div class="room-stream-list" id="room-stream-list">
-              <p v-if="messagesLoading && !messages.length" class="room-empty">
-                {{ t("正在加载消息") }}
-              </p>
-              <p v-else-if="!filteredMessages.length" class="room-empty">
-                <BrandMark v-if="!messages.length" />
-                {{
-                  messages.length
-                    ? t("没有匹配的消息")
-                    : t("这个会话还没有消息。")
-                }}
-              </p>
-              <div v-if="filteredMessages.length" class="msg-group-card">
-                <div
-                  v-for="(msg, index) in filteredMessages"
-                  :key="messageKey(msg, index)"
-                  class="msg-item"
-                  :class="{ open: expanded === messageKey(msg, index) }"
+            <p v-else-if="!filteredMessages.length" class="room-empty">
+              <BrandMark v-if="!messages.length" />
+              {{
+                messages.length
+                  ? t("没有匹配的消息")
+                  : t("这个会话还没有消息。")
+              }}
+            </p>
+            <div v-if="filteredMessages.length" class="msg-group-card">
+              <div
+                v-for="(msg, index) in filteredMessages"
+                :key="messageKey(msg, index)"
+                class="msg-item"
+                :class="{ open: expanded === messageKey(msg, index) }"
+              >
+                <button
+                  type="button"
+                  class="msg-row fx"
+                  :aria-expanded="expanded === messageKey(msg, index)"
+                  @click="
+                    expanded =
+                      expanded === messageKey(msg, index)
+                        ? ''
+                        : messageKey(msg, index)
+                  "
                 >
-                  <button
-                    type="button"
-                    class="msg-row"
-                    :aria-expanded="expanded === messageKey(msg, index)"
-                    @click="
-                      expanded =
-                        expanded === messageKey(msg, index)
-                          ? ''
-                          : messageKey(msg, index)
-                    "
-                  >
-                    <span class="msg-main">
-                      <span
-                        class="msg-summary"
-                        :class="{ muted: msg.msgtype !== 'text' }"
-                        >{{ messageSummary(msg) }}</span
-                      >
-                      <span class="msg-sub"
-                        ><span class="sender">{{ senderDisplayName(msg) }}</span
-                        ><span v-if="msg.self" class="room-pill primary">{{
-                          t("自己")
-                        }}</span
-                        ><span
-                          v-if="msg.sender_identity?.subject"
-                          class="room-pill verified"
-                          :title="msg.sender_identity.authority"
-                          >✓ {{ msg.sender_identity.subject }}</span
-                        ><span>· {{ msg.msgtype }}</span
-                        ><span class="code"
-                          >·
-                          {{
-                            (msg.msgid || msg.local_id || "").slice(0, 10)
-                          }}</span
-                        ></span
-                      >
-                    </span>
-                    <span class="msg-right"
-                      ><span v-if="mentionsSelf(msg)" class="room-pill verified"
-                        >@{{ t("自己") }}</span
-                      ><span v-if="msg.msgtype !== 'text'" class="room-pill">{{
-                        msg.msgtype
+                  <span class="msg-main col flex-1 min0">
+                    <span
+                      class="msg-summary trunc"
+                      :class="{ muted: msg.msgtype !== 'text' }"
+                      >{{ messageSummary(msg) }}</span
+                    >
+                    <span class="msg-sub fx g6"
+                      ><span class="sender">{{ senderDisplayName(msg) }}</span
+                      ><span v-if="msg.self" class="room-pill primary">{{
+                        t("自己")
                       }}</span
-                      ><time class="msg-time num">{{
-                        formatMessageTime(msg.msgtime)
-                      }}</time
-                      ><Icon name="chev" class="msg-chev"
-                    /></span>
-                  </button>
-                  <div
-                    v-if="expanded === messageKey(msg, index)"
-                    class="msg-detail"
-                  >
-                    <div class="msg-body">{{ messageText(msg) }}</div>
-                    <dl class="kv-lines">
-                      <div
-                        v-for="field in messageDetails(msg)"
-                        :key="field.label"
-                        class="kv-line"
-                      >
-                        <dt>{{ field.label }}</dt>
-                        <dd :class="field.style">
-                          {{ field.value
-                          }}<IconButton
-                            v-if="field.copyKey && field.value"
-                            icon="copy"
-                            hide-title
-                            :label="t('复制') + ' ' + field.label"
-                            @click="copy(field.copyKey, field.value)"
-                          />
-                        </dd>
-                      </div>
-                      <div class="kv-line">
-                        <dt>{{ t("操作") }}</dt>
-                        <dd>
-                          <button
-                            class="btn ghost"
-                            @click="copy('message-body', messageText(msg))"
-                          >
-                            {{ t("复制正文") }}
-                          </button>
-                        </dd>
-                      </div>
-                    </dl>
-                  </div>
+                      ><span
+                        v-if="msg.sender_identity?.subject"
+                        class="room-pill verified"
+                        :title="msg.sender_identity.authority"
+                        >✓ {{ msg.sender_identity.subject }}</span
+                      ><span>· {{ msg.msgtype }}</span
+                      ><span class="code"
+                        >·
+                        {{
+                          (msg.msgid || msg.local_id || "").slice(0, 10)
+                        }}</span
+                      ></span
+                    >
+                  </span>
+                  <span class="fx g8 flex-none"
+                    ><span v-if="mentionsSelf(msg)" class="room-pill verified"
+                      >@{{ t("自己") }}</span
+                    ><span v-if="msg.msgtype !== 'text'" class="room-pill">{{
+                      msg.msgtype
+                    }}</span
+                    ><time class="msg-time num">{{
+                      formatMessageTime(msg.msgtime)
+                    }}</time
+                    ><Icon name="chev" class="msg-chev"
+                  /></span>
+                </button>
+                <div
+                  v-if="expanded === messageKey(msg, index)"
+                  class="msg-detail sel-text"
+                >
+                  <div class="msg-body wrap">{{ messageText(msg) }}</div>
+                  <dl class="kv-lines col t12">
+                    <div
+                      v-for="field in messageDetails(msg)"
+                      :key="field.label"
+                      class="kv-line"
+                    >
+                      <dt>{{ field.label }}</dt>
+                      <dd class="wrap" :class="field.style">
+                        {{ field.value
+                        }}<IconButton
+                          v-if="field.copyKey && field.value"
+                          icon="copy"
+                          hide-title
+                          :label="t('复制') + ' ' + field.label"
+                          @click="copy(field.copyKey, field.value)"
+                        />
+                      </dd>
+                    </div>
+                    <div class="kv-line">
+                      <dt>{{ t("操作") }}</dt>
+                      <dd>
+                        <button
+                          class="btn ghost"
+                          @click="copy('message-body', messageText(msg))"
+                        >
+                          {{ t("复制正文") }}
+                        </button>
+                      </dd>
+                    </div>
+                  </dl>
                 </div>
               </div>
             </div>
-
-            <footer class="room-stream-footer">
-              <span>{{
-                roomSearch.trim()
-                  ? t("匹配 {n} / {total} 条消息", {
-                      n: filteredMessages.length,
-                      total: messages.length,
-                    })
-                  : t("共 {n} 条消息", { n: messages.length })
-              }}</span>
-              <span>
-                {{ channelName(room.channel)
-                }}<template v-if="memberCount">
-                  · {{ t("{n} 位成员", { n: memberCount }) }}</template
-                >
-                ·
-                {{
-                  t("最近活动 {time}", { time: shortDateTime(room.updatedAt) })
-                }}
-              </span>
-            </footer>
           </div>
 
-          <div
-            v-if="shell.roomDrawerOpen"
-            class="room-drawer-backdrop"
-            @click="shell.roomDrawerOpen = false"
-          ></div>
-          <RoomSettings
-            v-if="shell.roomDrawerOpen"
-            :key="room.id"
-            :room="room"
-            :schedules="roomSchedules"
-            :self-id="selfID"
-          />
+          <footer class="room-stream-footer fx between t11 ink3">
+            <span>{{
+              roomSearch.trim()
+                ? t("匹配 {n} / {total} 条消息", {
+                    n: filteredMessages.length,
+                    total: messages.length,
+                  })
+                : t("共 {n} 条消息", { n: messages.length })
+            }}</span>
+            <span>
+              {{ channelName(room.channel)
+              }}<template v-if="memberCount">
+                · {{ t("{n} 位成员", { n: memberCount }) }}</template
+              >
+              ·
+              {{
+                t("最近活动 {time}", { time: shortDateTime(room.updatedAt) })
+              }}
+            </span>
+          </footer>
         </div>
-      </template>
+
+        <div
+          v-if="shell.roomDrawerOpen"
+          class="room-drawer-backdrop"
+          @click="shell.roomDrawerOpen = false"
+        ></div>
+        <RoomSettings
+          v-if="shell.roomDrawerOpen"
+          :key="room.id"
+          :room="room"
+          :schedules="roomSchedules"
+          :self-id="selfID"
+        />
+      </div>
 
       <div v-else class="room-empty">
         <BrandMark v-if="!loading" />
-        <p v-if="loading && !roomsError">{{ t("正在加载 Room") }}</p>
-        <p v-else>{{ t("还没有 Room") }}</p>
+        <p>{{ t(loading && !roomsError ? "正在加载 Room" : "还没有 Room") }}</p>
       </div>
     </section>
   </div>

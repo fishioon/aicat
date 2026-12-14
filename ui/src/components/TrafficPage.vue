@@ -1,7 +1,4 @@
 <script setup lang="ts">
-import BrandMark from "./BrandMark.vue";
-import SearchField from "./SearchField.vue";
-import MainHeader from "./MainHeader.vue";
 import {
   computed,
   ref,
@@ -42,6 +39,9 @@ import { dot, status, type, duration, size, reasons } from "../state/format";
 import { host } from "../host";
 import { useFollowLatest } from "../state/follow-latest";
 import { t } from "../i18n";
+import BrandMark from "./BrandMark.vue";
+import SearchField from "./SearchField.vue";
+import MainHeader from "./MainHeader.vue";
 import IconButton from "./IconButton.vue";
 import Icon from "./Icon.vue";
 import Inspector from "./Inspector.vue";
@@ -64,8 +64,8 @@ const follow = useFollowLatest(viewport, filtered, () => {
   traffic.scrollTop = viewport.value?.scrollTop ?? 0;
   viewportHeight.value = viewport.value?.clientHeight ?? 0;
 });
-const listHeight = ref(45),
-  requestWidth = ref(50);
+const listHeight = ref(45);
+const requestWidth = ref(50);
 const first = computed(() =>
   Math.max(0, Math.floor(traffic.scrollTop / ROW) - 6),
 );
@@ -82,18 +82,20 @@ const visible = computed(() =>
       response: status(row),
     })),
 );
-function resetScroll() {
-  follow.resetPosition();
-  traffic.scrollTop = 0;
-}
-watch(() => [shell.route, shell.query, shell.trafficFilter], resetScroll);
+watch(
+  () => [shell.route, shell.query, shell.trafficFilter],
+  () => {
+    follow.resetPosition();
+    traffic.scrollTop = 0;
+  },
+);
 let stop: () => void;
-onMounted(() => {
-  stop = startTraffic();
-});
+onMounted(() => (stop = startTraffic()));
+onUnmounted(() => stop?.());
 const sampling = metrics;
 if (sampling) {
   let started = performance.now();
+  onBeforeUpdate(() => (started = performance.now()));
   onUpdated(() => {
     sampling.rowsRendered++;
     sampling.maxRowsInDOM = Math.max(
@@ -102,51 +104,54 @@ if (sampling) {
     );
     remember(sampling.renderMs, performance.now() - started);
   });
-  onBeforeUpdate(() => {
-    started = performance.now();
-  });
 }
-onUnmounted(() => {
-  stop?.();
-});
 
 function urlParts(url: string, parsed: URL | null | undefined) {
   if (!parsed) return { host: url, path: "" };
   const origin = parsed.protocol + "//" + parsed.host;
-  if (parsed.username || parsed.password || !url.startsWith(origin))
-    return { host: url, path: "" };
-  return { host: parsed.host, path: url.slice(origin.length) };
+  return parsed.username || parsed.password || !url.startsWith(origin)
+    ? { host: url, path: "" }
+    : { host: parsed.host, path: url.slice(origin.length) };
 }
 const filteredOut = computed(() => !!(shell.query || shell.trafficFilter));
-function resetFilters() {
-  navigate("traffic", { query: "" });
-}
 const curl = computed(
   () => `curl --proxy http://${proxyAddress()} https://example.com`,
 );
 const open = computed(() => !!shell.selected);
 const summary = computed(() =>
-  detail.value && detail.value.id === shell.selected ? detail.value : null,
+  detail.value?.id === shell.selected ? detail.value : null,
 );
-const tunnelSelected = computed(() => !!summary.value?.tunnel);
+const summaryMeta = computed(() => {
+  const s = summary.value;
+  return s
+    ? [
+        s.clientApp?.name,
+        type(s),
+        duration(s),
+        s.tunnel ? "" : size(s.responseBytes),
+      ]
+        .filter(Boolean)
+        .join("　")
+    : "";
+});
 
 async function key(event: KeyboardEvent) {
   const rows = filtered.value;
   if (!rows.length) return;
-  const index = rows.findIndex((row) => row.id === shell.selected);
+  const i = rows.findIndex((row) => row.id === shell.selected);
   const target = {
-    ArrowDown: index < 0 ? 0 : Math.min(index + 1, rows.length - 1),
-    ArrowUp: index < 0 ? 0 : Math.max(index - 1, 0),
+    ArrowDown: i < 0 ? 0 : Math.min(i + 1, rows.length - 1),
+    ArrowUp: i < 0 ? 0 : Math.max(i - 1, 0),
     Home: 0,
     End: rows.length - 1,
   }[event.key];
   if (target === undefined) return;
   event.preventDefault();
-  if (index < 0) choose(rows[target].id);
+  if (i < 0) choose(rows[target].id);
   else shell.selected = rows[target].id;
   await nextTick();
-  const box = viewport.value!;
-  const top = target * ROW,
+  const box = viewport.value!,
+    top = target * ROW,
     bottom = top + ROW;
   if (top < box.scrollTop) box.scrollTop = top;
   else if (bottom > box.scrollTop + box.clientHeight)
@@ -192,9 +197,7 @@ async function key(event: KeyboardEvent) {
             :disabled="busy || !filtered.length"
             icon="down"
             :label="t('导出为 JSON')"
-            @click="
-              run(() => host.exportTraffic(filtered.map((row) => row.id)))
-            "
+            @click="run(() => host.exportTraffic(filtered.map((r) => r.id)))"
           />
         </template>
       </MainHeader>
@@ -242,8 +245,10 @@ async function key(event: KeyboardEvent) {
                   @contextmenu="rowMenu($event, row)"
                 >
                   <span aria-hidden="true"
-                    ><i v-if="indicator === 'run'" class="sd spin"></i
-                    ><i v-else class="sd" :class="indicator"></i></span
+                    ><i
+                      class="sd"
+                      :class="indicator === 'run' ? 'spin' : indicator"
+                    ></i></span
                   ><span class="num dim id">{{ row.id }}</span
                   ><span class="url"
                     >{{ url.host }}<span class="path">{{ url.path }}</span
@@ -281,7 +286,7 @@ async function key(event: KeyboardEvent) {
                   v-if="filteredOut"
                   id="reset-filters"
                   class="btn"
-                  @click="resetFilters"
+                  @click="navigate('traffic', { query: '' })"
                 >
                   {{ t("清除筛选") }}
                 </button></template
@@ -336,8 +341,10 @@ async function key(event: KeyboardEvent) {
               <template v-if="summary"
                 ><span class="m">{{ summary.method }}</span
                 ><span class="st"
-                  ><i v-if="dot(summary) === 'run'" class="sd spin"></i
-                  ><i v-else class="sd" :class="dot(summary)"></i
+                  ><i
+                    class="sd"
+                    :class="dot(summary) === 'run' ? 'spin' : dot(summary)"
+                  ></i
                   ><span :class="status(summary).kind"
                     >{{ status(summary).text
                     }}{{
@@ -347,16 +354,7 @@ async function key(event: KeyboardEvent) {
                     }}</span
                   ></span
                 ><span class="url" :title="summary.url">{{ summary.url }}</span
-                ><span class="meta">{{
-                  [
-                    summary.clientApp?.name,
-                    type(summary),
-                    duration(summary),
-                    summary.tunnel ? "" : size(summary.responseBytes),
-                  ]
-                    .filter(Boolean)
-                    .join("　")
-                }}</span></template
+                ><span class="meta">{{ summaryMeta }}</span></template
               ><template v-else>
                 <span class="meta">{{
                   detailError || `#${shell.selected} · ${t("正在读取…")}`
@@ -382,31 +380,28 @@ async function key(event: KeyboardEvent) {
                 container=".inspectors"
                 v-model="requestWidth"
                 :label="t('调整请求和响应宽度')"
-              /><TunnelView
-                v-if="summary && tunnelSelected"
-                :record="summary"
-              />
+              /><TunnelView v-if="summary?.tunnel" :record="summary" />
               <Inspector v-else side="response" :record="summary" />
             </div>
           </section>
         </template>
       </div>
       <footer class="foot">
-        <span v-if="!traffic.connected" id="connection" class="state warn">{{
-          t("正在重新连接…")
-        }}</span>
         <span
-          v-else
           id="connection"
           class="state"
-          :class="state?.recording ? 'ok' : 'idle'"
+          :class="
+            !traffic.connected ? 'warn' : state?.recording ? 'ok' : 'idle'
+          "
           >{{
             t(
-              state?.recording
-                ? "正在采集"
-                : state?.captureStarted
-                  ? "已暂停，代理继续转发"
-                  : "未开始采集，代理继续转发",
+              !traffic.connected
+                ? "正在重新连接…"
+                : state?.recording
+                  ? "正在采集"
+                  : state?.captureStarted
+                    ? "已暂停，代理继续转发"
+                    : "未开始采集，代理继续转发",
             )
           }}</span
         >

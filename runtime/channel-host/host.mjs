@@ -1,11 +1,10 @@
 import fs from 'node:fs';
 import path from 'node:path';
-import readline from 'node:readline';
 import crypto from 'node:crypto';
 import {AsyncLocalStorage} from 'node:async_hooks';
 import {createRequire} from 'node:module';
 import {pathToFileURL} from 'node:url';
-import {openHost} from './state.mjs';
+import {openHost, serveRPC} from './state.mjs';
 const pluginEntry=process.argv[3];
 const {WSClient,WSAuthFailureError}=createRequire(pluginEntry)('@wecom/aibot-node-sdk');
 
@@ -218,29 +217,6 @@ function segments(text, limit) {
   parts.push(part);
   return parts;
 }
-const lines = readline.createInterface({input: process.stdin, crlfDelay: Infinity});
-lines.on('line', line => {
-  let request;
-  try {
-    if (Buffer.byteLength(line) > 2 * 1024 * 1024) throw Error('FRAME_TOO_LARGE');
-    request = JSON.parse(line);
-    if (!request.method) {
-      const entry = pending[request.id];
-      const ack = request.result;
-      if (entry && ack?.status === 'accepted' && ack.source === entry.event.source && ack.id === entry.event.id) {
-        delete pending[request.id]; savePending();
-        const account = accounts.get(entry.accountId);
-        const image = entry.event.data.image?.path;
-        if (account && typeof image === 'string' && stagedImage.test(image)) {
-          fs.rmSync(path.join(account.attachmentDirectory, image), {force:true});
-        }
-      }
-      return;
-    }
-    Promise.resolve(handle(request.method, request.params ?? {})).then(result => emit({id: request.id, result}),
-      error => emit({id: request.id, error: {code: -32000, message: /^[A-Z_]+$/.test(error.message) ? error.message : 'CHANNEL_OPERATION_FAILED'}}));
-  } catch {emit({id: request?.id ?? null, error: {code: -32700, message: 'INVALID_FRAME'}});}
-});
 let migrated=false;
 for (const entry of Object.values(pending)) {
   const data=entry.event?.data;
@@ -253,15 +229,17 @@ for (const entry of Object.values(pending)) {
   }
 }
 if(migrated) savePending();
-const retry = setInterval(() => {for (const entry of Object.values(pending)) push(entry);}, 2000);
-let ending;
-function shutdown() {
-  return ending ??= (async () => {
-    closing = true; clearInterval(retry);
-    await Promise.allSettled([...accounts.values()].map(closeAccount));
-    release();
-    process.exit(0);
-  })();
-}
-lines.on('close', shutdown);
-process.on('SIGTERM', shutdown);
+serveRPC({
+  emit, release, maxBytes: 2 * 1024 * 1024, handle,
+  formatError: error => (/^[A-Z_]+$/.test(error.message) ? error.message : 'CHANNEL_OPERATION_FAILED'),
+  onResponse(request) {
+    const entry = pending[request.id], ack = request.result;
+    if (entry && ack?.status === 'accepted' && ack.source === entry.event.source && ack.id === entry.event.id) {
+      delete pending[request.id]; savePending();
+      const account = accounts.get(entry.accountId), image = entry.event.data.image?.path;
+      if (account && typeof image === 'string' && stagedImage.test(image)) fs.rmSync(path.join(account.attachmentDirectory, image), {force:true});
+    }
+  },
+  onRetry: () => { for (const entry of Object.values(pending)) push(entry); },
+  onShutdown: async () => { closing = true; await Promise.allSettled([...accounts.values()].map(closeAccount)); },
+});

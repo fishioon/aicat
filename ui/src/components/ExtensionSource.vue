@@ -83,7 +83,7 @@ async function addSource() {
 
 <template>
   <div class="xd">
-    <header class="xd-head-below">
+    <header class="xd-head-below col">
       <h1 class="xd-page-title">{{ t("自定义安装") }}</h1>
       <p class="lede">
         {{
@@ -120,11 +120,7 @@ async function addSource() {
             {{ t(installing ? "安装中…" : "安装") }}
           </button>
         </div>
-        <p
-          class="wide custom-source-hint"
-          id="custom-source-hint"
-          aria-live="polite"
-        >
+        <p class="wide t12 ink3" id="custom-source-hint" aria-live="polite">
           {{ hint }}
         </p>
         <details

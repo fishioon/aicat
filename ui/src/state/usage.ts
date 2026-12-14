@@ -2,8 +2,7 @@ import { shallowRef } from "vue";
 import type { Group, Report } from "../generated/mygo";
 import { host } from "../host";
 
-export type Period = "today" | "7d" | "30d";
-export type UsageGroup = Group;
+type Period = "today" | "7d" | "30d";
 export const period = shallowRef<Period>("today");
 export const usage = shallowRef<Report | null>(null);
 
@@ -29,9 +28,9 @@ export async function loadUsage() {
   }
 }
 
-export const tokens = (g: UsageGroup) =>
+export const tokens = (g: Group) =>
   g.input + g.output + g.cacheRead + g.cacheWrite;
-export function hitRate(g: UsageGroup) {
+export function hitRate(g: Group) {
   const all = g.input + g.cacheRead + g.cacheWrite;
   return all ? g.cacheRead / all : 0;
 }

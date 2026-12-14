@@ -8,6 +8,7 @@ import (
 	"net/http"
 
 	"github.com/fishioon/aicat/internal/config"
+	"github.com/fishioon/aicat/internal/kit"
 	"github.com/fishioon/aicat/internal/messages"
 )
 
@@ -55,23 +56,32 @@ func (h *Host) SendRoomFile(ctx context.Context, targetRoomID, path string) (mes
 	return h.sendRoom(ctx, targetRoomID, messages.Message{Type: "file", ArchiveBody: messages.ArchiveBody{File: file}})
 }
 
-func (h *Host) sendRoom(ctx context.Context, targetRoomID string, message messages.Message) (messages.Receipt, error) {
+func (h *Host) sendRoom(ctx context.Context, targetRoomID string, msg messages.Message) (messages.Receipt, error) {
 	room, err := messages.RoomIdentityByID(h.home, targetRoomID)
 	if err != nil {
 		return messages.Receipt{}, err
 	}
-	message.Action = "send"
-	message.RoomID = room.Conversation
-	event := messages.Event{
-		Subject:     targetRoomID,
-		SpecVersion: "1.0",
-		ID:          messages.NewEventID(),
-		Source:      "aicat-agent://mcp",
-		Type:        messages.SendRequested,
-		ContentType: "application/json",
-		Data:        message,
+	it := h.find(room.Channel)
+	if it == nil || it.channel == nil || !it.on.Load() {
+		return messages.Receipt{}, errors.New("消息渠道未启用")
 	}
-	return h.SendMessage(ctx, room.Channel, event)
+	if !it.channel.CanSend() {
+		return messages.Receipt{}, errors.New("这个渠道不支持外部发送")
+	}
+	source, err := it.channel.BoundSource()
+	if err != nil {
+		return messages.Receipt{}, err
+	}
+	msg.Action, msg.RoomID = "send", room.Conversation
+	return it.channel.Deliver(ctx, source, messages.Event{
+		Subject: targetRoomID, SpecVersion: "1.0", ID: messages.NewEventID(),
+		Source: "aicat-agent://mcp", Type: messages.SendRequested, ContentType: "application/json", Data: msg,
+	}, func() error {
+		if !it.on.Load() {
+			return errors.New("消息渠道已停用")
+		}
+		return nil
+	})
 }
 
 func (h *Host) ReadRoom(ctx context.Context, id, room string) (map[string]any, error) {
@@ -90,21 +100,19 @@ func (h *Host) GetRoomMedia(ctx context.Context, roomID, mediaID string) (messag
 	if err != nil {
 		return messages.RoomMedia{}, err
 	}
-	it := h.find(room.Channel)
-	if it == nil || it.channel == nil {
-		return messages.RoomMedia{Status: "unavailable"}, nil
+	if it := h.find(room.Channel); it != nil && it.channel != nil {
+		return it.channel.GetRoomMedia(ctx, room, mediaID)
 	}
-	return it.channel.GetRoomMedia(ctx, room, mediaID)
+	return messages.RoomMedia{Status: "unavailable"}, nil
 }
 
 func writeRoomResponse(w http.ResponseWriter, data any, err error, errorStatus int) {
 	w.Header().Set("Cache-Control", "no-store")
 	if err != nil {
-		http.Error(w, err.Error(), errorStatus)
+		kit.WriteError(w, errorStatus, err.Error())
 		return
 	}
-	w.Header().Set("Content-Type", "application/json")
-	_ = json.NewEncoder(w).Encode(data)
+	kit.WriteJSON(w, http.StatusOK, data)
 }
 
 func (h *Host) MountRooms(mux *http.ServeMux) {
@@ -119,24 +127,23 @@ func (h *Host) MountRooms(mux *http.ServeMux) {
 	mux.HandleFunc("PUT /api/rooms/{id}/settings", func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Cache-Control", "no-store")
 		var settings config.RoomSettings
-		decoder := json.NewDecoder(http.MaxBytesReader(w, r.Body, 256<<10))
-		decoder.DisallowUnknownFields()
+		dec := json.NewDecoder(http.MaxBytesReader(w, r.Body, 256<<10))
+		dec.DisallowUnknownFields()
 		var extra any
-		if decoder.Decode(&settings) != nil || decoder.Decode(&extra) != io.EOF {
-			http.Error(w, "无效 Room 配置", http.StatusBadRequest)
+		if dec.Decode(&settings) != nil || dec.Decode(&extra) != io.EOF {
+			kit.WriteError(w, http.StatusBadRequest, "无效 Room 配置")
 			return
 		}
-		if err := messages.ReplaceRoomSettings(r.Context(), h.home, r.PathValue("id"), settings); err != nil {
-			http.Error(w, err.Error(), http.StatusBadRequest)
+		if err := h.UpdateRoomSettings(r.Context(), r.PathValue("id"), messages.FullRoomPatch(settings)); err != nil {
+			kit.WriteError(w, http.StatusBadRequest, err.Error())
 			return
 		}
-		h.notifyRooms()
 		w.WriteHeader(http.StatusNoContent)
 	})
 	mux.HandleFunc("POST /api/messages/receive/{channel}", func(w http.ResponseWriter, r *http.Request) {
 		var event messages.Event
 		if json.NewDecoder(http.MaxBytesReader(w, r.Body, messages.MaxEventBytes)).Decode(&event) != nil {
-			http.Error(w, "无效入站消息", 400)
+			kit.WriteError(w, http.StatusBadRequest, "无效入站消息")
 			return
 		}
 		record, err := h.ReceiveMessage(r.Context(), r.PathValue("channel"), event)

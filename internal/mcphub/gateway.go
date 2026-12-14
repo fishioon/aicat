@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"maps"
 	"regexp"
 	"slices"
 	"strings"
@@ -15,9 +16,16 @@ import (
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 )
 
-var targetNamePattern = regexp.MustCompile(`^[a-z0-9]([-a-z0-9]*[a-z0-9])?(\.[a-z0-9]([-a-z0-9]*[a-z0-9])?)*$`)
-var toolNamePattern = regexp.MustCompile(`^[A-Za-z0-9_.-]{1,128}$`)
-var slugSeparator = regexp.MustCompile(`[^a-z0-9.]+`)
+const (
+	upstreamStartupTimeout = 10 * time.Second
+	httpToolCatalogTimeout = 60 * time.Second
+)
+
+var (
+	targetNamePattern = regexp.MustCompile(`^[a-z0-9]([-a-z0-9]*[a-z0-9])?(\.[a-z0-9]([-a-z0-9]*[a-z0-9])?)*$`)
+	toolNamePattern   = regexp.MustCompile(`^[A-Za-z0-9_.-]{1,128}$`)
+	slugSeparator     = regexp.MustCompile(`[^a-z0-9.]+`)
+)
 
 func validTargetName(name string) bool {
 	return len(name) <= 253 && targetNamePattern.MatchString(name)
@@ -81,15 +89,11 @@ func (g *Gateway) Start(ctx context.Context) {
 		}
 		g.mu.Lock()
 		if g.ctx == ctx && g.live[target.Name] == nil {
-			current, err := readTargets(g.home)
-			if err == nil {
-				if i := targetIndex(current, target.Name); i >= 0 && current[i].Enabled {
-					next, err := g.prepare(ctx, current[i], "")
-					if err != nil {
-						g.failures[target.Name] = err.Error()
-					} else {
-						g.publish(target.Name, next)
-					}
+			if current, i, err := g.targetsFor(target.Name); err == nil && i >= 0 && current[i].Enabled {
+				if next, err := g.prepare(ctx, current[i], ""); err != nil {
+					g.failures[target.Name] = err.Error()
+				} else {
+					g.publish(target.Name, next)
 				}
 			}
 		}
@@ -117,6 +121,11 @@ func targetIndex(targets []savedTarget, name string) int {
 	return slices.IndexFunc(targets, func(t savedTarget) bool { return t.Name == name })
 }
 
+func (g *Gateway) targetsFor(name string) ([]savedTarget, int, error) {
+	targets, err := readTargets(g.home)
+	return targets, targetIndex(targets, name), err
+}
+
 func (g *Gateway) List() ([]MCPServiceState, error) {
 	g.mu.Lock()
 	defer g.mu.Unlock()
@@ -131,11 +140,6 @@ func (g *Gateway) List() ([]MCPServiceState, error) {
 	return out, nil
 }
 
-const (
-	upstreamStartupTimeout = 10 * time.Second
-	httpToolCatalogTimeout = 60 * time.Second
-)
-
 func connectAndListTools(ctx context.Context, in MCPServiceInput) (*mcp.ClientSession, func(), map[string]*mcp.Tool, error) {
 	startupCtx, cancelStartup := context.WithTimeout(ctx, upstreamStartupTimeout)
 	defer cancelStartup()
@@ -143,7 +147,6 @@ func connectAndListTools(ctx context.Context, in MCPServiceInput) (*mcp.ClientSe
 	if err != nil {
 		return nil, nil, nil, fmt.Errorf("connect to MCP upstream: %w", err)
 	}
-
 	listCtx := startupCtx
 	if in.URL != "" {
 		var cancelList context.CancelFunc
@@ -165,14 +168,13 @@ func connectAndListTools(ctx context.Context, in MCPServiceInput) (*mcp.ClientSe
 
 func (g *Gateway) Probe(ctx context.Context, in MCPServiceInput) (MCPServiceProbe, error) {
 	g.mu.Lock()
-	targets, err := readTargets(g.home)
+	targets, i, err := g.targetsFor(in.Previous)
 	g.mu.Unlock()
 	if err != nil {
 		return MCPServiceProbe{}, err
 	}
-	if i := targetIndex(targets, in.Previous); i >= 0 && in.Token == "" && in.URL == targets[i].URL {
-		in.Token, err = readToken(g.home, targets[i].Credential)
-		if err != nil {
+	if i >= 0 && in.Token == "" && in.URL == targets[i].URL {
+		if in.Token, err = readToken(g.home, targets[i].Credential); err != nil {
 			return MCPServiceProbe{}, err
 		}
 	}
@@ -181,33 +183,25 @@ func (g *Gateway) Probe(ctx context.Context, in MCPServiceInput) (MCPServiceProb
 		return MCPServiceProbe{}, err
 	}
 	defer closeSession()
-	result := MCPServiceProbe{Tools: make([]string, 0, len(tools))}
-	info := session.InitializeResult().ServerInfo
-	if info != nil {
-		result.Title = info.Title
-		if result.Title == "" {
+	toolsList := slices.Sorted(maps.Keys(tools))
+	if toolsList == nil {
+		toolsList = []string{}
+	}
+	result := MCPServiceProbe{Tools: toolsList}
+	if info := session.InitializeResult().ServerInfo; info != nil {
+		if result.Title = info.Title; result.Title == "" {
 			result.Title = info.Name
 		}
-		result.Name = slugSeparator.ReplaceAllString(strings.ToLower(info.Name), "-")
-		result.Name = strings.Trim(result.Name, "-.")
-		if !validTargetName(result.Name) {
-			result.Name = ""
-		}
-	}
-	if result.Name != "" {
-		base := result.Name
-		for n := 2; ; n++ {
-			i := targetIndex(targets, result.Name)
-			if i < 0 || targets[i].Name == in.Previous {
-				break
+		if name := strings.Trim(slugSeparator.ReplaceAllString(strings.ToLower(info.Name), "-"), "-."); validTargetName(name) {
+			result.Name = name
+			for n := 2; ; n++ {
+				if idx := targetIndex(targets, result.Name); idx < 0 || targets[idx].Name == in.Previous {
+					break
+				}
+				result.Name = fmt.Sprintf("%s-%d", name, n)
 			}
-			result.Name = fmt.Sprintf("%s-%d", base, n)
 		}
 	}
-	for name := range tools {
-		result.Tools = append(result.Tools, name)
-	}
-	slices.Sort(result.Tools)
 	return result, nil
 }
 
@@ -233,25 +227,18 @@ func (g *Gateway) Save(ctx context.Context, in MCPServiceInput) error {
 	if i := targetIndex(targets, in.Name); i >= 0 && i != index {
 		return errors.New("MCP target name is already in use")
 	}
-	target := savedTarget{Target: in.target()}
+	target := savedTarget{Target: Target{Name: in.Name, URL: in.URL, Command: in.Command, Args: in.Args, Tools: in.Tools, Enabled: in.Enabled}}
 	if index >= 0 && targets[index].URL == in.URL {
 		target.Credential = targets[index].Credential
 	}
 	return g.saveTarget(ctx, targets, index, target, in.Token)
 }
 
-func (g *Gateway) targetsFor(name string) ([]savedTarget, int, error) {
-	targets, err := readTargets(g.home)
-	return targets, targetIndex(targets, name), err
-}
-
-// The old connection and credential stay in use until the new configuration is saved.
 func (g *Gateway) saveTarget(ctx context.Context, targets []savedTarget, index int, target savedTarget, token string) error {
 	var next *upstream
 	var err error
 	if target.Enabled && g.ctx != nil && g.ctx.Err() == nil {
-		next, err = g.prepare(ctx, target, token)
-		if err != nil {
+		if next, err = g.prepare(ctx, target, token); err != nil {
 			return err
 		}
 	}
@@ -261,8 +248,7 @@ func (g *Gateway) saveTarget(ctx context.Context, targets []savedTarget, index i
 	}
 	created := ""
 	if token != "" {
-		created, err = storeToken(g.home, token)
-		if err != nil {
+		if created, err = storeToken(g.home, token); err != nil {
 			if next != nil {
 				next.close()
 			}
@@ -313,11 +299,8 @@ func (g *Gateway) Delete(name string) error {
 	g.mu.Lock()
 	defer g.mu.Unlock()
 	targets, i, err := g.targetsFor(name)
-	if err != nil {
+	if err != nil || i < 0 {
 		return err
-	}
-	if i < 0 {
-		return nil
 	}
 	ref := targets[i].Credential
 	if err = writeTargets(g.home, slices.Delete(targets, i, i+1)); err != nil {
@@ -337,8 +320,7 @@ func (g *Gateway) prepare(ctx context.Context, target savedTarget, token string)
 	}
 	var err error
 	if token == "" {
-		token, err = readToken(g.home, target.Credential)
-		if err != nil {
+		if token, err = readToken(g.home, target.Credential); err != nil {
 			return nil, err
 		}
 	}

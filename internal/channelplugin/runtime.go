@@ -1,30 +1,118 @@
 package channelplugin
 
 import (
+	"bytes"
+	"errors"
 	"os"
 	"path/filepath"
 	"runtime"
 )
 
-func BunPath(directory string) string {
-	name := "bun"
+func BunPath(dir string) string {
 	if runtime.GOOS == "windows" {
-		name += ".exe"
+		return filepath.Join(dir, "bun.exe")
 	}
-	return filepath.Join(directory, name)
+	return filepath.Join(dir, "bun")
 }
 
-func RuntimeEnv(directory, home, temporary string) []string {
-	env := []string{"HOME=" + home, "TMPDIR=" + temporary, "PATH=" + directory, "LANG=en_US.UTF-8"}
+func RuntimeEnv(dir, home, tmp string) []string {
+	env := []string{"HOME=" + home, "TMPDIR=" + tmp, "PATH=" + dir, "LANG=en_US.UTF-8"}
 	if runtime.GOOS == "windows" {
-		env = append(env, "USERPROFILE="+home, "TEMP="+temporary, "TMP="+temporary,
-			"APPDATA="+filepath.Join(home, "AppData", "Roaming"),
-			"LOCALAPPDATA="+filepath.Join(home, "AppData", "Local"))
-		for _, key := range []string{"SystemRoot", "SystemDrive", "WINDIR", "PATHEXT"} {
-			if value, ok := os.LookupEnv(key); ok {
-				env = append(env, key+"="+value)
+		env = append(env, "USERPROFILE="+home, "TEMP="+tmp, "TMP="+tmp, "APPDATA="+filepath.Join(home, "AppData", "Roaming"), "LOCALAPPDATA="+filepath.Join(home, "AppData", "Local"))
+		for _, k := range []string{"SystemRoot", "SystemDrive", "WINDIR", "PATHEXT"} {
+			if v, ok := os.LookupEnv(k); ok {
+				env = append(env, k+"="+v)
 			}
 		}
 	}
 	return env
+}
+
+func RuntimeDir() (string, error) {
+	exe, err := os.Executable()
+	if err == nil {
+		exe, err = filepath.EvalSymlinks(exe)
+	}
+	if err != nil {
+		return "", err
+	}
+	dir := filepath.Dir(exe)
+	if filepath.Base(dir) == "MacOS" {
+		return filepath.Join(filepath.Dir(dir), "Resources", "channel-host"), nil
+	}
+	return filepath.Join(dir, "channel-host"), nil
+}
+
+func (files pluginFiles) checkRuntime(format string) error {
+	if format == "aicat" {
+		return nil
+	}
+	rt, err := RuntimeDir()
+	if err != nil {
+		return err
+	}
+	if !runtimeBound(files.dir, rt) {
+		return errors.New("渠道兼容层需要更新，请重新安装")
+	}
+	return nil
+}
+
+func (s *Store) RefreshRuntime(id string) error {
+	d, ok := s.Descriptor(id)
+	if !ok || d.Format == "aicat" {
+		return nil
+	}
+	files, err := s.verified(d)
+	if err != nil {
+		return nil
+	}
+	rt, err := RuntimeDir()
+	if err != nil {
+		return err
+	}
+	return bindRuntime(files.dir, rt)
+}
+
+func runtimeBound(dir, directory string) bool {
+	target := filepath.Join(directory, "shim")
+	if runtime.GOOS == "windows" {
+		for _, name := range []string{"package.json", "sdk.mjs", "text.mjs"} {
+			want, e1 := os.ReadFile(filepath.Join(target, name))
+			got, e2 := os.ReadFile(filepath.Join(dir, "node_modules", "openclaw", name))
+			if e1 != nil || e2 != nil || !bytes.Equal(got, want) {
+				return false
+			}
+		}
+		return true
+	}
+	link, err := os.Readlink(filepath.Join(dir, "node_modules", "openclaw"))
+	if err != nil || link != target {
+		return false
+	}
+	_, err = os.Stat(filepath.Join(target, "sdk.mjs"))
+	return err == nil
+}
+
+func bindRuntime(dir, directory string) error {
+	if runtimeBound(dir, directory) {
+		return nil
+	}
+	shim := filepath.Join(directory, "shim")
+	if _, err := os.Stat(filepath.Join(shim, "package.json")); err != nil {
+		return err
+	}
+	modules := filepath.Join(dir, "node_modules")
+	link := filepath.Join(modules, ".openclaw-next")
+	_ = os.RemoveAll(link)
+	var err error
+	if runtime.GOOS == "windows" {
+		err = os.CopyFS(link, os.DirFS(shim))
+	} else {
+		err = os.Symlink(shim, link)
+	}
+	if err != nil {
+		return err
+	}
+	defer os.RemoveAll(link)
+	return replacePath(filepath.Join(modules, "openclaw"), link)
 }

@@ -8,18 +8,35 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"github.com/fishioon/aicat/internal/osfixture"
 	"time"
+
+	"github.com/fishioon/aicat/internal/osfixture"
 )
 
 const TrustSupported = true
 
+func certFingerprint(path string) (string, error) {
+	c, err := readCertificate(path)
+	if err != nil {
+		return "", err
+	}
+	return fmt.Sprintf("%x", sha256.Sum256(c.Raw)), nil
+}
+
+func sleepCtx(ctx context.Context, d time.Duration) error {
+	select {
+	case <-ctx.Done():
+		return ctx.Err()
+	case <-time.After(d):
+		return nil
+	}
+}
+
 func Remove(ctx context.Context, path string) error {
-	cert, err := readCertificate(path)
+	fp, err := certFingerprint(path)
 	if err != nil {
 		return err
 	}
-	fingerprint := fmt.Sprintf("%x", sha256.Sum256(cert.Raw))
 	delay := 250 * time.Millisecond
 	if err = osfixture.Update(func(s map[string]json.RawMessage) error {
 		if osfixture.Bool(s, "holdRemove") {
@@ -29,10 +46,8 @@ func Remove(ctx context.Context, path string) error {
 	}); err != nil {
 		return err
 	}
-	select {
-	case <-ctx.Done():
-		return ctx.Err()
-	case <-time.After(delay):
+	if err = sleepCtx(ctx, delay); err != nil {
+		return err
 	}
 	var result error
 	err = osfixture.Update(func(state map[string]json.RawMessage) error {
@@ -44,7 +59,7 @@ func Remove(ctx context.Context, path string) error {
 		}
 		var installed string
 		_ = json.Unmarshal(state["installedCertificate"], &installed)
-		if installed == fingerprint {
+		if installed == fp {
 			state["trusted"] = json.RawMessage("false")
 			if osfixture.Bool(state, "failRemoveAfterTrust") {
 				result = errors.New("test keychain removal failed after trust revocation")
@@ -58,15 +73,12 @@ func Remove(ctx context.Context, path string) error {
 }
 
 func Install(ctx context.Context, path string) error {
-	cert, err := readCertificate(path)
+	fp, err := certFingerprint(path)
 	if err != nil {
 		return err
 	}
-	fingerprint := fmt.Sprintf("%x", sha256.Sum256(cert.Raw))
-	select {
-	case <-ctx.Done():
-		return ctx.Err()
-	case <-time.After(250 * time.Millisecond):
+	if err = sleepCtx(ctx, 250*time.Millisecond); err != nil {
+		return err
 	}
 	return osfixture.Update(func(state map[string]json.RawMessage) error {
 		if osfixture.Bool(state, "cancelInstall") {
@@ -75,8 +87,7 @@ func Install(ctx context.Context, path string) error {
 		if osfixture.Bool(state, "failInstall") {
 			return errors.New("test certificate install failed")
 		}
-		value, _ := json.Marshal(fingerprint)
-		state["installedCertificate"] = value
+		state["installedCertificate"], _ = json.Marshal(fp)
 		if !osfixture.Bool(state, "installWithoutTrust") {
 			state["trusted"] = json.RawMessage("true")
 			state["sslOnly"] = json.RawMessage("false")
@@ -86,11 +97,10 @@ func Install(ctx context.Context, path string) error {
 }
 
 func Trusted(ctx context.Context, path string) (bool, error) {
-	cert, err := readCertificate(path)
+	fp, err := certFingerprint(path)
 	if err != nil {
 		return false, err
 	}
-	fingerprint := fmt.Sprintf("%x", sha256.Sum256(cert.Raw))
 	var trusted bool
 	err = osfixture.Update(func(state map[string]json.RawMessage) error {
 		var installed string
@@ -98,7 +108,7 @@ func Trusted(ctx context.Context, path string) (bool, error) {
 		if osfixture.Bool(state, "failTrustCheck") {
 			return errors.New("test trust check failed")
 		}
-		trusted = osfixture.Bool(state, "trusted") && !osfixture.Bool(state, "sslOnly") && installed == fingerprint
+		trusted = osfixture.Bool(state, "trusted") && !osfixture.Bool(state, "sslOnly") && installed == fp
 		return nil
 	})
 	return trusted, err

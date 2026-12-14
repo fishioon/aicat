@@ -8,7 +8,6 @@ import (
 
 type Recorder struct{ s *Service }
 
-func terminal(s State) bool { return s == Completed || s == Failed || s == Canceled }
 func (r *Recorder) Begin(start Start) (ID, error) {
 	s := r.s
 	s.mu.Lock()
@@ -32,8 +31,6 @@ func (r *Recorder) Begin(start Start) (ID, error) {
 	return id, nil
 }
 
-// ResolveClientApps updates attribution independently of the HTTP lifecycle. A
-// result can arrive after a response completes, or after its record was evicted.
 func (r *Recorder) ResolveClientApps(apps map[string]ClientApp) {
 	s := r.s
 	s.mu.Lock()
@@ -51,6 +48,7 @@ func (r *Recorder) ResolveClientApps(apps map[string]ClientApp) {
 		}
 	}
 }
+
 func (r *Recorder) Update(id ID, o Observation) error {
 	s := r.s
 	s.mu.Lock()
@@ -86,11 +84,9 @@ func (r *Recorder) Update(id ID, o Observation) error {
 		} else {
 			rec.ResponseSent = v
 		}
-		rec.ResponseBytes = v.Body.Observed
-		rec.StatusCode = v.StatusCode
-		rec.ContentType, _, _ = strings.Cut(v.Header.Get("Content-Type"), ";")
-		rec.ContentType = strings.ToLower(strings.TrimSpace(rec.ContentType))
-		rec.State = Responding
+		rec.ResponseBytes, rec.StatusCode, rec.State = v.Body.Observed, v.StatusCode, Responding
+		ct, _, _ := strings.Cut(v.Header.Get("Content-Type"), ";")
+		rec.ContentType = strings.ToLower(strings.TrimSpace(ct))
 	default:
 		return fmt.Errorf("traffic: unknown observation point")
 	}
@@ -98,6 +94,7 @@ func (r *Recorder) Update(id ID, o Observation) error {
 	s.notify(Change{Kind: "updated", ID: id})
 	return nil
 }
+
 func (r *Recorder) Finish(id ID, c Completion) error {
 	s := r.s
 	s.mu.Lock()
@@ -118,13 +115,12 @@ func (r *Recorder) Finish(id ID, c Completion) error {
 	if c.At.IsZero() {
 		c.At = time.Now()
 	}
-	rec.State = c.State
-	rec.Error = c.Error
-	rec.Duration = c.At.Sub(rec.StartedAt)
+	rec.State, rec.Error, rec.Duration = c.State, c.Error, c.At.Sub(rec.StartedAt)
 	rec.Revision++
 	s.notify(Change{Kind: "updated", ID: id})
 	return nil
 }
+
 func (r *Recorder) NewBody(owner ID) (BodyInfo, error) {
 	s := r.s
 	s.mu.Lock()
@@ -132,17 +128,18 @@ func (r *Recorder) NewBody(owner ID) (BodyInfo, error) {
 	if s.closed {
 		return BodyInfo{}, ErrClosed
 	}
-	if s.records[owner] == nil {
+	rec := s.records[owner]
+	if rec == nil {
 		return BodyInfo{}, ErrNotFound
 	}
 	s.nextBody++
 	id := BodyID(fmt.Sprintf("%d-%d", owner, s.nextBody))
 	info := BodyInfo{ID: id, State: "pending"}
 	s.bodies[id] = &storedBody{owner: owner, info: info}
+	rec.bodyIDs = append(rec.bodyIDs, id)
 	return info, nil
 }
 
-// AppendBody preserves a bounded prefix without slowing down for consumers.
 func (r *Recorder) AppendBody(id BodyID, p []byte, done bool, readErr error) (BodyInfo, error) {
 	s := r.s
 	s.mu.Lock()
@@ -155,9 +152,7 @@ func (r *Recorder) AppendBody(id BodyID, p []byte, done bool, readErr error) (Bo
 		return BodyInfo{}, ErrNotFound
 	}
 	b.info.Observed += int64(len(p))
-	room := min(s.opts.MaxBodyBytes-int64(len(b.data)), s.opts.MaxTotalBodyBytes-s.bodyBytes)
-	n := min(int64(len(p)), max(int64(0), room))
-	if n > 0 {
+	if n := min(int64(len(p)), max(int64(0), min(s.opts.MaxBodyBytes-int64(len(b.data)), s.opts.MaxTotalBodyBytes-s.bodyBytes))); n > 0 {
 		b.data = append(b.data, p[:n]...)
 		s.bodyBytes += n
 	}

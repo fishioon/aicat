@@ -11,13 +11,11 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
-	"regexp"
 	"strings"
 	"time"
 	"unicode"
 
 	"github.com/fishioon/aicat/internal/config"
-
 	"github.com/fishioon/aicat/internal/fileio"
 )
 
@@ -29,18 +27,10 @@ const (
 	wecomFileUploadTimeout = 120 * time.Second
 )
 
-var validRoomIDPattern = regexp.MustCompile(`^[0-9a-f]{64}$`)
-
 type roomHeadersKey struct{}
 
 type roomHeaders struct {
-	Room         string
-	RoomKind     string
-	Channel      string
-	Scope        string
-	Peer         string
-	PeerIdentity string
-	PeerProfile  string
+	Room, RoomKind, Channel, Scope, Peer, PeerIdentity, PeerProfile string
 }
 
 func withRoomHeaders(ctx context.Context, h http.Header) context.Context {
@@ -84,18 +74,13 @@ func addWeComUpload(server *builtinTools, home string, cfg *config.WeComUpload) 
 	if cfg == nil {
 		return
 	}
-	uploader := &wecomUploader{
-		home:     home,
-		cfg:      *cfg,
-		client:   &http.Client{},
-		maxBytes: maxWeComUploadBytes,
-	}
-	add(server, "wecom_upload_file", "Upload a local file from the current direct-chat Room workspace directly to WeCom and return media_id for subsequent WeCom operations such as disk.files.upload (file_content_media + file_name).", false, false, uploader.upload)
+	u := &wecomUploader{home: home, cfg: *cfg, client: &http.Client{}, maxBytes: maxWeComUploadBytes}
+	add(server, "wecom_upload_file", "Upload a local file from the current direct-chat Room workspace directly to WeCom and return media_id for subsequent WeCom operations such as disk.files.upload (file_content_media + file_name).", false, false, u.upload)
 }
 
 func (u *wecomUploader) upload(ctx context.Context, in WeComUploadInput) (WeComUploadOutput, error) {
 	headers := roomHeadersFromContext(ctx)
-	if headers.RoomKind != "direct" || !validRoomIDPattern.MatchString(headers.Room) || headers.Channel == "" || headers.Scope == "" || headers.Peer == "" {
+	if headers.RoomKind != "direct" || !config.ValidRoomID(headers.Room) || headers.Channel == "" || headers.Scope == "" || headers.Peer == "" {
 		return WeComUploadOutput{}, errors.New("仅支持在本人企微私聊会话中上传当前工作区文件")
 	}
 	file, info, err := openRoomUploadFile(u.home, headers.Room, in.Path, u.maxBytes)
@@ -124,25 +109,18 @@ func (u *wecomUploader) upload(ctx context.Context, in WeComUploadInput) (WeComU
 	if err != nil {
 		return WeComUploadOutput{}, err
 	}
-	return WeComUploadOutput{
-		Status:   "uploaded",
-		MediaID:  mediaID,
-		FileName: fileName,
-		Size:     info.Size(),
-	}, nil
+	return WeComUploadOutput{Status: "uploaded", MediaID: mediaID, FileName: fileName, Size: info.Size()}, nil
 }
 
 func openRoomUploadFile(home, roomID, relPath string, maxBytes int64) (*os.File, os.FileInfo, error) {
 	if !fs.ValidPath(relPath) || relPath == "." || strings.ContainsRune(relPath, '\\') || strings.ContainsFunc(relPath, unicode.IsControl) {
 		return nil, nil, errors.New("文件路径必须是当前 Room 工作区内的相对路径")
 	}
-	roomDir := filepath.Join(home, "rooms", roomID)
-	root, err := os.OpenRoot(roomDir)
+	root, err := os.OpenRoot(filepath.Join(home, "rooms", roomID))
 	if err != nil {
 		return nil, nil, errors.New("无法打开当前 Room 工作区")
 	}
 	defer root.Close()
-
 	file, err := fileio.OpenRegular(root, relPath)
 	if err != nil {
 		return nil, nil, errors.New("无法读取当前 Room 工作区文件")
@@ -151,31 +129,6 @@ func openRoomUploadFile(home, roomID, relPath string, maxBytes int64) (*os.File,
 	if err != nil || !info.Mode().IsRegular() || info.Size() <= 0 || info.Size() > maxBytes {
 		file.Close()
 		return nil, nil, fmt.Errorf("文件必须是 %d MiB 以内的非空普通文件", maxBytes>>20)
-	}
-	roomPath, err := filepath.Abs(roomDir)
-	if err != nil {
-		file.Close()
-		return nil, nil, errors.New("无法解析当前 Room 目录")
-	}
-	roomPath, err = filepath.EvalSymlinks(roomPath)
-	if err != nil {
-		file.Close()
-		return nil, nil, errors.New("无法解析当前 Room 目录")
-	}
-	resolvedPath, err := filepath.EvalSymlinks(filepath.Join(roomPath, filepath.FromSlash(relPath)))
-	if err != nil {
-		file.Close()
-		return nil, nil, errors.New("无法解析目标文件路径")
-	}
-	relative, err := filepath.Rel(roomPath, resolvedPath)
-	if err != nil || !filepath.IsLocal(relative) {
-		file.Close()
-		return nil, nil, errors.New("文件路径超出了当前 Room 工作区")
-	}
-	resolvedInfo, err := os.Stat(resolvedPath)
-	if err != nil || !os.SameFile(info, resolvedInfo) {
-		file.Close()
-		return nil, nil, errors.New("目标文件在校验期间发生变化")
 	}
 	return file, info, nil
 }
@@ -193,55 +146,63 @@ func (u *wecomUploader) serviceToken() (string, error) {
 		if err != nil {
 			return "", errors.New("无法读取企微上传服务凭据文件")
 		}
-		token := strings.TrimSpace(string(raw))
-		if token == "" {
-			return "", errors.New("企微上传服务凭据为空")
+		if token := strings.TrimSpace(string(raw)); token != "" {
+			return token, nil
 		}
+		return "", errors.New("企微上传服务凭据为空")
+	}
+	if token := strings.TrimSpace(os.Getenv(strings.TrimSpace(u.cfg.TokenEnv))); token != "" {
 		return token, nil
 	}
-	token := strings.TrimSpace(os.Getenv(strings.TrimSpace(u.cfg.TokenEnv)))
-	if token == "" {
-		return "", errors.New("企微上传服务凭据环境变量未设置")
-	}
-	return token, nil
+	return "", errors.New("企微上传服务凭据环境变量未设置")
 }
 
-func (u *wecomUploader) fetchAccessToken(ctx context.Context, headers roomHeaders) (wecomTokenResponse, error) {
+func (u *wecomUploader) doPost(ctx context.Context, timeout time.Duration, rawURL string, body io.Reader, headers map[string]string, label string) ([]byte, error) {
+	reqCtx, cancel := context.WithTimeout(ctx, timeout)
+	defer cancel()
+	req, err := http.NewRequestWithContext(reqCtx, http.MethodPost, rawURL, body)
+	if err != nil {
+		return nil, errors.New(label + "地址无效")
+	}
+	req.Header.Set("Accept", "application/json")
+	for k, v := range headers {
+		req.Header.Set(k, v)
+	}
+	res, err := u.client.Do(req)
+	if err != nil {
+		return nil, errors.New(label + "失败")
+	}
+	defer res.Body.Close()
+	data, err := io.ReadAll(io.LimitReader(res.Body, maxWeComResponseBytes+1))
+	if err != nil || len(data) > maxWeComResponseBytes {
+		return nil, errors.New(label + "响应无效")
+	}
+	if res.StatusCode != http.StatusOK {
+		return nil, fmt.Errorf("%s拒绝请求（HTTP %d）", label, res.StatusCode)
+	}
+	return data, nil
+}
+
+func (u *wecomUploader) fetchAccessToken(ctx context.Context, h roomHeaders) (wecomTokenResponse, error) {
 	serviceToken, err := u.serviceToken()
 	if err != nil {
 		return wecomTokenResponse{}, err
 	}
-	reqCtx, cancel := context.WithTimeout(ctx, wecomTokenTimeout)
-	defer cancel()
-
-	req, err := http.NewRequestWithContext(reqCtx, http.MethodPost, strings.TrimSpace(u.cfg.TokenURL), nil)
+	hdrs := map[string]string{
+		"Authorization":        "Bearer " + serviceToken,
+		"X-Aicat-Room":         h.Room,
+		"X-Aicat-Room-Kind":    h.RoomKind,
+		"X-Aicat-Channel":      h.Channel,
+		"X-Aicat-Scope":        h.Scope,
+		"X-Aicat-Peer":         h.Peer,
+		"X-Aicat-Peer-Profile": h.PeerProfile,
+	}
+	if h.PeerIdentity != "" {
+		hdrs["X-Aicat-Peer-Identity"] = h.PeerIdentity
+	}
+	body, err := u.doPost(ctx, wecomTokenTimeout, strings.TrimSpace(u.cfg.TokenURL), nil, hdrs, "企微凭据服务")
 	if err != nil {
-		return wecomTokenResponse{}, errors.New("企微凭据请求地址无效")
-	}
-	req.Header.Set("Authorization", "Bearer "+serviceToken)
-	req.Header.Set("Accept", "application/json")
-	req.Header.Set("X-Aicat-Room", headers.Room)
-	req.Header.Set("X-Aicat-Room-Kind", headers.RoomKind)
-	req.Header.Set("X-Aicat-Channel", headers.Channel)
-	req.Header.Set("X-Aicat-Scope", headers.Scope)
-	req.Header.Set("X-Aicat-Peer", headers.Peer)
-	req.Header.Set("X-Aicat-Peer-Profile", headers.PeerProfile)
-	if headers.PeerIdentity != "" {
-		req.Header.Set("X-Aicat-Peer-Identity", headers.PeerIdentity)
-	}
-
-	res, err := u.client.Do(req)
-	if err != nil {
-		return wecomTokenResponse{}, errors.New("请求企微凭据服务失败")
-	}
-	defer res.Body.Close()
-
-	body, err := io.ReadAll(io.LimitReader(res.Body, maxWeComResponseBytes+1))
-	if err != nil || len(body) > maxWeComResponseBytes {
-		return wecomTokenResponse{}, errors.New("企微凭据服务响应无效")
-	}
-	if res.StatusCode != http.StatusOK {
-		return wecomTokenResponse{}, fmt.Errorf("企微凭据服务拒绝请求（HTTP %d）", res.StatusCode)
+		return wecomTokenResponse{}, err
 	}
 	var parsed wecomTokenResponse
 	if err := json.Unmarshal(body, &parsed); err != nil {
@@ -251,49 +212,28 @@ func (u *wecomUploader) fetchAccessToken(ctx context.Context, headers roomHeader
 }
 
 func (u *wecomUploader) postMultipart(ctx context.Context, uploadURL, accessToken string, file *os.File, size int64, fileName string) (string, error) {
-	reqCtx, cancel := context.WithTimeout(ctx, wecomFileUploadTimeout)
-	defer cancel()
-
 	pr, pw := io.Pipe()
 	writer := multipart.NewWriter(pw)
 	go func() {
 		part, err := writer.CreateFormFile("media", fileName)
-		if err != nil {
-			_ = pw.CloseWithError(err)
-			return
+		if err == nil {
+			_, err = io.Copy(part, io.LimitReader(file, size))
 		}
-		if _, err = io.Copy(part, io.LimitReader(file, size)); err != nil {
-			_ = pw.CloseWithError(err)
-			return
+		if err == nil {
+			err = writer.WriteField("type", "file")
 		}
-		if err = writer.WriteField("type", "file"); err != nil {
-			_ = pw.CloseWithError(err)
-			return
+		if err == nil {
+			err = writer.Close()
 		}
-		_ = pw.CloseWithError(writer.Close())
+		_ = pw.CloseWithError(err)
 	}()
-
-	req, err := http.NewRequestWithContext(reqCtx, http.MethodPost, uploadURL, pr)
+	body, err := u.doPost(ctx, wecomFileUploadTimeout, uploadURL, pr, map[string]string{
+		"Authorization": "Bearer " + accessToken,
+		"Content-Type":  writer.FormDataContentType(),
+	}, "企业微信上传")
 	if err != nil {
 		_ = pr.Close()
-		return "", errors.New("企微上传地址无效")
-	}
-	req.Header.Set("Authorization", "Bearer "+accessToken)
-	req.Header.Set("Content-Type", writer.FormDataContentType())
-	req.Header.Set("Accept", "application/json")
-
-	res, err := u.client.Do(req)
-	if err != nil {
-		return "", errors.New("上传文件到企业微信失败")
-	}
-	defer res.Body.Close()
-
-	body, err := io.ReadAll(io.LimitReader(res.Body, maxWeComResponseBytes+1))
-	if err != nil || len(body) > maxWeComResponseBytes {
-		return "", errors.New("企业微信上传响应无效")
-	}
-	if res.StatusCode != http.StatusOK {
-		return "", fmt.Errorf("企业微信上传失败（HTTP %d）", res.StatusCode)
+		return "", err
 	}
 	return parseWeComUploadResponse(body)
 }

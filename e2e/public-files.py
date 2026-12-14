@@ -1,16 +1,13 @@
 import argparse
 import hashlib
-import http.client
 import http.server
 import json
+from pathlib import Path
 import shlex
-import socket
-import subprocess
 import tempfile
 import threading
-from pathlib import Path
 
-from support import wait_for
+from support import free_port, http_req, start_cli, stop_proc, wait_for
 
 
 class Upstream(http.server.BaseHTTPRequestHandler):
@@ -42,9 +39,7 @@ def main():
     (run / 'outside.txt').write_text('outside fixture')
     (assets / 'outside.txt').symlink_to('../../../outside.txt')
 
-    with socket.socket() as reserve:
-        reserve.bind(('127.0.0.1', 0))
-        port = reserve.getsockname()[1]
+    port = free_port()
     upstream = http.server.ThreadingHTTPServer(('127.0.0.1', 0), Upstream)
     threading.Thread(target=upstream.serve_forever, daemon=True).start()
 
@@ -57,29 +52,14 @@ def main():
     }
 
     def request(target, host='ai.cat', method='GET', headers=None):
-        conn = http.client.HTTPConnection('127.0.0.1', port, timeout=4)
-        try:
-            conn.request(method, target, headers={'Host': host, **(headers or {})})
-            response = conn.getresponse()
-            return response.status, response.headers, response.read()
-        finally:
-            conn.close()
+        return http_req('127.0.0.1', port, target, method=method, headers={'Host': host, **(headers or {})}, timeout=4)
 
     def launch(publishing, log):
         config = f'gateway:\n  addr: 127.0.0.1:{port}\n'
         if publishing:
             config += f'  publicFiles:\n    directory: {json.dumps(str(public))}\n'
         (home / 'aicat.yaml').write_text(config)
-        return subprocess.Popen([str(binary), 'serve', '--home', str(home)], stdout=log, stderr=log)
-
-    def stop(process):
-        if process.poll() is None:
-            process.terminate()
-            try:
-                process.wait(timeout=8)
-            except subprocess.TimeoutExpired:
-                process.kill()
-                process.wait()
+        return start_cli(binary, home, log)
 
     def ready():
         return 'aicat ready at' in (home / 'logs' / 'aicat.log').read_text() and request('/api/traffic')[0] == 200
@@ -119,7 +99,7 @@ def main():
             assert request('http://ai.cat/api/traffic', headers={'Origin': 'https://elsewhere.invalid'})[0] == 403
             assert request('/mcp', method='POST')[0] == 401
             report['checks'].append('foreign /public/ still forwards and local API/MCP authorization still applies')
-            stop(process)
+            stop_proc(process, timeout=8, check_zero=False)
 
         with (run / 'disabled.log').open('w') as log:
             process = launch(False, log)
@@ -131,8 +111,7 @@ def main():
         report['error'] = repr(error)
         raise
     finally:
-        if process is not None:
-            stop(process)
+        stop_proc(process, timeout=8, check_zero=False)
         upstream.shutdown()
         upstream.server_close()
         result = run / 'report.json'

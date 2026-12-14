@@ -3,7 +3,7 @@ import type { DesktopState, StateChange } from "../generated/mygo";
 import { host } from "../host";
 import { language, t } from "../i18n";
 
-export type Route =
+type Route =
   | "messages"
   | "overview"
   | "connect"
@@ -11,18 +11,16 @@ export type Route =
   | "traffic"
   | "proxy"
   | "general"
-  | "extension-diagnostics"
   | "extensions";
 export type TrafficFilter = {
   group: "pins" | "domains" | "apps";
   key: string;
 } | null;
-
-export type ExtensionCategory = "all" | "core" | "channel";
+type ExtensionCategory = "all" | "core" | "channel";
 export type ExtensionSourceFilter =
   "all" | "builtin" | "recommended" | "custom";
 
-export interface Location {
+interface Location {
   route: Route;
   trafficFilter: TrafficFilter;
   query: string;
@@ -64,7 +62,6 @@ export const extensionOf = (id: string) =>
   state.value?.extensions.find((item) => item.id === id);
 export const currentExtension = computed(() => extensionOf(shell.extension));
 export const channelName = (id: string) => extensionOf(id)?.name ?? id;
-
 export const sidebarId = computed(() =>
   shell.route === "traffic" ? "traffic-sidebar" : "module-sidebar",
 );
@@ -76,33 +73,40 @@ function show(text: string, kind: "bad" | "", ms: number) {
   notice.value = text;
   noticeKind.value = kind;
   clearTimeout(noticeTimer);
-  noticeTimer = setTimeout(() => {
-    notice.value = "";
-  }, ms);
+  noticeTimer = setTimeout(() => (notice.value = ""), ms);
 }
-export function errorMessage(error: unknown) {
-  return error instanceof Error ? error.message : String(error);
-}
-export function problem(error: unknown) {
+export const errorMessage = (error: unknown) =>
+  error instanceof Error ? error.message : String(error);
+export const problem = (error: unknown) =>
   show(errorMessage(error), "bad", 5000);
-}
-// say shows a short confirmation; text is already translated.
-export function say(text: string) {
-  show(text, "", 2600);
-}
+export const say = (text: string) => show(text, "", 2600);
+
 function snapshot(): Location {
+  const {
+    route,
+    trafficFilter,
+    query,
+    extensionQuery,
+    extensionCategory,
+    extensionSource,
+    selected,
+    extension,
+    provider,
+    room,
+    schedulesOpen,
+  } = shell;
   return {
-    route: shell.route,
-    trafficFilter: shell.trafficFilter,
-    query: shell.query,
-    extensionQuery: shell.extensionQuery,
-    extensionCategory: shell.extensionCategory,
-    extensionSource: shell.extensionSource,
-    selected: shell.selected,
-    extension: shell.extension,
-    provider: shell.provider,
-    room: shell.room,
-    schedulesOpen: shell.schedulesOpen,
+    route,
+    trafficFilter,
+    query,
+    extensionQuery,
+    extensionCategory,
+    extensionSource,
+    selected,
+    extension,
+    provider,
+    room,
+    schedulesOpen,
   };
 }
 export function navigate(
@@ -137,17 +141,13 @@ export function travel(delta: number) {
   shell.historyAt = next;
   navigate(shell.history[next].route, shell.history[next], false);
 }
-// Late state responses must not undo newer list notifications.
 export const activity = reactive({
   rooms: 0,
   schedules: 0,
-  records: {} as Record<string, number>,
 });
 function updateActivity(change: StateChange) {
   activity.rooms = Math.max(activity.rooms, change.roomsRevision);
   activity.schedules = Math.max(activity.schedules, change.schedulesRevision);
-  for (const [id, revision] of Object.entries(change.recordsRevision))
-    activity.records[id] = Math.max(activity.records[id] ?? 0, revision);
 }
 let refreshTask: Promise<void> | undefined;
 let dirty = false;
@@ -191,11 +191,9 @@ export async function run(
 }
 const dark = matchMedia("(prefers-color-scheme: dark)");
 function applyTheme() {
-  const preference = state.value?.preferences.theme ?? "system";
+  const pref = state.value?.preferences.theme ?? "system";
   document.documentElement.dataset.theme =
-    preference === "dark" || (preference === "system" && dark.matches)
-      ? "dark"
-      : "light";
+    pref === "dark" || (pref === "system" && dark.matches) ? "dark" : "light";
 }
 watch(state, applyTheme);
 dark.addEventListener("change", applyTheme);
@@ -258,7 +256,7 @@ export function popup(
     entries,
   };
 }
-export interface DialogAction {
+interface DialogAction {
   label: string;
   tone?: "primary" | "danger";
   run: () => unknown;
@@ -271,13 +269,8 @@ export const modal = shallowRef<{
   placeholder?: string;
   actions: DialogAction[];
 } | null>(null);
-// proxyAddress is the address clients use to reach the gateway; a wildcard
-// listener is reached through loopback.
-export function proxyAddress(addr = state.value?.gateway.addr ?? "") {
-  return addr.replace(/^(0\.0\.0\.0|\[::\])(?=:)/, "127.0.0.1");
-}
-// 返回覆盖该域名的解密条目：精确条目，或 *.example.com 这类通配条目。
-// 通配条目匹配任意层级的子域名，不含 example.com 本身。
+export const proxyAddress = (addr = state.value?.gateway.addr ?? "") =>
+  addr.replace(/^(0\.0\.0\.0|\[::\])(?=:)/, "127.0.0.1");
 export function decryptionRule(domain: string) {
   const name = domain.toLowerCase().replace(/\.$/, "");
   return state.value?.domains.find((entry) =>
@@ -286,16 +279,14 @@ export function decryptionRule(domain: string) {
       : entry === name,
   );
 }
-export function closeDialog() {
-  modal.value = null;
-}
+export const closeDialog = () => (modal.value = null);
 export function showCertificateRecovery(): boolean {
-  const certificate = state.value?.certificate;
-  if (!certificate?.pendingDeletion && !certificate?.expired) return false;
+  const cert = state.value?.certificate;
+  if (!cert?.pendingDeletion && !cert?.expired) return false;
   modal.value = {
-    title: certificate.pendingDeletion ? "根证书删除未完成" : "根证书已过期",
+    title: cert.pendingDeletion ? "根证书删除未完成" : "根证书已过期",
     message: t(
-      certificate.pendingDeletion
+      cert.pendingDeletion
         ? "请先在代理设置中完成删除，再安装根证书。"
         : "请先在代理设置中更换过期证书。",
     ),
@@ -334,9 +325,8 @@ export function confirmDestructive(
     ],
   };
 }
-
 export function toggleSystemProxy() {
   const proxy = state.value?.proxy;
-  if (!proxy || proxy.ownedElsewhere) return;
-  void run(() => host.setSystemProxy(!proxy.enabled));
+  if (proxy && !proxy.ownedElsewhere)
+    void run(() => host.setSystemProxy(!proxy.enabled));
 }

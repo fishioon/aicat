@@ -1,21 +1,22 @@
-// Package systemproxy owns macOS proxy changes and their durable undo record.
 package systemproxy
 
 import (
+	"cmp"
 	"encoding/json"
 	"errors"
 	"fmt"
-	"github.com/fishioon/aicat/internal/listenaddr"
 	"net"
 	"os"
 	"path/filepath"
 	"reflect"
-	"sort"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
 
 	"github.com/fishioon/aicat/internal/fileio"
+	"github.com/fishioon/aicat/internal/kit"
+	"github.com/fishioon/aicat/internal/listenaddr"
 )
 
 type service struct {
@@ -34,8 +35,6 @@ type change struct {
 	Progress *writeProgress `json:"progress,omitempty"`
 }
 
-// A command can finish before the process records its result. Both dictionaries
-// are durable before execution, so a crash on either side remains recoverable.
 type writeProgress struct {
 	Current map[string]any `json:"current"`
 	Pending map[string]any `json:"pending,omitempty"`
@@ -47,7 +46,6 @@ type snapshot struct {
 	Changes  []change `json:"changes"`
 }
 
-// Status distinguishes an active session from a recovery record awaiting repair.
 type Status struct {
 	Supported      bool     `json:"supported"`
 	Enabled        bool     `json:"enabled"`
@@ -57,13 +55,16 @@ type Status struct {
 	OwnedElsewhere bool     `json:"ownedElsewhere,omitempty"`
 }
 
-// Manager serializes changes from both windows and saves undo data before writing.
 type Manager struct {
 	mu   sync.Mutex
 	path string
 }
 
-var ErrOwnedElsewhere = errors.New("系统代理由另一个正在运行的 aicat 进程管理")
+var (
+	ErrOwnedElsewhere = errors.New("系统代理由另一个正在运行的 aicat 进程管理")
+	extraEnableKeys   = []string{"ProxyAutoConfigEnable", "ProxyAutoDiscoveryEnable", "SOCKSEnable"}
+	allEnableKeys     = []string{"HTTPEnable", "HTTPSEnable", "SOCKSEnable", "ProxyAutoConfigEnable", "ProxyAutoDiscoveryEnable"}
+)
 
 func New(home string) *Manager {
 	return &Manager{path: filepath.Join(home, "state", "system-proxy.json")}
@@ -77,15 +78,13 @@ func (m *Manager) Status() Status {
 	if errors.Is(err, os.ErrNotExist) {
 		return status
 	}
+	status.Recovery = true
 	if err != nil {
-		status.Recovery = true
 		status.Problem = err.Error()
 		return status
 	}
-	status.Recovery = true
 	if saved.OwnerPID != 0 && saved.OwnerPID != os.Getpid() && ownerAlive(saved.OwnerPID) {
-		status.OwnedElsewhere = true
-		status.Problem = ErrOwnedElsewhere.Error()
+		status.OwnedElsewhere, status.Problem = true, ErrOwnedElsewhere.Error()
 		return status
 	}
 	current, err := readServices()
@@ -149,16 +148,13 @@ func (m *Manager) Enable(addr string) error {
 			before = map[string]any{}
 		}
 		after := clone(before)
-		for _, key := range []string{"ProxyAutoConfigEnable", "ProxyAutoDiscoveryEnable", "SOCKSEnable"} {
+		for _, key := range extraEnableKeys {
 			after[key] = float64(0)
 		}
 		for _, prefix := range []string{"HTTP", "HTTPS"} {
-			after[prefix+"Enable"] = float64(1)
-			after[prefix+"Proxy"] = host
-			after[prefix+"Port"] = float64(port)
-		}
-		for _, key := range []string{"HTTPUser", "HTTPPassword", "HTTPSUser", "HTTPSPassword"} {
-			delete(after, key)
+			after[prefix+"Enable"], after[prefix+"Proxy"], after[prefix+"Port"] = float64(1), host, float64(port)
+			delete(after, prefix+"User")
+			delete(after, prefix+"Password")
 		}
 		if !equal(before, after) {
 			saved.Changes = append(saved.Changes, change{ID: s.ID, Name: s.Name, Before: before, After: after})
@@ -170,8 +166,6 @@ func (m *Manager) Enable(addr string) error {
 	if err := validateChanges(saved.Changes); err != nil {
 		return err
 	}
-	// Original settings must be restorable before takeover. Recovery itself
-	// may start from an enabled empty endpoint left by an interrupted CLI clear.
 	for _, c := range saved.Changes {
 		if _, err := proxyCommands(change{Name: c.Name, Before: c.After, After: c.Before}); err != nil {
 			return fmt.Errorf("%s 原设置无法安全恢复: %w", c.Name, err)
@@ -181,15 +175,11 @@ func (m *Manager) Enable(addr string) error {
 		return err
 	}
 	if err := m.applyLocked(&saved, saved.Changes); err != nil {
-		// A commit can fail after reaching disk. Inspect and undo rather than
-		// assuming a failed native call left every service unchanged.
 		return errors.Join(err, m.restoreLocked())
 	}
 	return nil
 }
 
-// Restore changes only services still matching our write. A conflicting service
-// keeps its undo record so a user can resolve it and retry without losing data.
 func (m *Manager) Restore() error { m.mu.Lock(); defer m.mu.Unlock(); return m.restoreLocked() }
 
 func (m *Manager) restoreLocked() error {
@@ -218,8 +208,6 @@ func (m *Manager) restoreLocked() error {
 		switch {
 		case equal(now.Proxies, c.Before):
 		case ownedState(now.Proxies, c):
-			// Plan from the actual intermediate state, including any fields
-			// networksetup normalized on a previous command.
 			undo = append(undo, change{ID: c.ID, Name: c.Name, Before: now.Proxies, After: c.Before})
 		default:
 			conflicts = append(conflicts, c.Name)
@@ -248,11 +236,9 @@ func ownedState(current map[string]any, c change) bool {
 
 func (m *Manager) applyLocked(saved *snapshot, changes []change) error {
 	return applyChanges(changes, func(id string, progress *writeProgress) error {
-		for i := range saved.Changes {
-			if saved.Changes[i].ID == id {
-				saved.Changes[i].Progress = progress
-				return m.save(*saved)
-			}
+		if i := slices.IndexFunc(saved.Changes, func(c change) bool { return c.ID == id }); i >= 0 {
+			saved.Changes[i].Progress = progress
+			return m.save(*saved)
 		}
 		return errors.New("代理进度没有对应的恢复记录")
 	})
@@ -267,11 +253,7 @@ func (m *Manager) load() (snapshot, error) {
 	if !info.Mode().IsRegular() {
 		return s, errors.New("代理恢复记录必须是普通文件")
 	}
-	b, err := os.ReadFile(m.path)
-	if err != nil {
-		return s, err
-	}
-	if err = json.Unmarshal(b, &s); err != nil {
+	if err = kit.ReadJSON(m.path, &s); err != nil {
 		return s, fmt.Errorf("读取代理恢复记录：%w", err)
 	}
 	if s.Version != 1 || len(s.Changes) == 0 {
@@ -281,10 +263,11 @@ func (m *Manager) load() (snapshot, error) {
 }
 
 func (m *Manager) save(s snapshot) error {
-	if err := os.MkdirAll(filepath.Dir(m.path), 0o700); err != nil {
+	dir := filepath.Dir(m.path)
+	if err := os.MkdirAll(dir, 0o700); err != nil {
 		return err
 	}
-	info, err := os.Lstat(filepath.Dir(m.path))
+	info, err := os.Lstat(dir)
 	if err != nil {
 		return err
 	}
@@ -304,34 +287,18 @@ func clone(value map[string]any) map[string]any {
 	_ = json.Unmarshal(b, &result)
 	return result
 }
+
 func equal(a, b map[string]any) bool {
 	a, b = clone(a), clone(b)
-	// An absent enable flag and an explicit zero both mean disabled. Compare
-	// their meaning while keeping endpoints, bypass lists and other fields
-	// exact, so actual external changes still prevent restoration.
-	for _, key := range []string{"HTTPEnable", "HTTPSEnable", "SOCKSEnable", "ProxyAutoConfigEnable", "ProxyAutoDiscoveryEnable"} {
-		if a[key] == false {
-			delete(a, key)
-		}
-		if b[key] == false {
-			delete(b, key)
-		}
-		if a[key] == true {
-			a[key] = float64(1)
-		}
-		if b[key] == true {
-			b[key] = float64(1)
-		}
-		if a[key] == float64(0) {
-			delete(a, key)
-		}
-		if b[key] == float64(0) {
-			delete(b, key)
-		}
-	}
-	// networksetup clears an unset endpoint as empty host/zero port, not by
-	// deleting its keys. Only those empty values on a disabled proxy are equal.
 	for _, d := range []map[string]any{a, b} {
+		for _, key := range allEnableKeys {
+			switch d[key] {
+			case false, float64(0):
+				delete(d, key)
+			case true:
+				d[key] = float64(1)
+			}
+		}
 		for _, prefix := range []string{"HTTP", "HTTPS"} {
 			if d[prefix+"Enable"] == nil {
 				if d[prefix+"Proxy"] == "" {
@@ -345,13 +312,168 @@ func equal(a, b map[string]any) bool {
 	}
 	return (len(a) == 0 && len(b) == 0) || reflect.DeepEqual(a, b)
 }
+
 func index(services []service) map[string]service {
-	result := map[string]service{}
+	result := make(map[string]service, len(services))
 	for _, s := range services {
 		result[s.ID] = s
 	}
 	return result
 }
+
 func sortServices(services []service) {
-	sort.Slice(services, func(i, j int) bool { return services[i].ID < services[j].ID })
+	slices.SortFunc(services, func(a, b service) int { return cmp.Compare(a.ID, b.ID) })
+}
+
+type proxyCommand struct {
+	args  []string
+	after map[string]any
+}
+
+func enabled(value any) bool { return value == float64(1) || value == true }
+
+func endpoint(d map[string]any, prefix string) (string, int) {
+	host, _ := d[prefix+"Proxy"].(string)
+	port, _ := d[prefix+"Port"].(float64)
+	return host, int(port)
+}
+
+func validateChanges(changes []change) error {
+	for _, c := range changes {
+		if _, err := proxyCommands(c); err != nil {
+			return fmt.Errorf("%s: %w", c.Name, err)
+		}
+	}
+	return nil
+}
+
+func proxyCommands(c change) ([]proxyCommand, error) {
+	from, to := clone(c.Before), clone(c.After)
+	for _, prefix := range []string{"HTTP", "HTTPS"} {
+		if enabled(from[prefix+"ProxyAuthenticated"]) || from[prefix+"User"] != nil || from[prefix+"Password"] != nil {
+			return nil, errors.New("暂不接管带认证的系统代理，避免凭据进入命令参数；请使用应用专用代理接入")
+		}
+		for _, suffix := range []string{"Enable", "Proxy", "Port"} {
+			delete(from, prefix+suffix)
+			delete(to, prefix+suffix)
+		}
+	}
+	for _, key := range extraEnableKeys {
+		delete(from, key)
+		delete(to, key)
+	}
+	if !equal(from, to) {
+		return nil, errors.New("networksetup 不支持此项代理字段变更，已保留原设置")
+	}
+	var commands []proxyCommand
+	state := clone(c.Before)
+	appendCommand := func(args []string, updates map[string]any) {
+		for key, value := range updates {
+			state[key] = value
+		}
+		commands = append(commands, proxyCommand{args: args, after: clone(state)})
+	}
+	toggle := func(flag, key string, wantOn bool) {
+		if enabled(state[key]) == wantOn {
+			return
+		}
+		word, value := "off", float64(0)
+		if wantOn {
+			word, value = "on", 1
+		}
+		appendCommand([]string{flag, c.Name, word}, map[string]any{key: value})
+	}
+	for _, p := range []struct{ prefix, set, toggle string }{
+		{"HTTP", "-setwebproxy", "-setwebproxystate"},
+		{"HTTPS", "-setsecurewebproxy", "-setsecurewebproxystate"},
+	} {
+		oldHost, oldPort := endpoint(state, p.prefix)
+		host, port := endpoint(c.After, p.prefix)
+		wantOn := enabled(c.After[p.prefix+"Enable"])
+		if port < 0 || port > 65535 || wantOn && (host == "" || port == 0) {
+			return nil, errors.New("代理地址或端口无效")
+		}
+		if host != oldHost || port != oldPort {
+			appendCommand([]string{p.set, c.Name, host, strconv.Itoa(port)}, map[string]any{
+				p.prefix + "Proxy": host, p.prefix + "Port": float64(port), p.prefix + "Enable": float64(1),
+			})
+		}
+		toggle(p.toggle, p.prefix+"Enable", wantOn)
+	}
+	for _, p := range []struct{ key, toggle string }{
+		{"ProxyAutoConfigEnable", "-setautoproxystate"},
+		{"ProxyAutoDiscoveryEnable", "-setproxyautodiscovery"},
+		{"SOCKSEnable", "-setsocksfirewallproxystate"},
+	} {
+		toggle(p.toggle, p.key, enabled(c.After[p.key]))
+	}
+	if !equal(state, c.After) {
+		return nil, errors.New("无法无损规划代理设置，未执行命令")
+	}
+	return commands, nil
+}
+
+func commandService(c change, expected map[string]any) (service, error) {
+	services, err := readServices()
+	if err != nil {
+		return service{}, err
+	}
+	var found *service
+	names := 0
+	for i := range services {
+		s := &services[i]
+		if !s.Unlisted && s.Name == c.Name {
+			names++
+		}
+		if s.ID == c.ID {
+			found = s
+		}
+	}
+	if found == nil || found.Unlisted || found.Name != c.Name || names != 1 {
+		return service{}, errors.New("网络服务或位置已变化，未覆盖设置；请回到原网络位置后重试恢复")
+	}
+	if !equal(found.Proxies, expected) {
+		return service{}, errors.New("网络设置已在 aicat 外变化，保留现状与恢复记录")
+	}
+	return *found, nil
+}
+
+func applyChanges(changes []change, checkpoint func(string, *writeProgress) error) error {
+	if err := validateChanges(changes); err != nil {
+		return err
+	}
+	for _, c := range changes {
+		if _, err := commandService(c, c.Before); err != nil {
+			return err
+		}
+	}
+	for _, c := range changes {
+		commands, _ := proxyCommands(c)
+		expected := c.Before
+		for _, command := range commands {
+			current, err := commandService(c, expected)
+			if err != nil {
+				return err
+			}
+			if err := checkpoint(c.ID, &writeProgress{Current: current.Proxies, Pending: command.after}); err != nil {
+				return err
+			}
+			if _, err := commandService(c, current.Proxies); err != nil {
+				return err
+			}
+			commandErr := runNetworksetup(command.args)
+			after, readErr := commandService(c, command.after)
+			if readErr != nil {
+				return errors.Join(commandErr, fmt.Errorf("networksetup %s 写入后核验失败: %w", command.args[0], readErr))
+			}
+			if err := checkpoint(c.ID, &writeProgress{Current: after.Proxies}); err != nil {
+				return errors.Join(commandErr, err)
+			}
+			if commandErr != nil {
+				return commandErr
+			}
+			expected = after.Proxies
+		}
+	}
+	return nil
 }

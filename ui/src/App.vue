@@ -44,44 +44,75 @@ const layoutStyle = computed(() => ({
   "--rail-width": railWidth + "px",
   "--sidebar-width": sidebarWidth.value + "px",
 }));
-function resized() {
-  viewportWidth.value = window.innerWidth;
-}
+const resized = () => (viewportWidth.value = window.innerWidth);
+const focused = () => void run(() => host.recheckCertificate());
 
 const settings = computed(
   () => shell.route === "proxy" || shell.route === "general",
 );
 const sidebarExpanded = computed(() => !shell.sidebarHidden);
-const overview = computed(
-  () =>
-    shell.route === "overview" ||
-    shell.route === "connect" ||
-    shell.route === "provider",
+const overview = computed(() =>
+  ["overview", "connect", "provider"].includes(shell.route),
 );
+const isExtensions = computed(() => shell.route === "extensions");
+
+const navItems = computed(() => [
+  {
+    id: "nav-overview",
+    label: "主页",
+    icon: "home" as const,
+    active: overview.value,
+    run: () => navigate("overview"),
+  },
+  {
+    id: "nav-messages",
+    label: "消息",
+    icon: "messages" as const,
+    active: shell.route === "messages",
+    run: () => navigate("messages"),
+  },
+  ...(state.value?.trafficEnabled
+    ? [
+        {
+          id: "nav-traffic",
+          label: "流量",
+          icon: "traffic" as const,
+          active: shell.route === "traffic",
+          run: () => navigate("traffic"),
+        },
+      ]
+    : []),
+  {
+    id: "nav-extensions",
+    label: "扩展",
+    icon: "extensions" as const,
+    active: isExtensions.value,
+    run: () => {
+      shell.customInstallOpen = false;
+      navigate("extensions", {
+        extension: "",
+        extensionCategory: "all",
+        extensionSource: "all",
+      });
+    },
+  },
+]);
 
 watch(
   () => shell.route,
-  () => {
-    menu.value = null;
-  },
+  () => (menu.value = null),
 );
 
 function keydown(event: KeyboardEvent) {
   if (event.defaultPrevented || document.querySelector("dialog[open]")) return;
   if (event.key === "Escape") {
-    if (menu.value) {
-      menu.value = null;
-      return;
-    }
-    if (shell.route === "messages" && shell.roomDrawerOpen) {
-      shell.roomDrawerOpen = false;
-      return;
-    }
+    if (menu.value) return void (menu.value = null);
+    if (shell.route === "messages" && shell.roomDrawerOpen)
+      return void (shell.roomDrawerOpen = false);
     if (
       shell.route === "traffic" &&
       shell.selected &&
-      !(event.target instanceof HTMLInputElement) &&
-      !document.querySelector("dialog[open]")
+      !(event.target instanceof HTMLInputElement)
     ) {
       const fromRow = !!(event.target as Element)?.closest?.("#rows-viewport");
       clearSelection();
@@ -93,16 +124,10 @@ function keydown(event: KeyboardEvent) {
     if (event.key === ",") {
       event.preventDefault();
       navigate("general");
-    }
-    if (event.key === "[") {
+    } else if (event.key === "[" || event.key === "]") {
       event.preventDefault();
-      travel(-1);
-    }
-    if (event.key === "]") {
-      event.preventDefault();
-      travel(1);
-    }
-    if (event.key.toLowerCase() === "k" && shell.route === "traffic") {
+      travel(event.key === "[" ? -1 : 1);
+    } else if (event.key.toLowerCase() === "k" && shell.route === "traffic") {
       event.preventDefault();
       const search = document.querySelector<HTMLInputElement>("#search");
       search?.focus();
@@ -110,9 +135,7 @@ function keydown(event: KeyboardEvent) {
     }
   }
 }
-function focused() {
-  void run(() => host.recheckCertificate());
-}
+
 onMounted(() => {
   document.addEventListener("keydown", keydown);
   window.addEventListener("focus", focused);
@@ -123,9 +146,8 @@ onUnmounted(() => {
   window.removeEventListener("focus", focused);
   window.removeEventListener("resize", resized);
 });
-if (import.meta.env.MODE === "e2e") {
+if (import.meta.env.MODE === "e2e")
   window.desktop = { navigate, refresh, state: () => state.value };
-}
 </script>
 <template>
   <div
@@ -134,7 +156,7 @@ if (import.meta.env.MODE === "e2e") {
     :style="layoutStyle"
     id="titlebar"
   >
-    <span v-if="isWindows" class="window-brand"> <BrandMark /> AiCat </span>
+    <span v-if="isWindows" class="window-brand"><BrandMark /> AiCat</span>
     <SidebarToggle v-if="!isWindows || !sidebarExpanded" />
     <span class="grow"></span>
     <span class="hist">
@@ -162,53 +184,15 @@ if (import.meta.env.MODE === "e2e") {
       id="navigation"
     >
       <button
-        id="nav-overview"
-        :title="t('主页')"
-        :aria-label="t('主页')"
-        :aria-current="overview ? 'page' : undefined"
-        @click="navigate('overview')"
+        v-for="item in navItems"
+        :key="item.id"
+        :id="item.id"
+        :title="t(item.label)"
+        :aria-label="t(item.label)"
+        :aria-current="item.active ? 'page' : undefined"
+        @click="item.run"
       >
-        <NavIcon name="home" />
-      </button>
-      <button
-        id="nav-messages"
-        :title="t('消息')"
-        :aria-label="t('消息')"
-        :aria-current="shell.route === 'messages' ? 'page' : undefined"
-        @click="navigate('messages')"
-      >
-        <NavIcon name="messages" />
-      </button>
-      <button
-        v-if="state?.trafficEnabled"
-        id="nav-traffic"
-        :title="t('流量')"
-        :aria-label="t('流量')"
-        :aria-current="shell.route === 'traffic' ? 'page' : undefined"
-        @click="navigate('traffic')"
-      >
-        <NavIcon name="traffic" />
-      </button>
-      <button
-        id="nav-extensions"
-        :title="t('扩展')"
-        :aria-label="t('扩展')"
-        :aria-current="
-          shell.route === 'extensions' ||
-          shell.route === 'extension-diagnostics'
-            ? 'page'
-            : undefined
-        "
-        @click="
-          shell.customInstallOpen = false;
-          navigate('extensions', {
-            extension: '',
-            extensionCategory: 'all',
-            extensionSource: 'all',
-          });
-        "
-      >
-        <NavIcon name="extensions" />
+        <NavIcon :name="item.icon" />
       </button>
       <span class="grow"></span>
       <button
@@ -249,12 +233,7 @@ if (import.meta.env.MODE === "e2e") {
       </div>
       <TrafficPage v-show="shell.route === 'traffic'" />
       <SettingsPage v-if="settings" />
-      <ExtensionsPage
-        v-if="
-          shell.route === 'extensions' ||
-          shell.route === 'extension-diagnostics'
-        "
-      />
+      <ExtensionsPage v-if="isExtensions" />
     </main>
   </div>
   <Overlays />

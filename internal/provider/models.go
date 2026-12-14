@@ -1,51 +1,41 @@
 package provider
 
 import (
+	"bytes"
+	"cmp"
 	"context"
+	"encoding/base64"
 	"encoding/json"
 	"errors"
 	"fmt"
+	"image/png"
 	"io"
 	"net/http"
+	"net/url"
 	"slices"
 	"strings"
 	"time"
+
+	"golang.org/x/net/html"
 )
 
-// Model is one model a provider's own list says it serves. The list is the
-// truth about what the vendor serves today; anything it leaves out (a name,
-// a context window, reasoning levels) is filled in from the models.dev
-// catalog where the models are offered, not here.
-//
-// The way a list is asked for and read follows Magpie (MIT,
-// github.com/yetone/magpie internal/catalog/live.go).
 type Model struct {
 	ID      string   `json:"id"`
 	Name    string   `json:"name,omitempty"`
 	Context int      `json:"context,omitempty"`
 	Efforts []string `json:"efforts,omitempty"`
-	// Images is the vendor's answer on image input; nil when it didn't say.
-	Images *bool `json:"images,omitempty"`
+	Images  *bool    `json:"images,omitempty"`
 }
 
-// ModelList is a provider's model list as last synced.
 type ModelList struct {
-	Models   []Model   `json:"models"`
-	SyncedAt time.Time `json:"syncedAt,omitzero"`
-	// Source is the URL that answered.
-	Source string `json:"source,omitempty"`
-	// Error is why the last sync failed; the models are what an earlier one
-	// found, if any. ErrorKind sorts it for the page: "auth" (the vendor
-	// refused the key), "network" (the vendor was not reached) or "endpoint"
-	// (no model list at this address).
-	Error     string `json:"error,omitempty"`
-	ErrorKind string `json:"errorKind,omitempty"`
+	Models    []Model   `json:"models"`
+	SyncedAt  time.Time `json:"syncedAt,omitzero"`
+	Source    string    `json:"source,omitempty"`
+	Error     string    `json:"error,omitempty"`
+	ErrorKind string    `json:"errorKind,omitempty"`
 }
 
-type fetchError struct {
-	kind string
-	text string
-}
+type fetchError struct{ kind, text string }
 
 func (e *fetchError) Error() string { return e.text }
 
@@ -57,42 +47,22 @@ func errorKind(err error) string {
 	return "endpoint"
 }
 
-const fetchTimeout = 8 * time.Second
+var nonChatTokens = []string{
+	"embed", "-tts", "tts-", "image", "imagen", "imagine", "audio", "-live", "robotics", "computer-use",
+	"deep-research", "transcribe", "realtime", "moderation", "whisper", "dall-e", "sora", "flux", "seedream", "cogview",
+	"stable-diffusion", "sdxl", "wanx", "kolors", "hidream", "rerank",
+}
 
 func fetchModels(ctx context.Context, client *http.Client, base, key string) ([]Model, string, error) {
 	endpoint := strings.TrimRight(strings.TrimSpace(base), "/") + "/models"
-	models, err := fetchList(ctx, client, endpoint, key)
+	ctx, cancel := context.WithTimeout(ctx, 8*time.Second)
+	defer cancel()
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, endpoint, nil)
 	if err != nil {
 		return nil, "", err
 	}
-	if len(models) == 0 {
-		return nil, "", &fetchError{"endpoint", endpoint + "：列表为空"}
-	}
-	return models, endpoint, nil
-}
-
-type listedModel struct {
-	ID          string `json:"id"`
-	Name        string `json:"name"`
-	DisplayName string `json:"display_name"`
-	Modalities  struct {
-		Input []string `json:"input"`
-	} `json:"modalities"`
-	ContextLength any `json:"context_length"`
-	Levels        any `json:"supported_reasoning_levels"`
-}
-
-func fetchList(ctx context.Context, client *http.Client, url, key string) ([]Model, error) {
-	ctx, cancel := context.WithTimeout(ctx, fetchTimeout)
-	defer cancel()
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, url, nil)
-	if err != nil {
-		return nil, err
-	}
 	req.Header.Set("Accept", "application/json")
 	req.Header.Set("User-Agent", "aicat")
-	// Model discovery uses the public list endpoint's common authentication
-	// forms. This does not infer or restrict which inference APIs are served.
 	req.Header.Set("Anthropic-Version", "2023-06-01")
 	if key != "" {
 		req.Header.Set("X-Api-Key", key)
@@ -102,7 +72,7 @@ func fetchList(ctx context.Context, client *http.Client, url, key string) ([]Mod
 	}
 	res, err := client.Do(req)
 	if err != nil {
-		return nil, &fetchError{"network", fmt.Sprintf("%s：%v", url, err)}
+		return nil, "", &fetchError{"network", fmt.Sprintf("%s：%v", endpoint, err)}
 	}
 	defer res.Body.Close()
 	b, _ := io.ReadAll(io.LimitReader(res.Body, 8<<20))
@@ -112,16 +82,26 @@ func fetchList(ctx context.Context, client *http.Client, url, key string) ([]Mod
 			kind = "auth"
 		}
 		if msg := errorMessage(b); msg != "" {
-			return nil, &fetchError{kind, fmt.Sprintf("%s：%s（%s）", url, res.Status, msg)}
+			return nil, "", &fetchError{kind, fmt.Sprintf("%s：%s（%s）", endpoint, res.Status, msg)}
 		}
-		return nil, &fetchError{kind, fmt.Sprintf("%s：%s", url, res.Status)}
+		return nil, "", &fetchError{kind, fmt.Sprintf("%s：%s", endpoint, res.Status)}
+	}
+	type listedModel struct {
+		ID          string `json:"id"`
+		Name        string `json:"name"`
+		DisplayName string `json:"display_name"`
+		Modalities  struct {
+			Input []string `json:"input"`
+		} `json:"modalities"`
+		ContextLength any `json:"context_length"`
+		Levels        any `json:"supported_reasoning_levels"`
 	}
 	var v struct {
 		Data   []listedModel `json:"data"`
 		Models []listedModel `json:"models"`
 	}
-	if err := json.Unmarshal(b, &v); err != nil {
-		return nil, &fetchError{"endpoint", url + "：返回的不是模型列表"}
+	if json.Unmarshal(b, &v) != nil {
+		return nil, "", &fetchError{"endpoint", endpoint + "：返回的不是模型列表"}
 	}
 	rows := v.Data
 	if len(rows) == 0 {
@@ -129,11 +109,9 @@ func fetchList(ctx context.Context, client *http.Client, url, key string) ([]Mod
 	}
 	var out []Model
 	for _, r := range rows {
-		id := r.ID
-		if id == "" {
-			id = r.Name
-		}
-		if id == "" || !chatModel(id) {
+		id := cmp.Or(r.ID, r.Name)
+		low := strings.ToLower(id)
+		if id == "" || slices.ContainsFunc(nonChatTokens, func(bad string) bool { return strings.Contains(low, bad) }) {
 			continue
 		}
 		m := Model{ID: id, Name: r.DisplayName, Efforts: levelsOf(r.Levels)}
@@ -149,23 +127,12 @@ func fetchList(ctx context.Context, client *http.Client, url, key string) ([]Mod
 		}
 		out = append(out, m)
 	}
-	return out, nil
-}
-
-func chatModel(id string) bool {
-	id = strings.ToLower(id)
-	for _, bad := range []string{"embed", "-tts", "tts-", "image", "imagen", "imagine", "audio", "-live", "robotics", "computer-use",
-		"deep-research", "transcribe", "realtime", "moderation", "whisper", "dall-e", "sora", "flux", "seedream", "cogview",
-		"stable-diffusion", "sdxl", "wanx", "kolors", "hidream", "rerank"} {
-		if strings.Contains(id, bad) {
-			return false
-		}
+	if len(out) == 0 {
+		return nil, "", &fetchError{"endpoint", endpoint + "：列表为空"}
 	}
-	return true
+	return out, endpoint, nil
 }
 
-// levelsOf reads supported_reasoning_levels as Codex writes them
-// ([{"effort":"high"}]) or as plain names.
 func levelsOf(v any) []string {
 	xs, _ := v.([]any)
 	var out []string
@@ -189,11 +156,11 @@ func errorMessage(b []byte) string {
 	if json.Unmarshal(b, &v) != nil {
 		return ""
 	}
-	msg := v.Message
 	var e struct {
 		Message string `json:"message"`
 	}
 	var s string
+	msg := v.Message
 	if json.Unmarshal(v.Error, &e) == nil && e.Message != "" {
 		msg = e.Message
 	} else if json.Unmarshal(v.Error, &s) == nil && s != "" {
@@ -201,7 +168,172 @@ func errorMessage(b []byte) string {
 	}
 	msg = strings.TrimSpace(msg)
 	if r := []rune(msg); len(r) > 160 {
-		msg = string(r[:160]) + "…"
+		return string(r[:160]) + "…"
 	}
 	return msg
+}
+
+func fetchIcon(ctx context.Context, base string) string {
+	base = strings.TrimSpace(base)
+	if base != "" && !strings.Contains(base, "://") {
+		base = "https://" + base
+	}
+	if validateBaseURL(base) != nil {
+		return ""
+	}
+	u, _ := url.Parse(base)
+	u.Path, u.RawPath = "", ""
+	ctx, cancel := context.WithTimeout(ctx, 4*time.Second)
+	defer cancel()
+	client := &http.Client{Transport: direct, CheckRedirect: func(req *http.Request, via []*http.Request) error {
+		if len(via) >= 3 {
+			return http.ErrUseLastResponse
+		}
+		t := *req.URL
+		t.RawQuery, t.Fragment = "", ""
+		return validateBaseURL(t.String())
+	}}
+	if data := siteIcon(ctx, client, u); data != "" {
+		return data
+	}
+	if strings.HasPrefix(u.Hostname(), "api.") && ctx.Err() == nil {
+		w := *u
+		w.Host = strings.TrimPrefix(w.Host, "api.")
+		return siteIcon(ctx, client, &w)
+	}
+	return ""
+}
+
+func siteIcon(ctx context.Context, client *http.Client, origin *url.URL) string {
+	if data := iconData(ctx, client, origin.ResolveReference(&url.URL{Path: "/favicon.ico"})); data != "" {
+		return data
+	}
+	res, err := iconResponse(ctx, client, origin)
+	if err != nil {
+		return ""
+	}
+	defer res.Body.Close()
+	if res.StatusCode != http.StatusOK {
+		return ""
+	}
+	z := html.NewTokenizer(io.LimitReader(res.Body, 256<<10))
+	var candidates []*url.URL
+	for len(candidates) < 6 {
+		t := z.Next()
+		if t == html.ErrorToken {
+			break
+		}
+		if t != html.StartTagToken && t != html.SelfClosingTagToken {
+			continue
+		}
+		token := z.Token()
+		if token.Data != "link" {
+			continue
+		}
+		var rel, href string
+		for _, a := range token.Attr {
+			if a.Key == "rel" {
+				rel = strings.ToLower(a.Val)
+			} else if a.Key == "href" {
+				href = a.Val
+			}
+		}
+		if href != "" && slices.ContainsFunc(strings.Fields(rel), func(v string) bool { return v == "icon" || v == "apple-touch-icon" }) {
+			if ref, err := url.Parse(href); err == nil {
+				candidates = append(candidates, res.Request.URL.ResolveReference(ref))
+			}
+		}
+	}
+	for _, c := range candidates {
+		if data := iconData(ctx, client, c); data != "" {
+			return data
+		}
+	}
+	return ""
+}
+
+func iconResponse(ctx context.Context, client *http.Client, target *url.URL) (*http.Response, error) {
+	check := *target
+	check.RawQuery, check.Fragment = "", ""
+	if err := validateBaseURL(check.String()); err != nil {
+		return nil, err
+	}
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, target.String(), nil)
+	if err != nil {
+		return nil, err
+	}
+	req.Header.Set("User-Agent", "aicat")
+	return client.Do(req)
+}
+
+func iconData(ctx context.Context, client *http.Client, target *url.URL) string {
+	res, err := iconResponse(ctx, client, target)
+	if err != nil {
+		return ""
+	}
+	defer res.Body.Close()
+	if res.StatusCode != http.StatusOK {
+		return ""
+	}
+	const limit = 256 << 10
+	data, err := io.ReadAll(io.LimitReader(res.Body, limit+1))
+	if err != nil || len(data) == 0 || len(data) > limit {
+		return ""
+	}
+	switch mime := http.DetectContentType(data); mime {
+	case "image/png", "image/jpeg", "image/gif", "image/webp", "image/x-icon", "image/vnd.microsoft.icon":
+		return "data:" + mime + ";base64," + base64.StdEncoding.EncodeToString(data)
+	}
+	return ""
+}
+
+func (s *Store) GenerateImage(ctx context.Context, model, prompt string) ([]byte, error) {
+	e, name, err := s.resolve(model)
+	if err != nil {
+		return nil, err
+	}
+	body, err := json.Marshal(map[string]any{"model": name, "prompt": prompt, "n": 1, "output_format": "png"})
+	if err != nil {
+		return nil, err
+	}
+	ctx, cancel := context.WithTimeout(ctx, 3*time.Minute)
+	defer cancel()
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, strings.TrimRight(e.BaseURL, "/")+"/images/generations", bytes.NewReader(body))
+	if err != nil {
+		return nil, errors.New("生图服务地址无效")
+	}
+	req.Header.Set("Authorization", "Bearer "+e.Key)
+	req.Header.Set("Content-Type", "application/json")
+	resp, err := s.client.Do(req)
+	if err != nil {
+		if ctx.Err() != nil {
+			return nil, ctx.Err()
+		}
+		return nil, errors.New("无法连接生图服务")
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		return nil, fmt.Errorf("供应商 %s 生图失败（HTTP %d）", e.ID, resp.StatusCode)
+	}
+	const maxResponse = 48 << 20
+	raw, err := io.ReadAll(io.LimitReader(resp.Body, maxResponse+1))
+	if err != nil || len(raw) > maxResponse {
+		return nil, errors.New("生图响应过大或未完整接收")
+	}
+	var result struct {
+		Data []struct {
+			PNG []byte `json:"b64_json"`
+		} `json:"data"`
+	}
+	if json.Unmarshal(raw, &result) != nil || len(result.Data) != 1 {
+		return nil, errors.New("生图响应缺少有效图片")
+	}
+	data := result.Data[0].PNG
+	if cfg, err := png.DecodeConfig(bytes.NewReader(data)); err != nil || int64(cfg.Width)*int64(cfg.Height) > 32<<20 {
+		return nil, errors.New("生图服务返回的 PNG 尺寸或格式无效")
+	}
+	if _, err := png.Decode(bytes.NewReader(data)); err != nil {
+		return nil, errors.New("生图服务返回的 PNG 不完整")
+	}
+	return data, nil
 }

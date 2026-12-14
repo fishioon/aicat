@@ -1,5 +1,6 @@
 import fs from 'node:fs';
 import path from 'node:path';
+import readline from 'node:readline';
 
 export function openHost(root) {
   const write = process.stdout.write.bind(process.stdout);
@@ -44,4 +45,30 @@ export function openHost(root) {
     }
   }
   return {emit, pending, savePending, release};
+}
+
+export function serveRPC({emit, maxBytes, handle, onResponse, formatError, onRetry, onShutdown, release}) {
+  const lines = readline.createInterface({input: process.stdin, crlfDelay: Infinity});
+  lines.on('line', line => {
+    let request;
+    try {
+      if (Buffer.byteLength(line) > maxBytes) throw Error('FRAME_TOO_LARGE');
+      request = JSON.parse(line);
+      if (!request.method) { onResponse(request); return; }
+      Promise.resolve(handle(request.method, request.params ?? {})).then(
+        result => emit({id: request.id, result}),
+        error => emit({id: request.id, error: {code: -32000, message: formatError(error)}}),
+      );
+    } catch { emit({id: request?.id ?? null, error: {code: -32700, message: 'INVALID_FRAME'}}); }
+  });
+  const retry = setInterval(onRetry, 2000);
+  let ending;
+  const shutdown = () => (ending ??= (async () => {
+    clearInterval(retry);
+    await onShutdown();
+    release();
+    process.exit(0);
+  })());
+  lines.on('close', shutdown);
+  process.on('SIGTERM', shutdown);
 }

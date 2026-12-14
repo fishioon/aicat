@@ -23,11 +23,12 @@ function installFromDirectory(x: ExtensionState) {
   emit("choose", x.id);
   void installPackage(x);
 }
-function sourceOf(x: ExtensionState): ExtensionSourceFilter {
-  if (x.builtin) return "builtin";
-  if (x.packageSource && x.packageSource !== "registry") return "custom";
-  return "recommended";
-}
+const sourceOf = (x: ExtensionState): ExtensionSourceFilter =>
+  x.builtin
+    ? "builtin"
+    : x.packageSource && x.packageSource !== "registry"
+      ? "custom"
+      : "recommended";
 
 const sources = {
   all: "全部来源",
@@ -37,14 +38,11 @@ const sources = {
 } as const;
 
 function openSourceFilter(event: MouseEvent) {
-  const keys = Object.keys(sources) as ExtensionSourceFilter[];
   popup(
     event.currentTarget as Element,
-    keys.map((key) => ({
+    (Object.keys(sources) as ExtensionSourceFilter[]).map((key) => ({
       label: sources[key],
-      run: () => {
-        shell.extensionSource = key;
-      },
+      run: () => (shell.extensionSource = key),
     })),
   );
 }
@@ -109,7 +107,7 @@ function resetFilters() {
           {{ t("连接核心能力与消息渠道，扩展你的 aicat 网关") }}
         </p>
       </div>
-      <div class="ext-dir-toolbar">
+      <div class="ext-dir-toolbar fx g8">
         <SearchField
           id="extension-search"
           v-model="shell.extensionQuery"
@@ -138,19 +136,23 @@ function resetFilters() {
       </div>
     </header>
 
-    <div class="ext-filter-pills" role="tablist" :aria-label="t('扩展分类')">
+    <div
+      class="ext-filter-pills fx g6"
+      role="tablist"
+      :aria-label="t('扩展分类')"
+    >
       <button
         v-for="tab in categories"
         :key="tab.key"
         :id="'extension-cat-' + tab.key"
         type="button"
-        class="ext-pill-tab"
+        class="ext-pill-tab t12 ink2"
         :class="{ active: shell.extensionCategory === tab.key }"
         :aria-selected="shell.extensionCategory === tab.key"
         @click="shell.extensionCategory = tab.key"
       >
         <span>{{ tab.title }}</span>
-        <span class="ext-pill-count num">{{ tab.items.length }}</span>
+        <span class="ext-pill-count t11 ink3 num">{{ tab.items.length }}</span>
       </button>
     </div>
 
@@ -161,36 +163,36 @@ function resetFilters() {
         class="ext-dir-section"
         :data-group="group.key"
       >
-        <div class="ext-dir-section-head">
+        <div class="ext-dir-section-head fx g6">
           <h2>{{ group.title }}</h2>
-          <span class="num">{{ group.items.length }}</span>
+          <span class="t12 ink3 num">{{ group.items.length }}</span>
         </div>
         <div class="ext-dir-grid">
           <div
             v-for="x in group.items"
             :key="x.id"
             :id="'directory-extension-' + x.id"
-            class="ext-dir-row"
+            class="ext-dir-row fx"
             role="button"
             tabindex="0"
             @click="emit('choose', x.id)"
             @keydown.enter.self="emit('choose', x.id)"
           >
             <ExtensionIcon :extension="x" class="ext-dir-icon" />
-            <div class="ext-dir-info">
-              <div class="ext-dir-name-line">
-                <span class="ext-dir-name">{{ t(x.name) }}</span>
+            <div class="flex-1 min0">
+              <div class="ext-dir-name-line fx min0">
+                <span class="ext-dir-name trunc">{{ t(x.name) }}</span>
                 <span
                   v-if="x.installed"
-                  class="ext-badge"
+                  class="ext-badge t11 ink3"
                   :class="{ on: x.enabled }"
                 >
                   {{ t(x.enabled ? "已启用" : "未开启") }}
                 </span>
               </div>
-              <p class="ext-dir-desc">{{ t(x.summary) }}</p>
+              <p class="t12 ink2 trunc mt2">{{ t(x.summary) }}</p>
             </div>
-            <div class="ext-dir-act" @click.stop>
+            <div class="fx flex-none" @click.stop>
               <IconButton
                 v-if="!x.installed"
                 :id="'directory-install-' + x.id"

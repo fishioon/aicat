@@ -11,13 +11,8 @@ import (
 	"sync"
 )
 
-type storedBody struct {
-	owner ID
-	info  BodyInfo
-	data  []byte
-}
 type Service struct {
-	mu        sync.Mutex
+	mu        sync.RWMutex
 	opts      Options
 	next      ID
 	nextBody  uint64
@@ -46,51 +41,46 @@ func New(o Options) (*Service, error) {
 	if o.MaxRecords < 1 || o.MaxBodyBytes < 1 || o.MaxTotalBodyBytes < 1 || o.SubscriberBuffer < 1 {
 		return nil, fmt.Errorf("traffic: all limits must be positive")
 	}
-	s := &Service{opts: o, records: make(map[ID]*Record), bodies: make(map[BodyID]*storedBody), subs: make(map[*Subscription]struct{})}
+	s := &Service{opts: o, records: map[ID]*Record{}, bodies: map[BodyID]*storedBody{}, subs: map[*Subscription]struct{}{}}
 	s.recorder.s = s
 	return s, nil
 }
+
 func (s *Service) Recorder() *Recorder { return &s.recorder }
+
 func (s *Service) List(ctx context.Context, q Query) (Page, error) {
 	if err := ctx.Err(); err != nil {
 		return Page{}, err
 	}
-	s.mu.Lock()
-	defer s.mu.Unlock()
+	s.mu.RLock()
+	defer s.mu.RUnlock()
 	if s.closed {
 		return Page{}, ErrClosed
 	}
 	return s.list(q), nil
 }
+
 func (s *Service) list(q Query) Page {
 	limit := q.Limit
 	if limit <= 0 {
 		limit = 200
-	}
-	if limit > 2000 {
+	} else if limit > 2000 {
 		limit = 2000
 	}
-	p := Page{Items: make([]Summary, 0)}
+	p := Page{Items: []Summary{}}
 	host := strings.TrimSpace(q.Host)
-	hostname := host
-	if strings.HasPrefix(hostname, "[") && strings.HasSuffix(hostname, "]") {
-		hostname = hostname[1 : len(hostname)-1]
+	hostname := strings.TrimSuffix(strings.TrimPrefix(host, "["), "]")
+	if !strings.HasPrefix(host, "[") || !strings.HasSuffix(host, "]") {
+		hostname = host
 	}
 	for i := len(s.order) - 1; i >= 0; i-- {
 		id := s.order[i]
 		r := s.records[id]
-		if q.Before != 0 && id >= q.Before {
-			continue
-		}
-		if q.Method != "" && !strings.EqualFold(q.Method, r.Method) {
-			continue
-		}
-		if q.State != "" && q.State != r.State {
+		if (q.Before != 0 && id >= q.Before) || (q.Method != "" && !strings.EqualFold(q.Method, r.Method)) || (q.State != "" && q.State != r.State) {
 			continue
 		}
 		if host != "" {
-			u, _ := url.Parse(r.URL)
-			if u == nil || (!strings.EqualFold(u.Hostname(), hostname) && !strings.EqualFold(u.Host, host)) {
+			if u, _ := url.Parse(r.URL); u == nil || (!strings.EqualFold(u.Hostname(), hostname) && !strings.EqualFold(u.Host, host)) {
 				continue
 			}
 		}
@@ -105,21 +95,13 @@ func (s *Service) list(q Query) Page {
 	}
 	return p
 }
-func cloneRequest(r Request) Request { r.Header = r.Header.Clone(); return r }
-func cloneResponse(r *Response) *Response {
-	if r == nil {
-		return nil
-	}
-	c := *r
-	c.Header = r.Header.Clone()
-	return &c
-}
+
 func (s *Service) Get(ctx context.Context, id ID) (Record, error) {
 	if err := ctx.Err(); err != nil {
 		return Record{}, err
 	}
-	s.mu.Lock()
-	defer s.mu.Unlock()
+	s.mu.RLock()
+	defer s.mu.RUnlock()
 	if s.closed {
 		return Record{}, ErrClosed
 	}
@@ -133,16 +115,16 @@ func (s *Service) Get(ctx context.Context, id ID) (Record, error) {
 		v := cloneRequest(*r.RequestSent)
 		c.RequestSent = &v
 	}
-	c.ResponseReceived = cloneResponse(r.ResponseReceived)
-	c.ResponseSent = cloneResponse(r.ResponseSent)
+	c.ResponseReceived, c.ResponseSent = cloneResponse(r.ResponseReceived), cloneResponse(r.ResponseSent)
 	return c, nil
 }
+
 func (s *Service) OpenBody(ctx context.Context, id BodyID) (Body, error) {
 	if err := ctx.Err(); err != nil {
 		return Body{}, err
 	}
-	s.mu.Lock()
-	defer s.mu.Unlock()
+	s.mu.RLock()
+	defer s.mu.RUnlock()
 	if s.closed {
 		return Body{}, ErrClosed
 	}
@@ -153,20 +135,17 @@ func (s *Service) OpenBody(ctx context.Context, id BodyID) (Body, error) {
 	return Body{Info: b.info, Reader: io.NopCloser(bytes.NewReader(bytes.Clone(b.data)))}, nil
 }
 
-// Clear never resets IDs, including while evicted requests are still forwarding.
 func (s *Service) Clear() error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if s.closed {
 		return ErrClosed
 	}
-	s.records = make(map[ID]*Record)
-	s.order = nil
-	s.bodies = make(map[BodyID]*storedBody)
-	s.bodyBytes = 0
+	s.records, s.order, s.bodies, s.bodyBytes = map[ID]*Record{}, nil, map[BodyID]*storedBody{}, 0
 	s.notify(Change{Kind: "reset"})
 	return nil
 }
+
 func (s *Service) Close() error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -177,19 +156,15 @@ func (s *Service) Close() error {
 	for sub := range s.subs {
 		s.closeSub(sub, ErrClosed)
 	}
-	s.records = nil
-	s.order = nil
-	s.bodies = nil
-	s.bodyBytes = 0
+	s.records, s.order, s.bodies, s.bodyBytes = nil, nil, nil, 0
 	return nil
 }
+
 func (s *Service) evict(id ID) {
-	delete(s.records, id)
-	for key, b := range s.bodies {
-		if b.owner == id {
-			s.bodyBytes -= int64(len(b.data))
-			delete(s.bodies, key)
-		}
+	for _, key := range s.records[id].bodyIDs {
+		s.bodyBytes -= int64(len(s.bodies[key].data))
+		delete(s.bodies, key)
 	}
+	delete(s.records, id)
 	s.notify(Change{Kind: "removed", ID: id})
 }

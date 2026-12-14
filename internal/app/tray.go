@@ -4,7 +4,10 @@ package app
 
 import (
 	"context"
+	"math"
 	goruntime "runtime"
+	"sync/atomic"
+	"time"
 
 	"github.com/egoist/mygo"
 	"github.com/fishioon/aicat/assets"
@@ -12,15 +15,8 @@ import (
 )
 
 type trayState struct {
-	Recording  bool
-	Enabled    bool
-	Taken      bool
-	ProxyLabel string
-	Problem    string
-	Recovery   bool
-	Supported  bool
-	Addr       string
-	Language   string
+	Recording, Enabled, Taken, Recovery, Supported bool
+	ProxyLabel, Problem, Addr, Language            string
 }
 
 type TrayRoute string
@@ -33,24 +29,26 @@ const (
 	TrayToggleProxy TrayRoute = "toggle-proxy"
 )
 
+var trayMenuLabels = map[string]string{
+	"open": "打开 aicat", "proxy-settings": "代理设置…", "copy-address": "复制代理地址",
+	"listener-settings": "代理设置…", "connect": "接入 Agent…", "extensions": "扩展管理…",
+	"settings": "设置…", "help": "帮助", "manual": "使用文档…", "feedback": "反馈问题…", "quit": "退出 aicat",
+}
+
 func (a *application) createTray() error {
 	frames, duration, err := assets.LoadTrayAnimation()
 	if err != nil {
 		return err
 	}
 	a.trayIcons = [2][]byte{frames[0], frames[len(frames)-1]}
-	// Windows would reserve a separate icon column next to the checkmarks.
 	var icon *mygo.MenuIcon
 	if goruntime.GOOS != "windows" {
-		icon, err = mygo.NewMenuIcon(assets.TrayIcon, true)
-		if err != nil {
+		if icon, err = mygo.NewMenuIcon(assets.TrayIcon, true); err != nil {
 			return err
 		}
 	}
 	page := func(route TrayRoute) func(*mygo.MenuItem, *mygo.Window) {
-		return func(*mygo.MenuItem, *mygo.Window) {
-			a.showWindowWithIntent(DesktopIntent{Route: route})
-		}
+		return func(*mygo.MenuItem, *mygo.Window) { a.showWindowWithIntent(DesktopIntent{Route: route}) }
 	}
 	link := func(url string) func(*mygo.MenuItem, *mygo.Window) {
 		return func(*mygo.MenuItem, *mygo.Window) { go func() { _ = mygo.Shell.OpenExternal(url) }() }
@@ -91,7 +89,6 @@ func (a *application) createTray() error {
 	a.trayMotion = &trayIconMotion{tray: tray, frames: frames, duration: duration, observe: trayMotionObserver(a)}
 	a.updateTray()
 	tray.SetMenu(a.trayMenu)
-	// Windows delivers primary clicks separately from the attached context menu.
 	tray.OnClick(tray.PopUpMenu)
 	return nil
 }
@@ -107,7 +104,7 @@ func (a *application) updateTray() {
 		label = "系统代理：已接管"
 	}
 	enabled := a.r.extensions.Enabled(trafficID)
-	next := trayState{a.recording, enabled, taken, label, proxy.Problem, proxy.Recovery, proxy.Supported, a.r.gateway.Status().Addr, mygo.App.Locale()}
+	next := trayState{a.recording, enabled, taken, proxy.Recovery, proxy.Supported, label, proxy.Problem, a.r.gateway.Status().Addr, mygo.App.Locale()}
 	a.trayToggle.SetChecked(enabled && a.recording)
 	a.trayToggle.SetEnabled(enabled && !a.pending.Load())
 	if a.trayState != nil && *a.trayState == next {
@@ -129,8 +126,8 @@ func (a *application) updateTray() {
 	toggle.SetLabel(tr(action))
 	toggle.SetEnabled(proxy.Supported && !proxy.OwnedElsewhere)
 	a.trayMenu.ItemByID("listener").SetLabel(tr("监听于 ") + next.Addr)
-	for id, label := range map[string]string{"open": "打开 aicat", "proxy-settings": "代理设置…", "copy-address": "复制代理地址", "listener-settings": "代理设置…", "connect": "接入 Agent…", "extensions": "扩展管理…", "settings": "设置…", "help": "帮助", "manual": "使用文档…", "feedback": "反馈问题…", "quit": "退出 aicat"} {
-		a.trayMenu.ItemByID(id).SetLabel(tr(label))
+	for id, text := range trayMenuLabels {
+		a.trayMenu.ItemByID(id).SetLabel(tr(text))
 	}
 	if previous == nil {
 		a.trayMotion.rest(taken)
@@ -138,4 +135,78 @@ func (a *application) updateTray() {
 		a.trayMotion.transition(taken)
 	}
 	a.tray.SetToolTip("aicat · " + tr(label))
+}
+
+type trayIconMotion struct {
+	tray       *mygo.Tray
+	frames     [][]byte
+	duration   time.Duration
+	generation atomic.Uint64
+	running    atomic.Uint64
+	frame      atomic.Int32
+	observe    func(int, uint64)
+}
+
+func (m *trayIconMotion) endpoint(active bool) int {
+	if active {
+		return len(m.frames) - 1
+	}
+	return 0
+}
+
+func (m *trayIconMotion) stop() {
+	m.generation.Add(1)
+	m.running.Store(0)
+}
+
+func (m *trayIconMotion) rest(active bool) {
+	m.stop()
+	m.display(m.endpoint(active), m.generation.Load())
+}
+
+func (m *trayIconMotion) display(frame int, generation uint64) {
+	mygo.RunOnMain(func() {
+		if m.generation.Load() != generation {
+			return
+		}
+		if int(m.frame.Load()) != frame {
+			if err := m.tray.SetIcon(m.frames[frame], true); err != nil {
+				m.running.CompareAndSwap(generation, 0)
+				return
+			}
+			m.frame.Store(int32(frame))
+		}
+		if m.observe != nil {
+			m.observe(frame, generation)
+		}
+	})
+}
+
+func (m *trayIconMotion) transition(active bool) {
+	generation := m.generation.Add(1)
+	from, to := int(m.frame.Load()), m.endpoint(active)
+	if from == to || mygo.Theme.Preferences().ReduceMotion {
+		m.running.Store(0)
+		m.display(to, generation)
+		return
+	}
+	m.running.Store(generation)
+	m.display(from, generation)
+	go func() {
+		ticker := time.NewTicker(time.Second / 60)
+		defer ticker.Stop()
+		start := time.Now()
+		for now := range ticker.C {
+			if m.generation.Load() != generation {
+				return
+			}
+			progress := min(1, float64(now.Sub(start))/float64(m.duration))
+			frame := int(math.Round(float64(from) + float64(to-from)*(1-math.Cos(math.Pi*progress))/2))
+			m.display(frame, generation)
+			if progress == 1 {
+				m.running.CompareAndSwap(generation, 0)
+				return
+			}
+		}
+	}()
 }

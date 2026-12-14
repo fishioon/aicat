@@ -12,13 +12,15 @@ import (
 	"time"
 )
 
-// Meter watches one call's reply as it streams to the agent and appends its
-// record when the reply ends. API is "anthropic", "chat" or "responses".
-type Meter struct {
-	store *Store
-	rec   Record
-	start time.Time
+const (
+	maxEvent = 1 << 20
+	maxJSON  = 8 << 20
+)
 
+type Meter struct {
+	store    *Store
+	rec      Record
+	start    time.Time
 	once     sync.Once
 	stream   bool
 	line     []byte
@@ -27,13 +29,6 @@ type Meter struct {
 	whole    bool
 }
 
-const (
-	maxEvent = 1 << 20
-	maxJSON  = 8 << 20
-)
-
-// Begin starts the meter of a call; it is safe on a nil store, where it
-// records nothing.
 func (s *Store) Begin(rec Record, start time.Time) *Meter {
 	if s == nil {
 		return nil
@@ -42,8 +37,6 @@ func (s *Store) Begin(rec Record, start time.Time) *Meter {
 	return &Meter{store: s, rec: rec, start: start}
 }
 
-// Response wraps the reply's body; the record is appended when it is read
-// to its end or closed.
 func (m *Meter) Response(res *http.Response) io.ReadCloser {
 	if m == nil {
 		return res.Body
@@ -55,7 +48,6 @@ func (m *Meter) Response(res *http.Response) io.ReadCloser {
 	return &meterBody{ReadCloser: res.Body, m: m}
 }
 
-// Fail appends the record of a call that got no reply.
 func (m *Meter) Fail(err error) {
 	if m == nil {
 		return
@@ -99,33 +91,28 @@ func (m *Meter) write(p []byte) {
 		return
 	}
 	for len(p) > 0 {
-		i := bytes.IndexByte(p, '\n')
-		if i < 0 {
-			if m.dropLine || len(m.line)+len(p) > maxEvent {
-				m.dropLine = true
-				m.line = m.line[:0:0]
+		line, rest, hasNL := bytes.Cut(p, []byte{'\n'})
+		p = rest
+		if !hasNL {
+			if m.dropLine || len(m.line)+len(line) > maxEvent {
+				m.dropLine, m.line = true, m.line[:0:0]
 			} else {
-				m.line = append(m.line, p...)
+				m.line = append(m.line, line...)
 			}
 			return
 		}
-		if m.dropLine || len(m.line)+i > maxEvent {
-			m.dropLine = false
-			m.line = m.line[:0:0]
-			p = p[i+1:]
+		if m.dropLine || len(m.line)+len(line) > maxEvent {
+			m.dropLine, m.line = false, m.line[:0:0]
 			continue
 		}
-		m.line = append(m.line, p[:i]...)
+		m.line = append(m.line, line...)
 		m.event(m.line)
 		m.line = m.line[:0]
-		p = p[i+1:]
 	}
 }
 
-// event reads one SSE line; only data lines carry JSON.
 func (m *Meter) event(line []byte) {
-	line = bytes.TrimRight(line, "\r")
-	data, ok := bytes.CutPrefix(line, []byte("data:"))
+	data, ok := bytes.CutPrefix(bytes.TrimRight(line, "\r"), []byte("data:"))
 	if !ok {
 		return
 	}
@@ -163,11 +150,9 @@ type event struct {
 	Type     string     `json:"type"`
 	Model    string     `json:"model"`
 	Usage    *usageJSON `json:"usage"`
-	Message  *event     `json:"message"`  // Anthropic message_start
-	Response *event     `json:"response"` // Responses response.*
-	// Chat Completions chunks; the other APIs' "delta" differs in shape and
-	// is not read.
-	Choices []struct {
+	Message  *event     `json:"message"`
+	Response *event     `json:"response"`
+	Choices  []struct {
 		Delta *struct {
 			Content   *string         `json:"content"`
 			Reasoning *string         `json:"reasoning_content"`
@@ -176,8 +161,6 @@ type event struct {
 	} `json:"choices"`
 }
 
-// usageJSON covers the three shapes. Anthropic reports input without the
-// cache; OpenAI includes cached tokens in prompt/input tokens.
 type usageJSON struct {
 	InputTokens      int64 `json:"input_tokens"`
 	OutputTokens     int64 `json:"output_tokens"`
@@ -191,7 +174,6 @@ type usageJSON struct {
 	InputDetails *struct {
 		Cached int64 `json:"cached_tokens"`
 	} `json:"input_tokens_details"`
-	// DeepSeek
 	PromptCacheHit int64 `json:"prompt_cache_hit_tokens"`
 }
 
@@ -211,8 +193,6 @@ func (e event) content(api string) bool {
 	return false
 }
 
-// read merges what the event says: a later non-zero field replaces an
-// earlier one, so Anthropic's message_start and message_delta add up.
 func (m *Meter) read(e event) {
 	for _, inner := range []*event{e.Message, e.Response} {
 		if inner != nil {
@@ -231,31 +211,25 @@ func (m *Meter) read(e event) {
 			*dst = v
 		}
 	}
-	switch m.rec.API {
-	case "anthropic":
+	if m.rec.API == "anthropic" {
 		set(&m.rec.Input, u.InputTokens)
 		set(&m.rec.Output, u.OutputTokens)
 		set(&m.rec.CacheRead, u.CacheRead)
 		set(&m.rec.CacheWrite, u.CacheWrite)
-	case "responses":
-		cached := int64(0)
+		return
+	}
+	in, out, cached := u.PromptTokens, u.CompletionTokens, u.PromptCacheHit
+	if m.rec.API == "responses" {
+		in, out, cached = u.InputTokens, u.OutputTokens, 0
 		if u.InputDetails != nil {
 			cached = u.InputDetails.Cached
 		}
-		if u.InputTokens > 0 {
-			m.rec.Input = max(int64(0), u.InputTokens-cached)
-		}
-		set(&m.rec.CacheRead, cached)
-		set(&m.rec.Output, u.OutputTokens)
-	default:
-		cached := u.PromptCacheHit
-		if u.PromptDetails != nil && u.PromptDetails.Cached > 0 {
-			cached = u.PromptDetails.Cached
-		}
-		if u.PromptTokens > 0 {
-			m.rec.Input = max(int64(0), u.PromptTokens-cached)
-		}
-		set(&m.rec.CacheRead, cached)
-		set(&m.rec.Output, u.CompletionTokens)
+	} else if u.PromptDetails != nil && u.PromptDetails.Cached > 0 {
+		cached = u.PromptDetails.Cached
 	}
+	if in > 0 {
+		m.rec.Input = max(int64(0), in-cached)
+	}
+	set(&m.rec.CacheRead, cached)
+	set(&m.rec.Output, out)
 }

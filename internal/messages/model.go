@@ -2,12 +2,22 @@ package messages
 
 import (
 	"encoding/json"
+	"time"
 
+	"github.com/fishioon/aicat/internal/agent"
+	"github.com/fishioon/aicat/internal/config"
 	"github.com/fishioon/aicat/internal/scheduler"
 )
 
-const Received = "org.aicat.message.received.v1"
-const SendRequested = "org.aicat.message.send.requested.v1"
+const (
+	Received             = "org.aicat.message.received.v1"
+	SendRequested        = "org.aicat.message.send.requested.v1"
+	PresentationUpdated  = "org.aicat.room.presentation.updated.v1"
+	presentationsUpdated = "org.aicat.room.presentations.updated.v1"
+	DefaultsUpdated      = "org.aicat.channel.defaults.updated.v1"
+	MaxEventBytes        = 256 << 10
+	roomRecordVersion    = 2
+)
 
 type Event struct {
 	Subject     string  `json:"subject,omitempty"`
@@ -126,19 +136,86 @@ type PlatformResult struct {
 }
 
 type Record struct {
-	ID         string `json:"id"`
-	RecordedAt string `json:"recordedAt"`
-	Offset     int64  `json:"offset"`
-	Event      Event  `json:"event"`
-	Status     string `json:"status,omitempty"`
+	ID           string `json:"id"`
+	RecordedAt   string `json:"recordedAt"`
+	Offset       int64  `json:"offset"`
+	Event        Event  `json:"event"`
+	Status       string `json:"status,omitempty"`
+	TaskStatus   string `json:"taskStatus,omitempty"`
+	Error        string `json:"error,omitempty"`
+	Confirmation string `json:"confirmation,omitempty"`
 }
 
 type State struct {
-	AccountID       string `json:"accountId"`
-	Configured      bool   `json:"configured"`
-	Validated       bool   `json:"validated"`
-	Phase           string `json:"phase"`
-	Error           string `json:"error"`
-	PID             int    `json:"pid"`
-	AccountRevision uint64 `json:"accountRevision"`
+	AccountID  string `json:"accountId"`
+	Configured bool   `json:"configured"`
+	Validated  bool   `json:"validated"`
+	Phase      string `json:"phase"`
+	Error      string `json:"error"`
+	PID        int    `json:"pid"`
+}
+
+type RoomMedia struct {
+	Status   string `json:"status"`
+	Path     string `json:"path,omitempty"`
+	Filename string `json:"filename,omitempty"`
+}
+
+type PersonPresentation struct {
+	Name     string `json:"name"`
+	Username string `json:"username,omitempty"`
+	Avatar   string `json:"avatar"`
+}
+
+type RoomPresentation struct {
+	RoomID  string                        `json:"roomid"`
+	Name    string                        `json:"name"`
+	Avatar  string                        `json:"avatar"`
+	Kind    string                        `json:"kind"`
+	Members map[string]PersonPresentation `json:"members"`
+}
+
+type RoomIdentity struct {
+	ID           string `json:"id"`
+	Channel      string `json:"channel"`
+	Source       string `json:"source"`
+	Conversation string `json:"conversation"`
+	CreatedAt    string `json:"createdAt"`
+}
+
+type RoomRecord struct {
+	Version int `json:"version"`
+	RoomIdentity
+	Settings *roomOverrides      `json:"settings,omitempty"`
+	Runtime  *agent.SessionState `json:"runtime,omitempty"`
+}
+
+type RoomSummary struct {
+	RoomIdentity
+	MessageBytes int64               `json:"messageBytes"`
+	DisplayName  string              `json:"displayName"`
+	Presentation RoomPresentation    `json:"presentation"`
+	LastMessage  string              `json:"lastMessage"`
+	UpdatedAt    time.Time           `json:"updatedAt"`
+	Settings     config.RoomSettings `json:"settings"`
+}
+
+type RoomPatch struct {
+	Name  *string `json:"name,omitempty"`
+	Agent *string `json:"agent,omitempty"`
+	config.RoomTemplate
+}
+
+type Task struct {
+	Settings             config.RoomSettings `json:"settings"`
+	ConfigurationVersion string              `json:"configurationVersion"`
+	ID                   string              `json:"id"`
+	Account              string              `json:"account"`
+	Source               string              `json:"source"`
+	Room                 string              `json:"room"`
+	Log                  string              `json:"log"`
+	Status               string              `json:"status"`
+	Error                string              `json:"error,omitempty"`
+	CreatedAt            string              `json:"createdAt"`
+	Trigger              Message             `json:"trigger"`
 }

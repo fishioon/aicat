@@ -5,9 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"log/slog"
-	"path/filepath"
 	"sync"
-	"sync/atomic"
 	"time"
 
 	"github.com/fishioon/aicat/internal/agent"
@@ -23,7 +21,6 @@ type Channel struct {
 	imageMu                  sync.Mutex
 	state                    State
 	records                  []Record
-	recordsRevision          atomic.Uint64
 	recordSource, recordSelf string
 	account                  *channelhost.Account
 	changed, roomsChanged    func()
@@ -33,6 +30,11 @@ type Channel struct {
 	failures                 chan channelFailure
 	inbox                    *Inbox
 	manifest                 *channelplugin.Manifest
+}
+
+type channelFailure struct {
+	retry   bool
+	message string
 }
 
 func New(home string, descriptor channelplugin.Descriptor, endpoint string, runner *agent.Runner, changed, roomsChanged func()) *Channel {
@@ -53,13 +55,6 @@ func New(home string, descriptor channelplugin.Descriptor, endpoint string, runn
 	return c
 }
 
-func (c *Channel) RoomDir() string { return filepath.Join(c.home, "rooms") }
-
-type channelFailure struct {
-	retry   bool
-	message string
-}
-
 func (c *Channel) status(phase, err string) {
 	c.mu.Lock()
 	manifest := c.manifest
@@ -70,15 +65,14 @@ func (c *Channel) status(phase, err string) {
 		}
 		phase = "error"
 	}
-	c.state.Phase = phase
-	c.state.Error = err
+	c.state.Phase, c.state.Error = phase, err
 	dispatcher := c.dispatcher
 	c.mu.Unlock()
 	if err != "" {
 		code := "CHANNEL_ERROR"
 		if manifest != nil {
-			for _, messages := range manifest.StatusMessages {
-				if _, known := messages[err]; known {
+			for _, msgs := range manifest.StatusMessages {
+				if _, known := msgs[err]; known {
 					code = err
 					break
 				}
@@ -122,11 +116,8 @@ func (c *Channel) Run(ctx context.Context, first func(activate func() error) err
 			dispatcher.Close()
 		}
 		c.mu.Lock()
-		c.dispatcher = nil
-		c.failures = nil
-		c.account = nil
-		c.state.PID = 0
-		c.state.Phase = "stopped"
+		c.dispatcher, c.failures, c.account = nil, nil, nil
+		c.state.PID, c.state.Phase = 0, "stopped"
 		c.mu.Unlock()
 		c.changed()
 	}()
@@ -167,8 +158,7 @@ func (c *Channel) Run(ctx context.Context, first func(activate func() error) err
 		}
 		if err == nil {
 			c.mu.Lock()
-			c.account = a
-			c.state.PID = a.PID()
+			c.account, c.state.PID = a, a.PID()
 			c.mu.Unlock()
 			activate := func() error {
 				activateCtx, cancel := context.WithTimeout(ctx, 30*time.Second)
@@ -195,8 +185,7 @@ func (c *Channel) Run(ctx context.Context, first func(activate func() error) err
 			}
 			a.Close()
 			c.mu.Lock()
-			c.account = nil
-			c.state.PID = 0
+			c.account, c.state.PID = nil, 0
 			c.mu.Unlock()
 			if ctx.Err() != nil {
 				return ctx.Err()
@@ -227,7 +216,7 @@ func (c *Channel) open(ctx context.Context, credentials AccountConfig, plugin ch
 		return nil, err
 	}
 	source, self := c.identity(credentials, manifest, configuration)
-	directory := filepath.Join(c.home, "state", c.id, digest([]byte(c.id)), "attachments", digest([]byte(source)))
+	directory := c.attachmentDir(source)
 	binding := channelhost.Binding{
 		AccountID: c.id, Session: newID(), BotID: credentials.AccountID, Secret: credentials.Secret,
 		NativeContext: nativeContext, Configuration: configuration, UserInitiated: userInitiated,
@@ -269,9 +258,8 @@ func (c *Channel) open(ctx context.Context, credentials AccountConfig, plugin ch
 			account.Close()
 			return nil, err
 		}
-		directory = filepath.Join(c.home, "state", c.id, digest([]byte(c.id)), "attachments", digest([]byte(source)))
-		account.Source, account.AttachmentDirectory = source, directory
-		account.OpenValues = nil
+		directory = c.attachmentDir(source)
+		account.Source, account.AttachmentDirectory, account.OpenValues = source, directory, nil
 		self, _ = configuration[manifest.SelfField].(string)
 		if err := bind(source, self); err != nil {
 			account.Close()
@@ -284,9 +272,8 @@ func (c *Channel) open(ctx context.Context, credentials AccountConfig, plugin ch
 func (c *Channel) receive(source, attachmentDirectory string, raw json.RawMessage, batch bool) (any, error) {
 	if batch {
 		var request struct {
-			ID     string
-			Source string
-			Events []Event
+			ID, Source string
+			Events     []Event
 		}
 		if json.Unmarshal(raw, &request) != nil || request.ID == "" || request.Source != source || len(request.Events) == 0 || len(request.Events) > 500 {
 			return nil, errors.New("无效入站消息批次")
@@ -377,15 +364,25 @@ func (c *Channel) remember(d *Dispatcher, records ...Record) {
 	}
 	c.records = append(c.records, records[max(0, len(records)-limit):]...)
 	c.records = c.records[max(0, len(c.records)-limit):]
-	c.recordsRevision.Add(1)
 }
-
-func (c *Channel) RecordsRevision() uint64 { return c.recordsRevision.Load() }
 
 func (c *Channel) RecentMessages() []Record {
 	c.mu.Lock()
-	defer c.mu.Unlock()
-	return append([]Record{}, c.records...)
+	records, source := append([]Record{}, c.records...), c.recordSource
+	c.mu.Unlock()
+	// An inbound record and its task share an ID. Sends are independent requests.
+	inbound := make(map[string]*Record)
+	for i := range records {
+		if records[i].Event.Type == Received {
+			inbound[records[i].ID] = &records[i]
+		}
+	}
+	for _, t := range c.rooms.tasks.list(source) {
+		if record := inbound[t.ID]; record != nil {
+			record.TaskStatus, record.Error = t.Status, t.Error
+		}
+	}
+	return records
 }
 
 func (c *Channel) ReadRoom(ctx context.Context, room string) (map[string]any, error) {

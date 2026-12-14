@@ -308,17 +308,18 @@ const name = computed(() => t(props.side === "request" ? "请求" : "响应"));
             {{ t("重试") }}
           </button>
         </div>
-        <table v-if="view === 'headers'" class="kv headers">
+        <table
+          v-if="view === 'headers' || view === 'query'"
+          class="kv"
+          :class="{ headers: view === 'headers' }"
+        >
           <tbody>
-            <tr v-for="([key, value], index) in headers" :key="index">
-              <th scope="row">{{ key }}</th>
-              <td>{{ value }}</td>
-            </tr>
-          </tbody>
-        </table>
-        <table v-else-if="view === 'query'" class="kv">
-          <tbody>
-            <tr v-for="([key, value], index) in query" :key="index">
+            <tr
+              v-for="([key, value], index) in view === 'headers'
+                ? headers
+                : query"
+              :key="index"
+            >
               <th scope="row">{{ key }}</th>
               <td>{{ value }}</td>
             </tr>

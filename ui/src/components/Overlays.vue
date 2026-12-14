@@ -27,7 +27,10 @@ watch(menu, async (value, old) => {
     popupRef.value
       ?.querySelector<HTMLButtonElement>("button:not(:disabled)")
       ?.focus();
-  else if (old) returnFocus?.focus?.({ preventScroll: true });
+  else if (old) {
+    returnFocus?.focus?.({ preventScroll: true });
+    returnFocus = null;
+  }
 });
 async function invoke(action: (() => unknown) | undefined) {
   try {

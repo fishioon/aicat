@@ -1,0 +1,72 @@
+const assert = require("node:assert/strict");
+const { execFileSync, spawn } = require("node:child_process");
+const { runE2E, setLocale } = require("../../lib/harness.cjs");
+
+module.exports = () => runE2E({ scenario: "busy-state" }, async ({ page, current, wait, shot, check }) => {
+    const clipboard = execFileSync("/usr/bin/pbpaste");
+    const copiedAddress = (await current()).gateway.addr;
+    let release, calls = 0, holding = true, fail = false;
+    await setLocale(page, "en");
+    await page.waitForFunction(() => !document.body.classList.contains("busy"));
+    await page.route("**/rpc", async (route) => {
+      if (route.request().postDataJSON().method !== "Desktop.SetPreferences") return route.continue();
+      calls++;
+      if (holding) await new Promise((r) => { release = r; });
+      if (fail) return route.fulfill({ status: 503, contentType: "application/json", body: JSON.stringify({ error: "Preference save interrupted" }) });
+      return route.continue();
+    });
+    try {
+      await page.locator("#nav-settings").click();
+      await page.locator("#preference-theme-dark").click();
+      await wait(() => !!release);
+      await page.waitForFunction(() => document.body.classList.contains("busy"));
+      await page.locator("#nav-overview").click();
+      await page.locator("#module-sidebar .home-address").click();
+      await wait(() => execFileSync("/usr/bin/pbpaste", { encoding: "utf8" }) === copiedAddress);
+      await page.locator("#notice").filter({ hasText: /^Copied$/ }).waitFor();
+      await shot("pending");
+      await page.locator("#nav-extensions").click({ timeout: 1500 });
+      await page.locator("#extensions-all").click();
+      assert.equal(await page.locator("#extension-search").isEnabled(), true);
+      await page.locator("#extension-search").fill("traffic");
+      await page.locator("#directory-extension-traffic").click();
+      assert.equal(await page.locator("#feature-traffic").isDisabled(), true);
+      await page.locator("#nav-settings").click();
+      assert.equal(await page.locator("#preference-language-en").isDisabled(), true);
+      await page.locator("#preference-theme-dark").press("ArrowLeft");
+      assert.equal(calls, 1);
+      assert.equal(await page.locator("#preference-theme-dark").isDisabled(), true);
+      await page.locator("#settings-proxy").click();
+      assert.equal(await page.locator("#system-proxy-toggle").isDisabled(), true);
+      assert.equal(await page.locator("#certificate-install").isDisabled(), true);
+      await page.locator("#nav-traffic").click();
+      assert.equal(await page.locator("#recording").isDisabled(), true);
+      await page.locator("#search").fill("draft during pending save");
+      await page.locator("#nav-overview").click();
+      holding = false; release();
+      await page.waitForFunction(() => !document.body.classList.contains("busy"));
+      assert.equal((await current()).preferences.theme, "dark");
+      await setLocale(page, "zh-Hans");
+      await wait(async () => (await current()).preferences.language === "zh-Hans");
+      await page.waitForFunction(() => !document.body.classList.contains("busy"));
+      assert.equal(calls, 2);
+      holding = true; fail = true; release = undefined;
+      await page.locator("#preference-theme-light").click();
+      await wait(() => !!release);
+      await page.locator("#nav-extensions").click(); await page.locator("#extensions-all").click();
+      await page.locator("#extension-search").fill("");
+      release();
+      await page.waitForFunction(() => !document.body.classList.contains("busy"));
+      await page.locator("#notice", { hasText: "Preference save interrupted" }).waitFor();
+      assert.equal((await current()).preferences.theme, "dark");
+      assert.equal(await page.locator("#extension-search").isVisible(), true);
+      await page.locator("#directory-extension-traffic").click();
+      assert.equal(await page.locator("#feature-traffic").isEnabled(), true);
+      assert.equal(calls, 3);
+      await shot("completed");
+      check("Pending save keeps nav/search/copy active, disables conflicting actions, and recovers cleanly on error");
+    } finally {
+      release?.();
+      if (execFileSync("/usr/bin/pbpaste", { encoding: "utf8" }) === copiedAddress) execFileSync("/usr/bin/pbcopy", { input: clipboard });
+    }
+  });

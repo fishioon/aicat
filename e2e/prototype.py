@@ -58,28 +58,26 @@ def run_suite(args, root):
         report['scope'] = 'headless Chromium with hidden desktop app, HTTP/TLS, MCP, extensions and message fixtures'
         report['excluded'] = ['native window and WKWebView interaction', 'real Keychain and system proxy authorization', 'live accounts and real message delivery']
         stages.pop('desktop')
-        for name, script in (
-            ('tray', 'tray'), ('traffic-default', 'traffic-default'), ('tunnel', 'tunnel'),
-            ('shell', 'redesign'), ('provider', 'provider'), ('codex', 'codex'), ('mcp-aggregate', 'mcp-aggregate'),
-            ('branding', 'branding'), ('titlebar-navigation', 'titlebar-navigation'), ('sidebar-resize', 'sidebar-resize'), ('follow-traffic', 'follow-traffic'),
-            ('extension-icons', 'extension-icons'), ('extension-categories', 'extension-categories'),
-            ('extension-lifecycle', 'extension-lifecycle'), ('settings-navigation', 'settings-navigation'),
-            ('extension-source', 'extension-source'),
-            ('wecom', 'wecom'), ('wecom-agent', 'wecom'),
-            ('rooms', 'rooms'), ('messages', 'messages'), ('schedules', 'schedules'),
+        for suite, names in (
+            ('traffic', ('traffic-default', 'traffic-content', 'traffic-lifecycle', 'traffic-events', 'traffic-browse', 'follow-traffic', 'control-traffic', 'inspector-copy', 'http-origins', 'agent-traffic')),
+            ('network', ('certificate', 'certificate-entries', 'proxy-settings', 'system-proxy', 'tunnel', 'ipv6-tunnel')),
+            ('extensions', ('extension-source', 'extension-lifecycle', 'extension-icons', 'extension-categories', 'extension-details', 'channel-install-failure')),
+            ('shell', ('shell', 'settings-navigation', 'tray', 'list-selection', 'app-tree', 'overview', 'titlebar-navigation', 'sidebar-resize', 'navigation', 'desktop-shell', 'busy-state', 'branding')),
+            ('mcp-ui', ('mcp-aggregate', 'connect')),
         ):
-            stages[name] = ['node', f'e2e/{script}.cjs', args.binary, str(root / name)]
-        for name in ('overview', 'connect', 'provider-lifecycle', 'provider-model-state', 'inspector-copy', 'proxy-settings', 'certificate', 'certificate-entries', 'traffic-browse', 'traffic-content', 'traffic-events', 'traffic-lifecycle', 'http-origins', 'agent-traffic', 'control-traffic', 'busy-state', 'desktop-shell', 'navigation', 'extension-details', 'ipv6-tunnel', 'system-proxy'):
+            for name in names:
+                stages[name] = ['node', f'e2e/{suite}.cjs', args.binary, str(root / name), name]
+        for name, sub in (
+            ('provider', 'default'), ('provider-appearance', 'appearance'), ('provider-model-path', 'model-path'),
+            ('overview-provider', 'overview-provider'), ('provider-lifecycle', 'lifecycle'), ('provider-model-state', 'model-state'),
+        ):
+            stages[name] = ['node', 'e2e/provider.cjs', args.binary, str(root / name), sub]
+        for name in ('codex', 'wecom', 'rooms', 'messages', 'schedules'):
             stages[name] = ['node', f'e2e/{name}.cjs', args.binary, str(root / name)]
-        for name in ('app-tree', 'list-selection'):
-            stages[name] = ['node', f'e2e/{name}-headless.cjs', args.binary, str(root / name)]
-        for name, flag in (('provider-appearance', '--appearance'), ('provider-model-path', '--model-path'), ('overview-provider', '--overview-provider')):
-            stages[name] = ['node', 'e2e/provider.cjs', args.binary, str(root / name), flag]
-        stages['wecom-agent'].append('agent')
+        stages['wecom-agent'] = ['node', 'e2e/wecom.cjs', args.binary, str(root / 'wecom-agent'), 'agent']
         stages['room-background'] = ['node', 'e2e/room-attachments.cjs', args.binary, str(root / 'room-background'), 'background-tasks']
         stages['tray-assets'] = ['node', 'e2e/tray-assets.cjs', str(root / 'tray-assets')]
         stages['websocket'] = [str(Path(args.binary).resolve().parent / 'websocket-e2e'), str(root / 'websocket'), args.cli]
-        stages['channel-install-failure'] = ['node', 'e2e/channel-install-failure.cjs', args.binary, str(root / 'channel-install-failure')]
     if args.scenarios:
         unknown = set(args.scenarios) - stages.keys()
         if unknown:

@@ -6,28 +6,28 @@ import (
 	"encoding/json"
 	"errors"
 	"io"
-	"net"
 	"net/http"
 	"net/http/httputil"
 	"net/url"
 	"strings"
 	"time"
 
+	"github.com/fishioon/aicat/internal/kit"
 	"github.com/fishioon/aicat/internal/traffic"
 	"github.com/fishioon/aicat/internal/usage"
 )
 
-// credentialHeaders are dropped from what an agent sends, so a placeholder or
-// a stale key of the agent's own never reaches the vendor, and masked in the
-// traffic record.
-var credentialHeaders = []string{"Authorization", "X-Api-Key", "Api-Key", "Proxy-Authorization"}
+const (
+	Path    = "/v1/"
+	masked  = "[aicat]"
+	maxBody = 64 << 20
+)
 
-const masked = "[aicat]"
+var (
+	credentialHeaders = []string{"Authorization", "X-Api-Key", "Api-Key", "Proxy-Authorization"}
+	direct            = kit.DirectTransport()
+)
 
-// Handler is the one model endpoint agents point at. It serves the OpenAI
-// and Anthropic paths under /v1, picks the provider the request's model
-// names, and forwards the request to that provider's endpoint with the saved
-// key. The caller restricts it to local peers.
 type Handler struct {
 	store     *Store
 	recorder  *traffic.Recorder
@@ -36,26 +36,9 @@ type Handler struct {
 	transport http.RoundTripper
 }
 
-// direct dials vendors itself: outbound requests must never inherit an
-// environment proxy pointing at aicat.
-var direct = &http.Transport{
-	Proxy:               nil,
-	DialContext:         (&net.Dialer{Timeout: 15 * time.Second, KeepAlive: 30 * time.Second}).DialContext,
-	ForceAttemptHTTP2:   true,
-	TLSHandshakeTimeout: 15 * time.Second,
-	IdleConnTimeout:     90 * time.Second,
-}
-
-// NewHandler serves the model endpoint; usage, when set, gets a record of
-// every call forwarded to a provider.
 func NewHandler(store *Store, recorder *traffic.Recorder, recording func() bool, calls *usage.Store) *Handler {
 	return &Handler{store: store, recorder: recorder, recording: recording, usage: calls, transport: direct}
 }
-
-// Path is where the model endpoint is served on aicat's listener.
-const Path = "/v1/"
-
-const maxBody = 64 << 20
 
 func apiOf(path string) string {
 	switch {
@@ -103,8 +86,7 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, err.Error())
 		return
 	}
-	counted := api == "chat" && askUsage(q)
-	if name != model || counted {
+	if counted := api == "chat" && askUsage(q); name != model || counted {
 		q["model"], _ = json.Marshal(name)
 		var b bytes.Buffer
 		enc := json.NewEncoder(&b)
@@ -115,17 +97,12 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		}
 		body = bytes.TrimSuffix(b.Bytes(), []byte("\n"))
 	}
-	r.Body = io.NopCloser(bytes.NewReader(body))
-	r.ContentLength = int64(len(body))
+	r.Body, r.ContentLength = io.NopCloser(bytes.NewReader(body)), int64(len(body))
 	r.Header.Del("Content-Length")
-	rest := strings.TrimPrefix(r.URL.Path, "/v1")
 	meter := h.usage.Begin(usage.Record{Agent: agent, Provider: e.ID, Model: name, API: api}, start)
-	h.forward(w, r, e, rest, meter)
+	h.forward(w, r, e, strings.TrimPrefix(r.URL.Path, "/v1"), meter)
 }
 
-// askUsage asks a streamed Chat Completions call to end with its usage,
-// which OpenAI-style vendors leave out of streams by default. It reports
-// whether the request changed.
 func askUsage(q map[string]json.RawMessage) bool {
 	var stream bool
 	if json.Unmarshal(q["stream"], &stream) != nil || !stream {
@@ -146,8 +123,6 @@ func askUsage(q map[string]json.RawMessage) bool {
 	return true
 }
 
-// models answers all enabled provider models, each named
-// "<provider ID>/<model>". The shape reads as both vendors' lists do.
 func (h *Handler) models(w http.ResponseWriter) {
 	type row struct {
 		ID          string `json:"id"`
@@ -171,18 +146,13 @@ func (h *Handler) models(w http.ResponseWriter) {
 	if n := len(list.Data); n > 0 {
 		list.FirstID, list.LastID = list.Data[0].ID, list.Data[n-1].ID
 	}
-	w.Header().Set("Content-Type", "application/json")
 	w.Header().Set("Cache-Control", "no-store")
-	_ = json.NewEncoder(w).Encode(list)
+	kit.WriteJSON(w, http.StatusOK, list)
 }
 
-// writeError answers in the shape both vendors' clients read an error from.
 func writeError(w http.ResponseWriter, status int, message string) {
-	b, _ := json.Marshal(map[string]any{"type": "error", "error": map[string]string{"type": "invalid_request_error", "message": "aicat: " + message}})
-	w.Header().Set("Content-Type", "application/json")
 	w.Header().Set("Cache-Control", "no-store")
-	w.WriteHeader(status)
-	_, _ = w.Write(b)
+	kit.WriteJSON(w, status, map[string]any{"type": "error", "error": map[string]string{"type": "invalid_request_error", "message": "aicat: " + message}})
 }
 
 func (h *Handler) forward(w http.ResponseWriter, r *http.Request, e entry, rest string, meter *usage.Meter) {
@@ -199,13 +169,10 @@ func (h *Handler) forward(w http.ResponseWriter, r *http.Request, e entry, rest 
 		Transport:     h.transport,
 		FlushInterval: -1,
 		Rewrite: func(pr *httputil.ProxyRequest) {
-			pr.Out.URL = target
-			pr.Out.Host = target.Host
+			pr.Out.URL, pr.Out.Host = target, target.Host
 			for _, name := range credentialHeaders {
 				pr.Out.Header.Del(name)
 			}
-			// Let the transport negotiate and undo compression, so captured
-			// bodies stay readable.
 			pr.Out.Header.Del("Accept-Encoding")
 			switch {
 			case e.Key == "":

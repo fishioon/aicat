@@ -1,10 +1,9 @@
 import fs from "node:fs";
 import path from "node:path";
-import readline from "node:readline";
 import crypto from "node:crypto";
 import { pathToFileURL } from "node:url";
 
-import { openHost } from "./state.mjs";
+import { openHost, serveRPC } from "./state.mjs";
 
 const root = path.resolve(process.argv[2]);
 const entry = process.argv[3];
@@ -265,59 +264,39 @@ async function handle(method, params) {
   throw Error("UNSUPPORTED_METHOD");
 }
 
-const lines = readline.createInterface({ input: process.stdin, crlfDelay: Infinity });
-lines.on("line", (line) => {
-  let request;
-  try {
-    if (Buffer.byteLength(line) > 4 * 1024 * 1024) throw Error("FRAME_TOO_LARGE");
-    request = JSON.parse(line);
-    if (!request.method) {
-      const publish = publishCalls.get(request.id);
-      if (publish) {
-        publish(request);
-        return;
+serveRPC({
+  emit, release, maxBytes: 4 * 1024 * 1024, handle,
+  formatError: (error) => error?.message || "CHANNEL_OPERATION_FAILED",
+  onResponse(request) {
+    const publish = publishCalls.get(request.id);
+    if (publish) { publish(request); return; }
+    if (request.error) {
+      const invalidAttachment = request.error.code === -32002;
+      if (invalidAttachment) {
+        const entry = Object.entries(pending).find(([, record]) => record.event.id === request.id);
+        if (entry) removePending(entry[0]);
       }
-      const ack = request.result;
-      if (request.error) {
-        const invalidAttachment = request.error.code === -32002;
-        if (invalidAttachment) {
-          const entry = Object.entries(pending).find(([, record]) => record.event.id === request.id);
-          if (entry) removePending(entry[0]);
-        }
-        const error = Error(invalidAttachment ? "INVALID_IMAGE_ATTACHMENT" : "ROOM_RECEIVE_FAILED");
-        for (const waiter of waiters.get(request.id) ?? []) waiter.reject(error);
-        waiters.delete(request.id);
-        return;
-      }
-      for (const [key, record] of Object.entries(pending)) {
-        if (record.event.id === request.id && ack?.status === "accepted" &&
-            ack.source === record.event.source && ack.id === record.event.id) {
-          removePending(key);
-          for (const waiter of waiters.get(record.event.id) ?? []) waiter.resolve(ack);
-          waiters.delete(record.event.id);
-          break;
-        }
-      }
+      const error = Error(invalidAttachment ? "INVALID_IMAGE_ATTACHMENT" : "ROOM_RECEIVE_FAILED");
+      for (const waiter of waiters.get(request.id) ?? []) waiter.reject(error);
+      waiters.delete(request.id);
       return;
     }
-    Promise.resolve(handle(request.method, request.params ?? {})).then(
-      (result) => emit({ id: request.id, result }),
-      (error) => emit({ id: request.id, error: { code: -32000, message: error?.message || "CHANNEL_OPERATION_FAILED" } }),
-    );
-  } catch { emit({ id: request?.id ?? null, error: { code: -32700, message: "INVALID_FRAME" } }); }
-});
-const retry = setInterval(() => Object.values(pending).forEach(pushStored), 2000);
-let stopping;
-function shutdown() {
-  return stopping ??= (async () => {
+    const ack = request.result;
+    for (const [key, record] of Object.entries(pending)) {
+      if (record.event.id === request.id && ack?.status === "accepted" &&
+          ack.source === record.event.source && ack.id === record.event.id) {
+        removePending(key);
+        for (const waiter of waiters.get(record.event.id) ?? []) waiter.resolve(ack);
+        waiters.delete(record.event.id);
+        break;
+      }
+    }
+  },
+  onRetry: () => Object.values(pending).forEach(pushStored),
+  onShutdown: async () => {
     closing = true;
-    clearInterval(retry);
     for (const list of waiters.values()) for (const waiter of list) waiter.reject(Error("HOST_CLOSING"));
     waiters.clear();
     await Promise.allSettled([...accounts.values()].map(close));
-    release();
-    process.exit(0);
-  })();
-}
-lines.on("close", shutdown);
-process.on("SIGTERM", shutdown);
+  },
+});

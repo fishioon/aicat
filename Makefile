@@ -97,7 +97,7 @@ fmt-check:
 frontend-check: frontend-typecheck channel-check
 	npm --prefix ui run lint:translations
 	npm --prefix ui run format:check
-	@for script in e2e/*.cjs e2e/fixtures/*.cjs; do node --check "$$script" || exit 1; done
+	@for script in e2e/*.cjs e2e/lib/*.cjs e2e/fixtures/*.cjs e2e/suites/*/*.cjs; do node --check "$$script" || exit 1; done
 	python3 -m py_compile e2e/prototype.py
 
 verify: frontend-check fmt-check vet build cli app

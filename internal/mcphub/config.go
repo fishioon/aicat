@@ -1,11 +1,19 @@
 package mcphub
 
 import (
+	"context"
 	"errors"
+	"net/http"
+	"net/url"
 	"os"
+	"os/exec"
 	"path/filepath"
+	"strings"
+	"time"
 
 	"github.com/fishioon/aicat/internal/config"
+	"github.com/fishioon/aicat/internal/kit"
+	"github.com/modelcontextprotocol/go-sdk/mcp"
 	"gopkg.in/yaml.v3"
 )
 
@@ -31,10 +39,6 @@ type MCPServiceInput struct {
 	Token    string   `json:"token"`
 }
 
-func (in MCPServiceInput) target() Target {
-	return Target{Name: in.Name, URL: in.URL, Command: in.Command, Args: in.Args, Tools: in.Tools, Enabled: in.Enabled}
-}
-
 type savedTarget struct {
 	Target     `yaml:",inline"`
 	Credential string `yaml:"credential,omitempty"`
@@ -42,11 +46,8 @@ type savedTarget struct {
 
 func readTargets(home string) ([]savedTarget, error) {
 	section, err := config.ReadExtension(home, ID)
-	if err != nil {
+	if err != nil || section["targets"] == nil {
 		return nil, err
-	}
-	if section["targets"] == nil {
-		return nil, nil
 	}
 	b, err := yaml.Marshal(section["targets"])
 	if err != nil {
@@ -91,8 +92,7 @@ func storeToken(home, token string) (string, error) {
 		return "", err
 	}
 	_, writeErr := f.WriteString(token)
-	err = errors.Join(writeErr, f.Close())
-	if err != nil {
+	if err = errors.Join(writeErr, f.Close()); err != nil {
 		_ = os.Remove(f.Name())
 		return "", err
 	}
@@ -103,4 +103,64 @@ func removeToken(home, ref string) {
 	if ref != "" && filepath.Base(ref) == ref {
 		_ = os.Remove(filepath.Join(home, "mcp-credentials", ref))
 	}
+}
+
+type bearerTransport struct {
+	base  http.RoundTripper
+	token string
+}
+
+func (b bearerTransport) RoundTrip(req *http.Request) (*http.Response, error) {
+	req = req.Clone(req.Context())
+	req.Header.Del("Authorization")
+	if b.token != "" {
+		req.Header.Set("Authorization", "Bearer "+b.token)
+	}
+	return b.base.RoundTrip(req)
+}
+
+func validateConnection(in MCPServiceInput) error {
+	if (in.URL == "") == (in.Command == "") {
+		return errors.New("specify an HTTP URL or a stdio command")
+	}
+	if in.URL != "" {
+		u, err := url.Parse(in.URL)
+		if err != nil || u.Hostname() == "" || u.User != nil || u.Fragment != "" || (u.Scheme != "http" && u.Scheme != "https") {
+			return errors.New("invalid MCP HTTP URL")
+		}
+	} else if strings.TrimSpace(in.Command) == "" || in.Token != "" {
+		return errors.New("invalid stdio configuration")
+	}
+	return nil
+}
+
+func connect(ctx context.Context, in MCPServiceInput) (*mcp.ClientSession, func(), error) {
+	if err := validateConnection(in); err != nil {
+		return nil, nil, err
+	}
+	var transport mcp.Transport
+	cleanup := func() {}
+	if in.URL != "" {
+		base := kit.DirectTransport()
+		cleanup = base.CloseIdleConnections
+		transport = &mcp.StreamableClientTransport{
+			Endpoint: in.URL,
+			HTTPClient: &http.Client{
+				Transport:     bearerTransport{base: base, token: in.Token},
+				CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },
+			},
+			DisableStandaloneSSE: true,
+			MaxRetries:           -1,
+		}
+	} else {
+		cmd := exec.Command(in.Command, in.Args...)
+		cmd.Env = []string{"PATH=" + os.Getenv("PATH"), "HOME=" + os.Getenv("HOME")}
+		transport = &mcp.CommandTransport{Command: cmd, TerminateDuration: time.Second}
+	}
+	s, err := mcp.NewClient(&mcp.Implementation{Name: "aicat", Version: "1"}, nil).Connect(ctx, transport, nil)
+	if err != nil {
+		cleanup()
+		return nil, nil, err
+	}
+	return s, func() { defer cleanup(); _ = s.Close() }, nil
 }

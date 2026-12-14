@@ -2,167 +2,223 @@ const fs = require("node:fs"),
   path = require("node:path"),
   readline = require("node:readline"),
   assert = require("node:assert/strict");
-const { trace, emit, roomIDFromInstructions, callTool, content } = require("./codex-protocol.cjs");
+const { root, trace, emit, roomIDFromInstructions, callTool, content } = require("./codex-protocol.cjs");
+const roomMode = process.env.AICAT_CODEX_MODE === "room" || process.argv.includes("--room");
+if (roomMode) process.on("exit", (code) => trace({ method: "process/exit", code }));
 const threads = new Map(),
-  turns = new Map();
+  active = new Map();
 let seq = 0,
-  mcpID = 1000;
+  mcpID = roomMode ? 100 : 1000;
 
-function parseInput(text) {
-  const input = JSON.parse(text);
+function parseInput(params) {
+  assert.equal(params.input.length, 1);
+  assert.equal(params.input[0].type, "text");
+  const input = JSON.parse(params.input[0].text);
   assert.deepEqual(Object.keys(input), ["trigger_messages"]);
-  assert(input.trigger_messages.length);
-  for (const message of input.trigger_messages) {
-    assert(message.msgid);
-    assert.equal(message.msgtype, message.msgid === "incoming-gif" ? "image" : "text");
+  if (!roomMode) {
+    assert(input.trigger_messages.length);
+    for (const msg of input.trigger_messages) {
+      assert(msg.msgid);
+      assert.equal(msg.msgtype, msg.msgid === "incoming-gif" ? "image" : "text");
+    }
   }
-  return input;
+  return input.trigger_messages;
 }
 
-async function mcpTool(name, args) {
-  const { status, payload } = await callTool(++mcpID, name, args);
-  const failed = status !== 200 || payload.error || payload.result?.isError;
-  trace({ method: failed ? "mcp_tool_error" : "mcp_tool_ok", name });
+async function mcpTool(name, args, thread) {
+  const { status, payload } = await callTool(++mcpID, name, args, roomMode ? threads.get(thread)?.httpHeaders : undefined);
+  if (roomMode) {
+    assert.equal(status, 200);
+    assert(!payload.error && !payload.result?.isError);
+  } else {
+    const failed = status !== 200 || payload.error || payload.result?.isError;
+    trace({ method: failed ? "mcp_tool_error" : "mcp_tool_ok", name });
+  }
   return content(payload);
 }
 
-async function finish(thread) {
-  const turn = turns.get(thread);
+function completeTurn(thread) {
+  const turn = active.get(thread);
   if (!turn) return;
-  const next = turn.next || 0;
-  if (next < turn.messages.length) {
-    turn.next = next + 1;
-    const message = turn.messages[next];
-    let text =
-      message.msgid === "long-response"
-        ? "长🙂\n".repeat(1200)
-        : "Codex reply " + message.msgid;
-    if (message.msgid === "incoming-gif") {
-      const cwd = threads.get(thread).cwd;
-      const original = fs.readFileSync(path.join(cwd, message.image.path));
-      assert.match(original.subarray(0, 6).toString("ascii"), /^GIF8[79]a$/);
-      text = "已收到 GIF 原件";
-    }
-    await mcpTool("messages_send", {
-      target_room_id: turn.roomID,
-      text,
-    });
-    return finish(thread);
-  }
   emit({
     method: "item/completed",
     params: {
       threadId: thread,
       turnId: turn.id,
       item: {
-        id: "ordinary",
         type: "agentMessage",
+        id: "ordinary",
         phase: "final_answer",
-        text: "ordinary output must not be forwarded",
+        text: roomMode ? "ordinary output must not be published" : "ordinary output must not be forwarded",
       },
     },
   });
-  emit({
-    method: "turn/completed",
-    params: { threadId: thread, turn: { id: turn.id, status: "completed" } },
-  });
-  turns.delete(thread);
+  emit({ method: "turn/completed", params: { threadId: thread, turn: { id: turn.id, status: "completed" } } });
+  active.delete(thread);
 }
 
-function schedule(thread) {
-  const turn = turns.get(thread);
-  clearTimeout(turn.timer);
-  if (turn.messages.some((message) => message.text.content.includes("hold-agent"))) {
+async function replyRoom(thread, text) {
+  const turn = active.get(thread);
+  if (!turn) return;
+  await mcpTool("messages_send", { target_room_id: turn.roomID, text }, thread);
+  completeTurn(thread);
+}
+
+async function processRoom(thread) {
+  const turn = active.get(thread);
+  const msg = turn.messages.at(-1);
+  const gates = path.join(root, "codex-gates.json");
+  if (fs.existsSync(gates) && JSON.parse(fs.readFileSync(gates)).includes(msg.msgid + (turn.modelSwitchDone ? "-confirmation" : ""))) {
+    turn.timer = setTimeout(() => processRoom(thread), 50);
     return;
   }
-  turn.timer = setTimeout(() => finish(thread), 100);
+  const text = msg.text?.content ?? "";
+  if (text.startsWith("switch-model:")) {
+    const model = text.slice("switch-model:".length);
+    if (!turn.modelSwitchDone) {
+      const listed = await mcpTool("rooms_models_list", {}, thread);
+      assert(listed.items.some((item) => item.model === model));
+      const changed = await mcpTool("rooms_model_set", { model }, thread);
+      assert.deepEqual(changed, { room_id: turn.roomID, model, effective_from: "next_turn" });
+      turn.modelSwitchDone = true;
+      return processRoom(thread);
+    }
+    return replyRoom(thread, "已切换，下一条消息开始使用 " + model);
+  }
+  if (text.startsWith("schedule-actions:")) {
+    for (const action of JSON.parse(text.slice("schedule-actions:".length))) {
+      await mcpTool(action.name, { ...action.arguments, room_id: turn.roomID }, thread);
+    }
+    return replyRoom(thread, "schedule complete");
+  }
+  if (text === "ordinary-only") return completeTurn(thread);
+  if (text.includes("hold-agent")) return;
+  if (text === "forged-target") {
+    try {
+      await mcpTool("messages_send", { target_room_id: "not-a-room", text: "forged" });
+      trace({ method: "forged_target_unexpectedly_accepted" });
+    } catch (error) {
+      trace({ method: "forged_target_rejected", error: error.message });
+    }
+    return completeTurn(thread);
+  }
+  return replyRoom(thread, "MCP reply " + msg.msgid);
+}
+
+async function finishPlain(thread) {
+  const turn = active.get(thread);
+  if (!turn) return;
+  for (let i = turn.next || 0; i < turn.messages.length; i++) {
+    turn.next = i + 1;
+    const msg = turn.messages[i];
+    let text = msg.msgid === "long-response" ? "长🙂\n".repeat(1200) : "Codex reply " + msg.msgid;
+    if (msg.msgid === "incoming-gif") {
+      const original = fs.readFileSync(path.join(threads.get(thread).cwd, msg.image.path));
+      assert.match(original.subarray(0, 6).toString("ascii"), /^GIF8[79]a$/);
+      text = "已收到 GIF 原件";
+    }
+    await mcpTool("messages_send", { target_room_id: turn.roomID, text });
+  }
+  completeTurn(thread);
+}
+
+function schedulePlain(thread) {
+  const turn = active.get(thread);
+  clearTimeout(turn.timer);
+  if (!turn.messages.some((m) => m.text.content.includes("hold-agent"))) {
+    turn.timer = setTimeout(() => finishPlain(thread), 100);
+  }
 }
 
 readline.createInterface({ input: process.stdin }).on("line", async (line) => {
   const message = JSON.parse(line),
     params = message.params;
   trace(message);
-  if (!message.method) return;
-  if (message.method === "initialized") return;
-  if (message.method === "initialize") {
-    emit({ id: message.id, result: { userAgent: "fixture" } });
-    return;
-  }
+  if (!message.method || message.method === "initialized") return;
+  if (message.method === "initialize") return emit({ id: message.id, result: { userAgent: "fixture" } });
   if (["thread/start", "thread/resume"].includes(message.method)) {
-    assert.equal(params.permissions, "aicat-room");
-    assert.equal(params.approvalPolicy, "never");
     assert(!params.dynamicTools);
-    const roomID = roomIDFromInstructions(params.developerInstructions);
+    if (!roomMode) {
+      assert.equal(params.permissions, "aicat-room");
+      assert.equal(params.approvalPolicy, "never");
+    } else if (params.model === "fixture/bad-model") {
+      return emit({ id: message.id, error: { code: -1, message: "MODEL_UNAVAILABLE" } });
+    }
     const id = params.threadId || "thread-" + process.pid + "-" + ++seq;
-    threads.set(id, { cwd: params.cwd, roomID });
-    emit({ id: message.id, result: { thread: { id } } });
-    return;
+    const prefix = "mcp_servers.aicat.http_headers.";
+    const httpHeaders = Object.fromEntries(
+      Object.entries(params.config ?? {}).filter(([k]) => k.startsWith(prefix)).map(([k, v]) => [k.slice(prefix.length), v]),
+    );
+    threads.set(id, { cwd: params.cwd, roomID: roomIDFromInstructions(params.developerInstructions), httpHeaders });
+    return emit({ id: message.id, result: roomMode ? { thread: { id }, model: params.model || "room-a" } : { thread: { id } } });
   }
   if (message.method === "thread/inject_items") {
-    assert(threads.has(params.threadId));
-    emit({ id: message.id, result: {} });
-    return;
-  }
-  if (message.method === "turn/interrupt") {
-    const turn = turns.get(params.threadId);
-    if (turn) clearTimeout(turn.timer);
-    turns.delete(params.threadId);
-    emit({ id: message.id, result: {} });
-    return;
+    const thread = threads.get(params.threadId);
+    assert(thread);
+    if (roomMode) {
+      for (const item of params.items) {
+        assert.equal(item.type, "message");
+        assert.equal(item.content.length, 1);
+        assert.equal(item.content[0].type, "input_text");
+        if (item.role === "developer") assert.equal(roomIDFromInstructions(item.content[0].text), thread.roomID);
+        else {
+          assert.equal(item.role, "user");
+          assert.deepEqual(Object.keys(JSON.parse(item.content[0].text)), ["room_context"]);
+        }
+      }
+    }
+    return emit({ id: message.id, result: {} });
   }
   if (message.method === "turn/start") {
-    assert(!turns.has(params.threadId));
-    assert.equal(params.input.length, 1);
-    assert.equal(params.input[0].type, "text");
-    const { trigger_messages: messages } = parseInput(params.input[0].text);
+    if (!roomMode) assert(!active.has(params.threadId));
+    const messages = parseInput(params);
     const { cwd, roomID } = threads.get(params.threadId);
-    const history = fs
-      .readFileSync(
-        path.join(cwd, "context/messages.log"),
-        "utf8",
-      )
-      .trim()
-      .split("\n")
-      .map(JSON.parse);
-    for (const messageValue of messages) {
-      assert(history.some((row) => row.msgid === messageValue.msgid));
-    }
+    const history = fs.readFileSync(path.join(cwd, "context/messages.log"), "utf8").trim().split("\n").map(JSON.parse);
+    for (const item of messages) assert.equal(history.some((row) => row.msgid === item.msgid), !item.schedule);
     const id = "turn-" + ++seq;
-    turns.set(params.threadId, {
-      id,
-      messages,
-      roomID,
-    });
+    active.set(params.threadId, { id, messages, roomID });
     emit({ id: message.id, result: { turn: { id } } });
-    if (messages.some((messageValue) => messageValue.msgid === "oversized-agent")) {
-      emit({
-        method: "fixture/oversized",
-        params: { text: "x".repeat(17 * 1024 * 1024) },
-      });
-      return;
+    if (roomMode) {
+      if (params.model === "fixture/rerouted") {
+        setTimeout(() => emit({
+          method: "model/rerouted",
+          params: { threadId: params.threadId, turnId: id, fromModel: params.model, toModel: "room-a", reason: "fixture" },
+        }), 30);
+      }
+      return setTimeout(() => processRoom(params.threadId), 80);
     }
-    if (messages.some((messageValue) => messageValue.text.content.includes("tool-check"))) {
+    if (messages.some((m) => m.msgid === "oversized-agent")) {
+      return emit({ method: "fixture/oversized", params: { text: "x".repeat(17 * 1024 * 1024) } });
+    }
+    if (messages.some((m) => m.text.content.includes("tool-check"))) {
       try {
-        await mcpTool("messages_send", {
-          target_room_id: "unauthorized-room",
-          text: "forbidden",
-        });
+        await mcpTool("messages_send", { target_room_id: "unauthorized-room", text: "forbidden" });
       } catch (error) {
         trace({ method: "forbidden_send_rejected", error: error.message });
       }
-      return finish(params.threadId);
+      return finishPlain(params.threadId);
     }
-    schedule(params.threadId);
-    return;
+    return schedulePlain(params.threadId);
   }
-  assert.equal(message.method, "turn/steer");
-  const turn = turns.get(params.threadId);
-  assert(turn);
-  assert.equal(params.expectedTurnId, turn.id);
-  assert.equal(params.input.length, 1);
-  assert.equal(params.input[0].type, "text");
-  const input = parseInput(params.input[0].text);
-  turn.messages.push(...input.trigger_messages);
-  emit({ id: message.id, result: {} });
-  schedule(params.threadId);
+  if (message.method === "turn/steer") {
+    const turn = active.get(params.threadId);
+    assert(turn && turn.id === params.expectedTurnId);
+    turn.messages.push(...parseInput(params));
+    emit({ id: message.id, result: {} });
+    return roomMode ? setTimeout(() => processRoom(params.threadId), 80) : schedulePlain(params.threadId);
+  }
+  if (message.method === "turn/interrupt") {
+    clearTimeout(active.get(params.threadId)?.timer);
+    active.delete(params.threadId);
+    return emit({ id: message.id, result: {} });
+  }
+  if (roomMode && message.method === "thread/unsubscribe") {
+    threads.delete(params.threadId);
+    return emit({ id: message.id, result: { status: "unsubscribed" } });
+  }
+  if (roomMode) {
+    if (message.id) emit({ id: message.id, result: {} });
+  } else {
+    assert.fail("unexpected method: " + message.method);
+  }
 });

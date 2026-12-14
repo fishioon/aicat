@@ -1,12 +1,7 @@
 package api
 
 import (
-	"encoding/json"
 	"errors"
-	"github.com/fishioon/aicat/internal/gateway/requestmeta"
-	"github.com/fishioon/aicat/internal/listenaddr"
-	"github.com/fishioon/aicat/internal/traffic"
-	"github.com/lqqyt2423/go-mitmproxy/proxy"
 	"io"
 	"net"
 	"net/http"
@@ -14,6 +9,12 @@ import (
 	"reflect"
 	"strconv"
 	"strings"
+
+	"github.com/fishioon/aicat/internal/gateway/requestmeta"
+	"github.com/fishioon/aicat/internal/kit"
+	"github.com/fishioon/aicat/internal/listenaddr"
+	"github.com/fishioon/aicat/internal/traffic"
+	"github.com/lqqyt2423/go-mitmproxy/proxy"
 )
 
 type Addon struct {
@@ -25,10 +26,9 @@ type Addon struct {
 func New(authority string, handler http.Handler) *Addon {
 	return &Addon{authority: authority, handler: handler}
 }
+
 func (a *Addon) owns(authority string) bool {
-	return requestmeta.IsLocalAuthority(authority) ||
-		strings.EqualFold(authority, a.authority) ||
-		strings.EqualFold(authority, listenaddr.ClientAddress(a.authority))
+	return requestmeta.IsLocalAuthority(authority) || strings.EqualFold(authority, a.authority) || strings.EqualFold(authority, listenaddr.ClientAddress(a.authority))
 }
 
 func (a *Addon) accessError(r *http.Request) string {
@@ -50,15 +50,12 @@ func (a *Addon) Requestheaders(flow *proxy.Flow) {
 	if !a.owns(flow.Request.URL.Host) {
 		return
 	}
-	request := flow.Request.Raw()
-	requestmeta.MarkControl(request)
+	req := flow.Request.Raw()
+	requestmeta.MarkControl(req)
 	flow.Stream = true
-	if message := a.accessError(request); message != "" {
-		header := make(http.Header)
-		header.Set("Content-Type", "text/plain; charset=utf-8")
-		header.Set("Cache-Control", "no-store")
-		header.Set("X-Content-Type-Options", "nosniff")
-		flow.Response = &proxy.Response{StatusCode: http.StatusForbidden, Header: header, Body: []byte(message + "\n")}
+	if msg := a.accessError(req); msg != "" {
+		h := http.Header{"Content-Type": {"text/plain; charset=utf-8"}, "Cache-Control": {"no-store"}, "X-Content-Type-Options": {"nosniff"}}
+		flow.Response = &proxy.Response{StatusCode: http.StatusForbidden, Header: h, Body: []byte(msg + "\n")}
 	}
 }
 
@@ -66,17 +63,13 @@ func (a *Addon) AccessProxyServer(r *http.Request, w http.ResponseWriter) {
 	if requestmeta.OriginHandled(r) || w.Header().Get("X-Aicat-Instance") != "" {
 		return
 	}
-	if message := a.accessError(r); message != "" {
-		http.Error(w, message, http.StatusForbidden)
+	if msg := a.accessError(r); msg != "" {
+		http.Error(w, msg, http.StatusForbidden)
 		return
 	}
 	a.handler.ServeHTTP(streaming(w), r)
 }
 
-// The proxy hands addons a writer that tracks whether anything was written
-// but hides http.Flusher, so streamed responses (SSE from a model vendor, MCP)
-// would sit in the buffer. streaming keeps writes on that writer and flushes
-// through the one it embeds.
 type flushWriter struct {
 	http.ResponseWriter
 	flusher http.Flusher
@@ -89,62 +82,57 @@ func streaming(w http.ResponseWriter) http.ResponseWriter {
 		return w
 	}
 	v := reflect.ValueOf(w)
-	if v.Kind() != reflect.Pointer || v.Elem().Kind() != reflect.Struct {
-		return w
-	}
-	field := v.Elem().FieldByName("ResponseWriter")
-	if !field.IsValid() || !field.CanInterface() {
-		return w
-	}
-	if flusher, ok := field.Interface().(http.Flusher); ok {
-		return flushWriter{ResponseWriter: w, flusher: flusher}
+	if v.Kind() == reflect.Pointer && v.Elem().Kind() == reflect.Struct {
+		if field := v.Elem().FieldByName("ResponseWriter"); field.IsValid() && field.CanInterface() {
+			if flusher, ok := field.Interface().(http.Flusher); ok {
+				return flushWriter{w, flusher}
+			}
+		}
 	}
 	return w
 }
+
 func Handler(s *traffic.Service) http.Handler {
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /api/traffic", func(w http.ResponseWriter, r *http.Request) {
-		limit := 200
+		limit, before := 200, uint64(0)
 		if v := r.URL.Query().Get("limit"); v != "" {
-			n, e := strconv.Atoi(v)
-			if e != nil || n < 1 || n > 2000 {
-				http.Error(w, "invalid limit (1..2000)", 400)
+			n, err := strconv.Atoi(v)
+			if err != nil || n < 1 || n > 2000 {
+				kit.WriteError(w, http.StatusBadRequest, "invalid limit (1..2000)")
 				return
 			}
 			limit = n
 		}
-		before := uint64(0)
 		if v := r.URL.Query().Get("before"); v != "" {
-			n, e := strconv.ParseUint(v, 10, 64)
-			if e != nil {
-				http.Error(w, "invalid before ID", 400)
+			n, err := strconv.ParseUint(v, 10, 64)
+			if err != nil {
+				kit.WriteError(w, http.StatusBadRequest, "invalid before ID")
 				return
 			}
 			before = n
 		}
 		q := traffic.Query{Limit: limit, Before: traffic.ID(before), Host: r.URL.Query().Get("host"), Method: r.URL.Query().Get("method"), State: traffic.State(r.URL.Query().Get("state")), Text: r.URL.Query().Get("q")}
 		page, err := s.List(r.Context(), q)
-		writeJSON(w, page, err)
+		writeResult(w, page, err)
 	})
 	mux.HandleFunc("GET /api/traffic/{id}", func(w http.ResponseWriter, r *http.Request) {
 		id, err := strconv.ParseUint(r.PathValue("id"), 10, 64)
 		if err != nil || id == 0 {
-			http.Error(w, "invalid request ID", 400)
+			kit.WriteError(w, http.StatusBadRequest, "invalid request ID")
 			return
 		}
 		rec, err := s.Get(r.Context(), traffic.ID(id))
-		writeJSON(w, rec, err)
+		writeResult(w, rec, err)
 	})
 	mux.HandleFunc("GET /api/bodies/{id}", func(w http.ResponseWriter, r *http.Request) {
 		body, err := s.OpenBody(r.Context(), traffic.BodyID(r.PathValue("id")))
 		if err != nil {
-			writeJSON(w, nil, err)
+			writeResult(w, nil, err)
 			return
 		}
 		defer body.Reader.Close()
 		w.Header().Set("Content-Type", "application/octet-stream")
-		w.Header().Set("X-Content-Type-Options", "nosniff")
-		w.Header().Set("Cache-Control", "no-store")
 		w.Header().Set("X-Aicat-Body-State", body.Info.State)
 		_, _ = io.Copy(w, body.Reader)
 	})
@@ -154,15 +142,15 @@ func Handler(s *traffic.Service) http.Handler {
 		mux.ServeHTTP(w, r)
 	})
 }
-func writeJSON(w http.ResponseWriter, v any, err error) {
+
+func writeResult(w http.ResponseWriter, v any, err error) {
 	if err != nil {
-		status := 500
+		status := http.StatusInternalServerError
 		if errors.Is(err, traffic.ErrNotFound) {
-			status = 404
+			status = http.StatusNotFound
 		}
-		http.Error(w, err.Error(), status)
+		kit.WriteError(w, status, err.Error())
 		return
 	}
-	w.Header().Set("Content-Type", "application/json")
-	_ = json.NewEncoder(w).Encode(v)
+	kit.WriteJSON(w, http.StatusOK, v)
 }

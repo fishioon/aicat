@@ -1,4 +1,3 @@
-// Package traffic owns bounded process-local snapshots, independent of UI and proxy.
 package traffic
 
 import (
@@ -12,6 +11,7 @@ import (
 type ID uint64
 type BodyID string
 type State string
+type Point uint8
 
 const (
 	Requesting State = "request"
@@ -19,6 +19,13 @@ const (
 	Completed  State = "completed"
 	Failed     State = "failed"
 	Canceled   State = "canceled"
+)
+
+const (
+	RequestReceived Point = iota
+	RequestSent
+	ResponseReceived
+	ResponseSent
 )
 
 var (
@@ -32,6 +39,7 @@ type Options struct {
 	MaxBodyBytes, MaxTotalBodyBytes int64
 	SubscriberBuffer                int
 }
+
 type ClientApp struct {
 	Name     string `json:"name"`
 	BundleID string `json:"bundleId,omitempty"`
@@ -60,15 +68,16 @@ type Summary struct {
 	Error         string        `json:"error,omitempty"`
 	Tunnel        bool          `json:"tunnel,omitempty"`
 	ClientApp     ClientApp     `json:"clientApp,omitzero"`
-	// ContentType is the media type of the latest observed response, without parameters.
-	ContentType string `json:"contentType,omitempty"`
+	ContentType   string        `json:"contentType,omitempty"`
 }
+
 type BodyInfo struct {
 	ID       BodyID `json:"id"`
 	State    string `json:"state"`
 	Observed int64  `json:"observed"`
 	Captured int64  `json:"captured"`
 }
+
 type Request struct {
 	Method string      `json:"method"`
 	URL    string      `json:"url"`
@@ -76,20 +85,24 @@ type Request struct {
 	Header http.Header `json:"headers"`
 	Body   BodyInfo    `json:"body"`
 }
+
 type Response struct {
 	StatusCode int         `json:"statusCode"`
 	Proto      string      `json:"proto,omitempty"`
 	Header     http.Header `json:"headers"`
 	Body       BodyInfo    `json:"body"`
 }
+
 type Record struct {
 	Summary
 	pendingClient    string
+	bodyIDs          []BodyID
 	RequestReceived  Request   `json:"requestReceived"`
 	RequestSent      *Request  `json:"requestSent,omitempty"`
 	ResponseReceived *Response `json:"responseReceived,omitempty"`
 	ResponseSent     *Response `json:"responseSent,omitempty"`
 }
+
 type Query struct {
 	Limit        int
 	Before       ID
@@ -97,14 +110,17 @@ type Query struct {
 	State        State
 	Text         string
 }
+
 type Page struct {
 	Items    []Summary `json:"items"`
 	NextPage string    `json:"nextPage,omitempty"`
 }
+
 type Body struct {
 	Info   BodyInfo
 	Reader io.ReadCloser
 }
+
 type Start struct {
 	At            time.Time
 	Request       Request
@@ -112,26 +128,39 @@ type Start struct {
 	ClientApp     ClientApp
 	PendingClient string
 }
-type Point uint8
-
-const (
-	RequestReceived Point = iota
-	RequestSent
-	ResponseReceived
-	ResponseSent
-)
 
 type Observation struct {
 	Point    Point
 	Request  *Request
 	Response *Response
 }
+
 type Completion struct {
 	At    time.Time
 	State State
 	Error string
 }
+
 type Change struct {
 	Kind string
 	ID   ID
 }
+
+type storedBody struct {
+	owner ID
+	info  BodyInfo
+	data  []byte
+}
+
+func cloneRequest(r Request) Request { r.Header = r.Header.Clone(); return r }
+
+func cloneResponse(r *Response) *Response {
+	if r == nil {
+		return nil
+	}
+	c := *r
+	c.Header = r.Header.Clone()
+	return &c
+}
+
+func terminal(s State) bool { return s == Completed || s == Failed || s == Canceled }

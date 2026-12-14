@@ -1,10 +1,11 @@
 package scheduler
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"log/slog"
-	"sort"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -58,11 +59,9 @@ type Service struct {
 	closed      bool
 }
 
-func (s *Service) OnChange(fn func()) {
-	s.mu.Lock()
-	s.onChange = fn
-	s.mu.Unlock()
-}
+func key(room, id string) string { return room + "/" + id }
+
+func (s *Service) OnChange(fn func()) { s.mu.Lock(); s.onChange = fn; s.mu.Unlock() }
 
 func (s *Service) notify() {
 	s.mu.Lock()
@@ -81,8 +80,8 @@ func Open(home string, check func(context.Context, string) error, deliver func(c
 	if cfg.Schedules == nil {
 		cfg.Schedules = map[string]config.Schedule{}
 	}
-	for k, definition := range cfg.Schedules {
-		if !config.ValidRoomID(definition.RoomID) || !strings.HasPrefix(k, definition.RoomID+"/") || !config.ValidScheduleID(strings.TrimPrefix(k, definition.RoomID+"/")) {
+	for k, def := range cfg.Schedules {
+		if !config.ValidRoomID(def.RoomID) || !strings.HasPrefix(k, def.RoomID+"/") || !config.ValidScheduleID(strings.TrimPrefix(k, def.RoomID+"/")) {
 			slog.Error("invalid schedule binding skipped", "schedule", k)
 			delete(cfg.Schedules, k)
 		}
@@ -90,43 +89,32 @@ func Open(home string, check func(context.Context, string) error, deliver func(c
 	return &Service{home: home, check: check, deliver: deliver, engine: cron.New(), jobs: map[string]*registration{}, definitions: cfg.Schedules}, nil
 }
 
-func key(room, id string) string { return room + "/" + id }
-
-func (s *Service) Set(ctx context.Context, in SetInput) (View, error) {
+func (s *Service) update(fn func() (View, bool, error)) (View, error) {
 	s.mu.Lock()
-	view, changed, err := s.setLocked(ctx, in)
+	view, changed, err := fn()
 	s.mu.Unlock()
-	if err != nil {
-		return View{}, err
-	}
-	if changed {
+	if err == nil && changed {
 		s.notify()
 	}
-	return view, nil
+	return view, err
+}
+
+func (s *Service) Set(ctx context.Context, in SetInput) (View, error) {
+	return s.update(func() (View, bool, error) { return s.setLocked(ctx, in) })
 }
 
 func (s *Service) SetEnabled(ctx context.Context, roomID, id string, enabled bool) (View, error) {
-	s.mu.Lock()
 	if !config.ValidRoomID(roomID) || !config.ValidScheduleID(id) {
-		s.mu.Unlock()
 		return View{}, errors.New("无效 room_id 或定时任务 id")
 	}
-	definition, exists := s.definitions[key(roomID, id)]
-	if !exists {
-		s.mu.Unlock()
-		return View{}, errors.New("定时任务不存在")
-	}
-	spec := definition.Spec
-	spec.Enabled = enabled
-	view, changed, err := s.setLocked(ctx, SetInput{RoomID: roomID, ID: id, Schedule: spec})
-	s.mu.Unlock()
-	if err != nil {
-		return View{}, err
-	}
-	if changed {
-		s.notify()
-	}
-	return view, nil
+	return s.update(func() (View, bool, error) {
+		def, ok := s.definitions[key(roomID, id)]
+		if !ok {
+			return View{}, false, errors.New("定时任务不存在")
+		}
+		def.Spec.Enabled = enabled
+		return s.setLocked(ctx, SetInput{RoomID: roomID, ID: id, Schedule: def.Spec})
+	})
 }
 
 func (s *Service) setLocked(ctx context.Context, in SetInput) (View, bool, error) {
@@ -152,18 +140,16 @@ func (s *Service) setLocked(ctx context.Context, in SetInput) (View, bool, error
 			return View{}, false, err
 		}
 	}
-	k := key(in.RoomID, in.ID)
-	definition := config.Schedule{RoomID: in.RoomID, Spec: in.Schedule}
-	if old, exists := s.definitions[k]; exists && old == definition {
+	k, def := key(in.RoomID, in.ID), config.Schedule{RoomID: in.RoomID, Spec: in.Schedule}
+	if old, ok := s.definitions[k]; ok && old == def {
 		return s.view(k), false, nil
-	}
-	if _, exists := s.definitions[k]; !exists && len(s.definitions) >= 1000 {
+	} else if !ok && len(s.definitions) >= 1000 {
 		return View{}, false, errors.New("最多保存 1000 个定时任务")
 	}
-	if err = config.SetSchedule(s.home, k, &definition); err != nil {
+	if err = config.SetSchedule(s.home, k, &def); err != nil {
 		return View{}, false, err
 	}
-	s.definitions[k] = definition
+	s.definitions[k] = def
 	if err = s.install(k); err != nil {
 		return View{}, false, err
 	}
@@ -171,62 +157,55 @@ func (s *Service) setLocked(ctx context.Context, in SetInput) (View, bool, error
 }
 
 func (s *Service) ListAll(ctx context.Context) ([]View, error) {
-	s.mu.Lock()
-	defer s.mu.Unlock()
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
+	s.mu.Lock()
 	result := make([]View, 0, len(s.definitions))
 	for k := range s.definitions {
 		result = append(result, s.view(k))
 	}
-	sort.Slice(result, func(i, j int) bool {
-		if result[i].RoomID != result[j].RoomID {
-			return result[i].RoomID < result[j].RoomID
-		}
-		return result[i].ID < result[j].ID
+	s.mu.Unlock()
+	slices.SortFunc(result, func(a, b View) int {
+		return cmp.Or(cmp.Compare(a.RoomID, b.RoomID), cmp.Compare(a.ID, b.ID))
 	})
 	return result, nil
 }
 
 func (s *Service) List(ctx context.Context, in RoomInput) ([]View, error) {
-	s.mu.Lock()
-	defer s.mu.Unlock()
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
 	if !config.ValidRoomID(in.RoomID) {
 		return nil, errors.New("无效 room_id")
 	}
-	result := []View{}
-	for k, definition := range s.definitions {
-		if definition.RoomID == in.RoomID {
-			result = append(result, s.view(k))
-		}
+	all, err := s.ListAll(ctx)
+	if err != nil {
+		return nil, err
 	}
-	sort.Slice(result, func(i, j int) bool { return result[i].ID < result[j].ID })
-	return result, nil
+	return slices.DeleteFunc(all, func(v View) bool { return v.RoomID != in.RoomID }), nil
 }
 
 func (s *Service) Delete(ctx context.Context, in DeleteInput) (map[string]string, error) {
-	s.mu.Lock()
 	if err := ctx.Err(); err != nil {
-		s.mu.Unlock()
 		return nil, err
 	}
 	if !config.ValidRoomID(in.RoomID) || !config.ValidScheduleID(in.ID) {
-		s.mu.Unlock()
 		return nil, errors.New("无效 room_id 或定时任务 id")
 	}
 	k := key(in.RoomID, in.ID)
-	if err := config.SetSchedule(s.home, k, nil); err != nil {
-		s.mu.Unlock()
+	s.mu.Lock()
+	err := config.SetSchedule(s.home, k, nil)
+	var existed bool
+	if err == nil {
+		s.remove(k)
+		_, existed = s.definitions[k]
+		delete(s.definitions, k)
+	}
+	s.mu.Unlock()
+	if err != nil {
 		return nil, err
 	}
-	s.remove(k)
-	_, existed := s.definitions[k]
-	delete(s.definitions, k)
-	s.mu.Unlock()
 	if existed {
 		s.notify()
 	}
@@ -234,20 +213,18 @@ func (s *Service) Delete(ctx context.Context, in DeleteInput) (map[string]string
 }
 
 func (s *Service) view(k string) View {
-	definition := s.definitions[k]
-	view := View{SetInput: SetInput{RoomID: definition.RoomID, ID: strings.TrimPrefix(k, definition.RoomID+"/"), Schedule: definition.Spec}}
+	def := s.definitions[k]
+	v := View{SetInput: SetInput{RoomID: def.RoomID, ID: strings.TrimPrefix(k, def.RoomID+"/"), Schedule: def.Spec}}
 	if job := s.jobs[k]; job != nil {
-		var next time.Time
+		next := s.engine.Entry(job.cronID).Next.UTC()
 		if job.timer != nil {
-			next, _ = time.Parse(time.RFC3339Nano, definition.Spec.At)
-		} else {
-			next = s.engine.Entry(job.cronID).Next.UTC()
+			next, _ = time.Parse(time.RFC3339Nano, def.Spec.At)
 		}
 		if !next.IsZero() {
-			view.NextRun = &next
+			v.NextRun = &next
 		}
 	}
-	return view
+	return v
 }
 
 func (s *Service) remove(k string) {
@@ -263,22 +240,22 @@ func (s *Service) remove(k string) {
 
 func (s *Service) install(k string) error {
 	s.remove(k)
-	definition := s.definitions[k]
-	if s.ctx == nil || !definition.Spec.Enabled {
+	def := s.definitions[k]
+	if s.ctx == nil || !def.Spec.Enabled {
 		return nil
 	}
-	if _, err := definition.Spec.Next(time.Now()); err != nil {
+	if _, err := def.Spec.Next(time.Now()); err != nil {
 		return err
 	}
 	job := &registration{}
-	if definition.Spec.At != "" {
-		at, _ := time.Parse(time.RFC3339Nano, definition.Spec.At)
+	if def.Spec.At != "" {
+		at, _ := time.Parse(time.RFC3339Nano, def.Spec.At)
 		if !at.After(time.Now()) {
 			return nil
 		}
 		job.timer = time.AfterFunc(time.Until(at), func() { s.fire(k, job) })
 	} else {
-		id, err := s.engine.AddFunc("CRON_TZ="+definition.Spec.Timezone+" "+definition.Spec.Cron, func() { s.fire(k, job) })
+		id, err := s.engine.AddFunc("CRON_TZ="+def.Spec.Timezone+" "+def.Spec.Cron, func() { s.fire(k, job) })
 		if err != nil {
 			return err
 		}
@@ -314,30 +291,25 @@ func (s *Service) fire(k string, job *registration) {
 		s.mu.Unlock()
 		return
 	}
-	ctx := s.ctx
-	definition := s.definitions[k]
-	var scheduledFor time.Time
-	consumed := false
-	if definition.Spec.At != "" {
-		scheduledFor, _ = time.Parse(time.RFC3339Nano, definition.Spec.At)
+	ctx, def, consumed := s.ctx, s.definitions[k], false
+	scheduledFor := s.engine.Entry(job.cronID).Prev
+	if def.Spec.At != "" {
+		scheduledFor, _ = time.Parse(time.RFC3339Nano, def.Spec.At)
 		s.remove(k)
-		definition.Spec.Enabled = false
-		if err := config.SetSchedule(s.home, k, &definition); err != nil {
+		def.Spec.Enabled = false
+		if err := config.SetSchedule(s.home, k, &def); err != nil {
 			s.mu.Unlock()
 			slog.Error("one-shot schedule consume failed", "schedule", k, "error", err)
 			return
 		}
-		s.definitions[k] = definition
-		consumed = true
-	} else {
-		scheduledFor = s.engine.Entry(job.cronID).Prev
+		s.definitions[k], consumed = def, true
 	}
 	s.mu.Unlock()
 	if consumed {
 		s.notify()
 	}
-	occurrence := Occurrence{ScheduleID: strings.TrimPrefix(k, definition.RoomID+"/"), Name: definition.Spec.Name, Prompt: definition.Spec.Prompt, ScheduledFor: scheduledFor.UTC().Format(time.RFC3339Nano)}
-	if err := s.deliver(ctx, definition.RoomID, occurrence); err != nil {
+	occ := Occurrence{ScheduleID: strings.TrimPrefix(k, def.RoomID+"/"), Name: def.Spec.Name, Prompt: def.Spec.Prompt, ScheduledFor: scheduledFor.UTC().Format(time.RFC3339Nano)}
+	if err := s.deliver(ctx, def.RoomID, occ); err != nil {
 		slog.Warn("scheduled message skipped", "schedule", k, "error", err)
 	}
 }

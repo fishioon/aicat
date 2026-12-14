@@ -5,7 +5,10 @@ import (
 	"maps"
 	"regexp"
 	"strings"
+	"time"
 	"unicode/utf8"
+
+	"github.com/robfig/cron/v3"
 )
 
 type RoomSettings struct {
@@ -57,27 +60,33 @@ type RoomPatternTrigger struct {
 	Pattern string `yaml:"pattern,omitempty" json:"pattern"`
 }
 
-func (d RoomDefaults) Validate() error {
-	return d.Settings().Validate()
+type ScheduleSpec struct {
+	Name     string `yaml:"name" json:"name" jsonschema:"Human-readable schedule name."`
+	Prompt   string `yaml:"prompt" json:"prompt" jsonschema:"Task content delivered when the schedule fires."`
+	At       string `yaml:"at,omitempty" json:"at,omitempty" jsonschema:"Single future RFC3339 timestamp with UTC offset. Mutually exclusive with cron."`
+	Cron     string `yaml:"cron,omitempty" json:"cron,omitempty" jsonschema:"Five-field cron expression. Requires timezone."`
+	Timezone string `yaml:"timezone,omitempty" json:"timezone,omitempty" jsonschema:"IANA timezone for cron, for example Asia/Taipei."`
+	Enabled  bool   `yaml:"enabled" json:"enabled" jsonschema:"Whether the schedule is active."`
+}
+
+type Schedule struct {
+	RoomID string       `yaml:"roomId" json:"room_id"`
+	Spec   ScheduleSpec `yaml:"schedule" json:"schedule"`
 }
 
 func ValidRoomID(id string) bool {
 	return len(id) == 64 && strings.Trim(id, "0123456789abcdef") == ""
 }
 
-func DefaultRoomDefaults() RoomDefaults {
-	return RoomDefaults{
-		Automatic: true,
-		Context:   map[string]string{},
-		Trigger: RoomTrigger{
-			Chat: RoomChatTrigger{Enabled: true},
-		},
-	}
+func ValidScheduleID(id string) bool {
+	return len(id) > 0 && len(id) <= 64 && strings.Trim(id, "abcdefghijklmnopqrstuvwxyz0123456789-_") == ""
 }
 
-func DefaultRoomSettings() RoomSettings {
-	return DefaultRoomDefaults().Settings()
+func defaultRoomDefaults() RoomDefaults {
+	return RoomDefaults{Automatic: true, Context: map[string]string{}, Trigger: RoomTrigger{Chat: RoomChatTrigger{Enabled: true}}}
 }
+
+func (d RoomDefaults) Validate() error { return d.Settings().Validate() }
 
 func (d RoomDefaults) Settings() RoomSettings {
 	if d.Agent == "" {
@@ -87,35 +96,27 @@ func (d RoomDefaults) Settings() RoomSettings {
 	return RoomSettings{RoomDefaults: d}
 }
 
+func applyPtr[T any](dst, src *T) {
+	if src != nil {
+		*dst = *src
+	}
+}
+
 func ApplyRoomTemplate(settings RoomSettings, template *RoomTemplate) RoomSettings {
 	if template == nil {
 		return settings
 	}
-	if template.Automatic != nil {
-		settings.Automatic = *template.Automatic
-	}
-	if template.Prompt != nil {
-		settings.Prompt = *template.Prompt
-	}
-	if template.Model != nil {
-		settings.Model = *template.Model
-	}
+	applyPtr(&settings.Automatic, template.Automatic)
+	applyPtr(&settings.Prompt, template.Prompt)
+	applyPtr(&settings.Model, template.Model)
 	if template.Context != nil {
 		settings.Context = cloneContext(template.Context)
 	}
-	if template.Trigger != nil {
-		if template.Trigger.Chat != nil {
-			settings.Trigger.Chat = *template.Trigger.Chat
-		}
-		if template.Trigger.Proactive != nil {
-			settings.Trigger.Proactive = *template.Trigger.Proactive
-		}
-		if template.Trigger.Regex != nil {
-			settings.Trigger.Regex = *template.Trigger.Regex
-		}
-		if template.Trigger.Self != nil {
-			settings.Trigger.Self = *template.Trigger.Self
-		}
+	if t := template.Trigger; t != nil {
+		applyPtr(&settings.Trigger.Chat, t.Chat)
+		applyPtr(&settings.Trigger.Proactive, t.Proactive)
+		applyPtr(&settings.Trigger.Regex, t.Regex)
+		applyPtr(&settings.Trigger.Self, t.Self)
 	}
 	return settings
 }
@@ -124,24 +125,31 @@ func (t RoomTemplate) Validate() error {
 	if t.Automatic != nil && *t.Automatic {
 		return errors.New("渠道模板不能自行开启自动处理")
 	}
-	return ApplyRoomTemplate(DefaultRoomSettings(), &t).Validate()
+	return ApplyRoomTemplate(defaultRoomDefaults().Settings(), &t).Validate()
+}
+
+func validText(s string, maxLen int, singleLine bool) bool {
+	if len(s) > maxLen || !utf8.ValidString(s) || strings.ContainsRune(s, 0) {
+		return false
+	}
+	return !singleLine || !strings.ContainsAny(s, "\r\n")
 }
 
 func (s RoomSettings) Validate() error {
-	if len(s.Name) > 256 || strings.ContainsAny(s.Name, "\r\n\x00") || !utf8.ValidString(s.Name) {
+	if !validText(s.Name, 256, true) {
 		return errors.New("Room 名称无效")
 	}
-	if len(s.Prompt) > 64<<10 || !utf8.ValidString(s.Prompt) || strings.ContainsRune(s.Prompt, 0) {
+	if !validText(s.Prompt, 64<<10, false) {
 		return errors.New("Room prompt 必须是有效文本且不超过 64 KiB")
 	}
-	if len(s.Model) > 256 || strings.TrimSpace(s.Model) != s.Model || strings.ContainsAny(s.Model, "\r\n\x00") || !utf8.ValidString(s.Model) {
+	if !validText(s.Model, 256, true) || strings.TrimSpace(s.Model) != s.Model {
 		return errors.New("Room model 无效")
 	}
 	if len(s.Context) > 32 {
 		return errors.New("Room 上下文最多 32 项")
 	}
-	for key, value := range s.Context {
-		if strings.TrimSpace(key) == "" || len(key) > 128 || len(value) > 4096 || !utf8.ValidString(key+value) || strings.ContainsAny(key, "\r\n\x00") || strings.ContainsRune(value, 0) {
+	for k, v := range s.Context {
+		if strings.TrimSpace(k) == "" || !validText(k, 128, true) || !validText(v, 4096, false) {
 			return errors.New("Room 上下文无效")
 		}
 	}
@@ -158,13 +166,47 @@ func (t RoomPatternTrigger) validate(label string) error {
 	if t.Pattern == "" {
 		return errors.New("启用" + label + "时必须填写正则表达式")
 	}
-	if len(t.Pattern) > 4096 || strings.ContainsRune(t.Pattern, 0) || !utf8.ValidString(t.Pattern) {
+	if !validText(t.Pattern, 4096, false) {
 		return errors.New(label + "的正则表达式无效")
 	}
 	if _, err := regexp.Compile(t.Pattern); err != nil {
 		return errors.New(label + "的正则表达式无效")
 	}
 	return nil
+}
+
+func (s ScheduleSpec) Next(after time.Time) (time.Time, error) {
+	if strings.TrimSpace(s.Name) == "" || !validText(s.Name, 256, true) || strings.TrimSpace(s.Prompt) == "" || !validText(s.Prompt, 64<<10, false) {
+		return time.Time{}, errors.New("定时任务需要有效名称与任务内容，内容不超过 64 KiB")
+	}
+	if (s.At == "") == (s.Cron == "") {
+		return time.Time{}, errors.New("at 与 cron 必须且只能提供一个")
+	}
+	if s.At != "" {
+		if s.Timezone != "" {
+			return time.Time{}, errors.New("单次任务使用 at 中的时区偏移，不另设 timezone")
+		}
+		t, err := time.Parse(time.RFC3339Nano, s.At)
+		if err != nil {
+			return time.Time{}, errors.New("at 必须是带时区偏移的 RFC3339 时间")
+		}
+		return t.UTC(), nil
+	}
+	if s.Timezone == "" || s.Timezone == "Local" || strings.ContainsAny(s.Timezone, " \t\r\n=") || len(s.Cron) > 256 || len(strings.Fields(s.Cron)) != 5 {
+		return time.Time{}, errors.New("周期任务需要五段 cron 和显式 IANA timezone，例如 Asia/Taipei")
+	}
+	if _, err := time.LoadLocation(s.Timezone); err != nil {
+		return time.Time{}, errors.New("无效定时任务时区")
+	}
+	parsed, err := cron.NewParser(cron.Minute | cron.Hour | cron.Dom | cron.Month | cron.Dow).Parse("CRON_TZ=" + s.Timezone + " " + s.Cron)
+	if err != nil {
+		return time.Time{}, errors.New("无效的五段 cron 表达式")
+	}
+	next := parsed.Next(after)
+	if next.IsZero() {
+		return time.Time{}, errors.New("cron 没有可执行的日期")
+	}
+	return next.UTC(), nil
 }
 
 func cloneContext(value map[string]string) map[string]string {

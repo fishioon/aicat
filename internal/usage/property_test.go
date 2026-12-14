@@ -82,8 +82,11 @@ func TestSummaryConservationAndPeriodBounds(t *testing.T) {
 		}
 	}
 
+	// Requests are appended in completion order, including those that cross midnight.
 	todayOnly := &Store{records: []Record{
+		{At: now.AddDate(0, 0, -2), Input: 999},
 		{At: time.Date(2026, 12, 3, 10, 0, 0, 0, loc), Provider: "p", Model: "m", Status: 200, Input: 10},
+		{At: now.AddDate(0, 0, -1), Input: 999},
 		{At: time.Date(2026, 12, 4, 10, 0, 0, 0, loc), Provider: "p", Model: "m", Status: 200, Input: 999},
 	}}
 	rep, err := todayOnly.Summary("today", now)
@@ -91,7 +94,7 @@ func TestSummaryConservationAndPeriodBounds(t *testing.T) {
 		t.Fatalf("Summary(today): %v", err)
 	}
 	if rep.Total.Requests != 1 || rep.Total.Input != 10 {
-		t.Errorf("Summary(today) included future-day record: requests=%d input=%d", rep.Total.Requests, rep.Total.Input)
+		t.Errorf("Summary(today) expected one request and 10 input tokens: requests=%d input=%d", rep.Total.Requests, rep.Total.Input)
 	}
 }
 

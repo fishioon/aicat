@@ -34,11 +34,20 @@ export function appKey(row: Summary): string {
 }
 const clean = (value: string) =>
   value.toLowerCase().normalize("NFD").replace(/\p{M}/gu, "");
+const cleanedUrls = new WeakMap<Summary, string>();
+function cleanRowURL(row: Summary): string {
+  let text = cleanedUrls.get(row);
+  if (text === undefined) {
+    text = clean(row.url);
+    cleanedUrls.set(row, text);
+  }
+  return text;
+}
 const terms = computed(() => clean(shell.query).split(/\s+/u).filter(Boolean));
 
-function matches(url: string): boolean {
+function matches(row: Summary): boolean {
   if (!terms.value.length) return true;
-  const text = clean(url);
+  const text = cleanRowURL(row);
   return terms.value.every((term) => {
     let position = 0;
     for (const char of term) {
@@ -76,7 +85,7 @@ export const filtered = computed(() => {
       (filter.group === "apps" ? appKey(row) : rowURL(row)?.host) !== filter.key
     )
       return false;
-    return matches(row.url);
+    return matches(row);
   });
   if (metrics) remember(metrics.filterMs, performance.now() - started);
   return result;
@@ -92,7 +101,17 @@ export function body(
 ): Promise<BodySnapshot> {
   const key = `${snapshot.id}:${snapshot.captured}:${snapshot.state}`;
   if (reload) bodyCache.delete(key);
-  if (!bodyCache.has(key)) bodyCache.set(key, host.body(snapshot.id));
+  if (!bodyCache.has(key)) {
+    if (bodyCache.size >= 200) {
+      const oldest = bodyCache.keys().next().value;
+      if (oldest !== undefined) bodyCache.delete(oldest);
+    }
+    const req = host.body(snapshot.id).catch((err) => {
+      if (bodyCache.get(key) === req) bodyCache.delete(key);
+      throw err;
+    });
+    bodyCache.set(key, req);
+  }
   return bodyCache.get(key)!;
 }
 let selectionGeneration = 0;

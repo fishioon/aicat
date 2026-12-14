@@ -24,11 +24,9 @@ export interface BodySnapshot {
   data: string;
 }
 
-/** Bucket is an hour of today or a day of a longer period. */
 export interface Bucket {
   start: string;
   requests: number;
-  /** Tokens per model. */
   tokens: Record<string, number>;
 }
 
@@ -54,12 +52,10 @@ export interface DesktopIntent {
   problem?: string;
 }
 
-/** DesktopState is a coherent snapshot of settings and live desktop state. */
 export interface DesktopState {
   providersRevision: number;
   roomsRevision: number;
   schedulesRevision: number;
-  recordsRevision: Record<string, number>;
   revision: number;
   extensionInstallation: Operation;
   mcpTokenPath: string;
@@ -72,6 +68,7 @@ export interface DesktopState {
   captureStarted: boolean;
   pinnedDomains: string[];
   gateway: Status;
+  savedAddress: string;
   addresses: string[];
   certificate: CertificateStatus;
   certificateError: string;
@@ -92,7 +89,6 @@ export interface Event {
   data: Message;
 }
 
-/** State is a registered extension and whether it is on. */
 export interface ExtensionState {
   statusMessages?: Record<string, Record<string, string>>;
   automaticSetup: boolean;
@@ -101,32 +97,16 @@ export interface ExtensionState {
   packageOrigin?: string;
   packageFormat?: string;
   configFields: Field[];
-  /**
-   * ID names its section in aicat.yaml (extensions.<ID>). A built-in's ID
-   * has no dot; a community package's is publisher.name.
-   */
   id: string;
   package: string;
   registry: string;
   version: string;
   publisher: string;
-  /**
-   * Name, Summary, Lede and Categories are shown on the extensions page,
-   * in the source language; the page translates them.
-   */
   name: string;
   summary: string;
   lede: string;
   categories: string[];
-  /**
-   * NeedsTrust: the extension decrypts HTTPS, so it is turned on only once
-   * the root certificate is trusted.
-   */
   needsTrust: boolean;
-  /**
-   * Restart says what must be restarted for turning it on or off to take
-   * full effect, if anything.
-   */
   restart?: string;
   enabled: boolean;
   installed: boolean;
@@ -147,7 +127,6 @@ export interface Field {
   prepared?: boolean;
 }
 
-/** Group sums the calls sharing a key: a model, a provider ID or an agent. */
 export interface Group {
   key: string;
   name: string;
@@ -157,11 +136,6 @@ export interface Group {
   output: number;
   cacheRead: number;
   cacheWrite: number;
-  /**
-   * AvgMs and TTFTMs average the answered calls; Speed is output tokens
-   * per second after the first token, over streamed answers that have
-   * one. Each is 0 when no call counts.
-   */
   avgMs: number;
   ttftMs: number;
   speed: number;
@@ -171,10 +145,6 @@ export type Header = Record<string, string[]>;
 
 export type ID = number;
 
-/**
- * Input is a provider as the page saves it. An empty ID adds one; an empty
- * Key keeps the saved key.
- */
 export interface Input {
   id: string;
   name: string;
@@ -282,6 +252,9 @@ export interface MessagesRecord {
   offset: number;
   event: Event;
   status?: string;
+  taskStatus?: string;
+  error?: string;
+  confirmation?: string;
 }
 
 export interface MessagesState {
@@ -291,7 +264,6 @@ export interface MessagesState {
   phase: string;
   error: string;
   pid: number;
-  accountRevision: number;
 }
 
 export interface Model {
@@ -300,18 +272,10 @@ export interface Model {
   isDefault: boolean;
 }
 
-/** ModelList is a provider's model list as last synced. */
 export interface ModelList {
   models: ProviderModel[];
   syncedAt?: string;
-  /** Source is the URL that answered. */
   source?: string;
-  /**
-   * Error is why the last sync failed; the models are what an earlier one
-   * found, if any. ErrorKind sorts it for the page: "auth" (the vendor
-   * refused the key), "network" (the vendor was not reached) or "endpoint"
-   * (no model list at this address).
-   */
   error?: string;
   errorKind?: string;
 }
@@ -339,23 +303,11 @@ export interface PersonPresentation {
   avatar: string;
 }
 
-export interface PlatformResult {
-  messageId?: string;
-  chatId: string;
-  channel: string;
-  confirmation?: string;
-}
-
-/** Preferences is the app-wide presentation state in the sole aicat.yaml config. */
 export interface Preferences {
   language: string;
   theme: string;
 }
 
-/**
- * Provider is what the UI may know about a saved provider. The key stays behind;
- * KeyHint is its last four characters, enough to tell two keys apart.
- */
 export interface Provider {
   id: string;
   name: string;
@@ -363,39 +315,17 @@ export interface Provider {
   keyHint: string;
   icon: string;
   models: ModelList;
-  /**
-   * Enabled are the IDs of the listed models offered to agents; Picked
-   * is whether the user chose them, or they are every listed model.
-   */
   enabled: string[];
   picked: boolean;
   syncing: boolean;
 }
 
-/**
- * Model is one model a provider's own list says it serves. The list is the
- * truth about what the vendor serves today; anything it leaves out (a name,
- * a context window, reasoning levels) is filled in from the models.dev
- * catalog where the models are offered, not here.
- *
- * The way a list is asked for and read follows Magpie (MIT,
- * github.com/yetone/magpie internal/catalog/live.go).
- */
 export interface ProviderModel {
   id: string;
   name?: string;
   context?: number;
   efforts?: string[];
-  /** Images is the vendor's answer on image input; nil when it didn't say. */
   images?: boolean;
-}
-
-export interface Receipt {
-  source: string;
-  id: string;
-  status: string;
-  result?: PlatformResult;
-  error?: string;
 }
 
 export interface Report {
@@ -426,7 +356,6 @@ export interface RoomChatTrigger {
   enabled: boolean;
 }
 
-/** RoomPatch distinguishes omitted fields from an explicit false, empty string or empty map. */
 export interface RoomPatch {
   name?: string;
   agent?: string;
@@ -519,11 +448,9 @@ export interface SourceRequest {
 
 export type State = "request" | "response" | "completed" | "failed" | "canceled";
 
-/** Each event includes all list revisions so coalesced notifications are safe. */
 export interface StateChange {
   roomsRevision: number;
   schedulesRevision: number;
-  recordsRevision: Record<string, number>;
   revision: number;
 }
 
@@ -546,11 +473,9 @@ export interface Summary {
   error?: string;
   tunnel?: boolean;
   clientApp?: ClientApp;
-  /** ContentType is the media type of the latest observed response, without parameters. */
   contentType?: string;
 }
 
-/** Status distinguishes an active session from a recovery record awaiting repair. */
 export interface SystemproxyStatus {
   supported: boolean;
   enabled: boolean;
@@ -564,7 +489,6 @@ export interface Text {
   content: string;
 }
 
-/** TrafficBatch contains summary changes; body bytes never enter this stream. */
 export interface TrafficBatch {
   reset: boolean;
   items: Summary[];
@@ -585,7 +509,6 @@ export interface TrafficRecord {
   error?: string;
   tunnel?: boolean;
   clientApp?: ClientApp;
-  /** ContentType is the media type of the latest observed response, without parameters. */
   contentType?: string;
   requestReceived: Request;
   requestSent?: Request;
@@ -604,10 +527,6 @@ export interface View {
 
 // ---- Services ----
 
-/**
- * Desktop is the typed boundary between the web UI and desktop services.
- * MyGo generates its TypeScript client; view modules depend only on host.ts.
- */
 export const Desktop = {
   body: bind<[BodyID], BodySnapshot>("Desktop.Body", (id: BodyID) => [id]),
   cancelExtensionInstallation: bind<[string], void>("Desktop.CancelExtensionInstallation", (id: string) => [id]),
@@ -631,62 +550,33 @@ export const Desktop = {
   listSchedules: bind<[], View[]>("Desktop.ListSchedules", () => []),
   mcpServices: bind<[], MCPServiceState[]>("Desktop.MCPServices", () => []),
   openKeychain: bind<[], void>("Desktop.OpenKeychain", () => []),
-  /**
-   * OpenLink opens a web page in the user's browser, such as the page where a
-   * vendor issues keys.
-   */
   openLink: bind<[string], void>("Desktop.OpenLink", (link: string) => [link]),
-  openMessageLogs: bind<[string], void>("Desktop.OpenMessageLogs", (id: string) => [id]),
   parseExtensionSource: bind<[SourceRequest], Source>("Desktop.ParseExtensionSource", (request: SourceRequest) => [request]),
   readExtensionConfig: bind<[string], Record<string, unknown>>("Desktop.ReadExtensionConfig", (id: string) => [id]),
   recentMessages: bind<[string], MessagesRecord[]>("Desktop.RecentMessages", (id: string) => [id]),
   recheckCertificate: bind<[], void>("Desktop.RecheckCertificate", () => []),
   record: bind<[ID], TrafficRecord>("Desktop.Record", (id: ID) => [id]),
   requestCURL: bind<[ID], string>("Desktop.RequestCURL", (id: ID) => [id]),
+  restart: bind<[], void>("Desktop.Restart", () => []),
   saveMCPService: bind<[MCPServiceInput], void>("Desktop.SaveMCPService", (in_: MCPServiceInput) => [in_]),
-  /**
-   * SaveProvider adds a model vendor or changes a saved one, and returns its
-   * ID. An empty key keeps the saved one; keys are never returned to the page.
-   *
-   * A new endpoint or key is checked by asking the vendor for its model list,
-   * holding no desktop lock while it answers; without a list it is not saved.
-   */
   saveProvider: bind<[Input], string>("Desktop.SaveProvider", (in_: Input) => [in_]),
-  sendMessage: bind<[string, Event], Receipt>("Desktop.SendMessage", (channel: string, event: Event) => [channel, event]),
   setDecryptionDomain: bind<[string, boolean], void>("Desktop.SetDecryptionDomain", (host: string, enabled: boolean) => [host, enabled]),
   setDomainPins: bind<[string[]], void>("Desktop.SetDomainPins", (values: string[]) => [values]),
-  /**
-   * SetExtensionEnabled turns a built-in extension on or off. One that decrypts
-   * HTTPS is turned on only once the root certificate is trusted; its client
-   * would otherwise refuse the connection.
-   */
   setExtensionEnabled: bind<[string, boolean], void>("Desktop.SetExtensionEnabled", (id: string, enabled: boolean) => [id, enabled]),
   setListener: bind<[string], void>("Desktop.SetListener", (address: string) => [address]),
   setMCPServiceEnabled: bind<[string, boolean], void>("Desktop.SetMCPServiceEnabled", (name: string, enabled: boolean) => [name, enabled]),
-  /** SetPreferences persists language and theme before applying either. */
   setPreferences: bind<[Preferences], void>("Desktop.SetPreferences", (p: Preferences) => [p]),
-  /**
-   * SetProviderModels saves which of a provider's listed models agents are
-   * offered: in the gateway's model list, Codex's and bare model names.
-   */
   setProviderModels: bind<[string, string[]], void>("Desktop.SetProviderModels", (id: string, models: string[]) => [id, models]),
   setRecording: bind<[boolean], void>("Desktop.SetRecording", (enabled: boolean) => [enabled]),
   setScheduleEnabled: bind<[string, string, boolean], View>("Desktop.SetScheduleEnabled", (roomID: string, id: string, enabled: boolean) => [roomID, id, enabled]),
   setSystemProxy: bind<[boolean], void>("Desktop.SetSystemProxy", (enabled: boolean) => [enabled]),
-  /** State reads the current settings and OS status. It starts no services. */
   state: bind<[], DesktopState>("Desktop.State", () => []),
-  /**
-   * SyncProviderModels asks a saved provider for its model list again and waits
-   * for the answer. It holds no desktop lock while the vendor answers.
-   */
   syncProviderModels: bind<[string], void>("Desktop.SyncProviderModels", (id: string) => [id]),
   testMCPService: bind<[MCPServiceInput], MCPServiceProbe>("Desktop.TestMCPService", (in_: MCPServiceInput) => [in_]),
   uninstallExtension: bind<[string], void>("Desktop.UninstallExtension", (id: string) => [id]),
   updateExtension: bind<[string], void>("Desktop.UpdateExtension", (id: string) => [id]),
   updateRoomSettings: bind<[string, RoomPatch], void>("Desktop.UpdateRoomSettings", (id: string, patch: RoomPatch) => [id, patch]),
-  /** Usage sums the model calls of a period: "today", "7d" or "30d". */
   usage: bind<[string], Report>("Desktop.Usage", (period: string) => [period]),
-  /** WatchTraffic owns one cancellable MyGo channel and atomic Watch snapshot. */
   watchTraffic: bind<[Channel<TrafficBatch>], void>("Desktop.WatchTraffic", (updates: Channel<TrafficBatch>) => [updates]),
 } as const;
 

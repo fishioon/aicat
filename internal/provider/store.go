@@ -1,13 +1,7 @@
-// Package provider keeps the model vendors whose API keys aicat holds, and
-// forwards local agents' requests to them with the key attached.
-//
-// Providers live in <Home>/providers.json (mode 0600), apart from aicat.yaml so
-// that sharing or backing up the behaviour config never carries a key. Keys
-// are exactly what the user typed; they are never read from the environment
-// and never returned to the UI.
 package provider
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -25,17 +19,15 @@ import (
 	"time"
 
 	"github.com/fishioon/aicat/internal/fileio"
+	"github.com/fishioon/aicat/internal/kit"
 )
 
 type entry struct {
-	ID      string `json:"id"`
-	Name    string `json:"name"`
-	BaseURL string `json:"baseUrl"`
-	Key     string `json:"key"`
-	Icon    string `json:"icon,omitempty"`
-	// Enabled are the model IDs the user ticked; nil, before any was
-	// ticked, is every model the list has. Only these are offered to
-	// agents and matched by a bare model name.
+	ID      string    `json:"id"`
+	Name    string    `json:"name"`
+	BaseURL string    `json:"baseUrl"`
+	Key     string    `json:"key"`
+	Icon    string    `json:"icon,omitempty"`
 	Enabled *[]string `json:"enabled,omitempty"`
 }
 
@@ -43,12 +35,6 @@ func (e entry) offers(id string) bool {
 	return e.Enabled == nil || slices.Contains(*e.Enabled, id)
 }
 
-type file struct {
-	Providers []entry `json:"providers"`
-}
-
-// Input is a provider as the page saves it. An empty ID adds one; an empty
-// Key keeps the saved key.
 type Input struct {
 	ID      string `json:"id"`
 	Name    string `json:"name"`
@@ -56,8 +42,6 @@ type Input struct {
 	Key     string `json:"key"`
 }
 
-// Provider is what the UI may know about a saved provider. The key stays behind;
-// KeyHint is its last four characters, enough to tell two keys apart.
 type Provider struct {
 	ID      string    `json:"id"`
 	Name    string    `json:"name"`
@@ -65,11 +49,16 @@ type Provider struct {
 	KeyHint string    `json:"keyHint"`
 	Icon    string    `json:"icon"`
 	Models  ModelList `json:"models"`
-	// Enabled are the IDs of the listed models offered to agents; Picked
-	// is whether the user chose them, or they are every listed model.
-	Enabled []string `json:"enabled"`
-	Picked  bool     `json:"picked"`
-	Syncing bool     `json:"syncing"`
+	Enabled []string  `json:"enabled"`
+	Picked  bool      `json:"picked"`
+	Syncing bool      `json:"syncing"`
+}
+
+type ResponsesModel struct {
+	Provider     string
+	ProviderName string
+	OpenAI       bool
+	Model
 }
 
 type Store struct {
@@ -82,31 +71,34 @@ type Store struct {
 	generation map[string]uint64
 	syncing    map[string]bool
 	client     *http.Client
-	onChange   func()
+	changes    kit.Notifier
 }
 
-// Open reads the saved providers and their last synced model lists. A
-// missing file is an empty store; a key file that others can read is
-// tightened to 0600 before use.
 func Open(home string) (*Store, error) {
-	s := &Store{path: filepath.Join(home, "providers.json"), modelsPath: filepath.Join(home, "provider-models.json"),
-		models: map[string]ModelList{}, generation: map[string]uint64{}, syncing: map[string]bool{},
-		client: &http.Client{Transport: direct, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}}
-	data, err := os.ReadFile(s.path)
-	if err == nil {
+	s := &Store{
+		path:       filepath.Join(home, "providers.json"),
+		modelsPath: filepath.Join(home, "provider-models.json"),
+		models:     map[string]ModelList{},
+		generation: map[string]uint64{},
+		syncing:    map[string]bool{},
+		client:     &http.Client{Transport: direct, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }},
+	}
+	var f struct {
+		Providers []entry `json:"providers"`
+	}
+	if err := kit.ReadJSON(s.path, &f); err == nil {
 		if err = os.Chmod(s.path, 0600); err != nil {
 			return nil, err
 		}
-		if s.entries, err = parse(data); err != nil {
-			return nil, fmt.Errorf("read %s: %w", s.path, err)
+		if f.Providers == nil {
+			return nil, fmt.Errorf("read %s: providers must be an array", s.path)
 		}
+		s.entries = f.Providers
 	} else if !errors.Is(err, os.ErrNotExist) {
-		return nil, err
+		return nil, fmt.Errorf("read %s: %w", s.path, err)
 	}
-	if data, err = os.ReadFile(s.modelsPath); err == nil {
-		if json.Unmarshal(data, &s.models) != nil || s.models == nil {
-			s.models = map[string]ModelList{}
-		}
+	if kit.ReadJSON(s.modelsPath, &s.models) != nil || s.models == nil {
+		s.models = map[string]ModelList{}
 	}
 	for id := range s.models {
 		if s.find(id) < 0 {
@@ -116,30 +108,12 @@ func Open(home string) (*Store, error) {
 	return s, nil
 }
 
-func parse(data []byte) ([]entry, error) {
-	var f file
-	if err := json.Unmarshal(data, &f); err != nil {
-		return nil, err
-	}
-	if f.Providers == nil {
-		return nil, errors.New("providers must be an array")
-	}
-	return f.Providers, nil
-}
-
-// OnChange is told when a model list sync starts or ends, outside any save
-// the caller made itself.
-func (s *Store) OnChange(fn func()) {
-	s.mu.Lock()
-	s.onChange = fn
-	s.mu.Unlock()
-}
+func (s *Store) OnChange(fn func()) { s.changes.Subscribe(fn) }
 
 func (s *Store) find(id string) int {
 	return slices.IndexFunc(s.entries, func(e entry) bool { return e.ID == id })
 }
 
-// Name is the name of the provider with the ID, "" when there is none.
 func (s *Store) Name(id string) string {
 	s.mu.RLock()
 	defer s.mu.RUnlock()
@@ -169,21 +143,14 @@ func (s *Store) Snapshot() ([]Provider, uint64) {
 				enabled = append(enabled, m.ID)
 			}
 		}
-		views = append(views, Provider{ID: e.ID, Name: e.Name, BaseURL: e.BaseURL,
-			KeyHint: hint, Icon: e.Icon, Models: list, Enabled: enabled, Picked: e.Enabled != nil,
-			Syncing: s.syncing[e.ID]})
+		views = append(views, Provider{
+			ID: e.ID, Name: e.Name, BaseURL: e.BaseURL, KeyHint: hint, Icon: e.Icon,
+			Models: list, Enabled: enabled, Picked: e.Enabled != nil, Syncing: s.syncing[e.ID],
+		})
 	}
 	return views, s.revision
 }
 
-// Save adds a provider or changes a saved one, and returns its ID. An empty
-// key keeps the one already saved, so the UI can change the endpoint without
-// the key ever travelling back to it.
-//
-// A provider is one whose model list can be had: a new one, or one saved
-// with another endpoint or key, is asked for its list first, and
-// is not saved when the vendor gives none. The vendor is asked holding no
-// lock.
 func (s *Store) Save(ctx context.Context, in Input) (string, error) {
 	name := strings.TrimSpace(in.Name)
 	if name == "" || len([]rune(name)) > 40 {
@@ -210,19 +177,17 @@ func (s *Store) Save(ctx context.Context, in Input) (string, error) {
 			return "", fmt.Errorf("供应商 %s 尚未保存", in.ID)
 		}
 		old = s.entries[i]
-		if e.Key == "" {
-			e.Key = old.Key
-		}
+		e.Key = cmp.Or(e.Key, old.Key)
 		e.Enabled = old.Enabled
 		if old.BaseURL == e.BaseURL {
 			e.Icon = old.Icon
 		}
-	}
-	if in.ID != "" && old.BaseURL == e.BaseURL && old.Key == e.Key {
-		defer s.mu.Unlock()
-		next := slices.Clone(s.entries)
-		next[s.find(in.ID)] = e
-		return e.ID, s.saveLocked(next)
+		if old.BaseURL == e.BaseURL && old.Key == e.Key {
+			defer s.mu.Unlock()
+			next := slices.Clone(s.entries)
+			next[i] = e
+			return e.ID, s.saveLocked(next)
+		}
 	}
 	var gen uint64
 	if in.ID != "" {
@@ -230,14 +195,12 @@ func (s *Store) Save(ctx context.Context, in Input) (string, error) {
 	}
 	s.mu.Unlock()
 	if in.ID != "" {
-		defer s.changed()
+		defer s.changes.Notify()
 	}
 
 	models, source, err := fetchModels(ctx, s.client, e.BaseURL, e.Key)
 	if err == nil {
-		if image := fetchIcon(ctx, e.BaseURL); image != "" {
-			e.Icon = image
-		}
+		e.Icon = cmp.Or(fetchIcon(ctx, e.BaseURL), e.Icon)
 	}
 
 	s.mu.Lock()
@@ -283,7 +246,6 @@ func saveError(err error) error {
 	return fmt.Errorf("没有保存：%s。%s", why, err.Error())
 }
 
-// SetEnabled saves which of a provider's listed models are offered to agents.
 func (s *Store) SetEnabled(id string, models []string) error {
 	enabled := []string{}
 	for _, m := range models {
@@ -305,8 +267,7 @@ func (s *Store) SetEnabled(id string, models []string) error {
 func (s *Store) newIDLocked(from, baseURL string) string {
 	id := slug(from)
 	if id == "" {
-		u, _ := url.Parse(baseURL)
-		if u != nil && net.ParseIP(u.Hostname()) == nil {
+		if u, _ := url.Parse(baseURL); u != nil && net.ParseIP(u.Hostname()) == nil {
 			labels := strings.Split(u.Hostname(), ".")
 			if len(labels) > 1 {
 				labels = labels[:len(labels)-1]
@@ -317,10 +278,8 @@ func (s *Store) newIDLocked(from, baseURL string) string {
 			id = slug(strings.Join(labels, "-"))
 		}
 	}
-	if id == "" {
-		id = "custom"
-	}
-	base := id
+	base := cmp.Or(id, "custom")
+	id = base
 	for n := 2; s.find(id) >= 0; n++ {
 		id = fmt.Sprintf("%s-%d", base, n)
 	}
@@ -340,15 +299,6 @@ func slug(from string) string {
 	return strings.Trim(b.String(), "-")
 }
 
-func firstOf(values ...string) string {
-	for _, v := range values {
-		if v != "" {
-			return v
-		}
-	}
-	return ""
-}
-
 func (s *Store) Delete(id string) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -359,14 +309,18 @@ func (s *Store) Delete(id string) error {
 	if err := s.saveLocked(slices.Delete(slices.Clone(s.entries), i, i+1)); err != nil {
 		return err
 	}
-	s.forgetModelsLocked(id)
+	if _, ok := s.models[id]; ok {
+		next := maps.Clone(s.models)
+		delete(next, id)
+		if err := s.saveModelsLocked(next); err != nil {
+			slog.Warn("remove provider model cache failed", "err", err)
+		}
+	}
 	s.generation[id]++
 	delete(s.syncing, id)
 	return nil
 }
 
-// Sync asks the provider for its model list now and waits for the answer. A
-// failure keeps the list an earlier sync found, with the error beside it.
 func (s *Store) Sync(ctx context.Context, id string) error {
 	s.mu.Lock()
 	if s.find(id) < 0 {
@@ -375,9 +329,9 @@ func (s *Store) Sync(ctx context.Context, id string) error {
 	}
 	gen := s.startLocked(id)
 	s.mu.Unlock()
-	s.changed()
+	s.changes.Notify()
 	err := s.sync(ctx, id, gen)
-	s.changed()
+	s.changes.Notify()
 	return err
 }
 
@@ -426,39 +380,6 @@ func (s *Store) sync(ctx context.Context, id string, gen uint64) error {
 	return err
 }
 
-func (s *Store) forgetModelsLocked(id string) {
-	if _, ok := s.models[id]; !ok {
-		return
-	}
-	next := maps.Clone(s.models)
-	delete(next, id)
-	if err := s.saveModelsLocked(next); err != nil {
-		slog.Warn("remove provider model cache failed", "err", err)
-	}
-}
-
-func (s *Store) changed() {
-	s.mu.RLock()
-	fn := s.onChange
-	s.mu.RUnlock()
-	if fn != nil {
-		fn()
-	}
-}
-
-// ResponsesModel is an enabled provider model offered to Codex. The upstream
-// decides whether it can answer a Responses request.
-type ResponsesModel struct {
-	Provider     string // the provider's ID
-	ProviderName string
-	// OpenAI: the provider is OpenAI itself, which takes a Codex request
-	// with its OpenAI-only fields.
-	OpenAI bool
-	Model
-}
-
-// ResponsesModels lists enabled models for Codex without guessing protocol
-// support from a provider setting or its model metadata.
 func (s *Store) ResponsesModels() []ResponsesModel {
 	s.mu.RLock()
 	defer s.mu.RUnlock()
@@ -466,10 +387,9 @@ func (s *Store) ResponsesModels() []ResponsesModel {
 	for _, e := range s.entries {
 		u, _ := url.Parse(e.BaseURL)
 		for _, m := range s.models[e.ID].Models {
-			if !e.offers(m.ID) {
-				continue
+			if e.offers(m.ID) {
+				out = append(out, ResponsesModel{Provider: e.ID, ProviderName: e.Name, OpenAI: u != nil && u.Hostname() == "api.openai.com", Model: m})
 			}
-			out = append(out, ResponsesModel{Provider: e.ID, ProviderName: e.Name, OpenAI: u != nil && u.Hostname() == "api.openai.com", Model: m})
 		}
 	}
 	return out
@@ -479,7 +399,9 @@ func (s *Store) saveLocked(next []entry) error {
 	if next == nil {
 		next = []entry{}
 	}
-	if err := writeJSON(s.path, file{Providers: next}); err != nil {
+	if err := writeJSONFile(s.path, struct {
+		Providers []entry `json:"providers"`
+	}{Providers: next}); err != nil {
 		return err
 	}
 	s.entries = next
@@ -488,7 +410,7 @@ func (s *Store) saveLocked(next []entry) error {
 }
 
 func (s *Store) saveModelsLocked(next map[string]ModelList) error {
-	if err := writeJSON(s.modelsPath, next); err != nil {
+	if err := writeJSONFile(s.modelsPath, next); err != nil {
 		return err
 	}
 	s.models = next
@@ -496,7 +418,7 @@ func (s *Store) saveModelsLocked(next map[string]ModelList) error {
 	return nil
 }
 
-func writeJSON(path string, v any) error {
+func writeJSONFile(path string, v any) error {
 	data, err := json.MarshalIndent(v, "", "  ")
 	if err != nil {
 		return err
@@ -509,10 +431,10 @@ func validateBaseURL(raw string) error {
 	if err != nil || u.Host == "" || u.User != nil || u.RawQuery != "" || u.Fragment != "" {
 		return errors.New("接口地址需要是完整的 URL，例如 https://api.example.com/v1")
 	}
-	switch u.Scheme {
-	case "https":
+	if u.Scheme == "https" {
 		return nil
-	case "http":
+	}
+	if u.Scheme == "http" {
 		host := u.Hostname()
 		if ip := net.ParseIP(host); host == "localhost" || ip != nil && ip.IsLoopback() {
 			return nil
@@ -521,11 +443,6 @@ func validateBaseURL(raw string) error {
 	return errors.New("接口地址需要使用 https；http 只允许本机地址")
 }
 
-// resolve finds the provider a request's model names, and the model's name
-// as that provider knows it. "<provider ID>/<model>" names the provider; a
-// model without one goes to the provider that enabled it in its synced list,
-// when exactly one enabled it. A prefixed model is forwarded
-// whether or not it is enabled.
 func (s *Store) resolve(model string) (entry, string, error) {
 	if model == "" {
 		return entry{}, "", errors.New("请求里没有 model；aicat 按 model 选择供应商，写作“供应商 ID/模型”")
@@ -534,8 +451,7 @@ func (s *Store) resolve(model string) (entry, string, error) {
 	defer s.mu.RUnlock()
 	if id, name, ok := strings.Cut(model, "/"); ok && name != "" {
 		if i := s.find(id); i >= 0 {
-			e := s.entries[i]
-			return e, name, nil
+			return s.entries[i], name, nil
 		}
 	}
 	var found []entry
@@ -567,10 +483,9 @@ func (s *Store) catalog() []listed {
 	out := []listed{}
 	for _, e := range s.entries {
 		for _, m := range s.models[e.ID].Models {
-			if !e.offers(m.ID) {
-				continue
+			if e.offers(m.ID) {
+				out = append(out, listed{ID: e.ID + "/" + m.ID, Name: cmp.Or(m.Name, m.ID), Provider: e.ID})
 			}
-			out = append(out, listed{ID: e.ID + "/" + m.ID, Name: firstOf(m.Name, m.ID), Provider: e.ID})
 		}
 	}
 	return out

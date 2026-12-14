@@ -5,14 +5,23 @@ package systemproxy
 import (
 	"encoding/json"
 	"errors"
-	"github.com/fishioon/aicat/internal/osfixture"
 	"net"
 	"os"
 	"strconv"
 	"time"
+
+	"github.com/fishioon/aicat/internal/osfixture"
 )
 
 const supported = true
+
+var e2eToggleKeys = map[string]string{
+	"-setwebproxystate":           "HTTPEnable",
+	"-setsecurewebproxystate":     "HTTPSEnable",
+	"-setautoproxystate":          "ProxyAutoConfigEnable",
+	"-setproxyautodiscovery":      "ProxyAutoDiscoveryEnable",
+	"-setsocksfirewallproxystate": "SOCKSEnable",
+}
 
 func readServices() ([]service, error) {
 	var services []service
@@ -25,12 +34,11 @@ func runNetworksetup(args []string) error {
 	var commandErr error
 	crash := false
 	err := osfixture.Update(func(state map[string]json.RawMessage) error {
-		var count int
+		var count, failFrom int
 		_ = json.Unmarshal(state["proxyCommandCount"], &count)
 		count++
 		state["proxyCommandCount"], _ = json.Marshal(count)
 		at := func(key string) bool { var n int; _ = json.Unmarshal(state[key], &n); return n > 0 && n == count }
-		var failFrom int
 		_ = json.Unmarshal(state["failProxyFrom"], &failFrom)
 		if osfixture.Bool(state, "failApply") || at("failProxyAt") || failFrom > 0 && count >= failFrom {
 			commandErr = errors.New("test apply failed")
@@ -59,7 +67,7 @@ func runNetworksetup(args []string) error {
 				port, _ := strconv.Atoi(args[3])
 				p[prefix+"Proxy"], p[prefix+"Port"], p[prefix+"Enable"] = args[2], float64(port), float64(1)
 			default:
-				key := map[string]string{"-setwebproxystate": "HTTPEnable", "-setsecurewebproxystate": "HTTPSEnable", "-setautoproxystate": "ProxyAutoConfigEnable", "-setproxyautodiscovery": "ProxyAutoDiscoveryEnable", "-setsocksfirewallproxystate": "SOCKSEnable"}[args[0]]
+				key := e2eToggleKeys[args[0]]
 				if key == "" {
 					return errors.New("unexpected networksetup command")
 				}
@@ -73,8 +81,8 @@ func runNetworksetup(args []string) error {
 			}
 			if osfixture.Bool(state, "recordProxyWrites") {
 				var history []map[string]any
-				_ = json.Unmarshal(state["proxyWrites"], &history)
 				var addr string
+				_ = json.Unmarshal(state["proxyWrites"], &history)
 				_ = json.Unmarshal(state["probeGateway"], &addr)
 				conn, dialErr := net.DialTimeout("tcp", addr, 100*time.Millisecond)
 				if conn != nil {

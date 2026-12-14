@@ -1,8 +1,6 @@
 import { state, navigate } from "../state/desktop";
 import type { ExtensionState } from "../generated/mygo";
-import NativeSettings from "../channels/NativeSettings.vue";
 import ChannelSettings from "../channels/Settings.vue";
-import ChannelDiagnostics from "../channels/Diagnostics.vue";
 import { t, locale } from "../i18n";
 import type { ExtensionUI } from "./types";
 
@@ -44,12 +42,9 @@ export function uiOf(x?: ExtensionState): ExtensionUI {
   const iconID = x.id === "wecom-local" ? "wecom" : x.id;
   const automaticOnly =
     x.automaticSetup && x.configFields.every((field) => field.prepared);
-  const settings =
-    x.packageFormat === "aicat" ? NativeSettings : ChannelSettings;
   return {
     iconImage: channelIcons[`./${iconID}/assets/${iconID}.png`],
-    Settings: automaticOnly ? undefined : settings,
-    Diagnostics: ChannelDiagnostics,
+    Settings: automaticOnly ? undefined : ChannelSettings,
     workArea: () => {
       if (!x.enabled && !automaticOnly) return;
       return {

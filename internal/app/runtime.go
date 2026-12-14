@@ -3,6 +3,7 @@ package app
 import (
 	"context"
 	"errors"
+	"io"
 	"log/slog"
 	"net/http"
 	"os"
@@ -27,12 +28,16 @@ import (
 	"github.com/fishioon/aicat/internal/traffic"
 	"github.com/fishioon/aicat/internal/usage"
 	"github.com/lqqyt2423/go-mitmproxy/proxy"
+	"github.com/sirupsen/logrus"
 )
+
+const trafficID = "traffic"
 
 type Options struct {
 	Home, Addr string
 	Intercept  []string
 }
+
 type runtime struct {
 	closeLog           func()
 	traffic            *traffic.Service
@@ -55,6 +60,30 @@ type runtime struct {
 	schedulerDone      chan struct{}
 }
 
+func openRuntimeLog(home string) (func(), error) {
+	dir := filepath.Join(home, "logs")
+	if err := os.MkdirAll(dir, 0700); err != nil {
+		return nil, err
+	}
+	file, err := os.OpenFile(filepath.Join(dir, "aicat.log"), os.O_CREATE|os.O_APPEND|os.O_WRONLY, 0600)
+	if err != nil {
+		return nil, err
+	}
+	prevSlog, prevLogrus := slog.Default(), logrus.StandardLogger().Out
+	out := io.MultiWriter(os.Stderr, file)
+	logrus.SetOutput(out)
+	slog.SetDefault(slog.New(slog.NewTextHandler(out, nil)))
+	return func() { slog.SetDefault(prevSlog); logrus.SetOutput(prevLogrus); _ = file.Close() }, nil
+}
+
+func builtinExtensions(gw *mcphub.Gateway, codex *extension.Item) []*extension.Item {
+	return []*extension.Item{
+		{Extension: extension.Extension{ID: trafficID, Name: "流量", Summary: "检查经过网关的 HTTP 和 HTTPS 请求与响应", Lede: "检查经过网关的 HTTP 和 HTTPS 请求与响应。", Categories: []string{"网络", "调试"}}},
+		codex,
+		{Extension: extension.Extension{ID: mcphub.ID, Name: "MCP 服务", Summary: "将外部工具提供给已接入的 Agent", Lede: "将外部工具提供给已接入的 Agent", Categories: []string{"AI"}}, Run: gw.Run},
+	}
+}
+
 func start(ctx context.Context, o Options) (result *runtime, startErr error) {
 	closeLog, err := openRuntimeLog(o.Home)
 	if err != nil {
@@ -66,7 +95,6 @@ func start(ctx context.Context, o Options) (result *runtime, startErr error) {
 			closeLog()
 		}
 	}()
-
 	cfg, err := config.Load(o.Home)
 	if err != nil {
 		return nil, err
@@ -80,8 +108,7 @@ func start(ctx context.Context, o Options) (result *runtime, startErr error) {
 	var publishing *publicfiles.Addon
 	var publishDirectory string
 	if settings := cfg.Gateway.PublicFiles; settings != nil {
-		publishing, err = publicfiles.New(settings.Directory)
-		if err != nil {
+		if publishing, err = publicfiles.New(settings.Directory); err != nil {
 			return nil, err
 		}
 		publishDirectory = settings.Directory
@@ -137,10 +164,11 @@ func start(ctx context.Context, o Options) (result *runtime, startErr error) {
 	if _, err = mcpserver.Token(o.Home); err != nil {
 		return nil, err
 	}
+	clientAddr := listenaddr.ClientAddress(cfg.Gateway.Addr)
 	messageRunner = agent.New(agent.Options{
-		ModelBaseURL:     "http://" + listenaddr.ClientAddress(cfg.Gateway.Addr) + "/v1",
+		ModelBaseURL:     "http://" + clientAddr + "/v1",
 		Providers:        providers,
-		MCPURL:           "http://" + listenaddr.ClientAddress(cfg.Gateway.Addr) + "/mcp",
+		MCPURL:           "http://" + clientAddr + "/mcp",
 		MCPTokenFile:     filepath.Join(o.Home, "mcp-token"),
 		MCPServers:       cfg.MessageExecution.MCPServers,
 		PublishDirectory: publishDirectory,
@@ -165,29 +193,32 @@ func start(ctx context.Context, o Options) (result *runtime, startErr error) {
 	endpoints.Handle("/mcp", tools)
 	endpoints.Handle("/", api.Handler(service))
 	policy := newInterception(o.Home, cfg.Gateway.InterceptHosts)
-	intercept := func(req *http.Request) bool {
-		return ca.Available() && (policy.shouldIntercept(req) || codexGateway.Intercepts(req))
+	var addons []proxy.Addon
+	if publishing != nil {
+		addons = append(addons, publishing)
 	}
-	gw, err := gateway.New(gateway.Options{Addr: cfg.Gateway.Addr, CA: ca, ShouldIntercept: intercept, BufferedBodyLimit: cfg.Gateway.BufferedBodyLimit, AddressAddons: func(address string) []proxy.Addon {
-		var addons []proxy.Addon
-		if publishing != nil {
-			addons = append(addons, publishing)
-		}
-		addons = append(addons, api.New(address, endpoints))
-		return append(addons, codexGateway, addon)
-	}})
+	gw, err := gateway.New(gateway.Options{
+		Addons: append(addons, api.New(cfg.Gateway.Addr, endpoints), codexGateway, addon),
+		Addr:   cfg.Gateway.Addr, CA: ca, BufferedBodyLimit: cfg.Gateway.BufferedBodyLimit,
+		ShouldIntercept: func(req *http.Request) bool {
+			return ca.Available() && (policy.shouldIntercept(req) || codexGateway.Intercepts(req))
+		},
+	})
 	if err != nil {
 		return nil, err
 	}
-	r := &runtime{closeLog: closeLog, traffic: service, gateway: gw, capture: addon, cancel: cancel, done: make(chan struct{}), home: o.Home, interception: policy, initialRecording: cfg.Traffic.Recording, providers: providers, usage: calls, extensions: extensions, messageRunner: messageRunner, schedules: schedules, mcpGateway: mcpGateway}
+	r := &runtime{
+		closeLog: closeLog, traffic: service, gateway: gw, capture: addon, cancel: cancel, done: make(chan struct{}),
+		home: o.Home, interception: policy, initialRecording: cfg.Traffic.Recording, initialPreferences: cfg.UI,
+		providers: providers, usage: calls, extensions: extensions, messageRunner: messageRunner, schedules: schedules, mcpGateway: mcpGateway,
+		connection: &connection{proxy: systemproxy.New(o.Home), home: o.Home, addr: cfg.Gateway.Addr, savedAddr: cfg.Gateway.Addr, authority: ca, disconnect: gw.ResetConnections, desired: cfg.SystemProxy.Enabled},
+	}
 	for id, section := range cfg.Extensions {
 		if section.Enabled {
 			_ = extensions.Set(id, true)
 		}
 	}
 	addon.SetRecording(extensions.Enabled(trafficID) && cfg.Traffic.Recording)
-	r.initialPreferences = cfg.UI
-	r.connection = &connection{proxy: systemproxy.New(o.Home), home: o.Home, addr: cfg.Gateway.Addr, authority: ca, disconnect: gw.ResetConnections, desired: cfg.SystemProxy.Enabled}
 	go func() {
 		r.err = gw.Run(runCtx)
 		if e := r.connection.prepareQuit(); e != nil {
@@ -209,6 +240,7 @@ func start(ctx context.Context, o Options) (result *runtime, startErr error) {
 		return nil, errors.Join(ctx.Err(), r.err)
 	}
 }
+
 func (r *runtime) close() error {
 	defer r.closeLog()
 	restoreErr := r.connection.prepareQuit()
@@ -227,6 +259,7 @@ func (r *runtime) close() error {
 	}
 	return errors.Join(restoreErr, err, r.traffic.Close(), r.usage.Close())
 }
+
 func Serve(ctx context.Context, o Options) error {
 	r, err := start(ctx, o)
 	if err != nil {

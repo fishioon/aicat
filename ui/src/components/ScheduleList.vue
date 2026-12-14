@@ -7,19 +7,9 @@ import { t } from "../i18n";
 import IconButton from "./IconButton.vue";
 import type { RoomSummary, View } from "../generated/mygo";
 
-const props = defineProps<{
-  items: View[];
-  rooms: RoomSummary[];
-}>();
-const emit = defineEmits<{
-  openRoom: [id: string];
-}>();
-
+const props = defineProps<{ items: View[]; rooms: RoomSummary[] }>();
+const emit = defineEmits<{ openRoom: [id: string] }>();
 const { saving, toggleSchedule, removeSchedule } = useRoomActions();
-
-function keyOf(item: View) {
-  return `${item.room_id}/${item.id}`;
-}
 
 const roomsByID = computed(
   () => new Map(props.rooms.map((room) => [room.id, room])),
@@ -42,8 +32,8 @@ const entries = computed(() =>
 );
 
 function preview(text: string) {
-  const single = text.replace(/\s+/g, " ").trim();
-  return single.length > 72 ? `${single.slice(0, 72)}…` : single;
+  const s = text.replace(/\s+/g, " ").trim();
+  return s.length > 72 ? `${s.slice(0, 72)}…` : s;
 }
 
 async function toggle(item: View, event: Event) {
@@ -52,41 +42,39 @@ async function toggle(item: View, event: Event) {
     input.checked = item.schedule.enabled;
 }
 
-function remove(item: View) {
+const remove = (item: View) =>
   removeSchedule(
     item,
     t("确定删除「{name}」吗？已触发的任务会继续完成。", {
       name: item.schedule.name,
     }),
   );
-}
 </script>
 
 <template>
-  <div class="room-schedule-list" @input.stop @change.stop>
+  <div class="room-schedule-list col" @input.stop @change.stop>
     <article
       v-for="{ item, room, warning } in entries"
-      :key="keyOf(item)"
+      :key="`${item.room_id}/${item.id}`"
       class="room-schedule-item"
       :data-schedule-id="item.id"
     >
-      <div class="room-schedule-head">
+      <div class="room-schedule-head fx between">
         <div class="room-schedule-title">
           <strong>{{ item.schedule.name }}</strong>
           <button
             v-if="room"
-            class="link room-schedule-room"
+            class="link room-schedule-room t11 ink3"
             type="button"
             @click="emit('openRoom', item.room_id)"
           >
-            {{ room.displayName }} ·
-            {{ channelName(room.channel) }}
+            {{ room.displayName }} · {{ channelName(room.channel) }}
           </button>
-          <span v-else class="room-schedule-room">
-            {{ item.room_id }}
-          </span>
+          <span v-else class="room-schedule-room t11 ink3">{{
+            item.room_id
+          }}</span>
         </div>
-        <div class="room-schedule-actions">
+        <div class="fx g6 flex-none">
           <input
             type="checkbox"
             :checked="item.schedule.enabled"
@@ -104,7 +92,7 @@ function remove(item: View) {
           />
         </div>
       </div>
-      <p class="room-schedule-meta">
+      <p class="t11 ink3 mt4">
         <template v-if="item.schedule.cron">
           <code>{{ item.schedule.cron }}</code>
           <span v-if="item.schedule.timezone">
@@ -121,13 +109,11 @@ function remove(item: View) {
           · {{ t("已停用") }}
         </template>
       </p>
-      <p v-if="warning" class="room-schedule-warn">
-        {{ warning }}
-      </p>
-      <details class="room-schedule-detail">
+      <p v-if="warning" class="room-schedule-warn">{{ warning }}</p>
+      <details class="room-schedule-detail t12">
         <summary>{{ preview(item.schedule.prompt) }}</summary>
         <p class="room-schedule-prompt">{{ item.schedule.prompt }}</p>
-        <p class="room-schedule-id">
+        <p class="t11 ink3 mt6">
           ID <code>{{ item.id }}</code>
         </p>
       </details>

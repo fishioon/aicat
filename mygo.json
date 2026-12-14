@@ -5,10 +5,6 @@
   "version": "0.1.0",
   "main": "./cmd/aicat",
   "out": "build/desktop",
-  "i18n": {
-    "dir": "internal/app/locales",
-    "source": "zh-Hans"
-  },
   "devUrl": "http://127.0.0.1:5173",
   "devCommand": "make ui/node_modules/.aicat-install bin/channel-host/.ready && npm --prefix ui run dev",
   "buildCommand": "make frontend-assets bin/channel-host/.ready",

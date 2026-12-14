@@ -5,6 +5,7 @@ import (
 	"io"
 	"net"
 	"net/http"
+	"path/filepath"
 	"strings"
 	"sync"
 
@@ -19,33 +20,53 @@ type Gateway struct {
 	authority string
 }
 
-func (a *Gateway) Intercepts(r *http.Request) bool {
-	if !a.Extension.Enabled() {
-		return false
+func NewGateway(home string, options Options) (*Gateway, error) {
+	options.Backend = backendOrigin()
+	options.Catalog = OpenCatalog(filepath.Join(home, "cache", "models-dev.json"), modelsDevURL())
+	h, err := New(options)
+	if err != nil {
+		return nil, err
 	}
-	return authority(r.Host, "https") == a.authority
+	it := &extension.Item{
+		Extension: extension.Extension{
+			ID: "codex", Name: "Codex",
+			Summary:    "把已接入供应商的模型加入 Codex 的模型列表",
+			Lede:       "把已接入供应商的模型加入 Codex 的模型列表，Codex 保留自己的 ChatGPT 登录。",
+			Categories: []string{"Agent", "模型"},
+			NeedsTrust: true,
+			Restart:    "已在运行的 Codex 需要重新启动",
+		},
+		Run: options.Catalog.KeepFresh,
+	}
+	return &Gateway{Extension: it, h: h, authority: authority(h.backend.Host, h.backend.Scheme)}, nil
+}
+
+func (a *Gateway) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+	if a.Extension.Enabled() {
+		a.h.ServeHTTP(w, r)
+		return
+	}
+	writeError(w, http.StatusServiceUnavailable, "aicat 的 codex 扩展未启用；在 aicat 的扩展里启用后再试")
+}
+
+func (a *Gateway) Intercepts(r *http.Request) bool {
+	return a.Extension.Enabled() && authority(r.Host, "https") == a.authority
 }
 
 func (a *Gateway) mine(f *proxy.Flow) bool {
-	if !a.Extension.Enabled() {
-		return false
-	}
 	u := f.Request.URL
-	return strings.HasPrefix(u.Path, Path+"/") && authority(u.Host, u.Scheme) == a.authority
+	return a.Extension.Enabled() && strings.HasPrefix(u.Path, Path+"/") && authority(u.Host, u.Scheme) == a.authority
 }
 
 func (a *Gateway) Requestheaders(f *proxy.Flow) {
 	if !a.mine(f) {
 		return
 	}
-	// The proxy reads the original request's body only after this hook, so
-	// the handler may read it to find the model and put it back.
 	r := f.Request.Raw()
 	if !a.h.Takes(r) {
 		return
 	}
-	if strings.EqualFold(r.Header.Get("Upgrade"), "websocket") {
-		// a WebSocket handshake is answered from Body alone
+	if webSocket(r.Header) {
 		f.Response = &proxy.Response{StatusCode: http.StatusUpgradeRequired,
 			Header: http.Header{"Content-Type": {"text/plain; charset=utf-8"}}, Body: []byte("aicat serves Codex over plain HTTP\n")}
 		return
@@ -89,6 +110,7 @@ type pipeWriter struct {
 }
 
 func (w *pipeWriter) Header() http.Header { return w.header }
+func (w *pipeWriter) Flush()              {}
 func (w *pipeWriter) WriteHeader(status int) {
 	if status < 200 {
 		return
@@ -102,10 +124,6 @@ func (w *pipeWriter) Write(p []byte) (int, error) {
 	w.WriteHeader(http.StatusOK)
 	return w.body.Write(p)
 }
-
-// Flush has nothing to do: every write goes straight to the proxy, which
-// flushes each chunk it copies.
-func (w *pipeWriter) Flush() {}
 
 func authority(host, scheme string) string {
 	name, port, err := net.SplitHostPort(host)

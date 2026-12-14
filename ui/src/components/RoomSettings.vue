@@ -1,12 +1,12 @@
 <script setup lang="ts">
-import ToggleSwitch from "./ToggleSwitch.vue";
-import { useList } from "../state/list";
 import { computed, onMounted, ref } from "vue";
 import { host } from "../host";
+import { useList } from "../state/list";
 import { useRoomActions } from "../state/room-actions";
 import { problem, state } from "../state/desktop";
 import { copy } from "../state/traffic";
 import { t } from "../i18n";
+import ToggleSwitch from "./ToggleSwitch.vue";
 import IconButton from "./IconButton.vue";
 import Icon from "./Icon.vue";
 import type {
@@ -46,6 +46,33 @@ const draftPrompt = ref("");
 const draftContext = ref("{}");
 
 const settings = computed(() => props.room.settings);
+const triggers = computed(
+  () =>
+    [
+      {
+        key: "automatic",
+        id: "room-automatic",
+        label: "Agent 自动处理",
+        checked: settings.value.automatic,
+        muted: false,
+      },
+      {
+        key: "chat",
+        id: "room-trigger-chat",
+        label: "Chat 模式",
+        checked: settings.value.trigger.chat.enabled,
+        muted: !settings.value.automatic,
+      },
+      {
+        key: "proactive",
+        id: "room-trigger-proactive",
+        label: "主动模式",
+        help: "将群成员的新消息交给 Agent，由它判断是否回复。",
+        checked: settings.value.trigger.proactive.enabled,
+        muted: !settings.value.automatic,
+      },
+    ] as const,
+);
 const memberEntries = computed(() =>
   Object.entries(props.room.presentation.members ?? {}).sort(([a], [b]) =>
     a < b ? -1 : a > b ? 1 : 0,
@@ -78,68 +105,70 @@ const modelMissing = computed(
     !models.value.some((m) => m.model === settings.value.model),
 );
 const ruleSummary = computed(() => {
-  const parts: string[] = [];
-  if (settings.value.trigger.regex.enabled)
-    parts.push(settings.value.trigger.regex.pattern || t("已开启"));
-  if (settings.value.trigger.self.enabled)
-    parts.push(
-      t("自己: {pattern}", {
-        pattern: settings.value.trigger.self.pattern || t("已开启"),
-      }),
-    );
+  const { regex, self } = settings.value.trigger;
+  const parts = [
+    regex.enabled && (regex.pattern || t("已开启")),
+    self.enabled &&
+      t("自己: {pattern}", { pattern: self.pattern || t("已开启") }),
+  ].filter(Boolean);
   return parts.length ? parts.join(" · ") : t("未开启");
 });
 const contextCount = computed(
   () => Object.keys(settings.value.context ?? {}).length,
 );
+const modalTitle = computed(() =>
+  modal.value === "rules"
+    ? t("正则匹配")
+    : modal.value === "prompt"
+      ? "Room prompt"
+      : modal.value === "context"
+        ? t("会话上下文")
+        : modalSchedule.value?.schedule.name || t("定时规则"),
+);
 
-function memberInitial(name: string) {
-  if (name.startsWith("ai.") && name.length > 3)
-    return name.slice(3, 5).toUpperCase();
-  return name.slice(0, 1) || "?";
-}
+const memberInitial = (name: string) =>
+  name.startsWith("ai.") && name.length > 3
+    ? name.slice(3, 5).toUpperCase()
+    : name.slice(0, 1) || "?";
 
-function scheduleSpec(item: View) {
-  if (item.schedule.cron) {
-    return item.schedule.timezone
-      ? `${item.schedule.cron} · ${item.schedule.timezone}`
-      : item.schedule.cron;
-  }
-  return item.schedule.at || "";
-}
+const scheduleSpec = ({ schedule: s }: View) =>
+  s.cron ? (s.timezone ? `${s.cron} · ${s.timezone}` : s.cron) : s.at || "";
 
-function patchSettings(patch: RoomPatch, message: string) {
-  return updateSettings(props.room.id, patch, message);
-}
+const patchSettings = (patch: RoomPatch, message: string) =>
+  updateSettings(props.room.id, patch, message);
 
 function toggleTrigger(
   key: "automatic" | "chat" | "proactive",
   enabled: boolean,
 ) {
-  const messages = {
+  const msg = {
     automatic: enabled
       ? t("已开启 Agent 自动处理")
       : t("已关闭 Agent 自动处理"),
     chat: enabled ? t("已开启 Chat 模式") : t("已关闭 Chat 模式"),
     proactive: enabled ? t("已开启主动模式") : t("已关闭主动模式"),
-  };
+  }[key];
   void patchSettings(
     key === "automatic"
       ? { automatic: enabled }
       : { trigger: { [key]: { enabled } } },
-    messages[key],
+    msg,
   );
 }
 
 function changeAgent(event: Event) {
-  if (!(event.target instanceof HTMLSelectElement)) return;
-  const agent = event.target.value;
-  void patchSettings({ agent, model: "" }, t("Agent 设置已保存"));
+  if (event.target instanceof HTMLSelectElement)
+    void patchSettings(
+      { agent: event.target.value, model: "" },
+      t("Agent 设置已保存"),
+    );
 }
 
 function changeModel(event: Event) {
-  const value = (event.target as HTMLSelectElement).value;
-  void patchSettings({ model: value }, t("模型设置已保存"));
+  void patchSettings(
+    { model: (event.target as HTMLSelectElement).value },
+    t("模型设置已保存"),
+  );
 }
 
 function openModal(kind: Modal, item?: View) {
@@ -171,8 +200,8 @@ async function saveModal() {
   if (modal.value === "rules" && draftRules.value) {
     const trigger: NonNullable<RoomPatch["trigger"]> = {};
     for (const { key } of rules) {
-      const before = originalRules[key];
-      const after = draftRules.value[key];
+      const before = originalRules[key],
+        after = draftRules.value[key];
       if (after.enabled !== before.enabled || after.pattern !== before.pattern)
         trigger[key] = after;
     }
@@ -185,9 +214,8 @@ async function saveModal() {
       t("Room prompt 已保存"),
     );
   } else if (modal.value === "context") {
-    let values: unknown;
     try {
-      values = JSON.parse(draftContext.value);
+      const values = JSON.parse(draftContext.value);
       if (
         !values ||
         Array.isArray(values) ||
@@ -195,14 +223,14 @@ async function saveModal() {
         Object.values(values).some((v) => typeof v !== "string")
       )
         throw Error(t("上下文必须是键值均为文本的 JSON 对象"));
+      ok = await patchSettings(
+        { context: values as Record<string, string> },
+        t("会话上下文已保存"),
+      );
     } catch (e) {
       modalError.value = e instanceof Error ? e.message : String(e);
       return;
     }
-    ok = await patchSettings(
-      { context: values as Record<string, string> },
-      t("会话上下文已保存"),
-    );
   }
   if (ok) closeModal();
 }
@@ -219,17 +247,17 @@ onMounted(async () => {
 <template>
   <aside
     id="room-settings"
-    class="room-drawer inspector-card"
+    class="room-drawer inspector-card col"
     :aria-label="t('会话设置')"
   >
-    <div class="room-drawer-body">
+    <div class="room-drawer-body scroll t12">
       <section v-if="memberEntries.length" class="room-drawer-section">
         <div class="room-member-grid">
           <button
             v-for="[id, person] in visibleMembers"
             :key="id"
             type="button"
-            class="room-member-tile"
+            class="room-member-tile col"
             :class="{ selected: selectedMember === id, self: id === selfId }"
             :title="person.name || id"
             @click="selectedMember = selectedMember === id ? '' : id"
@@ -237,13 +265,14 @@ onMounted(async () => {
             <span class="room-member-avatar">{{
               memberInitial(person.name || id)
             }}</span>
-            <span class="room-member-name">{{ person.name || id }}</span>
+            <span class="room-member-name trunc t11 ink3">{{
+              person.name || id
+            }}</span>
           </button>
         </div>
-
-        <div v-if="selectedMemberPerson" class="room-member-card">
-          <div class="room-member-card-info">
-            <strong>
+        <div v-if="selectedMemberPerson" class="room-member-card fx between">
+          <div class="room-member-card-info col min0">
+            <strong class="fx g6">
               {{ selectedMemberPerson.name || selectedMember }}
               <span
                 v-if="selectedMember === selfId"
@@ -253,7 +282,7 @@ onMounted(async () => {
             </strong>
             <button
               type="button"
-              class="room-member-id code"
+              class="room-member-id code trunc t11 ink3"
               :title="t('点击复制')"
               @click="copy('member-id', selectedMember)"
             >
@@ -267,11 +296,10 @@ onMounted(async () => {
             @click="selectedMember = ''"
           />
         </div>
-
         <button
           v-if="memberEntries.length > 8"
           type="button"
-          class="room-drawer-more"
+          class="room-drawer-more t11 ink3"
           @click="membersExpanded = !membersExpanded"
         >
           {{
@@ -283,76 +311,62 @@ onMounted(async () => {
       </section>
 
       <section class="room-drawer-section">
-        <h2 class="room-drawer-heading">{{ t("触发设置") }}</h2>
-        <div class="room-switch-row">
-          <span>{{ t("Agent 自动处理") }}</span>
-          <ToggleSwitch
-            :label="t('Agent 自动处理')"
-            id="room-automatic"
-            :checked="settings.automatic"
-            :disabled="saving"
-            @change="toggleTrigger('automatic', $event)"
-          />
-        </div>
-        <div class="room-switch-row" :class="{ muted: !settings.automatic }">
-          <span>{{ t("Chat 模式") }}</span>
-          <ToggleSwitch
-            :label="t('Chat 模式')"
-            id="room-trigger-chat"
-            :checked="settings.trigger.chat.enabled"
-            :disabled="saving"
-            @change="toggleTrigger('chat', $event)"
-          />
-        </div>
-        <div class="room-switch-row" :class="{ muted: !settings.automatic }">
-          <div class="room-switch-label">
-            <span>{{ t("主动模式") }}</span>
-            <p class="room-switch-help">
-              {{ t("将群成员的新消息交给 Agent，由它判断是否回复。") }}
-            </p>
+        <h2 class="room-drawer-heading t11 ink3">{{ t("触发设置") }}</h2>
+        <div
+          v-for="tr in triggers"
+          :key="tr.key"
+          class="room-switch-row fx between"
+          :class="{ muted: tr.muted }"
+        >
+          <div v-if="'help' in tr" class="min0">
+            <span>{{ t(tr.label) }}</span>
+            <p class="t11 ink3 mt2">{{ t(tr.help) }}</p>
           </div>
+          <span v-else>{{ t(tr.label) }}</span>
           <ToggleSwitch
-            :label="t('主动模式')"
-            id="room-trigger-proactive"
-            :checked="settings.trigger.proactive.enabled"
+            :id="tr.id"
+            :label="t(tr.label)"
+            :checked="tr.checked"
             :disabled="saving"
-            @change="toggleTrigger('proactive', $event)"
+            @change="toggleTrigger(tr.key, $event)"
           />
         </div>
         <button
           type="button"
-          class="room-drawer-entry divider"
+          class="room-drawer-entry divider fx between"
           :class="{ muted: !settings.automatic }"
           @click="openModal('rules')"
         >
           <span>{{ t("正则匹配") }}</span>
-          <span class="room-drawer-entry-val">
-            <span class="code">{{ ruleSummary }}</span>
+          <span class="room-drawer-entry-val t11 ink3">
+            <span class="code trunc">{{ ruleSummary }}</span>
             <Icon name="chev" />
           </span>
         </button>
       </section>
 
       <section id="room-schedules" class="room-drawer-section">
-        <div class="room-drawer-heading-row">
-          <h2 class="room-drawer-heading">{{ t("定时规则") }}</h2>
-          <span class="room-drawer-count num">{{
+        <div class="room-drawer-heading-row fx between">
+          <h2 class="room-drawer-heading t11 ink3">{{ t("定时规则") }}</h2>
+          <span class="t11 ink3 num">{{
             t("{n} 条", { n: schedules.length })
           }}</span>
         </div>
-        <div v-if="schedules.length" class="room-drawer-schedules">
+        <div v-if="schedules.length" class="col g8">
           <div
             v-for="item in schedules"
             :key="item.id"
-            class="room-drawer-schedule-card"
+            class="room-drawer-schedule-card fx between"
           >
             <button
               type="button"
-              class="room-drawer-schedule-info"
+              class="room-drawer-schedule-info flex-1 min0"
               @click="openModal('schedule', item)"
             >
-              <strong>{{ item.schedule.name }}</strong>
-              <span class="code">{{ scheduleSpec(item) }}</span>
+              <strong class="trunc">{{ item.schedule.name }}</strong>
+              <span class="code trunc t11 ink3 mt2">{{
+                scheduleSpec(item)
+              }}</span>
             </button>
             <ToggleSwitch
               :label="item.schedule.name"
@@ -362,12 +376,12 @@ onMounted(async () => {
             />
           </div>
         </div>
-        <p v-else class="room-drawer-empty">{{ t("暂无定时规则。") }}</p>
+        <p v-else class="t11 ink3">{{ t("暂无定时规则。") }}</p>
       </section>
 
       <section class="room-drawer-section">
-        <h2 class="room-drawer-heading">{{ t("高级配置") }}</h2>
-        <div class="room-drawer-row">
+        <h2 class="room-drawer-heading t11 ink3">{{ t("高级配置") }}</h2>
+        <div class="room-drawer-row fx between">
           <label for="room-agent">Agent</label>
           <select
             id="room-agent"
@@ -381,7 +395,7 @@ onMounted(async () => {
             </option>
           </select>
         </div>
-        <div class="room-drawer-row">
+        <div class="room-drawer-row fx between">
           <label for="room-model">{{ t("模型") }}</label>
           <select
             id="room-model"
@@ -409,45 +423,43 @@ onMounted(async () => {
             </option>
           </select>
         </div>
-        <p v-if="modelsLoading" class="room-drawer-empty" role="status">
+        <p v-if="modelsLoading" class="t11 ink3" role="status">
           {{ t("正在读取…") }}
         </p>
-        <div v-else-if="modelError" class="room-drawer-row">
+        <div v-else-if="modelError" class="room-drawer-row fx between">
           <span class="room-error" role="alert">{{ modelError }}</span>
           <button class="btn" type="button" @click="loadModels">
             {{ t("重试") }}
           </button>
         </div>
         <p
-          v-else-if="settings.agent === 'codex' && models.length === 0"
-          class="room-drawer-empty"
+          v-else-if="settings.agent === 'codex' && !models.length"
+          class="t11 ink3"
           role="status"
         >
           {{ t("请先在主页接入供应商并启用模型。") }}
         </p>
-
         <button
           type="button"
           class="room-drawer-block"
           @click="openModal('prompt')"
         >
-          <span class="room-drawer-block-head">
+          <span class="room-drawer-block-head fx between">
             <span>Room prompt</span>
             <Icon name="chev" />
           </span>
-          <p class="room-drawer-preview">
+          <p class="room-drawer-preview t11 ink3">
             {{ settings.prompt || t("未设置") }}
           </p>
         </button>
-
         <button
           type="button"
-          class="room-drawer-entry"
+          class="room-drawer-entry fx between"
           @click="openModal('context')"
         >
           <span>{{ t("会话上下文") }}</span>
-          <span class="room-drawer-entry-val">
-            <span>{{
+          <span class="room-drawer-entry-val t11 ink3">
+            <span class="trunc">{{
               contextCount ? t("{n} 项", { n: contextCount }) : t("空")
             }}</span>
             <Icon name="chev" />
@@ -463,19 +475,9 @@ onMounted(async () => {
       @cancel.prevent="closeModal"
       @click.self="closeModal"
     >
-      <div class="room-modal-box">
-        <header class="room-modal-head">
-          <h3>
-            {{
-              modal === "rules"
-                ? t("正则匹配")
-                : modal === "prompt"
-                  ? "Room prompt"
-                  : modal === "context"
-                    ? t("会话上下文")
-                    : modalSchedule?.schedule.name || t("定时规则")
-            }}
-          </h3>
+      <div class="room-modal-box col">
+        <header class="room-modal-head fx between">
+          <h3>{{ modalTitle }}</h3>
           <IconButton
             icon="x"
             hide-title
@@ -483,15 +485,13 @@ onMounted(async () => {
             @click="closeModal"
           />
         </header>
-
-        <div class="room-modal-body">
+        <div class="room-modal-body col scroll">
           <p v-if="modalError" class="room-error" role="alert">
             {{ modalError }}
           </p>
-
           <template v-if="modal === 'rules' && draftRules">
             <template v-for="rule in rules" :key="rule.key">
-              <label class="room-check-row">
+              <label class="room-check-row fx between t12">
                 <span>{{ t(rule.label) }}</span>
                 <input
                   :id="'room-trigger-' + rule.key"
@@ -499,7 +499,7 @@ onMounted(async () => {
                   v-model="draftRules[rule.key].enabled"
                 />
               </label>
-              <p class="room-help">{{ t(rule.help) }}</p>
+              <p class="t11 ink3">{{ t(rule.help) }}</p>
               <input
                 :id="'room-' + rule.key + '-pattern'"
                 class="field code"
@@ -510,16 +510,13 @@ onMounted(async () => {
               />
             </template>
           </template>
-
-          <template v-else-if="modal === 'prompt'">
-            <textarea
-              id="room-prompt"
-              class="field"
-              rows="9"
-              v-model="draftPrompt"
-            ></textarea>
-          </template>
-
+          <textarea
+            v-else-if="modal === 'prompt'"
+            id="room-prompt"
+            class="field"
+            rows="9"
+            v-model="draftPrompt"
+          ></textarea>
           <template v-else-if="modal === 'context'">
             <textarea
               id="room-context"
@@ -527,22 +524,18 @@ onMounted(async () => {
               rows="8"
               v-model="draftContext"
             ></textarea>
-            <p class="room-help">
+            <p class="t11 ink3">
               {{ t("上下文必须是键值均为文本的 JSON 对象") }}
             </p>
           </template>
-
           <template v-else-if="modal === 'schedule' && modalSchedule">
-            <p class="room-modal-spec code">
-              {{ scheduleSpec(modalSchedule) }}
-            </p>
-            <div class="room-modal-prompt">
+            <p class="t11 ink3 code">{{ scheduleSpec(modalSchedule) }}</p>
+            <div class="room-modal-prompt sel-text">
               {{ modalSchedule.schedule.prompt }}
             </div>
           </template>
         </div>
-
-        <footer class="room-modal-foot">
+        <footer class="room-modal-foot fx g8">
           <template v-if="modal === 'schedule' && modalSchedule">
             <button
               type="button"

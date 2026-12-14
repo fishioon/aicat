@@ -1,6 +1,4 @@
 <script setup lang="ts">
-import ToggleSwitch from "./ToggleSwitch.vue";
-import MainHeader from "./MainHeader.vue";
 import { computed, ref, watch } from "vue";
 import {
   state,
@@ -14,18 +12,21 @@ import {
 } from "../state/desktop";
 import { host } from "../host";
 import { t } from "../i18n";
+import ToggleSwitch from "./ToggleSwitch.vue";
+import MainHeader from "./MainHeader.vue";
 import SidebarPanel from "./SidebarPanel.vue";
 import SidebarItem from "./SidebarItem.vue";
 import Icon from "./Icon.vue";
 import Seg from "./Seg.vue";
+
 const listener = ref("127.0.0.1");
 const port = ref("");
 watch(
-  () => state.value?.gateway.addr,
+  () => state.value?.savedAddress,
   (addr) => {
-    const match = addr?.match(/^(?:\[([^\]]+)\]|([^:]+)):(\d+)$/);
-    listener.value = match?.[1] || match?.[2] || "127.0.0.1";
-    port.value = match?.[3] || "";
+    const m = addr?.match(/^(?:\[([^\]]+)\]|([^:]+)):(\d+)$/);
+    listener.value = m?.[1] || m?.[2] || "127.0.0.1";
+    port.value = m?.[3] || "";
   },
   { immediate: true },
 );
@@ -42,36 +43,53 @@ const listenerAddress = computed(
     port.value,
 );
 const listenerChanged = computed(
-  () => listenerAddress.value !== state.value?.gateway.addr,
+  () => listenerAddress.value !== state.value?.savedAddress,
 );
-const applyingListener = ref(false);
 async function applyListener() {
   if (busy.value || invalidPort.value || !listenerChanged.value) return;
-  const address = listenerAddress.value;
-  applyingListener.value = true;
-  try {
-    if (await run(() => host.setListener(address)))
-      say(t("已切换到 {addr}", { addr: address }));
-  } finally {
-    applyingListener.value = false;
-  }
+  const addr = listenerAddress.value;
+  if (await run(() => host.setListener(addr)))
+    say(
+      addr === state.value?.gateway.addr
+        ? t("已恢复当前监听地址")
+        : t("已保存 {addr}，重启后生效", { addr }),
+    );
 }
 
-const languages = [
-  ["system", "跟随系统"],
-  ["zh-Hans", "简体中文"],
-  ["en", "English"],
-] as const;
-const themes = [
-  ["system", "跟随系统"],
-  ["light", "浅色"],
-  ["dark", "深色"],
-] as const;
-function setPreference(key: "language" | "theme", value: string) {
+function restart() {
+  confirmDestructive(
+    "重启 aicat",
+    "重启会断开当前连接并中断正在执行的任务。确定现在重启吗？",
+    () => run(() => host.restart(), "activity"),
+  );
+}
+
+const prefRows = [
+  {
+    key: "language" as const,
+    label: "界面语言",
+    prefix: "preference-language-",
+    options: [
+      ["system", "跟随系统"],
+      ["zh-Hans", "简体中文"],
+      ["en", "English"],
+    ] as const,
+  },
+  {
+    key: "theme" as const,
+    label: "主题",
+    prefix: "preference-theme-",
+    options: [
+      ["system", "跟随系统"],
+      ["light", "浅色"],
+      ["dark", "深色"],
+    ] as const,
+  },
+];
+const setPreference = (key: "language" | "theme", value: string) =>
   void run(() =>
     host.setPreferences({ ...state.value!.preferences, [key]: value }),
   );
-}
 
 const cert = computed(() => state.value!.certificate);
 const certState = computed(() =>
@@ -100,20 +118,41 @@ async function install(replace = false) {
     installing.value = false;
   }
 }
-function deleteCertificate() {
+const deleteCertificate = () =>
   confirmDestructive(
     "删除本机根证书",
     "撤销当前用户信任，并删除本机根证书与私钥。HTTPS 恢复直通。",
     () => run(() => host.deleteCertificate()),
   );
-}
-function replaceCertificate() {
+const replaceCertificate = () =>
   confirmDestructive(
     "更换过期证书",
     "删除过期的本机根证书并安装新证书。使用旧证书的连接将断开。",
     () => install(true),
   );
-}
+const certActions = [
+  {
+    id: "certificate-export",
+    label: "导出公开证书",
+    run: () => run(() => host.exportCertificate()),
+  },
+  {
+    id: "certificate-keychain",
+    label: "打开钥匙串",
+    run: () => run(() => host.openKeychain()),
+  },
+  {
+    id: "certificate-recheck",
+    label: "重新检测",
+    run: () => run(() => host.recheckCertificate()),
+  },
+  {
+    id: "certificate-delete",
+    label: "删除证书",
+    danger: true,
+    run: deleteCertificate,
+  },
+];
 const day = (value: string) => (value ? value.slice(0, 10) : "");
 </script>
 <template>
@@ -124,20 +163,17 @@ const day = (value: string) => (value ? value.slice(0, 10) : "");
       :aria-label="t('设置分类')"
     >
       <SidebarItem
-        id="settings-general"
-        :current="shell.route === 'general'"
-        @click="navigate('general')"
-        :label="t('通用')"
+        v-for="[route, icon, label] in [
+          ['general', 'settings', '通用'],
+          ['proxy', 'proxy', '代理'],
+        ] as const"
+        :key="route"
+        :id="'settings-' + route"
+        :current="shell.route === route"
+        :label="t(label)"
+        @click="navigate(route)"
       >
-        <template #icon> <Icon name="settings" /></template>
-      </SidebarItem>
-      <SidebarItem
-        id="settings-proxy"
-        :current="shell.route === 'proxy'"
-        @click="navigate('proxy')"
-        :label="t('代理')"
-      >
-        <template #icon> <Icon name="proxy" /></template>
+        <template #icon><Icon :name="icon" /></template>
       </SidebarItem>
     </SidebarPanel>
     <section class="main main-col">
@@ -145,33 +181,18 @@ const day = (value: string) => (value ? value.slice(0, 10) : "");
       <div class="main-scroll">
         <div class="doc" v-if="shell.route === 'general'">
           <div class="rows">
-            <div class="row">
+            <div v-for="item in prefRows" :key="item.key" class="row">
               <div>
-                <h2>{{ t("界面语言") }}</h2>
+                <h2>{{ t(item.label) }}</h2>
               </div>
               <div class="ctl">
                 <Seg
-                  :model-value="state.preferences.language"
-                  :options="languages"
+                  :model-value="state.preferences[item.key]"
+                  :options="item.options"
                   :disabled="busy"
-                  label="界面语言"
-                  id-prefix="preference-language-"
-                  @update:model-value="setPreference('language', $event)"
-                />
-              </div>
-            </div>
-            <div class="row">
-              <div>
-                <h2>{{ t("主题") }}</h2>
-              </div>
-              <div class="ctl">
-                <Seg
-                  :model-value="state.preferences.theme"
-                  :options="themes"
-                  :disabled="busy"
-                  label="主题"
-                  id-prefix="preference-theme-"
-                  @update:model-value="setPreference('theme', $event)"
+                  :label="item.label"
+                  :id-prefix="item.prefix"
+                  @update:model-value="setPreference(item.key, $event)"
                 />
               </div>
             </div>
@@ -190,6 +211,17 @@ const day = (value: string) => (value ? value.slice(0, 10) : "");
                     t(
                       "代理、API 和 MCP 共用这个地址。API 和 MCP 始终只接受本机请求。",
                     )
+                  }}
+                </p>
+                <p
+                  v-if="state.savedAddress !== state.gateway.addr"
+                  id="listener-pending"
+                >
+                  {{
+                    t("当前监听 {current}，重启后使用 {saved}", {
+                      current: state.gateway.addr,
+                      saved: state.savedAddress,
+                    })
                   }}
                 </p>
                 <p v-if="state.gateway.error" class="error">
@@ -226,7 +258,16 @@ const day = (value: string) => (value ? value.slice(0, 10) : "");
                   :disabled="busy || invalidPort || !listenerChanged"
                   @click="applyListener"
                 >
-                  {{ t(applyingListener ? "应用中…" : "应用") }}
+                  {{ t("保存") }}
+                </button>
+                <button
+                  v-if="state.savedAddress !== state.gateway.addr"
+                  id="listener-restart"
+                  class="btn primary"
+                  :disabled="busy || listenerChanged"
+                  @click="restart"
+                >
+                  {{ t("重启生效") }}
                 </button>
               </div>
               <p v-if="invalidPort" id="listener-error" class="wide error">
@@ -319,36 +360,15 @@ const day = (value: string) => (value ? value.slice(0, 10) : "");
                   </div>
                   <div class="wide">
                     <button
-                      id="certificate-export"
+                      v-for="act in certActions"
+                      :key="act.id"
+                      :id="act.id"
                       :disabled="busy"
                       class="btn"
-                      @click="run(() => host.exportCertificate())"
+                      :class="{ danger: act.danger }"
+                      @click="act.run"
                     >
-                      {{ t("导出公开证书") }}
-                    </button>
-                    <button
-                      id="certificate-keychain"
-                      :disabled="busy"
-                      class="btn"
-                      @click="run(() => host.openKeychain())"
-                    >
-                      {{ t("打开钥匙串") }}
-                    </button>
-                    <button
-                      id="certificate-recheck"
-                      :disabled="busy"
-                      class="btn"
-                      @click="run(() => host.recheckCertificate())"
-                    >
-                      {{ t("重新检测") }}
-                    </button>
-                    <button
-                      id="certificate-delete"
-                      :disabled="busy"
-                      class="btn danger"
-                      @click="deleteCertificate"
-                    >
-                      {{ t("删除证书") }}
+                      {{ t(act.label) }}
                     </button>
                   </div>
                 </details>

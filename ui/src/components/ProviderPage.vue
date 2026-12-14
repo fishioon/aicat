@@ -1,5 +1,4 @@
 <script setup lang="ts">
-import MainHeader from "./MainHeader.vue";
 import { computed, onBeforeUnmount, ref, watch } from "vue";
 import {
   state,
@@ -14,6 +13,7 @@ import {
 } from "../state/desktop";
 import { host } from "../host";
 import { t, locale } from "../i18n";
+import MainHeader from "./MainHeader.vue";
 import ProviderIcon from "./ProviderIcon.vue";
 
 const saved = computed(() =>
@@ -22,6 +22,13 @@ const saved = computed(() =>
 const name = ref("");
 const baseUrl = ref("");
 const key = ref("");
+const saving = ref(false);
+const saveError = ref("");
+const syncing = ref(false);
+const modelQuery = ref("");
+let active = true;
+onBeforeUnmount(() => (active = false));
+
 watch(
   [() => shell.provider, () => saved.value?.baseUrl, () => saved.value?.name],
   () => {
@@ -31,6 +38,12 @@ watch(
   },
   { immediate: true },
 );
+watch([name, baseUrl, key], () => (saveError.value = ""));
+watch(
+  () => shell.provider,
+  () => (modelQuery.value = ""),
+);
+
 const highlightSave = computed(
   () =>
     !saved.value ||
@@ -39,17 +52,25 @@ const highlightSave = computed(
     key.value !== "",
 );
 const incomplete = computed(() => !name.value.trim() || !baseUrl.value.trim());
-let active = true;
-onBeforeUnmount(() => {
-  active = false;
+const modelBusy = computed(
+  () => busy.value || saving.value || syncing.value || !!saved.value?.syncing,
+);
+const enabled = computed(() => new Set(saved.value?.enabled));
+const shownModels = computed(() => {
+  const q = modelQuery.value.trim().toLowerCase();
+  const all = saved.value?.models.models ?? [];
+  return q
+    ? all.filter((m) => (m.id + " " + (m.name ?? "")).toLowerCase().includes(q))
+    : all;
 });
-const saving = ref(false);
-const saveError = ref("");
-watch([name, baseUrl, key], () => (saveError.value = ""));
+const shownEnabled = computed(
+  () => shownModels.value.filter((m) => enabled.value.has(m.id)).length,
+);
+
 async function save() {
   if (modelBusy.value) return;
-  const label = name.value.trim();
-  const provider = shell.provider;
+  const label = name.value.trim(),
+    provider = shell.provider;
   saving.value = true;
   saveError.value = "";
   try {
@@ -74,9 +95,10 @@ async function save() {
     saving.value = false;
   }
 }
+
 function remove() {
-  const id = shell.provider;
-  const label = saved.value?.name ?? "";
+  const id = shell.provider,
+    label = saved.value?.name ?? "";
   confirmDestructive(
     "移除供应商",
     "删除保存的接口地址和 API Key。指向 aicat 的 Agent 将无法再调用这个供应商。",
@@ -89,7 +111,7 @@ function remove() {
     },
   );
 }
-const syncing = ref(false);
+
 async function sync() {
   if (modelBusy.value) return;
   const id = shell.provider;
@@ -108,6 +130,7 @@ async function sync() {
     syncing.value = false;
   }
 }
+
 const modelStatus = computed(() => {
   const p = saved.value;
   if (!p) return "";
@@ -118,6 +141,7 @@ const modelStatus = computed(() => {
     time: new Date(p.models.syncedAt).toLocaleString(locale.value),
   });
 });
+
 const status = computed(() => {
   if (saving.value)
     return { kind: "plain", text: t("正在验证接口地址和密钥…") };
@@ -126,60 +150,37 @@ const status = computed(() => {
   if (!p) return undefined;
   if (p.syncing || syncing.value)
     return { kind: "plain", text: t("正在验证接口地址和密钥…") };
-  const where = { host: new URL(p.baseUrl).host };
-  switch (p.models.error ? p.models.errorKind || "endpoint" : "") {
-    case "auth":
+  if (p.models.error) {
+    const where = { host: new URL(p.baseUrl).host };
+    const k = p.models.errorKind || "endpoint";
+    if (k === "auth")
       return {
         kind: "bad",
         text: t("{host} 拒绝了密钥，请检查 API Key。", where),
       };
-    case "network":
+    if (k === "network")
       return {
         kind: "bad",
         text: t("连不上 {host}。请检查接口地址和网络。", where),
       };
-    case "endpoint":
-      return {
-        kind: "warn",
-        text: t("未找到模型列表，请检查接口地址。"),
-      };
+    return { kind: "warn", text: t("未找到模型列表，请检查接口地址。") };
   }
-  if (!p.models.syncedAt) return undefined;
-  return { kind: "ok", text: t("模型列表可用") };
+  return p.models.syncedAt
+    ? { kind: "ok", text: t("模型列表可用") }
+    : undefined;
 });
-const modelQuery = ref("");
-watch(
-  () => shell.provider,
-  () => (modelQuery.value = ""),
-);
-const shownModels = computed(() => {
-  const q = modelQuery.value.trim().toLowerCase();
-  const all = saved.value?.models.models ?? [];
-  return q
-    ? all.filter((m) => (m.id + " " + (m.name ?? "")).toLowerCase().includes(q))
-    : all;
-});
-const modelBusy = computed(
-  () => busy.value || saving.value || syncing.value || !!saved.value?.syncing,
-);
-const enabled = computed(() => new Set(saved.value?.enabled));
-const shownEnabled = computed(
-  () => shownModels.value.filter((model) => enabled.value.has(model.id)).length,
-);
 
 async function setModels(ids: string[], on: boolean) {
   if (modelBusy.value || !saved.value) return;
   const next = new Set(enabled.value);
-  for (const id of ids) {
-    if (on) next.add(id);
-    else next.delete(id);
-  }
+  for (const id of ids) on ? next.add(id) : next.delete(id);
   const models = saved.value.models.models
     .map((m) => m.id)
     .filter((id) => next.has(id));
   const id = saved.value.id;
   await run(() => host.setProviderModels(id, models));
 }
+
 async function toggleModel(model: string, event: Event) {
   const input = event.target as HTMLInputElement;
   const focused = document.activeElement === input;
@@ -190,12 +191,12 @@ async function toggleModel(model: string, event: Event) {
       input.focus({ preventScroll: true });
   }
 }
-function tickShown(on: boolean) {
+
+const tickShown = (on: boolean) =>
   void setModels(
     shownModels.value.map((m) => m.id),
     on,
   );
-}
 </script>
 <template>
   <div class="main main-col" id="provider">

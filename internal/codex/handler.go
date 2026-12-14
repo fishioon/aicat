@@ -1,51 +1,46 @@
-// Package codex is the built-in Codex extension: it extends what Codex's
-// ChatGPT backend serves with the models of the providers aicat holds keys
-// for.
-//
-// Codex keeps its own sign-in and sends what it would send chatgpt.com: its
-// model list, which is the backend's with the providers' models added as
-// provider/model, and its turns, where one that asks for a provider's model
-// goes to that provider with the provider's key and none of Codex's
-// credentials, and any other goes on to ChatGPT as it came. Codex reaches the
-// handler two ways: through the gateway, where its HTTPS to chatgpt.com is
-// decrypted (addon.go), or with openai_base_url pointing
-// at aicat's listener. The way Codex is served follows Magpie (MIT,
-// github.com/yetone/magpie internal/gateway/codex_backend.go).
 package codex
 
 import (
 	"bytes"
+	"cmp"
+	"compress/gzip"
 	"encoding/json"
 	"errors"
 	"io"
-	"net"
 	"net/http"
 	"net/http/httputil"
 	"net/url"
+	"slices"
 	"strings"
-	"time"
 
-	"github.com/fishioon/aicat/internal/codex/catalog"
+	"github.com/fishioon/aicat/internal/kit"
 	"github.com/fishioon/aicat/internal/provider"
 	"github.com/fishioon/aicat/internal/traffic"
 	"github.com/fishioon/aicat/internal/usage"
+	"github.com/klauspost/compress/zstd"
 )
 
-// Path is where Codex's backend requests live, on chatgpt.com and on aicat.
-const Path = "/backend-api/codex"
+const (
+	Path    = "/backend-api/codex"
+	Backend = "https://chatgpt.com"
+	maxBody = 64 << 20
+)
 
-// Backend is Codex's own backend.
-const Backend = "https://chatgpt.com"
+var (
+	errTooLarge = errors.New("Codex 请求或解压后的请求超过 64 MiB 上限")
+	openaiOnly  = [][]byte{
+		[]byte(`"internal_chat_message_metadata_passthrough"`),
+		[]byte(`"encrypted_function_args"`),
+		[]byte(`"stream_options"`),
+		[]byte(`"configuration_update"`),
+	}
+)
 
 type Options struct {
-	// Backend is where Codex's own requests go, as an origin; empty is
-	// chatgpt.com.
 	Backend   string
 	Providers *provider.Store
-	// Forward is the model endpoint (provider.Handler): a provider's turn is
-	// sent through it, with its key, as any agent's request is.
 	Forward   http.Handler
-	Catalog   *catalog.Catalog
+	Catalog   *Catalog
 	Recorder  *traffic.Recorder
 	Recording func() bool
 }
@@ -54,7 +49,7 @@ type Handler struct {
 	backend   *url.URL
 	providers *provider.Store
 	forward   http.Handler
-	catalog   *catalog.Catalog
+	catalog   *Catalog
 	recorder  *traffic.Recorder
 	recording func() bool
 	transport *http.Transport
@@ -62,40 +57,25 @@ type Handler struct {
 }
 
 func New(o Options) (*Handler, error) {
-	raw := o.Backend
-	if raw == "" {
-		raw = Backend
-	}
-	backend, err := url.Parse(raw)
+	backend, err := url.Parse(cmp.Or(o.Backend, Backend))
 	if err != nil || backend.Host == "" || backend.Scheme != "https" && backend.Scheme != "http" {
 		return nil, errors.New("codex: backend must be an absolute HTTP(S) origin")
 	}
-	transport := &http.Transport{
-		// never through an environment proxy that may be aicat itself
-		Proxy:               nil,
-		DialContext:         (&net.Dialer{Timeout: 15 * time.Second, KeepAlive: 30 * time.Second}).DialContext,
-		ForceAttemptHTTP2:   true,
-		TLSHandshakeTimeout: 15 * time.Second,
-		IdleConnTimeout:     90 * time.Second,
-	}
-	return &Handler{backend: backend, providers: o.Providers, forward: o.Forward, catalog: o.Catalog, recorder: o.Recorder, recording: o.Recording,
-		transport: transport, client: &http.Client{Transport: transport, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}}, nil
+	transport := kit.DirectTransport()
+	return &Handler{
+		backend: backend, providers: o.Providers, forward: o.Forward, catalog: o.Catalog,
+		recorder: o.Recorder, recording: o.Recording, transport: transport,
+		client: &http.Client{Transport: transport, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }},
+	}, nil
 }
 
-// Takes reports whether the handler answers a request Codex sent to its
-// backend through the gateway: its model list, a turn for a provider's model,
-// or a WebSocket it turns down. A turn for one of ChatGPT's own models is left
-// to the gateway, which sends it on as it came. Its body is read to find the
-// model and put back.
 func (h *Handler) Takes(r *http.Request) bool {
 	if !strings.HasPrefix(r.URL.Path, Path+"/") {
 		return false
 	}
 	rest := strings.TrimSuffix(strings.TrimPrefix(r.URL.Path, Path), "/")
 	switch {
-	case webSocket(r.Header):
-		return true
-	case r.Method == http.MethodGet && rest == "/models":
+	case webSocket(r.Header), r.Method == http.MethodGet && rest == "/models":
 		return true
 	case r.Method == http.MethodPost && (rest == "/responses" || rest == "/responses/compact"):
 		_, body, err := readBody(r)
@@ -107,8 +87,6 @@ func (h *Handler) Takes(r *http.Request) bool {
 func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	rest := strings.TrimSuffix(strings.TrimPrefix(r.URL.Path, Path), "/")
 	if webSocket(r.Header) {
-		// 426 sends Codex to the same call over plain HTTP at once, where
-		// anything else costs it retries; plain HTTP is the one aicat reads.
 		writeError(w, http.StatusUpgradeRequired, "aicat serves Codex over plain HTTP")
 		return
 	}
@@ -140,18 +118,13 @@ func (h *Handler) vendor(w http.ResponseWriter, r *http.Request, rest string, bo
 		writeError(w, http.StatusBadRequest, "aicat 暂不支持压缩供应商模型的对话（"+model+"）。请新开一个对话，或换回 ChatGPT 自带的模型。")
 		return
 	}
-	var chosen *provider.ResponsesModel
-	for _, m := range h.providers.ResponsesModels() {
-		if m.Provider == id && m.ID == name {
-			chosen = &m
-			break
-		}
-	}
-	if chosen == nil {
+	models := h.providers.ResponsesModels()
+	idx := slices.IndexFunc(models, func(m provider.ResponsesModel) bool { return m.Provider == id && m.ID == name })
+	if idx < 0 {
 		writeError(w, http.StatusBadRequest, "模型 "+model+" 不可用：供应商未在 aicat 中保存，或模型不在已同步的列表里、没有启用。请在 aicat 的“接入供应商”中重新同步或勾选这个模型。")
 		return
 	}
-	if !chosen.OpenAI {
+	if !models[idx].OpenAI {
 		body = forVendor(body)
 	}
 	out, err := http.NewRequestWithContext(r.Context(), http.MethodPost, "http://aicat/v1/responses", bytes.NewReader(body))
@@ -176,7 +149,11 @@ func (h *Handler) models(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadGateway, err.Error())
 		return
 	}
-	copyHeaders(req.Header, r.Header)
+	for key, values := range r.Header {
+		if !hop(key) && http.CanonicalHeaderKey(key) != "Host" {
+			req.Header[key] = append([]string(nil), values...)
+		}
+	}
 	for _, key := range []string{"Accept-Encoding", "If-None-Match", "If-Modified-Since"} {
 		req.Header.Del(key)
 	}
@@ -215,11 +192,10 @@ func (h *Handler) models(w http.ResponseWriter, r *http.Request) {
 		seen[item.Slug] = true
 	}
 	for _, e := range h.entries(len(own) + 100) {
-		if seen[e.Slug] {
-			continue
+		if !seen[e.Slug] {
+			b, _ := marshal(e)
+			own = append(own, b)
 		}
-		b, _ := marshal(e)
-		own = append(own, b)
 	}
 	if own == nil {
 		own = []json.RawMessage{}
@@ -227,7 +203,14 @@ func (h *Handler) models(w http.ResponseWriter, r *http.Request) {
 	document["models"], _ = marshal(own)
 	merged, _ := marshal(document)
 	header := res.Header.Clone()
-	dropHop(header)
+	for _, key := range strings.Split(header.Get("Connection"), ",") {
+		header.Del(strings.TrimSpace(key))
+	}
+	for key := range header {
+		if hop(key) {
+			header.Del(key)
+		}
+	}
 	for _, key := range []string{"Content-Length", "Content-Encoding", "Content-Md5", "Digest", "Last-Modified", "Set-Cookie"} {
 		header.Del(key)
 	}
@@ -249,10 +232,7 @@ func (h *Handler) passthrough(w http.ResponseWriter, r *http.Request) {
 		Transport:     h.transport,
 		FlushInterval: -1,
 		Rewrite: func(pr *httputil.ProxyRequest) {
-			pr.Out.URL = &target
-			pr.Out.Host = target.Host
-			// let the transport negotiate and undo compression, so the
-			// record stays readable
+			pr.Out.URL, pr.Out.Host = &target, target.Host
 			pr.Out.Header.Del("Accept-Encoding")
 		},
 		ModifyResponse: func(res *http.Response) error {
@@ -267,9 +247,6 @@ func (h *Handler) passthrough(w http.ResponseWriter, r *http.Request) {
 	}).ServeHTTP(w, r)
 }
 
-// retag puts aicat's tag into a backend reply's X-Models-Etag, as the model
-// list's own ETag has it, so a reply doesn't send Codex for the list again
-// each turn and a change to the providers' models does.
 func (h *Handler) retag(header http.Header) {
 	if v := header.Get("X-Models-Etag"); v != "" && !strings.Contains(v, tagMark) {
 		header.Set("X-Models-Etag", withTag(v, h.tag()))
@@ -301,25 +278,6 @@ func (h *Handler) mirror(r *http.Request) *traffic.Mirror {
 	return h.recorder.Mirror(traffic.Request{Method: r.Method, URL: r.URL.String(), Proto: r.Proto, Header: header})
 }
 
-func copyHeaders(dst, src http.Header) {
-	for key, values := range src {
-		if !hop(key) && http.CanonicalHeaderKey(key) != "Host" {
-			dst[key] = append([]string(nil), values...)
-		}
-	}
-}
-
-func dropHop(header http.Header) {
-	for _, key := range strings.Split(header.Get("Connection"), ",") {
-		header.Del(strings.TrimSpace(key))
-	}
-	for key := range header {
-		if hop(key) {
-			header.Del(key)
-		}
-	}
-}
-
 func hop(key string) bool {
 	switch http.CanonicalHeaderKey(key) {
 	case "Connection", "Keep-Alive", "Proxy-Connection", "Proxy-Authenticate", "Proxy-Authorization", "Te", "Trailer", "Transfer-Encoding", "Upgrade":
@@ -332,11 +290,138 @@ func webSocket(header http.Header) bool {
 	return strings.EqualFold(header.Get("Upgrade"), "websocket")
 }
 
-// writeError answers in the error shape Codex reads from its backend.
 func writeError(w http.ResponseWriter, status int, message string) {
-	b, _ := marshal(map[string]any{"error": map[string]string{"type": "aicat_error", "message": message}})
-	w.Header().Set("Content-Type", "application/json")
 	w.Header().Set("Cache-Control", "no-store")
-	w.WriteHeader(status)
-	_, _ = w.Write(b)
+	kit.WriteJSON(w, status, map[string]any{"error": map[string]string{"type": "aicat_error", "message": message}})
+}
+
+func readBody(r *http.Request) (raw, decoded []byte, err error) {
+	if r.Body == nil || r.Body == http.NoBody {
+		return nil, nil, nil
+	}
+	raw, err = io.ReadAll(io.LimitReader(r.Body, maxBody+1))
+	r.Body.Close()
+	r.Body, r.ContentLength = io.NopCloser(bytes.NewReader(raw)), int64(len(raw))
+	if err != nil {
+		return raw, nil, errors.New("读取 Codex 请求失败")
+	}
+	if len(raw) > maxBody {
+		return raw, nil, errTooLarge
+	}
+	var reader io.Reader
+	switch strings.ToLower(strings.TrimSpace(r.Header.Get("Content-Encoding"))) {
+	case "", "identity":
+		return raw, raw, nil
+	case "gzip":
+		z, err := gzip.NewReader(bytes.NewReader(raw))
+		if err != nil {
+			return raw, nil, errors.New("无效的 gzip 请求")
+		}
+		defer z.Close()
+		reader = z
+	case "zstd":
+		z, err := zstd.NewReader(bytes.NewReader(raw), zstd.WithDecoderMaxMemory(128<<20), zstd.WithDecoderConcurrency(1))
+		if err != nil {
+			return raw, nil, errors.New("无效的 zstd 请求")
+		}
+		defer z.Close()
+		reader = z
+	default:
+		return raw, nil, errors.New("不支持的 Codex Content-Encoding")
+	}
+	decoded, err = io.ReadAll(io.LimitReader(reader, maxBody+1))
+	if err != nil {
+		return raw, nil, errors.New("解压 Codex 请求失败")
+	}
+	if len(decoded) > maxBody {
+		return raw, nil, errTooLarge
+	}
+	return raw, decoded, nil
+}
+
+func modelOf(body []byte) string {
+	var q struct {
+		Model string `json:"model"`
+	}
+	_ = json.Unmarshal(body, &q)
+	return q.Model
+}
+
+func compacting(body []byte) bool {
+	var q struct {
+		Input []struct {
+			Type string `json:"type"`
+		} `json:"input"`
+	}
+	return json.Unmarshal(body, &q) == nil && slices.ContainsFunc(q.Input, func(it struct {
+		Type string `json:"type"`
+	}) bool {
+		return it.Type == "compaction_trigger"
+	})
+}
+
+func forVendor(body []byte) []byte {
+	if !slices.ContainsFunc(openaiOnly, func(k []byte) bool { return bytes.Contains(body, k) }) {
+		return body
+	}
+	var q map[string]json.RawMessage
+	if json.Unmarshal(body, &q) != nil {
+		return body
+	}
+	changed := false
+	var so map[string]json.RawMessage
+	if json.Unmarshal(q["stream_options"], &so) == nil {
+		if _, ok := so["reasoning_summary_delivery"]; ok {
+			changed = true
+			delete(so, "reasoning_summary_delivery")
+			if q["stream_options"], _ = marshal(so); len(so) == 0 {
+				delete(q, "stream_options")
+			}
+		}
+	}
+	var items []json.RawMessage
+	if json.Unmarshal(q["input"], &items) == nil {
+		out, dropped := items[:0], false
+		for _, raw := range items {
+			var it map[string]json.RawMessage
+			if json.Unmarshal(raw, &it) != nil {
+				out = append(out, raw)
+				continue
+			}
+			if string(it["type"]) == `"configuration_update"` {
+				dropped = true
+				continue
+			}
+			_, meta := it["internal_chat_message_metadata_passthrough"]
+			_, sealed := it["encrypted_function_args"]
+			if meta || sealed {
+				dropped = true
+				delete(it, "internal_chat_message_metadata_passthrough")
+				delete(it, "encrypted_function_args")
+				raw, _ = marshal(it)
+			}
+			out = append(out, raw)
+		}
+		if dropped {
+			changed = true
+			q["input"], _ = marshal(out)
+		}
+	}
+	if !changed {
+		return body
+	}
+	if b, err := marshal(q); err == nil {
+		return b
+	}
+	return body
+}
+
+func marshal(v any) ([]byte, error) {
+	var b bytes.Buffer
+	e := json.NewEncoder(&b)
+	e.SetEscapeHTML(false)
+	if err := e.Encode(v); err != nil {
+		return nil, err
+	}
+	return bytes.TrimSuffix(b.Bytes(), []byte("\n")), nil
 }
