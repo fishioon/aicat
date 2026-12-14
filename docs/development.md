@@ -134,7 +134,7 @@ python3 scripts/release-macos.py finish "$release" --wait 1800
 | Bundle identifier | `ai.netcat.aicat` |
 | 安装位置 | `~/Applications/aicat.app` |
 
-签名身份按节点固定，不把开发机证书替换到其他节点。`mini` 的现有安装位于 `/Applications/aicat.app`，沿用它原有的同名证书，SHA-1 为 `4AD9591BF05FD28CABB7887EC5E7981DFF6E366C`；其 requirement 的 leaf 指纹必须保持 `4ad9591bf05fd28cabb7887ec5e7981dff6e366c`。该节点的证书与私钥在用户 `fish` 的 login 钥匙串中。通过 root SSH 检查或签名时，用 `launchctl asuser 501 sudo -H -u fish` 在该用户的 GUI 会话中执行 `security` 和 `codesign`，并显式指定 `/Users/fish/Library/Keychains/login.keychain-db`；root SSH 域中的“无有效身份”不能作为证书缺失的结论。
+以上自签身份只用于开发机原有的本地安装。mini 已于 2026-12-14 从本地自签切换到公司 Developer ID。它的安装路径为 `/Applications/aicat.app`，用户为 `fish`。后续更新沿用 Shenzhen Siyun Technology Co., Ltd. 的同一 Apple 团队和 `ai.netcat.aicat` 标识，在开发机完成公证，mini 不重新签名。切换前核对新旧包的 TeamIdentifier 和 designated requirement，检查内置 Bun 的签名和运行时权限。使用 `xcrun stapler validate`、`spctl --assess --type execute -vv` 和 `codesign --verify --deep --strict` 检查安装副本。验收覆盖应用窗口、网关 API、渠道宿主和系统代理状态。
 
 固定的 designated requirement 为：
 
@@ -144,7 +144,7 @@ designated => identifier "ai.netcat.aicat" and certificate leaf = H"57bf8fa4bb71
 
 证书仅在当前用户域按 `codeSign` 策略信任，用于本机自签名，不是 Apple Developer ID，也没有公证。公开 PEM 文件不含私钥，单独保留它不能恢复签名能力。不要把私钥或钥匙串凭据写入仓库、日志或验收工件。缺少此证书或私钥、证书失效、已安装应用的身份不匹配时，停止覆盖并说明阻塞，不自动创建新身份，不改用 ad-hoc 签名。
 
-### 签名与替换安装
+### 开发机自签与替换安装
 
 1. 完成本轮构建和验收，将 `build/desktop/aicat.app` 复制到本次独立的 `build/install-<run>/aicat.app`。保留待签名原产物和旧应用备份，不重新运行整套 E2E 来代替安装校验。
 2. 使用 `security find-identity -v -p codesigning` 确认固定 SHA-1 的身份可用。对已安装应用执行 `codesign --verify --deep --strict` 和 `codesign -d -r-`，核对其完整性和固定 requirement；校验失败则停止覆盖。
