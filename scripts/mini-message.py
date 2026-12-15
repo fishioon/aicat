@@ -1,4 +1,4 @@
-"""Lint a mini test message. Delivery requires an explicit --send."""
+"""预检 mini 验收消息。默认不发送，只有用户明确要求时才可发送。"""
 import argparse
 from hashlib import sha256
 import json
@@ -8,13 +8,14 @@ import sys
 import tempfile
 
 RULE = "AICAT-MSG-001"
+CHANNEL = "wecom-local"
 GROUP = "虾群"
 
 
 def lint(request):
     if (not isinstance(request, dict) or set(request) != {"channel", "searchName", "text"}
-            or request["channel"] != "wecom-local" or request["searchName"] != GROUP):
-        raise ValueError("仅允许通过企业微信脚本向虾群发送一条文本消息")
+            or request["channel"] != CHANNEL or request["searchName"] != GROUP):
+        raise ValueError(f"仅允许通过企业微信脚本向{GROUP}发送一条文本消息")
     text = request["text"]
     if not isinstance(text, str) or not text.strip() or "\0" in text or len(text.encode()) > 4000:
         raise ValueError("消息必须是非空的单条文本，最多 4000 字节")
@@ -107,9 +108,14 @@ def checked_text(path, send):
 
 
 def main():
-    parser = argparse.ArgumentParser(description=__doc__, allow_abbrev=False)
-    parser.add_argument("request", type=Path)
-    parser.add_argument("--send", action="store_true")
+    example = json.dumps({"channel": CHANNEL, "searchName": GROUP, "text": "测试内容"}, ensure_ascii=False)
+    parser = argparse.ArgumentParser(
+        description=__doc__, allow_abbrev=False, formatter_class=argparse.RawDescriptionHelpFormatter,
+        epilog=f"请求示例\n  {example}\n\n先不带 --send 预检，确认后对原文件加 --send 执行一次。\n"
+               "超时也会消耗本次预检。回执不明先核对 mini 入站记录，勿重发。",
+    )
+    parser.add_argument("request", type=Path, metavar="请求.json", help="UTF-8 JSON 文件")
+    parser.add_argument("--send", action="store_true", help="提交已预检且内容未变的消息")
     args = parser.parse_args()
     try:
         text = checked_text(args.request, args.send)
