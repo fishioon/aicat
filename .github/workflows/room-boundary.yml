@@ -6,6 +6,14 @@ permissions:
   contents: read
 
 jobs:
+  mini-message:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - run: make lint-mini-message
+
   room-boundary:
     runs-on: ubuntu-latest
     steps:

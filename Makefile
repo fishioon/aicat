@@ -100,18 +100,21 @@ frontend-check: frontend-typecheck channel-check
 	@for script in e2e/*.cjs e2e/lib/*.cjs e2e/fixtures/*.cjs e2e/suites/*/*.cjs; do node --check "$$script" || exit 1; done
 	python3 -m py_compile e2e/prototype.py
 
-.PHONY: lint-room-instructions
+.PHONY: lint-mini-message lint-room-instructions
+lint-mini-message:
+	python3 e2e/mini-message-check.py
+
 lint-room-instructions:
 	$(GO) test -count=1 ./internal/agent -run '^Test(RoomInstruction|HostMCP)Boundary$$'
 
-verify: frontend-check fmt-check vet build cli app
+verify: lint-mini-message frontend-check fmt-check vet build cli app
 	$(GO) test ./...
 	bin/aicat-cli --version
 	bin/aicat-cli serve --help
 	python3 e2e/build.py
 	python3 e2e/artifacts-check.py
 
-check-fast:
+check-fast: lint-mini-message
 	$(GO) test ./...
 	$(GO) vet ./...
 	npm --prefix ui run check
