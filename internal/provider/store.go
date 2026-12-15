@@ -138,7 +138,8 @@ func (s *Store) Snapshot() ([]Provider, uint64) {
 			list.Models = []Model{}
 		}
 		enabled := []string{}
-		for _, m := range list.Models {
+		for i, m := range list.Models {
+			list.Models[i].Kind = modelKind(m.ID)
 			if e.offers(m.ID) {
 				enabled = append(enabled, m.ID)
 			}
@@ -167,6 +168,7 @@ func (s *Store) Save(ctx context.Context, in Input) (string, error) {
 	if strings.ContainsAny(key, " \t\r\n") {
 		return "", errors.New("API Key 不能包含空白字符")
 	}
+	defer s.changes.Notify()
 	s.mu.Lock()
 	e := entry{ID: in.ID, Name: name, BaseURL: baseURL, Key: key}
 	var old entry
@@ -194,9 +196,6 @@ func (s *Store) Save(ctx context.Context, in Input) (string, error) {
 		gen = s.startLocked(in.ID)
 	}
 	s.mu.Unlock()
-	if in.ID != "" {
-		defer s.changes.Notify()
-	}
 
 	models, source, err := fetchModels(ctx, s.client, e.BaseURL, e.Key)
 	if err == nil {
@@ -253,6 +252,7 @@ func (s *Store) SetEnabled(id string, models []string) error {
 			enabled = append(enabled, m)
 		}
 	}
+	defer s.changes.Notify()
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	i := s.find(id)
@@ -300,6 +300,7 @@ func slug(from string) string {
 }
 
 func (s *Store) Delete(id string) error {
+	defer s.changes.Notify()
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	i := s.find(id)
@@ -387,7 +388,7 @@ func (s *Store) ResponsesModels() []ResponsesModel {
 	for _, e := range s.entries {
 		u, _ := url.Parse(e.BaseURL)
 		for _, m := range s.models[e.ID].Models {
-			if e.offers(m.ID) {
+			if e.offers(m.ID) && modelKind(m.ID) == "chat" {
 				out = append(out, ResponsesModel{Provider: e.ID, ProviderName: e.Name, OpenAI: u != nil && u.Hostname() == "api.openai.com", Model: m})
 			}
 		}
@@ -456,7 +457,7 @@ func (s *Store) resolve(model string) (entry, string, error) {
 	}
 	var found []entry
 	for _, e := range s.entries {
-		if e.offers(model) && slices.ContainsFunc(s.models[e.ID].Models, func(m Model) bool { return m.ID == model }) {
+		if modelKind(model) == "chat" && e.offers(model) && slices.ContainsFunc(s.models[e.ID].Models, func(m Model) bool { return m.ID == model }) {
 			found = append(found, e)
 		}
 	}
@@ -483,7 +484,7 @@ func (s *Store) catalog() []listed {
 	out := []listed{}
 	for _, e := range s.entries {
 		for _, m := range s.models[e.ID].Models {
-			if e.offers(m.ID) {
+			if e.offers(m.ID) && modelKind(m.ID) == "chat" {
 				out = append(out, listed{ID: e.ID + "/" + m.ID, Name: cmp.Or(m.Name, m.ID), Provider: e.ID})
 			}
 		}

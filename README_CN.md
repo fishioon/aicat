@@ -57,10 +57,15 @@ curl --proxy http://127.0.0.1:9981 http://example.com
 - **系统代理**：在「设置 → 代理」开启，默认关闭；退出时恢复原设置。
 - **HTTPS 解密**：在「设置 → 代理」安装证书，再到「扩展 → 流量」添加要解密的域名（支持 `*.example.com`）；也可在流量详情里对某个 CONNECT 记录直接启用。未列入的域名保持直通。
 - **模型供应商**：在「主页 → 接入供应商」选择供应商并保存密钥，然后让 Agent 指向 aicat（`ANTHROPIC_BASE_URL=http://127.0.0.1:9981` 或 `OPENAI_BASE_URL=http://127.0.0.1:9981/v1`），模型名写作 `供应商 ID/模型`。
+- **Codex 运行时**：在「设置 → 通用」查看来源、版本和路径。未检测到可用的 Codex 时，点击「安装 Codex」。aicat 使用内置 Bun 从 npm 安装 `@openai/codex`，只供当前数据目录使用。点击「检查并更新」可升级此副本。已有的系统安装由原渠道更新。下载较慢时可开启「优先使用国内镜像」，先尝试 npmmirror，失败后回退到 npm 官方源。
 - **Room 内的 Codex**：由 aicat 启动时自动连接本机模型 API；在 Room 或 `roomDefaults.model` 中选择 `供应商ID/模型ID`，使用供应商密钥，无须 Codex 登录。上游须兼容 Responses API。
 - **MCP**：地址为 `http://127.0.0.1:9981/mcp`（Streamable HTTP），`Authorization: Bearer <token>`，token 在数据目录的 `mcp-token`。各客户端的配置片段见「主页 → 接入 Agent」。
 
-所有 Room Agent 共用 `images_generate`。在 aicat 中保存 ID 为 `netcat` 的供应商后，Agent 可以调用 `gpt-image-2` 按文字描述绘图。工具将 PNG 保存到发起请求的 Room；支持文件发送的渠道可通过 `messages_send` 的 `file.path` 发回图片。
+MCP 随 aicat 启动。要接入外部工具，打开「设置 → 外部 MCP 服务」，添加 HTTP 或 stdio 服务并选择要共享的工具。每个服务都可以单独停用，内置工具仍然可用。
+
+供应商页面同步完整模型列表，Codex 和 Room 的会话模型选择器只列出已启用的对话模型。升级后，在「主页 → 供应商 → netcat」点击「重新同步」。如果之前手动选过模型，请勾选 `gpt-image-2.6-sunburst` 和 `gpt-image-2.6-flare`。
+
+所有 Room Agent 都可以用 `images_models_list` 查看该供应商已启用的 GPT Image 模型，首项是默认值。`images_generate` 使用 `prompt` 绘图，默认优先选 Sunburst，快速出图可指定 `model` 为 `gpt-image-2.6-flare`。工具返回请求的模型 ID 和当前 Room 内的 PNG 路径。支持文件发送的渠道可用 `messages_send` 的 `file.path` 发回图片。
 
 `rooms_list` 搜索会话摘要，`rooms_get` 返回会话基本信息及已知成员的姓名、账号名和头像链接。成员以消息中的 `from` 为键；资料来自渠道缓存，不保证覆盖全部成员，也不代表个人账号授权。
 
@@ -108,3 +113,7 @@ traffic:
 本仓库维护桌面端、内置扩展和通用扩展宿主。NPM 扩展的实现与专属验收在独立仓库：[aicat-wecom-local](https://github.com/fishioon/aicat-wecom-local)。该包不随应用提供，尚未发布到公网 NPM。
 
 安装企业微信客户端扩展时，打开「扩展 → 添加」，粘贴可信的 `.tgz` 或 `.tar.gz` 安装包的完整本地路径，然后点「安装」。如果刚从推荐列表安装失败，可直接点「从其他来源安装」。AiCat 会记录这个路径，检查更新和重装时会重新读取原文件。文件移动后，可从「添加」重新指定路径。
+
+在 macOS 27 上首次启用时，若提示需要文件访问权限，点「打开文件与文件夹」，展开云朵图标的 aicat，打开「企业微信」（WeCom），再切回 AiCat。扩展会自动重试一次。启用成功后，重新打开 AiCat 会自动连接。
+
+如果升级后 WeCom 开关一启用就关闭，旧授权可能仍绑定以前的签名。选中「文件与文件夹」里 aicat 下的 WeCom 子项，点减号移除该条记录，再回到扩展页重试。等 WeCom 子项重新出现后再授权。仅需授权 WeCom。

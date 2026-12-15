@@ -1,13 +1,12 @@
 package agent
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"log/slog"
-	"os"
-	"os/exec"
 	"path/filepath"
 	"strings"
 	"sync"
@@ -23,16 +22,12 @@ var (
 )
 
 type codexRunner struct {
-	mu               sync.Mutex
-	client           *rpcClient
-	sessions         map[string]*turnSession
-	closed           bool
-	loaded           map[string]bool
-	mcpURL           string
-	mcpTokenFile     string
-	mcpServers       map[string]config.MCPServer
-	publishDirectory string
-	modelBaseURL     string
+	options  Options
+	mu       sync.Mutex
+	client   *rpcClient
+	sessions map[string]*turnSession
+	closed   bool
+	loaded   map[string]bool
 }
 
 type turnSession struct {
@@ -42,7 +37,9 @@ type turnSession struct {
 }
 
 type Options struct {
+	Home             string
 	ModelBaseURL     string
+	ModelCatalogPath string
 	Providers        *provider.Store
 	MCPURL           string
 	MCPTokenFile     string
@@ -51,25 +48,10 @@ type Options struct {
 }
 
 func newCodex(o Options) *codexRunner {
-	return &codexRunner{sessions: map[string]*turnSession{}, loaded: map[string]bool{}, mcpURL: o.MCPURL, mcpTokenFile: o.MCPTokenFile, mcpServers: o.MCPServers, publishDirectory: o.PublishDirectory, modelBaseURL: o.ModelBaseURL}
+	return &codexRunner{options: o, sessions: map[string]*turnSession{}, loaded: map[string]bool{}}
 }
 
-func executable(binary string) (string, error) {
-	if binary != "" {
-		return exec.LookPath(binary)
-	}
-	if p, err := exec.LookPath("codex"); err == nil {
-		return p, nil
-	}
-	for _, p := range []string{"/Applications/Codex.app/Contents/Resources/codex", "/Applications/ChatGPT.app/Contents/Resources/codex-cli/CodexCLI.app/Contents/MacOS/codex"} {
-		if info, err := os.Stat(p); err == nil && !info.IsDir() && info.Mode()&0111 != 0 {
-			return p, nil
-		}
-	}
-	return "", errors.New("未找到 Codex，请安装 Codex 或配置可执行文件路径")
-}
-
-func (r *codexRunner) connect(binary, workspace string) (*rpcClient, error) {
+func (r *codexRunner) connect(ctx context.Context, binary, workspace string) (*rpcClient, error) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	if r.closed {
@@ -78,11 +60,22 @@ func (r *codexRunner) connect(binary, workspace string) (*rpcClient, error) {
 	if r.client != nil && !r.client.isDone() {
 		return r.client, nil
 	}
-	path, err := executable(binary)
-	if err != nil {
+	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
-	client, err := startCodexClient(path, workspace, r.modelBaseURL, r.mcpURL, r.mcpTokenFile, r.mcpServers)
+	client, err := startCodexClient(CodexRuntime{Path: cmp.Or(binary, "codex")}, workspace, r.options)
+	if err != nil && ctx.Err() == nil {
+		cli := ResolveCodex(ctx, r.options.Home, binary, false)
+		if !cli.Available && binary != "" {
+			return nil, fmt.Errorf("请检查 aicat.yaml 中的 messageExecution.codexBinary，找不到可执行文件 %q", binary)
+		}
+		if !cli.Available {
+			return nil, errors.New("未找到可用的 Codex，请在「设置 → 通用」安装 Codex 运行时，或配置 messageExecution.codexBinary")
+		}
+		if cli.Source == "managed" {
+			client, err = startCodexClient(cli, workspace, r.options)
+		}
+	}
 	if err != nil {
 		return nil, err
 	}
@@ -132,7 +125,7 @@ func (r *codexRunner) route(client *rpcClient) {
 
 func (r *codexRunner) thread(ctx context.Context, binary, threadID string, room RoomSession, headers map[string]any) (string, error) {
 	workspace := room.Workspace
-	client, err := r.connect(binary, filepath.Dir(workspace))
+	client, err := r.connect(ctx, binary, filepath.Dir(workspace))
 	if err != nil {
 		return "", err
 	}
@@ -143,8 +136,8 @@ func (r *codexRunner) thread(ctx context.Context, binary, threadID string, room 
 		return threadID, nil
 	}
 	roots := []string{workspace}
-	if r.publishDirectory != "" {
-		roots = append(roots, r.publishDirectory)
+	if r.options.PublishDirectory != "" {
+		roots = append(roots, r.options.PublishDirectory)
 	}
 	params := map[string]any{"cwd": workspace, "modelProvider": "aicat", "approvalPolicy": "never", "permissions": "aicat-room", "runtimeWorkspaceRoots": roots, "developerInstructions": room.instructions()}
 	if room.Model != "" {

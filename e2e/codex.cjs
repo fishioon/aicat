@@ -193,12 +193,13 @@ function call(port, url, { method = "GET", body = "", headers = {} } = {}) {
     await page.locator("#provider-url").fill(`http://127.0.0.1:${vp}/v1`);
     await page.locator("#provider-key").fill(KEY);
     await page.locator("#provider-save").click();
-    await wait(async () => (await state()).providers[0]?.models.models.length === 3);
+    await wait(async () => (await state()).providers[0]?.models.models.length === 5);
     const saved = (await state()).providers[0];
-    assert.deepEqual(saved.models.models.map((m) => m.id), ["good-model", "chat-only", "vision-x"]);
+    assert.deepEqual(saved.models.models.map((m) => m.id), ["good-model", "text-embedding-3-large", "gpt-image-1", "chat-only", "vision-x"]);
     assert.equal(saved.models.source, `http://127.0.0.1:${vp}/v1/models`);
-    await page.locator("#provider-models li").nth(2).waitFor();
-    assert.match(await page.locator("#provider-models-status").innerText(), /3 个模型/);
+    await page.locator("#provider-models li").nth(4).waitFor();
+    assert.match(await page.locator("#provider-models li", { hasText: "gpt-image-1" }).innerText(), /生图/);
+    assert.match(await page.locator("#provider-models-status").innerText(), /5 个模型/);
     assert(!fs.readFileSync(path.join(home, "provider-models.json"), "utf8").includes(KEY));
     await shot("codex-provider-models-light");
     await wait(() => fs.existsSync(path.join(home, "cache", "models-dev.json")));
@@ -230,10 +231,10 @@ function call(port, url, { method = "GET", body = "", headers = {} } = {}) {
     assert.equal(asked.headers["if-none-match"], undefined);
 
     const slugs = async () => JSON.parse((await call(port, "/backend-api/codex/models?client_version=0.150.0", { headers: { Authorization: CHATGPT } })).text).models.map((m) => m.slug);
-    await page.locator("#provider-models input[type=checkbox]").nth(2).uncheck();
+    await page.locator('#provider-models input[value="vision-x"]').uncheck();
     await wait(async () => !(await slugs()).includes("compat/vision-x"));
     assert.equal((await call(port, "/backend-api/codex/responses", { method: "POST", headers: { ...codexHeaders, "Content-Encoding": "zstd" }, body: zlib.zstdCompressSync(Buffer.from(turn("compat/vision-x"))) })).status, 400);
-    await page.locator("#provider-models input[type=checkbox]").nth(2).check();
+    await page.locator('#provider-models input[value="vision-x"]').check();
     await wait(async () => (await slugs()).includes("compat/vision-x"));
     check("merged model list & unticked model refusal");
 
@@ -325,7 +326,7 @@ function call(port, url, { method = "GET", body = "", headers = {} } = {}) {
 
     extraModel = true;
     await page.locator("#provider-sync").click();
-    await wait(async () => (await state()).providers[0].models.models.length === 4);
+    await wait(async () => (await state()).providers[0].models.models.length === 6);
     await page.locator("#provider-models li", { hasText: "late-model" }).waitFor();
     await page.locator("#nav-extensions").click();
     await page.locator("#extension-codex").click();

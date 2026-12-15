@@ -35,6 +35,13 @@ func openCertificateKeychain() error {
 	return exec.Command("/usr/bin/open", "-b", "com.apple.keychainaccess").Run()
 }
 
+func openFilesAndFolders() error {
+	if goruntime.GOOS != "darwin" {
+		return errors.New("当前平台不支持 macOS 文件与文件夹设置")
+	}
+	return mygo.Shell.OpenExternal("x-apple.systempreferences:com.apple.preference.security?Privacy_FilesAndFolders")
+}
+
 func chooseTrafficExport(w *mygo.Window) (string, error) {
 	return mygo.Dialog.Save(mygo.SaveDialogOptions{Parent: w, Title: tr("导出记录"), DefaultPath: "aicat-traffic.json", Filters: []mygo.FileFilter{{Name: "JSON", Extensions: []string{"json"}}}})
 }

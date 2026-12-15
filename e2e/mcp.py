@@ -31,6 +31,10 @@ def main():
     release_stream = threading.Event()
     image_png = base64.b64decode('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAIAAACQd1PeAAAADElEQVR4nGNg+M8AAAICAQB7CYF4AAAAAElFTkSuQmCC')
 
+    sunburst = 'gpt-image-2.6-sunburst'
+    flare = 'gpt-image-2.6-flare'
+    image_requests = []
+
     class Upstream(http.server.BaseHTTPRequestHandler):
         def do_POST(self):
             body = read_chunked(self.rfile, self.headers)
@@ -38,7 +42,8 @@ def main():
             if self.path == '/v1/images/generations':
                 args = json.loads(body)
                 assert self.headers['Authorization'] == 'Bearer fixture-image-key'
-                assert args['model'] == 'gpt-image-2' and args['n'] == 1
+                image_requests.append(args['model'])
+                assert args['n'] == 1 and args['output_format'] == 'png'
                 data = image_png if args['prompt'] == '画一只猫' else b'invalid PNG'
                 body = json.dumps({'data': [{'b64_json': base64.b64encode(data).decode()}]}).encode()
             self.send_response(200)
@@ -69,8 +74,11 @@ def main():
     threading.Thread(target=upstream.serve_forever, daemon=True).start()
     (home / 'providers.json').write_text(json.dumps({'providers': [{
         'id': 'netcat', 'name': 'netcat', 'baseUrl': f'http://127.0.0.1:{upstream.server_port}/v1',
-        'key': 'fixture-image-key',
+        'key': 'fixture-image-key', 'enabled': ['chat', 'text-embedding-3-large', flare, sunburst],
     }]}))
+    (home / 'provider-models.json').write_text(json.dumps({'netcat': {
+        'models': [{'id': mid} for mid in ['chat', 'text-embedding-3-large', 'gpt-image-2', flare, sunburst]],
+    }}))
     binary = str(Path(opts.binary).resolve())
     env = dict(os.environ, AICAT_E2E_BACKGROUND='1')
     report = {
@@ -127,7 +135,7 @@ def main():
         code, tools = rpc('tools/list')
         names = {value['name'] for value in tools['result']['tools']}
         check('traffic, Room messaging, image retrieval and schedule MCP tools are advertised', names == {
-            'images_generate', 'traffic_list', 'traffic_get', 'traffic_body', 'rooms_list', 'rooms_get', 'messages_send', 'messages_get_media',
+            'images_generate', 'images_models_list', 'traffic_list', 'traffic_get', 'traffic_body', 'rooms_list', 'rooms_get', 'messages_send', 'messages_get_media',
             'schedules_set', 'schedules_list', 'schedules_delete', 'rooms_models_list', 'rooms_model_set',
         })
         check('rooms_list returns an empty items array without configured message channels', tool('rooms_list', {}) == {'items': []})
@@ -136,17 +144,33 @@ def main():
         room_dir.mkdir(parents=True)
         (room_dir / 'room.json').write_text(json.dumps({'version': 2, 'id': room_id, 'source': 'account', 'channel': 'image-test', 'conversation': 'room'}))
         headers = {'X-Aicat-Room': room_id, 'X-Aicat-Channel': 'image-test', 'X-Aicat-Scope': 'account'}
+        check('only enabled GPT Image models are advertised with Sunburst first',
+              tool('images_models_list', {}) == {'items': [sunburst, flare]})
+        check('the local chat API lists only chat models',
+              [m['id'] for m in json.loads(request('GET', '/v1/models')[1])['data']] == ['netcat/chat'])
+        check('Room models exclude image and embedding models',
+              [m['model'] for m in tool('rooms_models_list', {})['items']] == ['netcat/chat'])
+        for rejected in ['chat', 'gpt-image-2', 'gpt-image-missing', 'another/' + flare]:
+            _, result = rpc('tools/call', {'name': 'images_generate', 'arguments': {'prompt': '画一只猫', 'model': rejected}}, extra=headers)
+            check(f'blocked {rejected} before contacting the provider', result['result']['isError'] and not image_requests)
         draw = {'name': 'images_generate', 'arguments': {'prompt': '画一只猫'}}
         _, missing = rpc('tools/call', draw)
         check('generation requires current Room context before contacting the provider',
               missing['result']['isError'] and not any(row['path'] == '/v1/images/generations' for row in seen))
         _, generated = rpc('tools/call', draw, extra=headers)
         generated_path = generated['result']['structuredContent']['path']
+        check('default generation requested Sunburst', image_requests == [sunburst] and
+              generated['result']['structuredContent']['model'] == sunburst)
         check('generation returns a Room-relative PNG with the original provider bytes',
               Path(generated_path).name == generated_path and (room_dir / generated_path).read_bytes() == image_png)
         _, invalid = rpc('tools/call', {'name': 'images_generate', 'arguments': {'prompt': 'damaged'}}, extra=headers)
         check('invalid image response leaves no partial file',
               invalid['result']['isError'] and sorted(p.name for p in room_dir.iterdir()) == sorted([generated_path, 'room.json']))
+        _, fast = rpc('tools/call', {'name': 'images_generate', 'arguments': {'prompt': '画一只猫', 'model': flare}}, extra=headers)
+        output = fast['result']['structuredContent']
+        check('explicit Flare sends exactly one request and saves a second PNG in the Room',
+              image_requests == [sunburst, sunburst, flare] and output['model'] == flare and
+              output['path'] != generated_path and (room_dir / output['path']).read_bytes() == image_png)
         check('MCP without token is rejected', rpc('tools/list', authorized=False)[0] == 401)
         check('MCP with browser Origin is rejected', rpc('tools/list', extra={'Origin': 'http://localhost'})[0] == 403)
         body = bytes(range(256)) * 8

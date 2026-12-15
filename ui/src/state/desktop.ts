@@ -3,14 +3,19 @@ import type { DesktopState, StateChange } from "../generated/mygo";
 import { host } from "../host";
 import { language, t } from "../i18n";
 
+export const settingsSections = [
+  { route: "general", icon: "settings", label: "通用" },
+  { route: "proxy", icon: "proxy", label: "代理" },
+  { route: "mcp", icon: "server", label: "外部 MCP 服务" },
+] as const;
+
 type Route =
   | "messages"
   | "overview"
   | "connect"
   | "provider"
   | "traffic"
-  | "proxy"
-  | "general"
+  | (typeof settingsSections)[number]["route"]
   | "extensions";
 export type TrafficFilter = {
   group: "pins" | "domains" | "apps";

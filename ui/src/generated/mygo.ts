@@ -47,12 +47,20 @@ export interface ClientApp {
   bundleId?: string;
 }
 
+export interface CodexRuntime {
+  source: string;
+  path: string;
+  version: string;
+  available: boolean;
+}
+
 export interface DesktopIntent {
   route?: TrayRoute;
   problem?: string;
 }
 
 export interface DesktopState {
+  codexMirror: boolean;
   providersRevision: number;
   roomsRevision: number;
   schedulesRevision: number;
@@ -322,6 +330,7 @@ export interface Provider {
 
 export interface ProviderModel {
   id: string;
+  kind?: string;
   name?: string;
   context?: number;
   efforts?: string[];
@@ -532,6 +541,7 @@ export const Desktop = {
   cancelExtensionInstallation: bind<[string], void>("Desktop.CancelExtensionInstallation", (id: string) => [id]),
   cancelExtensionSourceInstallation: bind<[], void>("Desktop.CancelExtensionSourceInstallation", () => []),
   clearTraffic: bind<[], void>("Desktop.ClearTraffic", () => []),
+  codexRuntime: bind<[boolean], CodexRuntime>("Desktop.CodexRuntime", (readVersion: boolean) => [readVersion]),
   configureMessageChannel: bind<[string, AccountConfig], void>("Desktop.ConfigureMessageChannel", (id: string, account: AccountConfig) => [id, account]),
   copyText: bind<[string], void>("Desktop.CopyText", (text: string) => [text]),
   deleteCertificate: bind<[], void>("Desktop.DeleteCertificate", () => []),
@@ -541,6 +551,7 @@ export const Desktop = {
   exportCertificate: bind<[], void>("Desktop.ExportCertificate", () => []),
   exportTraffic: bind<[ID[]], void>("Desktop.ExportTraffic", (ids: ID[]) => [ids]),
   installCertificate: bind<[], void>("Desktop.InstallCertificate", () => []),
+  installCodex: bind<[boolean], void>("Desktop.InstallCodex", (mirror: boolean) => [mirror]),
   installExtension: bind<[string], void>("Desktop.InstallExtension", (id: string) => [id]),
   installExtensionSource: bind<[SourceRequest], string>("Desktop.InstallExtensionSource", (request: SourceRequest) => [request]),
   listRoomAgents: bind<[], MessageAgent[]>("Desktop.ListRoomAgents", () => []),
@@ -549,6 +560,7 @@ export const Desktop = {
   listRooms: bind<[], RoomSummary[]>("Desktop.ListRooms", () => []),
   listSchedules: bind<[], View[]>("Desktop.ListSchedules", () => []),
   mcpServices: bind<[], MCPServiceState[]>("Desktop.MCPServices", () => []),
+  openFilesAndFolders: bind<[], void>("Desktop.OpenFilesAndFolders", () => []),
   openKeychain: bind<[], void>("Desktop.OpenKeychain", () => []),
   openLink: bind<[string], void>("Desktop.OpenLink", (link: string) => [link]),
   parseExtensionSource: bind<[SourceRequest], Source>("Desktop.ParseExtensionSource", (request: SourceRequest) => [request]),
@@ -560,6 +572,7 @@ export const Desktop = {
   restart: bind<[], void>("Desktop.Restart", () => []),
   saveMCPService: bind<[MCPServiceInput], void>("Desktop.SaveMCPService", (in_: MCPServiceInput) => [in_]),
   saveProvider: bind<[Input], string>("Desktop.SaveProvider", (in_: Input) => [in_]),
+  setCodexMirror: bind<[boolean], void>("Desktop.SetCodexMirror", (enabled: boolean) => [enabled]),
   setDecryptionDomain: bind<[string, boolean], void>("Desktop.SetDecryptionDomain", (host: string, enabled: boolean) => [host, enabled]),
   setDomainPins: bind<[string[]], void>("Desktop.SetDomainPins", (values: string[]) => [values]),
   setExtensionEnabled: bind<[string, boolean], void>("Desktop.SetExtensionEnabled", (id: string, enabled: boolean) => [id, enabled]),

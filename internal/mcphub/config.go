@@ -14,10 +14,7 @@ import (
 	"github.com/fishioon/aicat/internal/config"
 	"github.com/fishioon/aicat/internal/kit"
 	"github.com/modelcontextprotocol/go-sdk/mcp"
-	"gopkg.in/yaml.v3"
 )
-
-const ID = "mcp"
 
 type Target struct {
 	Name    string   `json:"name" yaml:"name"`
@@ -45,20 +42,32 @@ type savedTarget struct {
 }
 
 func readTargets(home string) ([]savedTarget, error) {
-	section, err := config.ReadExtension(home, ID)
-	if err != nil || section["targets"] == nil {
-		return nil, err
-	}
-	b, err := yaml.Marshal(section["targets"])
+	cfg, err := config.Load(home)
 	if err != nil {
 		return nil, err
 	}
+	node := cfg.MCP.Targets
+	disabled := false
+	if node.IsZero() {
+		legacy := cfg.Extensions["mcp"]
+		if legacy.Values["targets"] == nil {
+			return nil, nil
+		}
+		if err := node.Encode(legacy.Values["targets"]); err != nil {
+			return nil, err
+		}
+		// A disabled legacy extension must not start saved commands or connections.
+		disabled = !legacy.Enabled
+	}
 	var targets []savedTarget
-	if err = yaml.Unmarshal(b, &targets); err != nil {
+	if err := node.Decode(&targets); err != nil {
 		return nil, err
 	}
 	seen := make(map[string]bool, len(targets))
-	for _, t := range targets {
+	for i, t := range targets {
+		if disabled {
+			targets[i].Enabled = false
+		}
 		if !validTargetName(t.Name) || seen[t.Name] {
 			return nil, errors.New("invalid or duplicate MCP target name")
 		}
@@ -68,7 +77,7 @@ func readTargets(home string) ([]savedTarget, error) {
 }
 
 func writeTargets(home string, targets []savedTarget) error {
-	return config.UpdateExtension(home, ID, map[string]any{"targets": targets})
+	return config.SetMCPTargets(home, targets)
 }
 
 func readToken(home, ref string) (string, error) {

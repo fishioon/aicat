@@ -6,6 +6,7 @@ import { useRoomActions } from "../state/room-actions";
 import { problem, state } from "../state/desktop";
 import { copy } from "../state/traffic";
 import { t } from "../i18n";
+import CodexRuntime from "./CodexRuntime.vue";
 import ToggleSwitch from "./ToggleSwitch.vue";
 import IconButton from "./IconButton.vue";
 import Icon from "./Icon.vue";
@@ -395,6 +396,7 @@ onMounted(async () => {
             </option>
           </select>
         </div>
+        <CodexRuntime v-if="settings.agent === 'codex'" room />
         <div class="room-drawer-row fx between">
           <label for="room-model">{{ t("模型") }}</label>
           <select

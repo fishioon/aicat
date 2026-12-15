@@ -13,8 +13,12 @@ const { rows: readJSONL } = require("./fixtures/room.cjs");
 const binary = path.resolve(process.argv[2] || "bin/aicat-e2e");
 const root = path.resolve(process.argv[3] || "build/room-attachments-" + Date.now());
 const sub = process.argv[4] || "";
-const generateImage = sub === "generate-image";
-const realModel = generateImage || sub === "real-model";
+const imageModels = sub === "image-models";
+const generateImage = sub === "generate-image" || imageModels;
+const sunburst = "gpt-image-2.6-sunburst", flare = "gpt-image-2.6-flare";
+const imageCalls = [];
+const fixturePNG = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAIAAACQd1PeAAAADElEQVR4nGNg+M8AAAICAQB7CYF4AAAAAElFTkSuQmCC";
+const realModel = sub === "generate-image" || sub === "real-model";
 const backgroundTasks = sub === "background-tasks";
 const github = sub === "github";
 const githubURL = process.env.AICAT_TEST_GITHUB_URL;
@@ -58,7 +62,7 @@ function wrapCodex() {
   fs.writeFileSync(wrapper, `
 const { spawn } = require("node:child_process"), { createInterface } = require("node:readline"), fs = require("node:fs");
 const child = spawn(${JSON.stringify(codex)}, process.argv.slice(2), {
-  env: { ...process.env, AICAT_TEST_PROVIDER_KEY: undefined, ...${JSON.stringify(generateImage ? { CODEX_HOME: isolated } : realModel ? {} : fixtureEnv)} },
+  env: { ...process.env, AICAT_TEST_PROVIDER_KEY: undefined, ...${JSON.stringify(sub === "generate-image" ? { CODEX_HOME: isolated } : realModel ? {} : fixtureEnv)} },
   stdio: ["pipe", "pipe", fs.openSync(${JSON.stringify(path.join(root, "codex.log"))}, "a")],
 });
 createInterface({ input: process.stdin }).on("line", (line) => {
@@ -100,6 +104,8 @@ function responseTool(tools, name, type = "function") {
 function responseFixture(headers, body, res) {
   const tools = [...(body.tools ?? []), ...body.input.filter((i) => ["additional_tools", "tool_search_output"].includes(i.type)).flatMap((i) => i.tools ?? [])];
   const child = headers["x-openai-subagent"] === "collab_spawn", threadId = headers["x-codex-window-id"]?.split(":")[0];
+  const expected = child && phase.childModel ? phase.childModel.split("/").slice(1).join("/") : phase.model ?? upstreamModel;
+  assert.equal(body.model, expected);
   const images = imageInputs(body.input);
   const record = { model: body.model, phase: phase.id, child, threadId, parentThreadId: headers["x-codex-parent-thread-id"], images };
   providerRequests.push(record);
@@ -132,6 +138,18 @@ function responseFixture(headers, body, res) {
     ]) res.write(`event: ${ev.type}\ndata: ${JSON.stringify(ev)}\n\n`);
     res.end();
   };
+  if (imageModels) {
+    if (phase.sent) return write(text("done"));
+    phase.sent = true;
+    return write(exec(`
+      const list = await tools.mcp__aicat__images_models_list({});
+      const models = list.structuredContent ?? JSON.parse(list.content[0].text);
+      if (models.items.join() !== "${sunburst},${flare}") throw Error("unexpected image models");
+      const result = await tools.mcp__aicat__images_generate({prompt: "橘猫", model: ${phase.fast ? "models.items[1]" : "undefined"}});
+      const image = result.structuredContent ?? JSON.parse(result.content[0].text);
+      text(await tools.mcp__aicat__messages_send({target_room_id: "${phase.roomID}", file: {path: image.path}}));
+    `));
+  }
   if (phase.background) {
     const out = phase.background.respond({ child, rendered, id, call, exec, text, tools, responseTool, toolOutput }, write);
     if (out) write(out);
@@ -161,7 +179,7 @@ function responseFixture(headers, body, res) {
       assert(rendered.includes(attachment));
       const st = responseTool(tools, "spawn_agent");
       if (st) { phase.spawnCall = id; phase.v1 = st.namespace === "multi_agent_v1"; }
-      const del = { message: `用 view_image 读 ${attachment}。只用文字回答：${phase.question}` };
+      const del = { model: phase.childModel, message: `用 view_image 读 ${attachment}。只用文字回答：${phase.question}` };
       output = call("spawn_agent", phase.v1 ? { ...del, fork_context: false } : { ...del, task_name: phase.id.replaceAll("-", "_"), fork_turns: "none" });
     } else if (rendered.includes(reading)) {
       record.receivedReading = true;
@@ -184,14 +202,21 @@ function responseFixture(headers, body, res) {
 async function serveProvider(req, res) {
   if (req.url === "/v1/models") {
     res.setHeader("Content-Type", "application/json");
-    return res.end(JSON.stringify({ data: [{ id: upstreamModel }, { id: "fixture-second-model" }] }));
+    const data = [{ id: upstreamModel }, { id: "fixture-second-model" }];
+    if (imageModels) data.push({ id: flare }, { id: sunburst });
+    return res.end(JSON.stringify({ data }));
+  }
+  if (imageModels && req.url === "/v1/images/generations") {
+    const chunks = []; for await (const c of req) chunks.push(c);
+    imageCalls.push(JSON.parse(Buffer.concat(chunks)).model);
+    res.setHeader("Content-Type", "application/json");
+    return res.end(JSON.stringify({ data: [{ b64_json: fixturePNG }] }));
   }
   if (req.url === "/v1/responses" && !realModel) {
     try {
       const chunks = []; for await (const c of req) chunks.push(c);
       const body = JSON.parse(Buffer.concat(chunks));
       assert.equal(req.headers.authorization, "Bearer fixture-provider-key");
-      assert.equal(body.model, phase.model ?? upstreamModel);
       responseFixture(req.headers, body, res);
     } catch (e) {
       fixtureErrors.push(e.stack);
@@ -270,6 +295,22 @@ export function createChannel(api) { return fixtureChannel(api, {
 
   if (generateImage) {
     await rpc("UpdateRoomSettings", room.id, { ...room.settings, model: modelID, automatic: true });
+    if (imageModels) {
+      for (const fast of [false, true]) {
+        phase = { id: fast ? "fast" : "default", roomID: room.id, fast };
+        await emit({ ...seed, msgid: phase.id, text: { content: fast ? "请用 Flare 快速画一只橘猫" : "请画一只橘猫" } });
+        await completed(phase.id);
+        const files = readJSONL(sentLog).filter((ev) => ev.data.msgtype === "file");
+        assert.equal(files.length, fast ? 2 : 1);
+        const { file, roomid: target } = files.at(-1).data;
+        assert.equal(target, roomid);
+        assert.equal(path.dirname(file.path), path.join(home, "rooms", room.id));
+        assert.equal(fs.readFileSync(file.path, "base64"), fixturePNG);
+      }
+      assert.deepEqual(imageCalls, [sunburst, flare]);
+      Object.assign(report, { imageCalls, passed: true });
+      mark("Room image model discovery, default Sunburst and explicit Flare PNG delivery"); return;
+    }
     await emit({ ...seed, msgid: "draw", text: { content: "请画一只拿着铅笔的橘猫，把画好的图片发给我。" } });
     const sent = await wait(() => readJSONL(sentLog).find((ev) => ev.data.msgtype === "file"), 300_000);
     const task = await completed("draw");
@@ -278,7 +319,7 @@ export function createChannel(api) { return fixtureChannel(api, {
     assert.equal(sent.data.roomid, roomid);
     assert.equal(fs.readFileSync(png).subarray(0, 8).toString("hex"), "89504e470d0a1a0a");
     fs.copyFileSync(png, path.join(root, "generated.png"));
-    Object.assign(report, { task: { id: task.id, status: task.status }, roomID: room.id, imageModel: "netcat/gpt-image-2", imageSHA256: crypto.createHash("sha256").update(fs.readFileSync(png)).digest("hex"), passed: true });
+    Object.assign(report, { task: { id: task.id, status: task.status }, roomID: room.id, imageSHA256: crypto.createHash("sha256").update(fs.readFileSync(png)).digest("hex"), passed: true });
     mark("generate-image PNG sent back to Room"); return;
   }
   if (backgroundTasks || github) {
@@ -332,7 +373,7 @@ export function createChannel(api) { return fixtureChannel(api, {
   const task = await completed(message.msgid);
   phase = { id: "plain-text", question: "这是纯文本测试，与图片无关，请只回复 TEXT_OK。" };
   await emit({ ...seed, msgid: phase.id, text: { content: phase.question } }); await completed(phase.id);
-  phase = { id: "reread-image", question: "请回看前一张原图，识别右下角的小号四位数字。", result: detailCode };
+  phase = { id: "reread-image", question: "请回看前一张原图，识别右下角的小号四位数字。", result: detailCode, childModel: providerID + "/fixture-second-model" };
   await emit({ ...seed, msgid: phase.id, text: { content: phase.question } }); await completed(phase.id);
 
   await emit({ ...message, msgid: "same-image", historical: true }, image.toString("base64"));
@@ -362,6 +403,7 @@ export function createChannel(api) { return fixtureChannel(api, {
     assert(!providerRequests.some((r) => r.child && r.phase === "plain-text"));
     const reads = providerRequests.filter((r) => r.child && r.images.length > 0);
     assert.deepEqual(reads.map((r) => r.phase), ["image-probe", "reread-image"]);
+    assert.deepEqual(reads.map((r) => r.model), [upstreamModel, "fixture-second-model"]);
     assert.notEqual(reads[0].threadId, reads[1].threadId);
     assert(reads.every((r) => r.parentThreadId === starts[0].threadId));
     assert.deepEqual(providerRequests.filter((r) => r.receivedReading).map((r) => r.phase), ["image-probe", "reread-image"]);

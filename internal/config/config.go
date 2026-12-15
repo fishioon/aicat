@@ -55,6 +55,7 @@ var messageAgents = []struct {
 }
 
 type MessageExecution struct {
+	CodexMirror       bool                  `yaml:"codexMirror,omitempty"`
 	ACPAgents         map[string]ACPCommand `yaml:"acpAgents,omitempty"`
 	CodexBinary       string                `yaml:"codexBinary,omitempty"`
 	TriggerMaxAge     string                `yaml:"triggerMaxAge,omitempty"`
@@ -95,7 +96,10 @@ type Config struct {
 		Enabled bool `yaml:"enabled"`
 	} `yaml:"systemProxy"`
 	Extensions map[string]Extension `yaml:"extensions"`
-	Gateway    struct {
+	MCP        struct {
+		Targets yaml.Node `yaml:"targets,omitempty"`
+	} `yaml:"mcp,omitempty"`
+	Gateway struct {
 		Addr              string       `yaml:"addr"`
 		InterceptHosts    []string     `yaml:"interceptHosts"`
 		BufferedBodyLimit int64        `yaml:"bufferedBodyLimit"`

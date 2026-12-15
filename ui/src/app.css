@@ -1995,6 +1995,12 @@ dialog h2 {
   gap: 6px;
   cursor: pointer;
 }
+.model-list li span {
+  overflow-wrap: anywhere;
+}
+.model-list li small {
+  flex: none;
+}
 .model-list li input {
   flex: none;
   margin: 0;
@@ -2587,7 +2593,7 @@ pre.body {
   grid-template-columns: minmax(100px, 140px) minmax(0, 1fr);
   max-width: 600px;
 }
-.extension-panel .form > .wide,
+.form > .wide,
 .hosts {
   grid-column: 1 / -1;
 }
@@ -2601,6 +2607,20 @@ pre.body {
 .extension-information dl {
   gap: 4px 12px;
   margin: 8px 0;
+}
+
+#mcp-services > .btn,
+#mcp-services > .error {
+  margin-top: 16px;
+}
+#mcp-services {
+  overflow-wrap: anywhere;
+}
+#mcp-service-form fieldset {
+  min-width: 0;
+  border: 1px solid var(--line);
+  border-radius: var(--r2);
+  padding: 8px 12px;
 }
 
 .doc {

@@ -20,13 +20,25 @@ Go、Node、Bun 和 UI 依赖版本分别以 `go.mod`、`ui/package.json`、`run
 
 前端开发可分别运行 `npm --prefix ui run dev` 和 `MYGO_DEV_URL=http://127.0.0.1:5173 bin/aicat-dev --home <隔离目录>`；先生成绑定和开发二进制。生产构建忽略开发 URL。生成绑定不能启动服务、读取 Home 或操作 OS。
 
+## Room 的 Codex 运行时
+
+Room 启动 Codex app-server 时传入 `model_auto_compact_token_limit=150000`，将消息会话的自动压缩阈值设为 15 万 Token。模型上下文窗口更小时，Codex 仍会按窗口限制提前压缩。该参数仅作用于 Room 启动的进程，不修改全局 Codex 配置。
+
+aicat 启动时从本地供应商配置和 `provider-models.json` 生成 `cache/codex-models.json`，保存供应商、同步模型或调整启用范围后会更新这份缓存。Room 启动 Codex 时通过 `model_catalog_json` 传入文件路径，子代理可以用 `供应商 ID/模型 ID` 指定已启用的对话模型。已加载的会话会沿用原目录，直到重新加载。此功能不依赖 Codex 代理扩展。
+
+Room 优先使用 `messageExecution.codexBinary`，路径失效时会提示修正。未指定时，使用 aicat 的 `PATH` 中支持 Room 的 `codex` 命令。命令不可用时，使用 aicat 私有副本，尚未安装可在「设置 → 通用」点击「安装 Codex」。
+
+「设置 → 通用」里的安装和更新都运行内置 Bun 的 `bun add --global @openai/codex@latest --ignore-scripts`。aicat 将 `BUN_INSTALL` 和安装进程的主目录指向数据目录下的 `runtime/codex`，不修改系统安装。Room 用内置 Bun 运行包自带的入口，无需另装 Node。
+
+默认使用 npm 官方源。开启「优先使用国内镜像」（`messageExecution.codexMirror`）后，先尝试 npmmirror，失败再用官方源。取消会停止下载。安装失败可直接重试，更新后重启 aicat 让已有会话使用新版。
+
 ## Windows 主程序
 
 在 macOS、Linux 或 Windows 上运行 `python3 scripts/build-windows.py`（Windows 可用 `python`），或在有 Make 的环境运行 `make windows`。需要 Go、Node.js、npm 和 Python 3.9+；无需 Xcode 或本机 Bun。默认构建 Windows x64，`--arch arm64` 构建 Windows ARM64。只有复用本轮已构建的前端时才加 `--skip-frontend`。
 
 脚本从固定的官方 Bun release 下载目标架构的 ZIP，并校验 `bun.json` 中的 SHA-256。它独立准备 Windows 运行资源，不覆盖 `bin/channel-host` 的本机资源。产物位于 `build/windows-<arch>/aicat-<version>-windows-<arch>.zip`，同目录保存构建命令、日志和文件摘要。不要用 `GOOS=windows make build` 或 MyGo 的跨平台 `dist` 命令代替此入口，后者的资源列表仍用于本机打包。
 
-解压后保留整个 `aicat/` 目录：`aicat.exe` 是嵌入前端的桌面程序，`aicat-cli.exe serve` 是控制台入口，`channel-host/` 包含同架构的 `bun.exe` 和渠道脚本。桌面运行需要 WebView2 Runtime。用户不必安装 Node.js、Bun 或 Go；Agent 可执行文件仍按现有配置单独提供。当前交付便携 ZIP，不包含安装器或 Windows 签名。
+解压后保留整个 `aicat/` 目录：`aicat.exe` 是嵌入前端的桌面程序，`aicat-cli.exe serve` 是控制台入口，`channel-host/` 包含同架构的 `bun.exe` 和渠道脚本。桌面运行需要 WebView2 Runtime。用户不必安装 Node.js、Bun 或 Go；Room 的 Codex 可在「设置 → 通用」按需安装，其他 Agent 仍需单独提供。当前交付便携 ZIP，不包含安装器或 Windows 签名。
 
 Windows 文件读取沿用 `os.Root` 的目录边界，并校验普通文件及打开前后身份。文件内容仍在重命名前同步；Windows 不对目录句柄执行 `fsync`，不能承诺与 Unix 目录同步相同的断电持久性。OpenClaw 兼容层在 Windows 复制包内文件并校验内容，避免要求管理员或开发者模式来创建符号链接。
 
@@ -80,6 +92,8 @@ node e2e/rooms.cjs bin/aicat-e2e build/room-details-live-<run> details-live
 
 ACP 的定向入口为 `node e2e/rooms.cjs bin/aicat-e2e build/agents-<run> agents`；`agents-cli` 使用已安装的真实 CLI、隔离认证配置和本地模型夹具。附件入口为 `node e2e/room-attachments.cjs bin/aicat-e2e build/attachments-<run>`，验证真实 Codex app-server 和本地模型夹具的图片读取与显式回复，同时验证供应商 API 接入、无登录运行、多 Room 模型及重启恢复；其中无历史子线程是测试场景指定的读取方式，不是产品强制策略。
 
+用 `node e2e/room-attachments.cjs bin/aicat-e2e build/images-<run> image-models` 验证 Room 生图。真实 Codex app-server 连接本地模拟供应商和测试渠道，依次检查默认 Sunburst、指定 Flare 的上游请求、PNG 内容和回传目标。该用例不使用真实上游凭据，也不发送群消息。
+
 `room-background` 场景使用真实 Codex 和本地模型夹具，验证主回合结束后能先回答同一 Room 的新消息，子任务随后通过 `messages_send` 直接回报结果或失败。
 
 默认浏览器 headless，应用设置 `AICAT_E2E_BACKGROUND=1`。测试使用隔离 `--home`、本地平台和模型夹具，OS 授权使用适配器，不修改真实账号、钥匙串或系统代理。浏览器默认使用已安装 Chrome，可由 `AICAT_CHROMIUM` 指定路径。
@@ -102,67 +116,59 @@ aicat 可能承载当前聊天的网络。先准备构建产物、启动和检�
 
 `make app` 生成待签名应用，`make verify` 不包含证书签名或安装，不覆盖已安装应用。Go 的 macOS arm64 可执行文件可能带有编译器生成的 ad-hoc 临时签名；这种本机构建可以启动，但不代表整个 `.app` 的资源签名完整，也不提供跨版本固定的证书身份。不得将待签名产物直接覆盖安装。
 
-### macOS 正式发布
+### macOS 日常更新与对外发布
 
-在 Apple Silicon 开发机上操作。Xcode 需要已登录的公司团队账号，登录钥匙串中需要该团队的一张有效 `Developer ID Application` 证书和对应私钥。用 `security find-identity -v -p codesigning` 核对身份。将 `TEAM_ID` 设为公司团队编号，`BUILD_NUMBER` 设为本次构建号，例如 `2612.14.1`。每次新提交使用独立目录。
+本地和 mini 的日常更新默认使用 `daily`。只有明确对外发布时才用 `submit` 和 `finish`。两条流程都在 Apple Silicon 开发机上构建，运行 `make verify`，在副本中写入构建号和 Git 提交号，先签内置 Bun，再签整个 App。两者都保留安全时间戳、Hardened Runtime 和签名校验。时间戳服务需要联网，与提交公证是两个步骤。
+
+开发机的登录钥匙串需要公司团队 Shenzhen Siyun Technology Co., Ltd. 的 `Developer ID Application` 证书及配对私钥。用 `security find-identity -v -p codesigning` 核对身份，将 `TEAM_ID` 设为证书名称末尾括号中的团队编号，`BUILD_NUMBER` 设为本次构建号，例如 `2612.14.2`。每次构建用新目录。钥匙串授权由用户在系统弹窗中完成，私钥留在开发机。身份缺失或不唯一时停止，不回退到本地自签或 ad-hoc。
+
+#### 日常更新
 
 ```sh
-release="build/install-${BUILD_NUMBER}"
+daily="build/daily-${BUILD_NUMBER}"
+python3 scripts/release-macos.py daily --team "$TEAM_ID" --build "$BUILD_NUMBER" "$daily"
+```
+
+产物为 `aicat.app`、`daily.zip` 和 `daily.json`。清单中 `notarized` 为 `false`。本地使用已签名的副本，mini 使用同一次构建的 ZIP 和清单，无需在 mini 再签名。此流程不上传、不等待公证，也不要求公证票据。按系统策略检查安装和启动结果。若目标机器拦截日常包，保留原安装并报告，不能关闭 Gatekeeper 或移除隔离属性。
+
+#### 正式对外发布
+
+Xcode 需要登录公司团队账号。使用独立的发布目录，不能将日常 ZIP 改名后对外分发。
+
+```sh
+release="build/release-${BUILD_NUMBER}"
 python3 scripts/release-macos.py submit --team "$TEAM_ID" --build "$BUILD_NUMBER" "$release"
 ```
 
-`submit` 运行 `make verify`，复制应用，写入构建号与 Git 提交号，依次为 Bun、应用签名，最后用 Xcode 向苹果提交公证。Xcode 导出时可能再次签名。钥匙串弹窗由本机用户处理，私钥留在开发机。主程序允许申请 Apple 事件权限。仅 Bun 启用 JIT 和加载独立签名的渠道原生库，供插件的 FFI 调用使用。
-
-若返回码为 2，苹果仍在处理。用原目录续查，无需重新签名或上传。
+`submit` 在签名后创建 Xcode 归档并向苹果提交公证。Xcode 导出时可能再次签名。若返回码为 2，苹果仍在处理。用原提交目录续查，无需重新签名或上传。
 
 ```sh
 python3 scripts/release-macos.py finish "$release" --wait 1800
 ```
 
-成功后核对 `release.json` 和 `release.zip`。发布脚本会检查证书团队、时间戳、Hardened Runtime、权限、嵌入的公证票据和 Gatekeeper。上传或导出失败时检查 Xcode Organizer 里的原归档，避免重复提交。安装前还应在目标机复核摘要、签名和公证，再按下文的正常退出、替换、启动和验收流程切换应用。
+仅在票据验证和 Gatekeeper 检查通过后才生成 `notarized/aicat.app`、`release.zip` 和 `release.json`，新清单中 `notarized` 为 `true`。对外分发使用这个 ZIP。上传或导出失败时检查 Xcode Organizer 里的原归档，避免重复提交。
 
-### 固定本机签名身份
+#### 安装与验收
 
-本机安装使用下列固定身份，后续更新直接沿用，不重新生成或替换证书。用户已授权以此身份更新本机 aicat，无需每次重新确认签名身份；macOS 钥匙串要求的密码或授权仍由用户在系统弹窗中完成。
+脚本只构建和打包。日常安装路径为开发机 `~/Applications/aicat.app` 和 mini 的 `/Applications/aicat.app`，两处均以 `fish` 用户启动。mini 已于 2026-12-14 迁移到公司 Developer ID。开发机第一次从历史自签或临时签名切换时，先确认旧包来源并保留可恢复的副本，切换后可能需要重新授予系统权限。签名损坏或来源不明时停止覆盖。
 
-| 项目 | 固定值 |
-| --- | --- |
-| 证书名称 | `aicat Local Code Signing` |
-| 证书 SHA-1 / codesign identity | `57BF8FA4BB71891C5F9E5655112190280F97E8B7` |
-| 私钥与证书所在钥匙串 | `~/Library/Keychains/login.keychain-db` |
-| 公开证书副本 | `~/Library/Application Support/aicat/CodeSigning/aicat-local-codesign.pem` |
-| Bundle identifier | `ai.netcat.aicat` |
-| 安装位置 | `~/Applications/aicat.app` |
+1. 核对 ZIP、主程序和 Bun 的 SHA-256 与清单一致，检查构建号、提交号、团队和 `ai.netcat.aicat` 标识。使用 `codesign --verify --deep --strict` 校验应用，并单独校验 `Contents/Resources/channel-host/bun`。主程序申请 Apple 事件权限，只有 Bun 启用 JIT 并允许加载渠道插件的原生库。
+2. 对已使用 Developer ID 的安装，核对新旧 TeamIdentifier，并双向验证 designated requirement。Xcode 导出的正式包和日常包的规则文本可能不同。将 `old` 和 `new` 分别设为已安装和待安装路径，以下检查失败时停止切换。
 
-以上自签身份只用于开发机原有的本地安装。mini 已于 2026-12-14 从本地自签切换到公司 Developer ID。它的安装路径为 `/Applications/aicat.app`，用户为 `fish`。后续更新沿用 Shenzhen Siyun Technology Co., Ltd. 的同一 Apple 团队和 `ai.netcat.aicat` 标识，在开发机完成公证，mini 不重新签名。切换前核对新旧包的 TeamIdentifier 和 designated requirement，检查内置 Bun 的签名和运行时权限。使用 `xcrun stapler validate`、`spctl --assess --type execute -vv` 和 `codesign --verify --deep --strict` 检查安装副本。验收覆盖应用窗口、网关 API、渠道宿主和系统代理状态。
+   ```sh
+   (
+     set -e
+     old_req=$(codesign -d -r- "$old" 2>&1 | sed -n 's/^designated => //p')
+     new_req=$(codesign -d -r- "$new" 2>&1 | sed -n 's/^designated => //p')
+     test -n "$old_req"
+     test -n "$new_req"
+     codesign --verify --strict -R "=$old_req" "$new"
+     codesign --verify --strict -R "=$new_req" "$old"
+   )
+   ```
 
-固定的 designated requirement 为：
-
-```text
-designated => identifier "ai.netcat.aicat" and certificate leaf = H"57bf8fa4bb71891c5f9e5655112190280f97e8b7"
-```
-
-证书仅在当前用户域按 `codeSign` 策略信任，用于本机自签名，不是 Apple Developer ID，也没有公证。公开 PEM 文件不含私钥，单独保留它不能恢复签名能力。不要把私钥或钥匙串凭据写入仓库、日志或验收工件。缺少此证书或私钥、证书失效、已安装应用的身份不匹配时，停止覆盖并说明阻塞，不自动创建新身份，不改用 ad-hoc 签名。
-
-### 开发机自签与替换安装
-
-1. 完成本轮构建和验收，将 `build/desktop/aicat.app` 复制到本次独立的 `build/install-<run>/aicat.app`。保留待签名原产物和旧应用备份，不重新运行整套 E2E 来代替安装校验。
-2. 使用 `security find-identity -v -p codesigning` 确认固定 SHA-1 的身份可用。对已安装应用执行 `codesign --verify --deep --strict` 和 `codesign -d -r-`，核对其完整性和固定 requirement；校验失败则停止覆盖。
-3. 从内到外签名 Bun 和整个应用。以下命令中的 `signing_app` 必须指向本次待安装副本：
-
-```sh
-signing_app="$PWD/build/install-<run>/aicat.app"
-signing_identity=57BF8FA4BB71891C5F9E5655112190280F97E8B7
-codesign --force --sign "$signing_identity" --timestamp=none "$signing_app/Contents/Resources/channel-host/bun"
-codesign --force --sign "$signing_identity" --timestamp=none --identifier ai.netcat.aicat "$signing_app"
-codesign --verify --deep --strict --verbose=2 "$signing_app"
-codesign -d -r- "$signing_app"
-```
-
-4. 必须与已安装应用逐字比较 designated requirement，不能只比较证书名称。使用 `codesign -d -r-` 输出 requirement。钥匙串弹窗由用户授权 codesign 使用固定私钥，可选择“始终允许”；不索要聊天中的密码，也不放宽其他应用对私钥的访问。
-5. 从应用菜单正常退出当前实例，确认进程已结束，让退出流程恢复系统代理并关闭业务服务。桌面入口不使用 `kill -TERM` 代替正常退出。备份 `~/Applications/aicat.app`，用 `ditto` 将签名副本复制到同级临时路径，验证签名和 requirement 后再通过重命名替换；切换失败恢复旧应用。不删除或覆盖 `~/.aicat/` 中的配置、凭据和业务数据。
-6. 对最终安装路径再次执行完整签名验证并比较 requirement，然后启动 `~/Applications/aicat.app`。核对实际进程路径、网关监听、原生主页就绪和原有配置可见，不主动发送消息或触发系统授权验收。异常时保留日志和备份，正常退出失败实例后回退旧包。
-7. 在本次 `build/install-<run>/` 保存安装报告、提交 SHA、证书 SHA-1、requirement、签名前后与最终安装校验、运行路径和监听结果。安装备份和验收工件不入库。
+3. 将应用放到目标路径同一卷上的临时目录，复核签名。通过应用菜单正常退出，等系统代理恢复并确认进程结束。不要用 `kill -TERM` 代替正常退出。原子替换应用，保留旧包直至验收通过。不要覆盖 `~/.aicat/` 中的配置、凭据或业务数据。
+4. 在最终路径复核签名后启动，验证进程路径、网关 API、原生主页、渠道宿主、配置和系统代理状态。失败时正常退出并恢复原包。记录提交、摘要、签名及就绪检查结果，验收通过后清理临时安装副本。安装备份和验收工件不入库。
 
 ## 渠道账号身份资料
 

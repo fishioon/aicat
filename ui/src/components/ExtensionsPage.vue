@@ -51,6 +51,12 @@ const installing = computed(() => current.value && isInstalling(current.value));
 const enabled = computed(() => !!current.value?.enabled);
 const status = computed(() => ui.value.status?.());
 const workArea = computed(() => ui.value.workArea?.());
+const recovery = computed(() => {
+  const x = current.value;
+  if (!x?.installed || installing.value || enabling.value === x.id) return;
+  const error = enableErrors[x.id] || state.value?.messageChannels[x.id]?.error;
+  return error && ui.value.recovery?.(error, x.statusMessages);
+});
 
 const result = computed(() => {
   const op = operation.value;
@@ -125,6 +131,7 @@ const toggleDisabled = (x: ExtensionState) =>
   busy.value || isInstalling(x) || (!x.enabled && !x.canEnable);
 
 async function set(x: ExtensionState, on: boolean) {
+  if (busy.value) return;
   enableErrors[x.id] = "";
   if (on) enabling.value = x.id;
   const ok = await run(async () => {
@@ -132,12 +139,18 @@ async function set(x: ExtensionState, on: boolean) {
       await host.setExtensionEnabled(x.id, on);
     } catch (error) {
       const code = errorMessage(error);
+      if (on && uiOf(x).recovery?.(code, x.statusMessages)) {
+        enableErrors[x.id] = code;
+        if (current.value?.id !== x.id && shell.route === "extensions")
+          choose(x.id);
+        return;
+      }
       enableErrors[x.id] = x.statusMessages?.[locale.value]?.[code] ?? code;
       throw new Error(enableErrors[x.id]);
     }
   });
   enabling.value = "";
-  if (!ok) return;
+  if (!ok || enableErrors[x.id]) return;
   const done = t(on ? "已启用 {name}" : "已停用 {name}", { name: t(x.name) });
   say(
     x.restart
@@ -353,7 +366,7 @@ function openExtensionMenu(event: MouseEvent, x: ExtensionState) {
             <p class="lede">{{ t(current.lede) }}</p>
 
             <section
-              v-if="installing || result"
+              v-if="installing || (result && !recovery)"
               id="extension-install-status"
               class="extension-install-status"
               :aria-busy="installing"
@@ -381,8 +394,15 @@ function openExtensionMenu(event: MouseEvent, x: ExtensionState) {
                 <pre>{{ operation.error }}</pre>
               </details>
             </section>
+            <component
+              v-if="recovery"
+              :is="recovery"
+              :enabled="enabled"
+              :disabled="toggleDisabled(current)"
+              @retry="set(current, true)"
+            />
             <p
-              v-if="enableErrors[current.id]"
+              v-else-if="enableErrors[current.id]"
               id="extension-enable-error"
               role="alert"
               class="xd-status fx g6 t12 error"
@@ -390,7 +410,12 @@ function openExtensionMenu(event: MouseEvent, x: ExtensionState) {
               {{ enableErrors[current.id] }}
             </p>
             <p
-              v-else-if="status && current.installed && !installing"
+              v-else-if="
+                status &&
+                current.installed &&
+                !installing &&
+                enabling !== current.id
+              "
               class="xd-status fx g6 t12 ink2"
               :id="status.id"
             >

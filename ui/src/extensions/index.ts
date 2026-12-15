@@ -39,11 +39,12 @@ export function uiOf(x?: ExtensionState): ExtensionUI {
   if (!x) return {};
   if (x.packageFormat !== "aicat" && uis[x.id]) return uis[x.id];
   if (!x.package) return {};
-  const iconID = x.id === "wecom-local" ? "wecom" : x.id;
   const automaticOnly =
     x.automaticSetup && x.configFields.every((field) => field.prepared);
   return {
-    iconImage: channelIcons[`./${iconID}/assets/${iconID}.png`],
+    iconImage:
+      uis[x.id]?.iconImage ?? channelIcons[`./${x.id}/assets/${x.id}.png`],
+    recovery: uis[x.id]?.recovery,
     Settings: automaticOnly ? undefined : ChannelSettings,
     workArea: () => {
       if (!x.enabled && !automaticOnly) return;

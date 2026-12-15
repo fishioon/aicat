@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"sync"
 	"time"
 
 	"github.com/fishioon/aicat/internal/agent"
@@ -55,9 +56,10 @@ type runtime struct {
 	usage              *usage.Store
 	extensions         *extension.Host
 	messageRunner      *agent.Runner
+	codexInstall       sync.Mutex
 	schedules          *scheduler.Service
 	mcpGateway         *mcphub.Gateway
-	schedulerDone      chan struct{}
+	background         sync.WaitGroup
 }
 
 func openRuntimeLog(home string) (func(), error) {
@@ -76,11 +78,10 @@ func openRuntimeLog(home string) (func(), error) {
 	return func() { slog.SetDefault(prevSlog); logrus.SetOutput(prevLogrus); _ = file.Close() }, nil
 }
 
-func builtinExtensions(gw *mcphub.Gateway, codex *extension.Item) []*extension.Item {
+func builtinExtensions(codex *extension.Item) []*extension.Item {
 	return []*extension.Item{
 		{Extension: extension.Extension{ID: trafficID, Name: "流量", Summary: "检查经过网关的 HTTP 和 HTTPS 请求与响应", Lede: "检查经过网关的 HTTP 和 HTTPS 请求与响应。", Categories: []string{"网络", "调试"}}},
 		codex,
-		{Extension: extension.Extension{ID: mcphub.ID, Name: "MCP 服务", Summary: "将外部工具提供给已接入的 Agent", Lede: "将外部工具提供给已接入的 Agent", Categories: []string{"AI"}}, Run: gw.Run},
 	}
 }
 
@@ -161,12 +162,16 @@ func start(ctx context.Context, o Options) (result *runtime, startErr error) {
 		return nil, err
 	}
 	endpoints.Handle(codex.Path+"/", codexGateway)
+	modelCatalogPath := filepath.Join(o.Home, "cache", "codex-models.json")
+	codexGateway.CacheRoomModels(modelCatalogPath)
 	if _, err = mcpserver.Token(o.Home); err != nil {
 		return nil, err
 	}
 	clientAddr := listenaddr.ClientAddress(cfg.Gateway.Addr)
 	messageRunner = agent.New(agent.Options{
+		Home:             o.Home,
 		ModelBaseURL:     "http://" + clientAddr + "/v1",
+		ModelCatalogPath: modelCatalogPath,
 		Providers:        providers,
 		MCPURL:           "http://" + clientAddr + "/mcp",
 		MCPTokenFile:     filepath.Join(o.Home, "mcp-token"),
@@ -174,7 +179,7 @@ func start(ctx context.Context, o Options) (result *runtime, startErr error) {
 		PublishDirectory: publishDirectory,
 	})
 	mcpGateway := mcphub.New(o.Home)
-	extensions, err := extension.New(runCtx, o.Home, messageRunner, builtinExtensions(mcpGateway, codexGateway.Extension))
+	extensions, err := extension.New(runCtx, o.Home, messageRunner, builtinExtensions(codexGateway.Extension))
 	if err != nil {
 		return nil, err
 	}
@@ -228,8 +233,8 @@ func start(ctx context.Context, o Options) (result *runtime, startErr error) {
 	}()
 	select {
 	case <-gw.Ready():
-		r.schedulerDone = make(chan struct{})
-		go func() { defer close(r.schedulerDone); schedules.Run(runCtx) }()
+		r.background.Go(func() { mcpGateway.Run(runCtx) })
+		r.background.Go(func() { schedules.Run(runCtx) })
 		slog.Info("aicat ready at", "addr", cfg.Gateway.Addr, "ca", filepath.Join(caDir, "mitmproxy-ca-cert.pem"), "interceptHosts", cfg.Gateway.InterceptHosts)
 		return r, nil
 	case <-r.done:
@@ -246,7 +251,7 @@ func (r *runtime) close() error {
 	restoreErr := r.connection.prepareQuit()
 	r.cancel()
 	<-r.done
-	<-r.schedulerDone
+	r.background.Wait()
 	r.extensions.Close()
 	r.messageRunner.Close()
 	err := r.err

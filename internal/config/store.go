@@ -14,7 +14,7 @@ import (
 
 var updateMu sync.Mutex
 
-func updateSection(home, section string, edit func(*yaml.Node) error) error {
+func updateConfig(home string, edit func(*yaml.Node) error) error {
 	updateMu.Lock()
 	defer updateMu.Unlock()
 	path := filepath.Join(home, "aicat.yaml")
@@ -29,17 +29,40 @@ func updateSection(home, section string, edit func(*yaml.Node) error) error {
 	if len(doc.Content) != 1 || doc.Content[0].Kind != yaml.MappingNode {
 		return fmt.Errorf("aicat.yaml must contain a mapping")
 	}
-	n := mapping(value(doc.Content[0], section, yaml.MappingNode))
-	if n == nil {
-		return fmt.Errorf("%s must contain a mapping", section)
-	}
-	if err = edit(n); err != nil {
+	if err = edit(doc.Content[0]); err != nil {
 		return err
 	}
 	if data, err = yaml.Marshal(&doc); err != nil {
 		return err
 	}
 	return fileio.ReplaceSynced(path, data)
+}
+
+func updateSection(home, section string, edit func(*yaml.Node) error) error {
+	return updateConfig(home, func(root *yaml.Node) error {
+		n := mapping(value(root, section, yaml.MappingNode))
+		if n == nil {
+			return fmt.Errorf("%s must contain a mapping", section)
+		}
+		return edit(n)
+	})
+}
+
+func SetMCPTargets(home string, targets any) error {
+	return updateConfig(home, func(root *yaml.Node) error {
+		mcp := mapping(value(root, "mcp", yaml.MappingNode))
+		if mcp == nil {
+			return errors.New("mcp must contain a mapping")
+		}
+		if err := value(mcp, "targets", yaml.SequenceNode).Encode(targets); err != nil {
+			return err
+		}
+		// Retire the legacy extension in the same write as the first settings change.
+		if extensions := field(root, "extensions"); extensions != nil && extensions.Kind == yaml.MappingNode {
+			removeField(extensions, "mcp")
+		}
+		return nil
+	})
 }
 
 func setSectionField(home, section, key string, kind yaml.Kind, val any) error {
@@ -58,15 +81,35 @@ func mapping(n *yaml.Node) *yaml.Node {
 	return n
 }
 
-func value(m *yaml.Node, key string, kind yaml.Kind) *yaml.Node {
+func field(m *yaml.Node, key string) *yaml.Node {
 	for i := 0; i < len(m.Content); i += 2 {
 		if m.Content[i].Value == key {
 			return m.Content[i+1]
 		}
 	}
+	return nil
+}
+
+func removeField(m *yaml.Node, key string) {
+	for i := 0; i < len(m.Content); i += 2 {
+		if m.Content[i].Value == key {
+			m.Content = append(m.Content[:i], m.Content[i+2:]...)
+			return
+		}
+	}
+}
+
+func value(m *yaml.Node, key string, kind yaml.Kind) *yaml.Node {
+	if n := field(m, key); n != nil {
+		return n
+	}
 	n := &yaml.Node{Kind: kind}
 	m.Content = append(m.Content, &yaml.Node{Kind: yaml.ScalarNode, Tag: "!!str", Value: key}, n)
 	return n
+}
+
+func SetCodexMirror(home string, enabled bool) error {
+	return setSectionField(home, "messageExecution", "codexMirror", yaml.ScalarNode, enabled)
 }
 
 func SetSystemProxyEnabled(home string, enabled bool) error {
@@ -185,12 +228,7 @@ func SetSchedule(home, key string, schedule *Schedule) error {
 		if schedule != nil {
 			return value(schedules, key, yaml.MappingNode).Encode(schedule)
 		}
-		for i := 0; i < len(schedules.Content); i += 2 {
-			if schedules.Content[i].Value == key {
-				schedules.Content = append(schedules.Content[:i], schedules.Content[i+2:]...)
-				break
-			}
-		}
+		removeField(schedules, key)
 		return nil
 	})
 }

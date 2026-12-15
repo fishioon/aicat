@@ -262,12 +262,13 @@ type entry struct {
 		Mode  string `json:"mode"`
 		Limit int    `json:"limit"`
 	} `json:"truncation_policy"`
-	Tools      []string `json:"experimental_supported_tools"`
-	Modalities []string `json:"input_modalities"`
-	Context    *int     `json:"context_window,omitempty"`
+	Tools             []string `json:"experimental_supported_tools"`
+	MultiAgentVersion string   `json:"multi_agent_version,omitempty"`
+	Modalities        []string `json:"input_modalities"`
+	Context           *int     `json:"context_window,omitempty"`
 }
 
-func (h *Handler) entries(after int) []entry {
+func (h *Handler) entries(after int, forRoom bool) []entry {
 	models := h.providers.ResponsesModels()
 	details := make([]CatalogInfo, len(models))
 	names, supplemented := make([]string, len(models)), make([]bool, len(models))
@@ -282,8 +283,13 @@ func (h *Handler) entries(after int) []entry {
 		owners[name] = id
 	}
 	for i, m := range models {
+		var known bool
 		if h.catalog != nil {
-			details[i], _ = h.catalog.Lookup(m.ID)
+			details[i], known = h.catalog.Lookup(m.ID)
+		}
+		if !known && forRoom {
+			// Keep Codex's view_image fallback when the provider omits modalities.
+			details[i].Images = true
 		}
 		names[i] = m.Name
 		if names[i] == "" || names[i] == m.ID {
@@ -305,6 +311,10 @@ func (h *Handler) entries(after int) []entry {
 			Priority: after + i + 1, ApplyPatch: "freeform", Tools: []string{}, Modalities: []string{"text"},
 		}
 		e.Messages.Instructions = "You are Codex, a coding agent."
+		if forRoom {
+			// Room follow-ups use non-interrupting messages to running subagents.
+			e.MultiAgentVersion = "v2"
+		}
 		e.Truncation.Mode, e.Truncation.Limit = "tokens", 10000
 		if m.Images != nil && *m.Images || m.Images == nil && info.Images {
 			e.Modalities = append(e.Modalities, "image")
@@ -344,8 +354,36 @@ func (h *Handler) entries(after int) []entry {
 	return out
 }
 
+// Room app-servers read this catalog directly, even when the Codex proxy extension is off.
+func (g *Gateway) CacheRoomModels(path string) {
+	var mu sync.Mutex
+	refresh := func() {
+		// Take the snapshot inside the lock so concurrent saves cannot publish an older list last.
+		mu.Lock()
+		defer mu.Unlock()
+		if err := g.h.writeRoomModels(path); err != nil {
+			slog.Warn("write Room Codex model catalog failed", "path", path, "err", err)
+		}
+	}
+	g.h.providers.OnChange(refresh)
+	refresh()
+}
+
+func (h *Handler) writeRoomModels(path string) error {
+	data, err := json.Marshal(struct {
+		Models []entry `json:"models"`
+	}{h.entries(0, true)})
+	if err != nil {
+		return err
+	}
+	if err := os.MkdirAll(filepath.Dir(path), 0700); err != nil {
+		return err
+	}
+	return fileio.ReplaceCache(path, data)
+}
+
 func (h *Handler) tag() string {
-	b, _ := json.Marshal(h.entries(0))
+	b, _ := json.Marshal(h.entries(0, false))
 	sum := sha256.Sum256(b)
 	return hex.EncodeToString(sum[:6])
 }

@@ -3,6 +3,7 @@ import { computed, ref, watch } from "vue";
 import {
   state,
   shell,
+  settingsSections,
   navigate,
   run,
   confirmDestructive,
@@ -12,12 +13,16 @@ import {
 } from "../state/desktop";
 import { host } from "../host";
 import { t } from "../i18n";
+import CodexRuntime from "./CodexRuntime.vue";
 import ToggleSwitch from "./ToggleSwitch.vue";
 import MainHeader from "./MainHeader.vue";
 import SidebarPanel from "./SidebarPanel.vue";
 import SidebarItem from "./SidebarItem.vue";
 import Icon from "./Icon.vue";
 import Seg from "./Seg.vue";
+import MCPServices from "./MCPServices.vue";
+
+defineProps<{ title: string }>();
 
 const listener = ref("127.0.0.1");
 const port = ref("");
@@ -163,10 +168,7 @@ const day = (value: string) => (value ? value.slice(0, 10) : "");
       :aria-label="t('设置分类')"
     >
       <SidebarItem
-        v-for="[route, icon, label] in [
-          ['general', 'settings', '通用'],
-          ['proxy', 'proxy', '代理'],
-        ] as const"
+        v-for="{ route, icon, label } in settingsSections"
         :key="route"
         :id="'settings-' + route"
         :current="shell.route === route"
@@ -177,7 +179,7 @@ const day = (value: string) => (value ? value.slice(0, 10) : "");
       </SidebarItem>
     </SidebarPanel>
     <section class="main main-col">
-      <MainHeader :title="t(shell.route === 'general' ? '通用' : '代理')" />
+      <MainHeader :title="title" />
       <div class="main-scroll">
         <div class="doc" v-if="shell.route === 'general'">
           <div class="rows">
@@ -196,8 +198,10 @@ const day = (value: string) => (value ? value.slice(0, 10) : "");
                 />
               </div>
             </div>
+            <CodexRuntime />
           </div>
         </div>
+        <MCPServices v-else-if="shell.route === 'mcp'" />
         <div class="doc" v-else>
           <p class="lede">
             {{ t("只有明确配置了代理的客户端，流量才会经过 aicat。") }}

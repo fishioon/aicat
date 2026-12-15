@@ -3,6 +3,7 @@ import { computed, onMounted, onUnmounted, ref, watch } from "vue";
 import {
   state,
   shell,
+  settingsSections,
   navigate,
   travel,
   refresh,
@@ -47,8 +48,8 @@ const layoutStyle = computed(() => ({
 const resized = () => (viewportWidth.value = window.innerWidth);
 const focused = () => void run(() => host.recheckCertificate());
 
-const settings = computed(
-  () => shell.route === "proxy" || shell.route === "general",
+const settings = computed(() =>
+  settingsSections.find(({ route }) => route === shell.route),
 );
 const sidebarExpanded = computed(() => !shell.sidebarHidden);
 const overview = computed(() =>
@@ -232,7 +233,7 @@ if (import.meta.env.MODE === "e2e")
         <ProviderPage v-else-if="shell.route === 'provider'" />
       </div>
       <TrafficPage v-show="shell.route === 'traffic'" />
-      <SettingsPage v-if="settings" />
+      <SettingsPage v-if="settings" :title="t(settings.label)" />
       <ExtensionsPage v-if="isExtensions" />
     </main>
   </div>

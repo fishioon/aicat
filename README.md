@@ -56,10 +56,15 @@ curl --proxy http://127.0.0.1:9981 http://example.com
 - **System proxy:** Enable it in Settings → Proxy. It is off by default, and the original settings are restored when aicat quits.
 - **HTTPS decryption:** Install the certificate in Settings → Proxy, then add domains in Extensions → Traffic, including patterns such as `*.example.com`. You can also enable decryption for a domain from its CONNECT details. Other domains remain in passthrough mode.
 - **Model providers:** Add a provider and save its key in Home → Connect provider, then point your agent at aicat with `ANTHROPIC_BASE_URL=http://127.0.0.1:9981` or `OPENAI_BASE_URL=http://127.0.0.1:9981/v1`. Use model names in the form `provider-id/model`.
+- **Codex runtime.** Open Settings → General to see the source, version, and path. If Codex is missing, choose Install Codex. The bundled Bun installs `@openai/codex` from npm for the current data directory. Use Check and update for this copy. Update external installations through their original installer. Enable “Prefer the mirror in China” to try npmmirror first and fall back to the official npm registry.
 - **Codex in Rooms:** Codex launched by aicat automatically uses its local model API. Select `provider-id/model` in the Room or `roomDefaults.model`; aicat supplies the provider key, so Codex sign-in is not required. The upstream must support the Responses API.
 - **MCP:** Use `http://127.0.0.1:9981/mcp` with Streamable HTTP and `Authorization: Bearer <token>`. The token is stored in `mcp-token` under the data directory. Client configuration snippets are available in Home → Connect Agent.
 
-All Room agents share the `images_generate` tool. Configure a provider with the ID `netcat` to generate images from text with `gpt-image-2`. The tool saves a PNG in the requesting Room. On channels that support sending files, the agent can send it with `messages_send` using the returned path as `file.path`.
+MCP starts with aicat. To share external tools, open Settings → External MCP servers, add an HTTP or stdio server and select its tools. You can disable each server individually while keeping the built-in tools available.
+
+The provider page syncs the full model list. Codex and Room conversation pickers show only enabled chat models. After upgrading, resync the provider with ID `netcat` on the Home page. If you previously selected models manually, enable `gpt-image-2.6-sunburst` and `gpt-image-2.6-flare`.
+
+Room agents can call `images_models_list` to see enabled GPT Image models, with the default listed first. Pass a `prompt` to `images_generate` for the default, preferably Sunburst, or set `model` to `gpt-image-2.6-flare` for speed. The tool returns the requested model ID and a PNG path in the current Room. On channels that support file sharing, the agent can send the PNG with `messages_send` using the returned path as `file.path`.
 
 `rooms_list` searches Room summaries; `rooms_get` returns basic Room details and known members' names, usernames and avatar URLs. Members are keyed by the `from` ID in messages. Profiles come from the channel cache, may not cover every member, and do not grant personal account authorization.
 
@@ -107,3 +112,7 @@ Traffic records are held in bounded memory. Records may be evicted or truncated 
 This repository contains the desktop application, built-in extensions, and the shared extension host. NPM extension source and acceptance tests live in a separate repository: [aicat-wecom-local](https://github.com/fishioon/aicat-wecom-local). Its package is not bundled with the app and has not yet been published to the public NPM registry.
 
 To install the WeCom desktop extension, go to **Extensions → Add**, paste the full local path to a trusted `.tgz` or `.tar.gz` package, and select **Install**. If installation from the catalog failed, choose **Install from another source**. AiCat saves the path and reads the file again for updates and reinstalls. If you move it, use **Add** to specify its new path.
+
+On macOS 27, if the extension needs file access, select **Open Files & Folders**, expand **aicat** with the cloud icon, and turn on **WeCom**. Return to AiCat to retry once. After activation, the extension reconnects when AiCat starts.
+
+If the switch turns off when you enable the extension after an upgrade, macOS may still associate the permission with an older signing identity. In **Files & Folders**, select **WeCom** under **aicat** and click the minus button to remove that entry. Retry in AiCat to recreate the entry, then turn on WeCom again. Only WeCom access is needed.

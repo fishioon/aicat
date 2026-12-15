@@ -1,15 +1,13 @@
 <script setup lang="ts">
-import { computed, ref, watch } from "vue";
+import { onMounted, ref } from "vue";
 import {
   type MCPServiceInput,
   type MCPServiceProbe,
   type MCPServiceState,
-} from "../../generated/mygo";
-import { t } from "../../i18n";
-import { host } from "../../host";
-import { extensionOf } from "../../state/desktop";
+} from "../generated/mygo";
+import { t } from "../i18n";
+import { host } from "../host";
 
-const enabled = computed(() => !!extensionOf("mcp")?.enabled);
 const targets = ref<MCPServiceState[]>([]);
 const draft = ref<MCPServiceInput>();
 const transport = ref<"http" | "stdio">("http");
@@ -95,65 +93,81 @@ function remove(target: MCPServiceInput) {
   });
 }
 
-watch(enabled, () => void act(refresh), { immediate: true });
+onMounted(() => act(refresh));
 </script>
 
 <template>
-  <div id="mcp-services">
-    <p v-if="problem" role="alert">{{ problem }}</p>
-    <p v-if="!enabled">{{ t("启用扩展后可添加 MCP 服务。") }}</p>
-    <div
-      v-for="target in targets"
-      :key="target.name"
-      class="acts"
-      :data-target="target.name"
-    >
-      <strong>{{ target.name }}</strong>
-      <span>{{
-        target.ready
-          ? t("已连接")
-          : target.enabled && enabled
-            ? t("未连接")
-            : t("已停用")
-      }}</span>
-      <span v-if="target.error" role="status">{{ target.error }}</span>
-      <button
-        type="button"
-        class="btn"
-        :disabled="!enabled || busy"
-        @click="edit(target)"
+  <div id="mcp-services" class="doc">
+    <p class="lede">
+      {{
+        t(
+          "aicat 已内置 MCP。你可以在这里添加外部服务，选择要共享给 Agent 的工具。",
+        )
+      }}
+    </p>
+    <p v-if="problem" class="error" role="alert">{{ problem }}</p>
+    <div v-if="targets.length" class="rows">
+      <div
+        v-for="target in targets"
+        :key="target.name"
+        class="row"
+        :data-target="target.name"
       >
-        {{ t("编辑") }}
-      </button>
-      <button
-        type="button"
-        class="btn"
-        :disabled="!enabled || busy"
-        @click="toggle(target, !target.enabled)"
-      >
-        {{ target.enabled ? t("停用") : t("启用") }}
-      </button>
-      <button
-        v-if="target.enabled && !target.ready"
-        class="btn"
-        type="button"
-        :disabled="!enabled || busy"
-        @click="toggle(target, true)"
-      >
-        {{ t("重试") }}
-      </button>
+        <div>
+          <h2>{{ target.name }}</h2>
+          <p>
+            {{
+              target.ready
+                ? t("已连接")
+                : target.enabled
+                  ? t("未连接")
+                  : t("已停用")
+            }}
+          </p>
+          <p v-if="target.error" class="error" role="status">
+            {{ target.error }}
+          </p>
+        </div>
+        <div class="ctl">
+          <button
+            type="button"
+            class="btn"
+            :disabled="busy"
+            @click="edit(target)"
+          >
+            {{ t("编辑") }}
+          </button>
+          <button
+            type="button"
+            class="btn"
+            :disabled="busy"
+            @click="toggle(target, !target.enabled)"
+          >
+            {{ target.enabled ? t("停用") : t("启用") }}
+          </button>
+          <button
+            v-if="target.enabled && !target.ready"
+            class="btn"
+            type="button"
+            :disabled="busy"
+            @click="toggle(target, true)"
+          >
+            {{ t("重试") }}
+          </button>
+        </div>
+      </div>
     </div>
     <button
       v-if="!draft"
-      class="btn"
+      class="btn primary"
       type="button"
-      :disabled="!enabled || busy"
+      :disabled="busy"
       @click="edit()"
     >
       {{ t("添加 MCP 服务") }}
     </button>
     <form
-      v-if="draft && enabled"
+      v-if="draft"
       id="mcp-service-form"
       class="form"
       @submit.prevent="save(draft)"

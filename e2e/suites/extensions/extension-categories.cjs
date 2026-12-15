@@ -12,6 +12,7 @@ async function extensionCategories({ page, root, home, url, rpc, wait, errors })
   await page.locator("#nav-extensions").click();
   const channels = ["wecom-local", "wechat-linux", "wecom"];
   const all = (await rpc("State")).extensions;
+  assert.ok(!all.some((item) => item.id === "mcp"));
   const installed = all.filter((i) => i.installed).map((i) => i.id).sort();
   const search = page.locator("#extension-search");
   const installedSection = page.locator("#module-sidebar .side-group").filter({ has: page.locator("#extensions-installed") });
@@ -55,7 +56,9 @@ async function extensionCategories({ page, root, home, url, rpc, wait, errors })
       await expectDirectory(channels);
     }
     await page.locator("#extension-cat-core").click();
-    await expectDirectory(["traffic", "codex", "mcp"]);
+    await expectDirectory(["traffic", "codex"]);
+    assert.equal(await page.locator("#extension-cat-core .num").innerText(), "2");
+    assert.equal(await page.locator("#extensions-all .num").innerText(), String(all.length));
     await page.locator("#extension-cat-all").click();
     await search.fill(language === "en" ? "  mEsSaGe ChAnNeLs  " : "  消息渠道  ");
     await expectDirectory(channels);

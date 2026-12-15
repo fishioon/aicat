@@ -1,4 +1,5 @@
 import type { Component } from "vue";
+import type { ExtensionState } from "../generated/mygo";
 import type { MenuEntry } from "../state/desktop";
 
 interface ExtensionWorkArea {
@@ -9,6 +10,10 @@ interface ExtensionWorkArea {
 
 export interface ExtensionUI {
   iconImage?: string;
+  recovery?(
+    error: string,
+    messages: ExtensionState["statusMessages"],
+  ): Component | undefined;
   status?(): { text: string; id?: string } | undefined;
   workArea?(): ExtensionWorkArea | undefined;
   menu?(): MenuEntry[];

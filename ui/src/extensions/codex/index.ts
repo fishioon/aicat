@@ -6,7 +6,15 @@ import Body from "./Body.vue";
 import iconImage from "./assets/codex.png";
 
 const models = computed(
-  () => state.value?.providers.reduce((n, p) => n + p.enabled.length, 0) ?? 0,
+  () =>
+    state.value?.providers.reduce((n, p) => {
+      const enabled = new Set(p.enabled);
+      return (
+        n +
+        p.models.models.filter((m) => m.kind === "chat" && enabled.has(m.id))
+          .length
+      );
+    }, 0) ?? 0,
 );
 
 const ui: ExtensionUI = {

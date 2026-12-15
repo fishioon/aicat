@@ -27,7 +27,24 @@ async function checkRoomAgents() {
  await page.waitForFunction(() => !!window.desktop?.state());
  await page.locator('#nav-messages').click();
  await page.locator(`[data-room-id="${id}"]`).click();
- await page.locator('#room-drawer-toggle[aria-expanded=false]').click();
+ const fixtureCLI = path.join(root, 'codex');
+ fs.renameSync(fixtureCLI, fixtureCLI+'.offline');
+ try {
+   await page.locator('#room-drawer-toggle[aria-expanded=false]').click();
+   await page.locator('#room-codex-settings').click();
+   await page.locator('#codex-recheck:enabled').waitFor();
+   assert.equal(await page.locator('#codex-path').innerText(),fixtureCLI);
+   assert.match(await page.locator('#codex-runtime').innerText(), /codexBinary/);
+   assert.equal(await page.locator('#codex-install').count(),0);
+ } finally {
+   fs.renameSync(fixtureCLI+'.offline',fixtureCLI);
+ }
+ await page.locator('#history-back').click();
+ await page.locator('#room-drawer-toggle').waitFor();
+ if(await page.locator('#room-drawer-toggle').getAttribute('aria-expanded')==='false') await page.locator('#room-drawer-toggle').click();
+ await page.locator('#room-agent').waitFor();
+ await page.locator('#room-codex-settings').waitFor({state:'hidden'});
+ check('missing configured Codex links to settings, preserves the override and detects its return');
  const select = page.locator('#room-agent'), models=page.locator('#room-model');
  assert.deepEqual(await rpc('ListRoomAgents').then(items=>items.map(x=>x.id)),['codex','claude','gemini','dsh']);
  const frames=()=>rows(path.join(root,'acp.jsonl'));

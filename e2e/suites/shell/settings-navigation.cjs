@@ -40,7 +40,10 @@ module.exports = () => runE2E({
       await page.locator("#settings-general[aria-current=true]").waitFor();
       await page.locator("#settings-proxy").click();
       await page.locator("#listener-port").waitFor();
-      assert.equal(await page.locator("#module-sidebar .side-item").count(), 2);
+      assert.equal(await page.locator("#module-sidebar .side-item").count(), 3);
+      await page.locator("#settings-mcp").click();
+      await page.locator("#mcp-services").waitFor();
+      assert.equal(await page.locator("#nav-settings").getAttribute("aria-current"), "page");
       assert.equal(await page.locator("#settings-extensions").count(), 0);
       await page.locator("#nav-extensions").click();
       await page.locator("#directory-extension-wecom").click();

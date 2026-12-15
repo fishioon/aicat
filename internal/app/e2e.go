@@ -57,6 +57,12 @@ func backgroundRun() bool                                  { return os.Getenv("A
 func openCertificateKeychain() error {
 	return osfixture.Update(func(s map[string]json.RawMessage) error { s["keychainOpened"] = json.RawMessage("true"); return nil })
 }
+func openFilesAndFolders() error {
+	return osfixture.Update(func(s map[string]json.RawMessage) error {
+		s["filesAndFoldersOpened"] = json.RawMessage("true")
+		return nil
+	})
+}
 func automationMenus(a *application) []*mygo.MenuItem {
 	return []*mygo.MenuItem{{Label: "E2E", Submenu: []*mygo.MenuItem{
 		{Label: "关闭窗口", Click: func(*mygo.MenuItem, *mygo.Window) { a.win.Close() }},

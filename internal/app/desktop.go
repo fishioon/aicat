@@ -41,6 +41,7 @@ var (
 )
 
 type DesktopState struct {
+	CodexMirror       bool   `json:"codexMirror"`
 	ProvidersRevision uint64 `json:"providersRevision"`
 	StateChange
 	ExtensionInstallation channelplugin.Operation   `json:"extensionInstallation"`
@@ -136,15 +137,6 @@ func (d *Desktop) mutate(ctx context.Context, op func() error) error {
 	return op()
 }
 
-func (d *Desktop) mutateMCP(ctx context.Context, requireEnabled bool, fn func() error) error {
-	return d.mutate(ctx, func() error {
-		if requireEnabled && !d.app.r.extensions.Enabled(mcphub.ID) {
-			return errors.New("请先启用 MCP 扩展")
-		}
-		return fn()
-	})
-}
-
 func (a *application) stateChange() StateChange {
 	return StateChange{Revision: a.revision.Load(), RoomsRevision: a.r.extensions.RoomsRevision(), SchedulesRevision: a.schedulesRevision.Load()}
 }
@@ -186,6 +178,7 @@ func (d *Desktop) State(ctx context.Context) (DesktopState, error) {
 	extensions, channels := a.r.extensions.Snapshot(cfg)
 	providers, providersRevision := a.r.providers.Snapshot()
 	return DesktopState{
+		CodexMirror: cfg.MessageExecution.CodexMirror,
 		StateChange: change, Preferences: cfg.UI, Language: mygo.App.Locale(), Production: !mygo.IsDev(),
 		Extensions: extensions, MessageChannels: channels, ExtensionInstallation: a.r.extensions.SourceInstallation(),
 		MCPTokenPath: filepath.Join(a.r.home, "mcp-token"), Providers: providers, ProvidersRevision: providersRevision,
@@ -313,6 +306,9 @@ func (d *Desktop) RecheckCertificate(ctx context.Context) error {
 func (d *Desktop) OpenKeychain(ctx context.Context) error {
 	return d.mutate(ctx, openCertificateKeychain)
 }
+func (d *Desktop) OpenFilesAndFolders(ctx context.Context) error {
+	return d.readyVoid(openFilesAndFolders)
+}
 func (d *Desktop) InstallCertificate(ctx context.Context) error {
 	return d.mutate(ctx, func() error {
 		d.app.checkedAt = time.Time{}
@@ -416,14 +412,14 @@ func (d *Desktop) MCPServices(ctx context.Context) ([]mcphub.MCPServiceState, er
 	return withReadyCtx(d, ctx, d.app.r.mcpGateway.List)
 }
 func (d *Desktop) TestMCPService(ctx context.Context, in mcphub.MCPServiceInput) (result mcphub.MCPServiceProbe, err error) {
-	err = d.mutateMCP(ctx, true, func() error { result, err = d.app.r.mcpGateway.Probe(ctx, in); return err })
+	err = d.mutate(ctx, func() error { result, err = d.app.r.mcpGateway.Probe(ctx, in); return err })
 	return
 }
 func (d *Desktop) SaveMCPService(ctx context.Context, in mcphub.MCPServiceInput) error {
-	return d.mutateMCP(ctx, true, func() error { return d.app.r.mcpGateway.Save(ctx, in) })
+	return d.mutate(ctx, func() error { return d.app.r.mcpGateway.Save(ctx, in) })
 }
 func (d *Desktop) SetMCPServiceEnabled(ctx context.Context, name string, enabled bool) error {
-	return d.mutateMCP(ctx, enabled, func() error { return d.app.r.mcpGateway.SetEnabled(ctx, name, enabled) })
+	return d.mutate(ctx, func() error { return d.app.r.mcpGateway.SetEnabled(ctx, name, enabled) })
 }
 func (d *Desktop) DeleteMCPService(ctx context.Context, name string) error {
 	return d.mutate(ctx, func() error { return d.app.r.mcpGateway.Delete(name) })
@@ -452,6 +448,35 @@ func (d *Desktop) CancelExtensionInstallation(ctx context.Context, id string) er
 	}
 	return d.readyVoid(func() error { return d.app.r.extensions.CancelInstallation(id) })
 }
+func (d *Desktop) CodexRuntime(ctx context.Context, readVersion bool) (agent.CodexRuntime, error) {
+	return withReadyCtx(d, ctx, func() (agent.CodexRuntime, error) {
+		home := d.app.r.home
+		cfg, err := config.Load(home)
+		if err != nil {
+			return agent.CodexRuntime{}, err
+		}
+		return agent.ResolveCodex(ctx, home, cfg.MessageExecution.CodexBinary, readVersion), nil
+	})
+}
+
+func (d *Desktop) SetCodexMirror(ctx context.Context, enabled bool) error {
+	return d.mutate(ctx, func() error { return config.SetCodexMirror(d.app.r.home, enabled) })
+}
+
+func (d *Desktop) InstallCodex(ctx context.Context, mirror bool) error {
+	cli, err := d.CodexRuntime(ctx, false)
+	if err != nil {
+		return err
+	}
+	if !d.app.r.codexInstall.TryLock() {
+		return errors.New("Codex 正在安装中")
+	}
+	defer d.app.r.codexInstall.Unlock()
+	ctx, cancel := context.WithTimeout(ctx, 10*time.Minute)
+	defer cancel()
+	return cli.Install(ctx, mirror)
+}
+
 func (d *Desktop) ListRoomModels(ctx context.Context, id string) ([]agent.Model, error) {
 	return withReady(d, func() ([]agent.Model, error) { return messages.ListRoomModels(ctx, d.app.r.home, id) })
 }

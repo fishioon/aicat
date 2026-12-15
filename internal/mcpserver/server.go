@@ -110,12 +110,16 @@ type GetMediaInput struct {
 	MediaID string `json:"media_id" jsonschema:"Opaque media_id from an image, file, voice, video, or emotion message, including nested chatrecord/mixed items, in this Room."`
 }
 
+const imageProvider = "netcat"
+
 type generateImageInput struct {
+	Model  string `json:"model,omitempty" jsonschema:"Optional exact ID from images_models_list. Omit for the default (prefers gpt-image-2.6-sunburst for detail). Use gpt-image-2.6-flare for speed when enabled."`
 	Prompt string `json:"prompt" jsonschema:"Description of the image to generate."`
 }
 
 type generatedImage struct {
-	Path string `json:"path" jsonschema:"PNG path relative to the current Room, ready for messages_send file.path."`
+	Model string `json:"model" jsonschema:"Image model requested from the provider."`
+	Path  string `json:"path" jsonschema:"PNG path relative to the current Room, ready for messages_send file.path."`
 }
 
 type listOutput[T any] struct {
@@ -193,6 +197,9 @@ func New(home string, flows *traffic.Service, rooms AgentRooms, providers *provi
 		}
 		return SetRoomModelOutput{RoomID: room.ID, Model: in.Model, EffectiveFrom: "next_turn"}, nil
 	})
+	add(server, "images_models_list", "List enabled image generation model IDs, default first. These are separate from Room conversation models.", true, false, func(context.Context, struct{}) (listOutput[string], error) {
+		return listOutput[string]{Items: providers.ImageModels(imageProvider)}, nil
+	})
 	add(server, "images_generate", "Generate one image from a text prompt. Save the PNG in the current Room and return its path. Use messages_send with file.path to send it.", false, false, func(ctx context.Context, in generateImageInput) (generatedImage, error) {
 		prompt := strings.TrimSpace(in.Prompt)
 		if prompt == "" {
@@ -202,12 +209,12 @@ func New(home string, flows *traffic.Service, rooms AgentRooms, providers *provi
 		if err != nil {
 			return generatedImage{}, errors.New("当前 Room 上下文无效")
 		}
-		data, err := providers.GenerateImage(ctx, "netcat/gpt-image-2", prompt)
+		data, model, err := providers.GenerateImage(ctx, imageProvider, in.Model, prompt)
 		if err != nil {
 			return generatedImage{}, err
 		}
 		name, err := messages.SaveGeneratedImage(home, room, data)
-		return generatedImage{Path: name}, err
+		return generatedImage{Path: name, Model: model}, err
 	})
 	add(server, "rooms_get", "Read a Room's basic details and known member profiles, including names and avatar URLs. Use a message's from ID to find its sender in members. Look up unknown Room IDs with rooms_list.", true, false, func(ctx context.Context, in RoomGetInput) (RoomDetails, error) {
 		room, err := messages.ReadRoom(ctx, home, in.RoomID)

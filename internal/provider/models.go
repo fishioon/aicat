@@ -21,6 +21,7 @@ import (
 
 type Model struct {
 	ID      string   `json:"id"`
+	Kind    string   `json:"kind,omitempty"`
 	Name    string   `json:"name,omitempty"`
 	Context int      `json:"context,omitempty"`
 	Efforts []string `json:"efforts,omitempty"`
@@ -51,6 +52,17 @@ var nonChatTokens = []string{
 	"embed", "-tts", "tts-", "image", "imagen", "imagine", "audio", "-live", "robotics", "computer-use",
 	"deep-research", "transcribe", "realtime", "moderation", "whisper", "dall-e", "sora", "flux", "seedream", "cogview",
 	"stable-diffusion", "sdxl", "wanx", "kolors", "hidream", "rerank",
+}
+
+func modelKind(id string) string {
+	low := strings.ToLower(id)
+	if strings.HasPrefix(low, "gpt-image-") || strings.HasPrefix(low, "dall-e-") {
+		return "image"
+	}
+	if slices.ContainsFunc(nonChatTokens, func(bad string) bool { return strings.Contains(low, bad) }) {
+		return "other"
+	}
+	return "chat"
 }
 
 func fetchModels(ctx context.Context, client *http.Client, base, key string) ([]Model, string, error) {
@@ -93,6 +105,9 @@ func fetchModels(ctx context.Context, client *http.Client, base, key string) ([]
 		Modalities  struct {
 			Input []string `json:"input"`
 		} `json:"modalities"`
+		Architecture struct {
+			Input []string `json:"input_modalities"`
+		} `json:"architecture"`
 		ContextLength any `json:"context_length"`
 		Levels        any `json:"supported_reasoning_levels"`
 	}
@@ -110,16 +125,19 @@ func fetchModels(ctx context.Context, client *http.Client, base, key string) ([]
 	var out []Model
 	for _, r := range rows {
 		id := cmp.Or(r.ID, r.Name)
-		low := strings.ToLower(id)
-		if id == "" || slices.ContainsFunc(nonChatTokens, func(bad string) bool { return strings.Contains(low, bad) }) {
+		if id == "" {
 			continue
 		}
 		m := Model{ID: id, Name: r.DisplayName, Efforts: levelsOf(r.Levels)}
 		if m.Name == "" && r.Name != id {
 			m.Name = r.Name
 		}
-		if r.Modalities.Input != nil {
-			images := slices.Contains(r.Modalities.Input, "image")
+		input := r.Modalities.Input
+		if input == nil {
+			input = r.Architecture.Input
+		}
+		if input != nil {
+			images := slices.Contains(input, "image")
 			m.Images = &images
 		}
 		if n, ok := r.ContextLength.(float64); ok && n > 0 {
@@ -287,11 +305,49 @@ func iconData(ctx context.Context, client *http.Client, target *url.URL) string 
 	return ""
 }
 
-func (s *Store) GenerateImage(ctx context.Context, model, prompt string) ([]byte, error) {
-	e, name, err := s.resolve(model)
-	if err != nil {
-		return nil, err
+// The Room image tool uses the GPT Image single-PNG response format.
+func (s *Store) imageModels(providerID string) (entry, []string) {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	ids := []string{}
+	i := s.find(providerID)
+	if i < 0 {
+		return entry{}, ids
 	}
+	e := s.entries[i]
+	for _, m := range s.models[providerID].Models {
+		if strings.HasPrefix(m.ID, "gpt-image-") && e.offers(m.ID) {
+			ids = append(ids, m.ID)
+		}
+	}
+	for _, preferred := range []string{"gpt-image-2.6-sunburst", "gpt-image-2.6-flare", "gpt-image-2"} {
+		if i := slices.Index(ids, preferred); i >= 0 {
+			ids[0], ids[i] = ids[i], ids[0]
+			break
+		}
+	}
+	return e, ids
+}
+
+func (s *Store) ImageModels(providerID string) []string {
+	_, ids := s.imageModels(providerID)
+	return ids
+}
+
+func (s *Store) GenerateImage(ctx context.Context, providerID, model, prompt string) ([]byte, string, error) {
+	e, ids := s.imageModels(providerID)
+	if len(ids) == 0 {
+		return nil, "", fmt.Errorf("请在供应商 %s 重新同步模型并启用 GPT Image 生图模型", providerID)
+	}
+	name := cmp.Or(strings.TrimSpace(model), ids[0])
+	if !slices.Contains(ids, name) {
+		return nil, "", errors.New("生图模型不可用，请通过 images_models_list 查询已启用的模型")
+	}
+	data, err := generatePNG(ctx, s.client, e, name, prompt)
+	return data, name, err
+}
+
+func generatePNG(ctx context.Context, client *http.Client, e entry, name, prompt string) ([]byte, error) {
 	body, err := json.Marshal(map[string]any{"model": name, "prompt": prompt, "n": 1, "output_format": "png"})
 	if err != nil {
 		return nil, err
@@ -304,7 +360,7 @@ func (s *Store) GenerateImage(ctx context.Context, model, prompt string) ([]byte
 	}
 	req.Header.Set("Authorization", "Bearer "+e.Key)
 	req.Header.Set("Content-Type", "application/json")
-	resp, err := s.client.Do(req)
+	resp, err := client.Do(req)
 	if err != nil {
 		if ctx.Err() != nil {
 			return nil, ctx.Err()

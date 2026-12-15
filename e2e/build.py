@@ -91,6 +91,8 @@ state.certificate.Trusted;
         legacy_icon = resources / 'aicat.icns'
         assert icon.is_file() and legacy_icon.is_file()
         info = plistlib.loads((bundle / 'Contents/Info.plist').read_bytes())
+        assert info['NSAppDataUsageDescription'] == json.loads(Path('mygo.json').read_text())['macos']['infoPlist']['NSAppDataUsageDescription']
+        assert '企业微信' in info['NSAppDataUsageDescription']
         packed = bundle / 'Contents/MacOS' / info['CFBundleExecutable']
         assert info['CFBundleVersion'] == info['CFBundleShortVersionString']
         assert subprocess.check_output([packed, '--version'], text=True).strip() == f'aicat {info["CFBundleVersion"]}'

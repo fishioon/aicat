@@ -191,7 +191,7 @@ func (h *Handler) models(w http.ResponseWriter, r *http.Request) {
 		_ = json.Unmarshal(raw, &item)
 		seen[item.Slug] = true
 	}
-	for _, e := range h.entries(len(own) + 100) {
+	for _, e := range h.entries(len(own)+100, false) {
 		if !seen[e.Slug] {
 			b, _ := marshal(e)
 			own = append(own, b)

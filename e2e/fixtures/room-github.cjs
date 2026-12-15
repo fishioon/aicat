@@ -57,7 +57,7 @@ exports.checkGitHub = async ({ roomID, seed, emit, completed, wait, sent, setPha
           const guide = await tools.read_mcp_resource({server:"netcat", uri:"skill://netcat/references/github.md"});
           expect(!guide.isError && JSON.stringify(guide).includes("github.search_issues"));
           const info = await desc("github");
-          expect(info.login === "alice" && info.repositories.some(r => r.full_name === "alice/aicat"));
+          expect(info.tools.includes("github.issue_write"));
           expect((await desc("github.issue_write")).inputSchema.properties.title);
           expect(!(await call("search_issues", { query: "标题" })).items.length);
           const created = await call("issue_write", {method:"create", title:"更新标题", body:"验证标题并交付草稿 PR"});
@@ -130,7 +130,7 @@ exports.checkGitHub = async ({ roomID, seed, emit, completed, wait, sent, setPha
   await turn("pause", "先暂停。", "已暂停 " + issue);
   await restart();
   await turn("continue", "继续刚才的事，标题改为 AICat Pro。", "继续处理 " + issue);
-  mark("私聊查 Skill、授权仓库和原生参数，创建并暂停，重启后读回原 Issue 继续");
+  mark("私聊查 Skill、官方工具和原生参数，创建并暂停，重启后读回原 Issue 继续");
   await wait(() => release);
   await turn("status", "进度怎么样？", "进行中 " + issue);
   release();

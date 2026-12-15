@@ -136,10 +136,7 @@ func acpServers(options Options, room RoomSession) ([]acpServer, error) {
 
 func acpProcess(spec config.ACPCommand, workspace string) *exec.Cmd {
 	cmd := exec.Command(spec.Command, spec.Args...)
-	dirs := []string{"/opt/homebrew/bin", "/usr/local/bin"}
-	if home, err := os.UserHomeDir(); err == nil {
-		dirs = append(dirs, filepath.Join(home, ".local", "bin"))
-	}
+	dirs := agentBinDirs()
 	if errors.Is(cmd.Err, exec.ErrNotFound) {
 		for _, dir := range dirs {
 			if binary, err := exec.LookPath(filepath.Join(dir, spec.Command)); err == nil {
@@ -149,13 +146,7 @@ func acpProcess(spec config.ACPCommand, workspace string) *exec.Cmd {
 		}
 	}
 	cmd.Dir = workspace
-	search := filepath.SplitList(os.Getenv("PATH"))
-	for _, dir := range dirs {
-		if !slices.Contains(search, dir) {
-			search = append(search, dir)
-		}
-	}
-	cmd.Env = append(cmd.Environ(), "PATH="+strings.Join(search, string(os.PathListSeparator)))
+	appendAgentPath(cmd, dirs)
 	return cmd
 }
 

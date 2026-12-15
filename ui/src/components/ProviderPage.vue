@@ -353,7 +353,13 @@ const tickShown = (on: boolean) =>
                       :checked="enabled.has(m.id)"
                       :disabled="modelBusy"
                       @change="toggleModel(m.id, $event)"
-                    />{{ m.id }}
+                    /><span>{{ m.id }}</span>
+                    <small v-if="m.kind === 'image'" class="dim">{{
+                      t("生图")
+                    }}</small>
+                    <small v-else-if="m.kind === 'other'" class="dim">{{
+                      t("其他")
+                    }}</small>
                   </label>
                 </li>
               </ul>

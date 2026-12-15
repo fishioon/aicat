@@ -45,7 +45,7 @@ const scenarios = {
         if (!result) res.writeHead(202).end();
         else res.writeHead(200, { "Content-Type": "application/json" }).end(JSON.stringify(result));
       },
-    }, async ({ page, home, proxyPort, fixturePort, shot, check }) => {
+    }, async ({ page, home, proxyPort, fixturePort, shot, check, wait, stop, launch }) => {
       const token = fs.readFileSync(path.join(home, "mcp-token"), "utf8").trim();
       const mcp = createMCPClient(proxyPort, token);
       const rpc = async (method, params = {}) => {
@@ -67,10 +67,13 @@ const scenarios = {
       const builtins = (await list()).sort();
       assert.ok(builtins.includes("rooms_list"));
 
-      await page.getByRole("button", { name: /^(扩展|Extensions)$/ }).first().click();
-      await page.getByText(/^(MCP 服务|MCP servers)$/).first().click();
-      const enable = page.locator("#feature-mcp");
-      await enable.click();
+      const openServers = async () => {
+        await page.locator("#nav-settings").click();
+        await page.locator("#settings-mcp").click();
+        await page.locator("#mcp-services").waitFor();
+        assert.equal(await page.locator("#feature-mcp").count(), 0);
+      };
+      await openServers();
       const add = page.getByRole("button", { name: /^(添加 MCP 服务|Add MCP server)$/ });
       const test = page.getByRole("button", { name: /^(测试连接|Test connection)$/ });
 
@@ -103,13 +106,20 @@ const scenarios = {
       const old = await call("work_echo");
       assert.ok(old.error || old.result?.isError);
       assert.equal((await call("personal_echo")).result.content[0].text, "stdio:message");
-      await enable.click();
-      await page.getByText(/^(启用扩展后可添加 MCP 服务。|Enable the extension to add MCP servers\.)$/).waitFor();
+      await stop();
+      await launch();
+      await wait(async () => (await list()).includes("personal_echo"));
+      assert.deepEqual((await list()).sort(), builtins.concat("personal_echo").sort());
+      await openServers();
+      await work.getByRole("button", { name: /^(启用|Enable)$/ }).waitFor();
+      const personal = page.locator('[data-target="personal"]');
+      await personal.getByRole("button", { name: /^(停用|Disable)$/ }).click();
+      await personal.getByRole("button", { name: /^(启用|Enable)$/ }).waitFor();
       assert.deepEqual((await list()).sort(), builtins);
       assert.ok((await rpc("tools/call", { name: "rooms_list", arguments: {} })).result);
       assert.ok(!fs.readFileSync(path.join(home, "aicat.yaml"), "utf8").includes(key));
       assert.equal(fs.readdirSync(path.join(home, "mcp-credentials")).length, 1);
-      check("target/extension disable and separate credential storage");
+      check("per-server settings survive restart, built-ins stay available and credentials stay separate");
     });
   },
 
@@ -187,7 +197,7 @@ const scenarios = {
     const tools = await mcp.listTools();
     assert.equal(tools.status, 200);
     assert.deepEqual(tools.json.result.tools.map((t) => t.name).sort(), [
-      "images_generate", "messages_get_media", "messages_send",
+      "images_generate", "images_models_list", "messages_get_media", "messages_send",
       "rooms_get", "rooms_list", "rooms_model_set", "rooms_models_list",
       "schedules_delete", "schedules_list", "schedules_set",
       "traffic_body", "traffic_get", "traffic_list",

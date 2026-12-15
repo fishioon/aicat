@@ -3,6 +3,7 @@ package mcphub
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -12,6 +13,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/fishioon/aicat/internal/config"
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 )
 
@@ -88,6 +90,60 @@ func TestStreamToMultiplex(t *testing.T) {
 	list, err = client.ListTools(ctx, nil)
 	if err != nil || len(list.Tools) != 1 || list.Tools[0].Name != "personal_echo" {
 		t.Fatalf("remaining tools: %v %v", list, err)
+	}
+}
+
+func TestLegacyMCPSettings(t *testing.T) {
+	for _, enabled := range []bool{false, true} {
+		t.Run(fmt.Sprintf("enabled=%t", enabled), func(t *testing.T) {
+			home := t.TempDir()
+			url := echoUpstream(t, "Work", "test-key")
+			ref, err := storeToken(home, "test-key")
+			if err != nil {
+				t.Fatal(err)
+			}
+			legacy := fmt.Sprintf(`extensions:
+  traffic: {enabled: false}
+  mcp:
+    enabled: %t
+    targets:
+      - {name: work, enabled: true, url: %q, tools: [echo], credential: %q}
+      - {name: local, enabled: false, command: unused, tools: [echo]}
+`, enabled, url, ref)
+			if err := os.WriteFile(filepath.Join(home, "aicat.yaml"), []byte(legacy), 0600); err != nil {
+				t.Fatal(err)
+			}
+			g := New(home)
+			g.Attach(mcp.NewServer(&mcp.Implementation{Name: "aicat", Version: "1"}, nil))
+			g.Start(t.Context())
+			defer g.Stop()
+			states, err := g.List()
+			if err != nil || len(states) != 2 || states[0].Ready != enabled || states[0].Enabled != enabled || !states[0].HasToken || states[1].Enabled || states[1].Error != "" {
+				t.Fatalf("legacy states: %+v, %v", states, err)
+			}
+
+			// Changing a different service must not reactivate a previously disabled one.
+			if err := g.Delete("local"); err != nil {
+				t.Fatal(err)
+			}
+			cfg, err := config.Load(home)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if _, found := cfg.Extensions["mcp"]; found || cfg.Extensions["traffic"].Enabled {
+				t.Fatal("legacy extension still present or unrelated settings changed")
+			}
+			saved, err := readTargets(home)
+			if err != nil || len(saved) != 1 || saved[0].Enabled != enabled || saved[0].Credential != ref || !slices.Equal(saved[0].Tools, []string{"echo"}) {
+				t.Fatalf("migrated targets: %+v, %v", saved, err)
+			}
+			if err := g.SetEnabled(t.Context(), "work", true); err != nil {
+				t.Fatal(err)
+			}
+			if states, err = g.List(); err != nil || len(states) != 1 || !states[0].Ready {
+				t.Fatalf("explicitly enabled states: %+v, %v", states, err)
+			}
+		})
 	}
 }
 
