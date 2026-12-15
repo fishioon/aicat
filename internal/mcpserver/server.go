@@ -193,7 +193,7 @@ func New(home string, flows *traffic.Service, rooms AgentRooms, providers *provi
 		}
 		return SetRoomModelOutput{RoomID: room.ID, Model: in.Model, EffectiveFrom: "next_turn"}, nil
 	})
-	add(server, "images_generate", "Generate one image from a text prompt with netcat/gpt-image-2. Save the PNG in the current Room and return its path. Use messages_send with file.path to send it.", false, false, func(ctx context.Context, in generateImageInput) (generatedImage, error) {
+	add(server, "images_generate", "Generate one image from a text prompt. Save the PNG in the current Room and return its path. Use messages_send with file.path to send it.", false, false, func(ctx context.Context, in generateImageInput) (generatedImage, error) {
 		prompt := strings.TrimSpace(in.Prompt)
 		if prompt == "" {
 			return generatedImage{}, errors.New("请填写绘图描述")

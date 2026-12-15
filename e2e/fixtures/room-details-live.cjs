@@ -25,7 +25,7 @@ exports.checkRoomDetails = async ({base, home, root, room, emit, checks}) => {
     }
   });
   await new Promise(resolve => relay.listen(0,'127.0.0.1',resolve));
-  const original = fs.readFileSync('internal/messages/prompt.go','utf8').match(/const roomInstructions = `([^`]+)`/)[1];
+  const original = fs.readFileSync('internal/agent/room.md','utf8').trimEnd();
   const instructions = 'roomid: ' + room.id + '\n' + original;
   fs.writeFileSync(path.join(root,'live-agent-instructions.txt'),instructions);
   try {

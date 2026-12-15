@@ -50,12 +50,6 @@ type Options struct {
 	PublishDirectory string
 }
 
-type ThreadOptions struct {
-	Instructions string
-	Model        string
-	Config       map[string]any
-}
-
 func newCodex(o Options) *codexRunner {
 	return &codexRunner{sessions: map[string]*turnSession{}, loaded: map[string]bool{}, mcpURL: o.MCPURL, mcpTokenFile: o.MCPTokenFile, mcpServers: o.MCPServers, publishDirectory: o.PublishDirectory, modelBaseURL: o.ModelBaseURL}
 }
@@ -136,7 +130,8 @@ func (r *codexRunner) route(client *rpcClient) {
 	}
 }
 
-func (r *codexRunner) Thread(ctx context.Context, binary, workspace, threadID string, options ThreadOptions) (string, error) {
+func (r *codexRunner) thread(ctx context.Context, binary, threadID string, room RoomSession, headers map[string]any) (string, error) {
+	workspace := room.Workspace
 	client, err := r.connect(binary, filepath.Dir(workspace))
 	if err != nil {
 		return "", err
@@ -151,12 +146,12 @@ func (r *codexRunner) Thread(ctx context.Context, binary, workspace, threadID st
 	if r.publishDirectory != "" {
 		roots = append(roots, r.publishDirectory)
 	}
-	params := map[string]any{"cwd": workspace, "modelProvider": "aicat", "approvalPolicy": "never", "permissions": "aicat-room", "runtimeWorkspaceRoots": roots, "developerInstructions": options.Instructions}
-	if options.Model != "" {
-		params["model"] = options.Model
+	params := map[string]any{"cwd": workspace, "modelProvider": "aicat", "approvalPolicy": "never", "permissions": "aicat-room", "runtimeWorkspaceRoots": roots, "developerInstructions": room.instructions()}
+	if room.Model != "" {
+		params["model"] = room.Model
 	}
-	if len(options.Config) > 0 {
-		params["config"] = options.Config
+	if len(headers) > 0 {
+		params["config"] = headers
 	}
 	method := "thread/start"
 	if threadID == "" {
@@ -179,8 +174,8 @@ func (r *codexRunner) Thread(ctx context.Context, binary, workspace, threadID st
 	if json.Unmarshal(result, &resp) != nil || resp.Thread.ID == "" {
 		return "", errors.New("Codex 未返回 thread.id")
 	}
-	if options.Model != "" && resp.Model != "" && resp.Model != options.Model {
-		slog.Warn("codex thread model differs from Room model", "thread", resp.Thread.ID, "room", options.Model, "codex", resp.Model)
+	if room.Model != "" && resp.Model != "" && resp.Model != room.Model {
+		slog.Warn("codex thread model differs from Room model", "thread", resp.Thread.ID, "room", room.Model, "codex", resp.Model)
 	}
 	if threadID != "" && threadID != resp.Thread.ID {
 		return "", errors.New("Codex 恢复了不同的会话")

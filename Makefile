@@ -100,6 +100,10 @@ frontend-check: frontend-typecheck channel-check
 	@for script in e2e/*.cjs e2e/lib/*.cjs e2e/fixtures/*.cjs e2e/suites/*/*.cjs; do node --check "$$script" || exit 1; done
 	python3 -m py_compile e2e/prototype.py
 
+.PHONY: lint-room-instructions
+lint-room-instructions:
+	$(GO) test -count=1 ./internal/agent -run '^Test(RoomInstruction|HostMCP)Boundary$$'
+
 verify: frontend-check fmt-check vet build cli app
 	$(GO) test ./...
 	bin/aicat-cli --version

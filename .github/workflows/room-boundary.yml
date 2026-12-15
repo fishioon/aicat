@@ -1,0 +1,18 @@
+name: Room boundary
+
+on: [push, pull_request]
+
+permissions:
+  contents: read
+
+jobs:
+  room-boundary:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+      - run: make lint-room-instructions

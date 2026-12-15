@@ -234,7 +234,7 @@ func openACP(ctx context.Context, cmd config.ACPCommand, options Options, room R
 }
 
 func (s *acpSession) Turn(ctx context.Context, _ string, prompt string, _ chan<- struct{}) error {
-	text := s.room.Instructions + "\n\n" + s.room.Context + "\n\n" + prompt
+	text := s.room.instructions() + "\n\n" + s.room.contextInput() + "\n\n" + prompt
 	raw, err := s.client.request(ctx, "session/prompt", map[string]any{"sessionId": s.id, "prompt": []map[string]string{{"type": "text", "text": text}}})
 	if err != nil {
 		if ctx.Err() != nil {

@@ -53,10 +53,9 @@ exports.checkGitHub = async ({ roomID, seed, emit, completed, wait, sent, setPha
     responded.add(step);
     switch (step) {
       case "accept":
-        assert(rendered.includes("已有 Issue"));
         return send(`
           const guide = await tools.read_mcp_resource({server:"netcat", uri:"skill://netcat/references/github.md"});
-          expect(JSON.stringify(guide).includes("xiaxia"));
+          expect(!guide.isError && JSON.stringify(guide).includes("github.search_issues"));
           const info = await desc("github");
           expect(info.login === "alice" && info.repositories.some(r => r.full_name === "alice/aicat"));
           expect((await desc("github.issue_write")).inputSchema.properties.title);

@@ -1,0 +1,93 @@
+package agent
+
+import (
+	"go/ast"
+	"go/parser"
+	"go/token"
+	"io/fs"
+	"path/filepath"
+	"regexp"
+	"strconv"
+	"strings"
+	"testing"
+)
+
+func TestRoomInstructionBoundary(t *testing.T) {
+	room := RoomSession{Workspace: filepath.Join("rooms", "room-a")}
+	room.Context = map[string]string{"source": "private-data"}
+	room.Headers = map[string]string{"X-Aicat-Peer": "private-peer"}
+	base := room.instructions()
+	if !strings.HasPrefix(base, "roomid: room-a\n") || !strings.Contains(base, "messages_send") ||
+		strings.Contains(base, "private-") || strings.Contains(base, "proactive: true") {
+		t.Fatal("default instructions must identify the Room and keep context, headers and proactive mode separate")
+	}
+	if room.contextInput() != `{"room_context":{"source":"private-data"}}` {
+		t.Fatal("Room context must reach the agent as data")
+	}
+	room.Trigger.Proactive.Enabled = true
+	active := room.instructions()
+	if !strings.HasPrefix(active, base+"\n") || !strings.Contains(active, "proactive: true") {
+		t.Fatal("proactive instructions missing")
+	}
+	room.Prompt = "私云 MCP / GitHub Issue\n  verbatim  "
+	if room.instructions() != active+"\nRoom prompt:\n"+room.Prompt {
+		t.Fatal("operator-supplied Room prompt must pass through unchanged")
+	}
+}
+
+func TestHostMCPBoundary(t *testing.T) {
+	// Old host versions embedded workflows in Go. Check the source as well as the rendered prompt.
+	api := regexp.MustCompile(`(?i)私云\s*MCP|skill://netcat\b|netcat_(?:api|archive)_|mcp__netcat__|\b(?:member|usage)\.me\b|\b(?:space|subscription)\.[a-z_]+|\bgithub\.(?:issue_read|issue_write|search_issues)\b`)
+	workflow := regexp.MustCompile(`(?i)私云|虾虾|持续委托|收藏|订阅|账单|\b(?:github|issues?|pull requests?|netcat|xiaxia)\b|skill://`)
+	check := func(where, value string, prompt bool) {
+		match := api.FindString(value)
+		if match == "" && prompt {
+			match = workflow.FindString(value)
+		}
+		if match != "" {
+			t.Errorf("AICAT-MSG-002: %s embeds %q. Publish workflows in the service's MCP Skill and discover operations via MCP. Keep RoomSession.instructions service-independent.", where, match)
+		}
+	}
+	room := RoomSession{Workspace: "test-room"}
+	check("default Room instructions", room.instructions(), true)
+	room.Trigger.Proactive.Enabled = true
+	check("proactive Room instructions", room.instructions(), true)
+	for _, dir := range []string{"../../cmd", "../../internal"} {
+		err := filepath.WalkDir(dir, func(path string, entry fs.DirEntry, err error) error {
+			if err != nil || entry.IsDir() || !strings.HasSuffix(path, ".go") || strings.HasSuffix(path, "_test.go") {
+				return err
+			}
+			files := token.NewFileSet()
+			file, err := parser.ParseFile(files, path, nil, parser.SkipObjectResolution)
+			if err != nil {
+				return err
+			}
+			prompt := file.Name.Name == "agent" || file.Name.Name == "messages"
+			ast.Inspect(file, func(node ast.Node) bool {
+				switch n := node.(type) {
+				case *ast.ImportSpec:
+					return false
+				case *ast.CallExpr:
+					// Built-in tool descriptions are shown to the model, unlike the provider route.
+					fn, ok := n.Fun.(*ast.Ident)
+					if file.Name.Name == "mcpserver" && ok && fn.Name == "add" && len(n.Args) >= 3 {
+						if desc, ok := n.Args[2].(*ast.BasicLit); ok {
+							text, _ := strconv.Unquote(desc.Value)
+							check(files.Position(desc.Pos()).String(), text, true)
+						}
+					}
+				case *ast.BasicLit:
+					if n.Kind == token.STRING {
+						value, _ := strconv.Unquote(n.Value)
+						check(files.Position(n.Pos()).String(), value, prompt)
+					}
+				}
+				return true
+			})
+			return nil
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+}

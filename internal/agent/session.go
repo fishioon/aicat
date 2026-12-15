@@ -31,12 +31,8 @@ type SessionState struct {
 }
 
 type RoomSession struct {
+	config.RoomSettings
 	Workspace     string
-	Agent         string
-	Model         string
-	Instructions  string
-	Context       string
-	HasContext    bool
 	Headers       map[string]string
 	HeaderServers []string
 }
@@ -146,7 +142,7 @@ func (r *Runner) Open(ctx context.Context, execution config.MessageExecution, ro
 	if previous.HeadersHash != headersHash && previous.CallerHash != callerHash {
 		previous = SessionState{}
 	}
-	next := SessionState{CallerHash: callerHash, HeadersHash: headersHash, Agent: room.Agent, Model: room.Model, InstructionsHash: shaHex(room.Instructions), ContextHash: shaHex(room.Context)}
+	next := SessionState{CallerHash: callerHash, HeadersHash: headersHash, Agent: room.Agent, Model: room.Model, InstructionsHash: shaHex(room.instructions()), ContextHash: shaHex(room.contextInput())}
 	if room.Agent != config.DefaultMessageAgent {
 		cmd, err := execution.ACPCommand(room.Agent)
 		if err != nil {
@@ -180,17 +176,17 @@ func (r *codexRunner) openRoom(ctx context.Context, binary string, room RoomSess
 			headers["mcp_servers."+server+".http_headers."+name] = value
 		}
 	}
-	id, err := r.Thread(ctx, binary, room.Workspace, previous.ThreadID, ThreadOptions{Instructions: room.Instructions, Model: room.Model, Config: headers})
+	id, err := r.thread(ctx, binary, previous.ThreadID, room, headers)
 	if err != nil {
 		return nil, err
 	}
 	if previous.ThreadID != "" && previous.InstructionsHash != next.InstructionsHash {
-		if err = r.InjectText(ctx, id, "developer", room.Instructions); err != nil {
+		if err = r.InjectText(ctx, id, "developer", room.instructions()); err != nil {
 			return nil, err
 		}
 	}
-	if previous.ContextHash != next.ContextHash && (previous.ThreadID != "" || room.HasContext) {
-		if err = r.InjectText(ctx, id, "user", room.Context); err != nil {
+	if previous.ContextHash != next.ContextHash && (previous.ThreadID != "" || len(room.Context) > 0) {
+		if err = r.InjectText(ctx, id, "user", room.contextInput()); err != nil {
 			return nil, err
 		}
 	}
