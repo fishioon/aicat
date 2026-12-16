@@ -5,12 +5,9 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"maps"
-	"os"
 	"os/exec"
 	"path/filepath"
 	"slices"
-	"strings"
 	"time"
 
 	"github.com/fishioon/aicat/internal/config"
@@ -103,35 +100,17 @@ func (s *acpSession) setModel(ctx context.Context, model string) error {
 }
 
 func acpServers(options Options, room RoomSession) ([]acpServer, error) {
-	configs := map[string]config.MCPServer{}
-	maps.Copy(configs, options.MCPServers)
-	if options.MCPURL != "" {
-		configs["aicat"] = config.MCPServer{URL: options.MCPURL, TokenFile: options.MCPTokenFile}
+	if options.MCPURL == "" {
+		return []acpServer{}, nil
 	}
-	servers := make([]acpServer, 0, len(configs))
-	for name, conf := range configs {
-		headers := []acpHeader{}
-		if conf.TokenFile != "" {
-			token, err := readTokenFile(conf.TokenFile, "MCP "+name)
-			if err != nil {
-				return nil, fmt.Errorf("读取 MCP %s 凭据: %w", name, err)
-			}
-			headers = append(headers, acpHeader{"Authorization", "Bearer " + token})
-		} else if conf.TokenEnv != "" {
-			token := strings.TrimSpace(os.Getenv(conf.TokenEnv))
-			if token == "" {
-				return nil, fmt.Errorf("MCP %s 凭据为空", name)
-			}
-			headers = append(headers, acpHeader{"Authorization", "Bearer " + token})
-		}
-		if slices.Contains(room.HeaderServers, name) {
-			for k, v := range room.Headers {
-				headers = append(headers, acpHeader{k, v})
-			}
-		}
-		servers = append(servers, acpServer{"http", name, conf.URL, headers})
+	headers := []acpHeader{}
+	if options.IssueRoomToken != nil {
+		headers = append(headers, acpHeader{"Authorization", "Bearer " + options.IssueRoomToken(room.Headers)})
 	}
-	return servers, nil
+	for k, v := range room.Headers {
+		headers = append(headers, acpHeader{k, v})
+	}
+	return []acpServer{{"http", "aicat", options.MCPURL, headers}}, nil
 }
 
 func acpProcess(spec config.ACPCommand, workspace string) *exec.Cmd {

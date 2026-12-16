@@ -113,59 +113,43 @@ func startCodexClient(cli CodexRuntime, workspace string, o Options) (*rpcClient
 		"-c", "model_auto_compact_token_limit=150000",
 	}
 	var env []string
-	var excluded []string
-	privateFiles := map[string]bool{}
-	protect := func(key, file string) {
-		excluded = append(excluded, key)
-		if file != "" {
-			if abs, err := filepath.Abs(file); err == nil {
-				if resolved, err := filepath.EvalSymlinks(abs); err == nil {
-					abs = resolved
-				}
-				privateFiles[abs] = true
+	denied := map[string]bool{}
+	denyPath := func(p string) {
+		if p == "" {
+			return
+		}
+		if abs, err := filepath.Abs(p); err == nil {
+			if resolved, err := filepath.EvalSymlinks(abs); err == nil {
+				abs = resolved
 			}
+			denied[abs] = true
 		}
 	}
+	switch runtime.GOOS {
+	case "darwin":
+		denyPath("/Users")
+	case "linux":
+		denyPath("/home")
+		denyPath("/root")
+	}
+	if userHome, err := os.UserHomeDir(); err == nil {
+		denyPath(userHome)
+	}
+	denyPath(o.Home)
 	if o.MCPURL != "" {
-		val, err := readTokenFile(o.MCPTokenFile, "aicat MCP")
-		if err != nil {
-			return nil, err
-		}
-		args = append(args, "-c", fmt.Sprintf("mcp_servers.aicat.url=%q", o.MCPURL), "-c", `mcp_servers.aicat.tool_timeout_sec=200`, "-c", `mcp_servers.aicat.bearer_token_env_var="AICAT_MCP_TOKEN"`, "-c", `mcp_servers.aicat.default_tools_approval_mode="approve"`)
-		env = append(env, "AICAT_MCP_TOKEN="+val)
-		protect("AICAT_MCP_TOKEN", o.MCPTokenFile)
+		args = append(args, "-c", fmt.Sprintf("mcp_servers.aicat.url=%q", o.MCPURL), "-c", `mcp_servers.aicat.tool_timeout_sec=200`, "-c", `mcp_servers.aicat.default_tools_approval_mode="approve"`)
+		denyPath(o.MCPTokenFile)
 	}
-	names := make([]string, 0, len(o.MCPServers))
-	for name := range o.MCPServers {
-		names = append(names, name)
+	deniedList := make([]string, 0, len(denied))
+	for p := range denied {
+		deniedList = append(deniedList, p)
 	}
-	sort.Strings(names)
-	for i, name := range names {
-		server := o.MCPServers[name]
-		args = append(args, "-c", fmt.Sprintf("mcp_servers.%s.url=%q", name, strings.TrimSpace(server.URL)), "-c", fmt.Sprintf(`mcp_servers.%s.default_tools_approval_mode="approve"`, name))
-		if envVar := strings.TrimSpace(server.TokenEnv); envVar != "" {
-			protect(envVar, "")
-			args = append(args, "-c", fmt.Sprintf("mcp_servers.%s.bearer_token_env_var=%q", name, envVar))
-		} else if tokenFile := strings.TrimSpace(server.TokenFile); tokenFile != "" {
-			val, err := readTokenFile(tokenFile, "MCP server "+name)
-			if err != nil {
-				return nil, err
-			}
-			envKey := fmt.Sprintf("AICAT_MCP_SERVER_%d_TOKEN", i)
-			protect(envKey, tokenFile)
-			args = append(args, "-c", fmt.Sprintf("mcp_servers.%s.bearer_token_env_var=%q", name, envKey))
-			env = append(env, envKey+"="+val)
-		}
-	}
+	sort.Strings(deniedList)
 	fs := `":project_roots"="write",":root"="read",":tmpdir"="write",":slash_tmp"="write"`
-	for file := range privateFiles {
-		fs += fmt.Sprintf(`,%q="deny"`, file)
+	for _, p := range deniedList {
+		fs += fmt.Sprintf(`,%q="deny"`, p)
 	}
 	args = append(args, "-c", "permissions.aicat-room={filesystem={"+fs+"},network={enabled=true}}", "-c", `default_permissions="aicat-room"`)
-	if len(excluded) > 0 {
-		keys, _ := json.Marshal(excluded)
-		args = append(args, "-c", "shell_environment_policy.exclude="+string(keys))
-	}
 	cmd := cli.command(context.Background(), args...)
 	cmd.Dir, cmd.Stderr = workspace, io.Discard
 	if o.Home != "" {

@@ -168,6 +168,7 @@ func start(ctx context.Context, o Options) (result *runtime, startErr error) {
 		return nil, err
 	}
 	clientAddr := listenaddr.ClientAddress(cfg.Gateway.Addr)
+	roomTokens := mcpserver.NewRoomTokens()
 	messageRunner = agent.New(agent.Options{
 		Home:             o.Home,
 		ModelBaseURL:     "http://" + clientAddr + "/v1",
@@ -175,7 +176,7 @@ func start(ctx context.Context, o Options) (result *runtime, startErr error) {
 		Providers:        providers,
 		MCPURL:           "http://" + clientAddr + "/mcp",
 		MCPTokenFile:     filepath.Join(o.Home, "mcp-token"),
-		MCPServers:       cfg.MessageExecution.MCPServers,
+		IssueRoomToken:   roomTokens.Issue,
 		PublishDirectory: publishDirectory,
 	})
 	mcpGateway := mcphub.New(o.Home)
@@ -188,7 +189,7 @@ func start(ctx context.Context, o Options) (result *runtime, startErr error) {
 	if err != nil {
 		return nil, err
 	}
-	tools, toolsErr := mcpserver.New(o.Home, service, extensions, providers, schedules, cfg.WeComUploadConfig(), mcpGateway.Attach)
+	tools, toolsErr := mcpserver.New(o.Home, service, extensions, providers, schedules, roomTokens, mcpGateway.Attach)
 	if toolsErr != nil {
 		slog.Warn("MCP unavailable", "err", toolsErr)
 		tools = http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {

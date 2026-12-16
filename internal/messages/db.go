@@ -477,9 +477,9 @@ ON CONFLICT(id) DO UPDATE SET
 	kind = CASE WHEN excluded.peer_id != '' THEN 'direct' ELSE rooms.kind END,
 	peer_id = CASE WHEN excluded.peer_id != '' THEN excluded.peer_id ELSE rooms.peer_id END,
 	created_at = CASE WHEN rooms.created_at != '' THEN rooms.created_at ELSE excluded.created_at END,
-	message_bytes = excluded.message_bytes,
+	message_bytes = CASE WHEN excluded.message_bytes > 0 THEN excluded.message_bytes ELSE rooms.message_bytes END,
 	last_message = CASE
-		WHEN excluded.updated_at_ms >= rooms.updated_at_ms OR rooms.last_message = '' THEN excluded.last_message
+		WHEN excluded.last_message != '' AND (excluded.updated_at_ms >= rooms.updated_at_ms OR rooms.last_message = '') THEN excluded.last_message
 		ELSE rooms.last_message
 	END,
 	updated_at_ms = CASE

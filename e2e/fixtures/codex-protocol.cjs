@@ -21,15 +21,41 @@ function mcpURL() {
   return JSON.parse(arg.slice(prefix.length));
 }
 
+const mcpSessions = new Map();
+
+async function ensureSession(url, headers) {
+  const key = headers.Authorization || "";
+  if (mcpSessions.has(key)) return mcpSessions.get(key);
+  const res = await fetch(url, {
+    method: "POST",
+    headers,
+    body: JSON.stringify({
+      jsonrpc: "2.0",
+      id: "init-" + mcpSessions.size,
+      method: "initialize",
+      params: { protocolVersion: "2025-06-18", capabilities: {}, clientInfo: { name: "codex-fixture", version: "1" } },
+    }),
+  });
+  const sid = res.headers.get("mcp-session-id") || "";
+  if (res.status === 200 && sid) mcpSessions.set(key, sid);
+  return sid;
+}
+
 async function callTool(id, name, args, headers) {
   trace({ method: "mcp_tool_call", name, args });
-  const response = await fetch(mcpURL(), {
+  const url = mcpURL();
+  const baseHeaders = {
+    ...(process.env.AICAT_MCP_TOKEN ? { Authorization: "Bearer " + process.env.AICAT_MCP_TOKEN } : {}),
+    "Content-Type": "application/json",
+    Accept: "application/json, text/event-stream",
+    ...headers,
+  };
+  const sid = await ensureSession(url, baseHeaders);
+  const response = await fetch(url, {
     method: "POST",
     headers: {
-      Authorization: "Bearer " + process.env.AICAT_MCP_TOKEN,
-      "Content-Type": "application/json",
-      Accept: "application/json, text/event-stream",
-      ...headers,
+      ...baseHeaders,
+      ...(sid ? { "Mcp-Session-Id": sid } : {}),
     },
     body: JSON.stringify({
       jsonrpc: "2.0",

@@ -26,7 +26,7 @@ function parseInput(params) {
 }
 
 async function mcpTool(name, args, thread) {
-  const { status, payload } = await callTool(++mcpID, name, args, roomMode ? threads.get(thread)?.httpHeaders : undefined);
+  const { status, payload } = await callTool(++mcpID, name, args, threads.get(thread)?.httpHeaders);
   if (roomMode) {
     assert.equal(status, 200);
     assert(!payload.error && !payload.result?.isError);

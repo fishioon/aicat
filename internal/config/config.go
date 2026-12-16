@@ -3,7 +3,6 @@ package config
 import (
 	"fmt"
 	"net"
-	"net/url"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -19,20 +18,7 @@ import (
 
 const DefaultMessageAgent = "codex"
 
-var validMCPServerName = regexp.MustCompile(`^[a-zA-Z0-9_-]+$`)
-
-type MCPServer struct {
-	URL         string `yaml:"url"`
-	TokenEnv    string `yaml:"tokenEnv,omitempty"`
-	TokenFile   string `yaml:"tokenFile,omitempty"`
-	RoomHeaders bool   `yaml:"roomHeaders,omitempty"`
-	WeComUpload bool   `yaml:"wecomUpload,omitempty"`
-	UploadURL   string `yaml:"uploadURL,omitempty"`
-}
-
-type WeComUpload struct {
-	TokenURL, TokenEnv, TokenFile, UploadURL string
-}
+var validAgentName = regexp.MustCompile(`^[a-zA-Z0-9_-]+$`)
 
 type ACPCommand struct {
 	Command string   `yaml:"command"`
@@ -55,12 +41,10 @@ var messageAgents = []struct {
 }
 
 type MessageExecution struct {
-	CodexMirror       bool                  `yaml:"codexMirror,omitempty"`
-	ACPAgents         map[string]ACPCommand `yaml:"acpAgents,omitempty"`
-	CodexBinary       string                `yaml:"codexBinary,omitempty"`
-	TriggerMaxAge     string                `yaml:"triggerMaxAge,omitempty"`
-	RoomHeaderServers []string              `yaml:"roomHeaderServers,omitempty"`
-	MCPServers        map[string]MCPServer  `yaml:"mcpServers,omitempty"`
+	CodexMirror   bool                  `yaml:"codexMirror,omitempty"`
+	ACPAgents     map[string]ACPCommand `yaml:"acpAgents,omitempty"`
+	CodexBinary   string                `yaml:"codexBinary,omitempty"`
+	TriggerMaxAge string                `yaml:"triggerMaxAge,omitempty"`
 }
 
 type Preferences struct {
@@ -142,7 +126,7 @@ func Load(home string) (Config, error) {
 		}
 		c.Extensions["traffic"] = Extension{Enabled: true}
 	}
-	for _, err := range []error{c.UI.Validate(), c.RoomDefaults.Validate(), c.validateMessageAgents(), c.validateMCPServers()} {
+	for _, err := range []error{c.UI.Validate(), c.RoomDefaults.Validate(), c.validateMessageAgents()} {
 		if err != nil {
 			return c, err
 		}
@@ -153,54 +137,9 @@ func Load(home string) (Config, error) {
 	return c, nil
 }
 
-func (s MCPServer) Validate(name string) error {
-	if !validMCPServerName.MatchString(name) || name == "aicat" {
-		return fmt.Errorf("messageExecution.mcpServers.%s 名称无效", name)
-	}
-	if err := validateHTTPURL("messageExecution.mcpServers."+name+".url", s.URL); err != nil {
-		return err
-	}
-	if s.UploadURL != "" {
-		if err := validateHTTPURL("messageExecution.mcpServers."+name+".uploadURL", s.UploadURL); err != nil {
-			return err
-		}
-	}
-	hasEnv, hasFile := strings.TrimSpace(s.TokenEnv) != "", strings.TrimSpace(s.TokenFile) != ""
-	if hasEnv && hasFile {
-		return fmt.Errorf("messageExecution.mcpServers.%s 不能同时配置 tokenEnv 和 tokenFile", name)
-	}
-	if s.WeComUpload && !hasEnv && !hasFile {
-		return fmt.Errorf("messageExecution.mcpServers.%s 启用 wecomUpload 时需要配置 tokenEnv 或 tokenFile", name)
-	}
-	return nil
-}
-
-func validateHTTPURL(field, raw string) error {
-	if u, err := url.Parse(strings.TrimSpace(raw)); err != nil || (u.Scheme != "http" && u.Scheme != "https") || u.Host == "" {
-		return fmt.Errorf("%s 需要是有效的 http 或 https URL", field)
-	}
-	return nil
-}
-
-func (c Config) validateMCPServers() error {
-	wecomUploadCount := 0
-	for name, server := range c.MessageExecution.MCPServers {
-		if err := server.Validate(name); err != nil {
-			return err
-		}
-		if server.WeComUpload {
-			wecomUploadCount++
-		}
-	}
-	if wecomUploadCount > 1 {
-		return fmt.Errorf("messageExecution.mcpServers 最多只能有一个服务启用 wecomUpload")
-	}
-	return nil
-}
-
 func (c Config) validateMessageAgents() error {
 	for id, cmd := range c.MessageExecution.ACPAgents {
-		if !validMCPServerName.MatchString(id) || id == DefaultMessageAgent || strings.TrimSpace(cmd.Command) == "" || strings.ContainsRune(cmd.Command, 0) {
+		if !validAgentName.MatchString(id) || id == DefaultMessageAgent || strings.TrimSpace(cmd.Command) == "" || strings.ContainsRune(cmd.Command, 0) {
 			return fmt.Errorf("messageExecution.acpAgents.%s 配置无效", id)
 		}
 	}
@@ -239,42 +178,6 @@ func (c MessageExecution) ACPCommand(id string) (ACPCommand, error) {
 		}
 	}
 	return ACPCommand{}, fmt.Errorf("未知消息 Agent %q", id)
-}
-
-func (c Config) RoomHeaderServerNames() []string {
-	names := []string{"aicat"}
-	var extra []string
-	for name, server := range c.MessageExecution.MCPServers {
-		if server.RoomHeaders {
-			extra = append(extra, name)
-		}
-	}
-	sort.Strings(extra)
-	for _, s := range append(slices.Clone(c.MessageExecution.RoomHeaderServers), extra...) {
-		if s = strings.TrimSpace(s); s != "" && !slices.Contains(names, s) {
-			names = append(names, s)
-		}
-	}
-	return names
-}
-
-func (c Config) WeComUploadConfig() *WeComUpload {
-	for _, server := range c.MessageExecution.MCPServers {
-		if !server.WeComUpload {
-			continue
-		}
-		u, err := url.Parse(strings.TrimSpace(server.URL))
-		if err != nil || u.Scheme == "" || u.Host == "" {
-			return nil
-		}
-		return &WeComUpload{
-			TokenURL:  (&url.URL{Scheme: u.Scheme, Host: u.Host, Path: "/v1/assistant/wecom-token"}).String(),
-			TokenEnv:  strings.TrimSpace(server.TokenEnv),
-			TokenFile: strings.TrimSpace(server.TokenFile),
-			UploadURL: strings.TrimSpace(server.UploadURL),
-		}
-	}
-	return nil
 }
 
 func (c Config) TriggerMaxAge() (time.Duration, error) {

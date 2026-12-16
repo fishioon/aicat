@@ -282,7 +282,7 @@ func (d *Dispatcher) session(dir string, task Task, snapshot *roomSnapshot) (age
 	}
 	session, next, err := d.channel.runner.Open(d.ctx, cfg.MessageExecution, agent.RoomSession{
 		Workspace: dir, RoomSettings: task.Settings,
-		HeaderServers: cfg.RoomHeaderServerNames(), Headers: roomHeaders(record, task.Trigger, presentation),
+		Headers: roomHeaders(record, task.Trigger, presentation),
 	}, previous)
 	if err != nil {
 		return nil, err

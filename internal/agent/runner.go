@@ -12,7 +12,6 @@ import (
 	"sync"
 	"time"
 
-	"github.com/fishioon/aicat/internal/config"
 	"github.com/fishioon/aicat/internal/provider"
 )
 
@@ -43,7 +42,7 @@ type Options struct {
 	Providers        *provider.Store
 	MCPURL           string
 	MCPTokenFile     string
-	MCPServers       map[string]config.MCPServer
+	IssueRoomToken   func(map[string]string) string
 	PublishDirectory string
 }
 

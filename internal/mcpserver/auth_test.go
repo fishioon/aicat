@@ -1,0 +1,182 @@
+package mcpserver
+
+import (
+	"context"
+	"encoding/json"
+	"net/http"
+	"net/http/httptest"
+	"slices"
+	"testing"
+	"time"
+
+	"github.com/fishioon/aicat/internal/messages"
+	"github.com/fishioon/aicat/internal/provider"
+	"github.com/fishioon/aicat/internal/scheduler"
+	"github.com/fishioon/aicat/internal/traffic"
+	"github.com/modelcontextprotocol/go-sdk/mcp"
+)
+
+type stubRooms struct {
+	sent []string
+}
+
+func (s *stubRooms) SetRoomModel(context.Context, string, string) error { return nil }
+func (s *stubRooms) ListRooms(context.Context) ([]messages.RoomSummary, error) {
+	return []messages.RoomSummary{}, nil
+}
+func (s *stubRooms) SendRoomMessage(_ context.Context, roomID, text string) (messages.Receipt, error) {
+	s.sent = append(s.sent, roomID+":"+text)
+	return messages.Receipt{Status: "sent"}, nil
+}
+func (s *stubRooms) SendRoomFile(context.Context, string, string) (messages.Receipt, error) {
+	return messages.Receipt{Status: "sent"}, nil
+}
+func (s *stubRooms) GetRoomMedia(context.Context, string, string) (messages.RoomMedia, error) {
+	return messages.RoomMedia{Status: "unavailable"}, nil
+}
+func (s *stubRooms) RelayDirectMessage(context.Context, string, messages.RelayRequest) (messages.RelayResult, error) {
+	return messages.RelayResult{Status: "no_direct_room"}, nil
+}
+
+type headerTransport struct {
+	base    http.RoundTripper
+	headers map[string]string
+}
+
+func (t headerTransport) RoundTrip(req *http.Request) (*http.Response, error) {
+	req = req.Clone(req.Context())
+	for k, v := range t.headers {
+		req.Header.Set(k, v)
+	}
+	return t.base.RoundTrip(req)
+}
+
+func TestRoomTokenIsolationAndDefaultRoom(t *testing.T) {
+	ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
+	defer cancel()
+
+	home := t.TempDir()
+	flows, err := traffic.New(traffic.Options{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	providers, err := provider.Open(home)
+	if err != nil {
+		t.Fatal(err)
+	}
+	sched, err := scheduler.Open(home, func(context.Context, string) error { return nil }, func(context.Context, string, scheduler.Occurrence) error { return nil })
+	if err != nil {
+		t.Fatal(err)
+	}
+	rooms := &stubRooms{}
+	roomTokens := NewRoomTokens()
+
+	handler, err := New(home, flows, rooms, providers, sched, roomTokens, func(*mcp.Server, ...string) {})
+	if err != nil {
+		t.Fatal(err)
+	}
+	adminToken, err := Token(home)
+	if err != nil {
+		t.Fatal(err)
+	}
+	srv := httptest.NewServer(handler)
+	defer srv.Close()
+
+	roomA := "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+	roomB := "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+	roomAToken := roomTokens.Issue(map[string]string{
+		"X-Aicat-Room":    roomA,
+		"X-Aicat-Channel": "wecom-local",
+		"X-Aicat-Scope":   "acct-1",
+	})
+
+	connect := func(hdrs map[string]string) *mcp.ClientSession {
+		t.Helper()
+		c, err := mcp.NewClient(&mcp.Implementation{Name: "test", Version: "1"}, nil).Connect(ctx, &mcp.StreamableClientTransport{
+			Endpoint: srv.URL,
+			HTTPClient: &http.Client{
+				Transport: headerTransport{base: http.DefaultTransport, headers: hdrs},
+			},
+			DisableStandaloneSSE: true,
+			MaxRetries:           -1,
+		}, nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return c
+	}
+
+	roomClient := connect(map[string]string{
+		"Authorization": "Bearer " + roomAToken,
+		"X-Aicat-Room":  roomB, // Forged header must be ignored for Room token
+	})
+	defer roomClient.Close()
+
+	list, err := roomClient.ListTools(ctx, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var roomToolNames []string
+	for _, tool := range list.Tools {
+		roomToolNames = append(roomToolNames, tool.Name)
+	}
+	for forbidden := range adminOnlyTools {
+		if slices.Contains(roomToolNames, forbidden) {
+			t.Fatalf("room session should not see admin tool %q", forbidden)
+		}
+	}
+	if !slices.Contains(roomToolNames, "messages_send") || !slices.Contains(roomToolNames, "rooms_get") {
+		t.Fatalf("room session missing expected room tools: %v", roomToolNames)
+	}
+
+	if res, err := roomClient.CallTool(ctx, &mcp.CallToolParams{Name: "rooms_list", Arguments: json.RawMessage(`{}`)}); err == nil && !res.IsError {
+		t.Fatalf("room session should not be able to call rooms_list: %+v", res)
+	}
+	if res, err := roomClient.CallTool(ctx, &mcp.CallToolParams{Name: "traffic_list", Arguments: json.RawMessage(`{}`)}); err == nil && !res.IsError {
+		t.Fatalf("room session should not be able to call traffic_list: %+v", res)
+	}
+
+	// Omitting target_room_id defaults to roomA (ignoring forged X-Aicat-Room: roomB).
+	res, err := roomClient.CallTool(ctx, &mcp.CallToolParams{Name: "messages_send", Arguments: json.RawMessage(`{"text":"hello-self"}`)})
+	if err != nil || res.IsError {
+		t.Fatalf("messages_send without target_room_id failed: %v %+v", err, res)
+	}
+	if len(rooms.sent) != 1 || rooms.sent[0] != roomA+":hello-self" {
+		t.Fatalf("sent = %v, want [%s:hello-self]", rooms.sent, roomA)
+	}
+
+	// Explicit cross-room target must be rejected.
+	if res, err := roomClient.CallTool(ctx, &mcp.CallToolParams{Name: "messages_send", Arguments: json.RawMessage(`{"target_room_id":"` + roomB + `","text":"cross"}`)}); err == nil && !res.IsError {
+		t.Fatalf("room session should not be able to send to another room: %+v", res)
+	}
+	if len(rooms.sent) != 1 {
+		t.Fatalf("cross-room send should not have executed: %v", rooms.sent)
+	}
+
+	// Admin client sees all tools and can send to roomB explicitly.
+	adminClient := connect(map[string]string{"Authorization": "Bearer " + adminToken})
+	defer adminClient.Close()
+
+	adminList, err := adminClient.ListTools(ctx, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var adminToolNames []string
+	for _, tool := range adminList.Tools {
+		adminToolNames = append(adminToolNames, tool.Name)
+	}
+	for expected := range adminOnlyTools {
+		if !slices.Contains(adminToolNames, expected) {
+			t.Fatalf("admin session missing tool %q", expected)
+		}
+	}
+	if res, err := adminClient.CallTool(ctx, &mcp.CallToolParams{Name: "messages_send", Arguments: json.RawMessage(`{"text":"no-room"}`)}); err == nil && !res.IsError {
+		t.Fatalf("admin session must specify target_room_id: %+v", res)
+	}
+	if res, err := adminClient.CallTool(ctx, &mcp.CallToolParams{Name: "messages_send", Arguments: json.RawMessage(`{"target_room_id":"` + roomB + `","text":"admin-msg"}`)}); err != nil || res.IsError {
+		t.Fatalf("admin messages_send to roomB failed: %v %+v", err, res)
+	}
+	if len(rooms.sent) != 2 || rooms.sent[1] != roomB+":admin-msg" {
+		t.Fatalf("sent = %v", rooms.sent)
+	}
+}

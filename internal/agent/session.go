@@ -6,9 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"os"
 	"slices"
-	"strings"
 
 	"github.com/fishioon/aicat/internal/config"
 	"github.com/fishioon/aicat/internal/provider"
@@ -32,9 +30,8 @@ type SessionState struct {
 
 type RoomSession struct {
 	config.RoomSettings
-	Workspace     string
-	Headers       map[string]string
-	HeaderServers []string
+	Workspace string
+	Headers   map[string]string
 }
 
 type Session interface {
@@ -86,18 +83,6 @@ func ListModels(ctx context.Context, home string, execution config.MessageExecut
 	return s.selection.models, nil
 }
 
-func readTokenFile(path, label string) (string, error) {
-	raw, err := os.ReadFile(path)
-	if err != nil {
-		return "", fmt.Errorf("read %s token: %w", label, err)
-	}
-	val := strings.TrimSpace(string(raw))
-	if val == "" {
-		return "", fmt.Errorf("%s token is empty", label)
-	}
-	return val, nil
-}
-
 func shaHex(v any) string {
 	var raw []byte
 	switch x := v.(type) {
@@ -129,10 +114,7 @@ func (r *Runner) Open(ctx context.Context, execution config.MessageExecution, ro
 		}
 		previous = SessionState{}
 	}
-	headersHash := shaHex(struct {
-		Headers map[string]string
-		Servers []string
-	}{room.Headers, room.HeaderServers})
+	headersHash := shaHex(room.Headers)
 	callerHash := shaHex([]string{room.Headers["X-Aicat-Peer"], room.Headers["X-Aicat-Peer-Identity"]})
 	if previous.ThreadID != "" && previous.Agent == config.DefaultMessageAgent && previous.HeadersHash != headersHash {
 		if err := r.codex.Unsubscribe(ctx, previous.ThreadID); err != nil {
@@ -171,10 +153,11 @@ type codexSession struct {
 
 func (r *codexRunner) openRoom(ctx context.Context, binary string, room RoomSession, previous, next SessionState) (*codexSession, error) {
 	headers := map[string]any{}
-	for _, server := range room.HeaderServers {
-		for name, value := range room.Headers {
-			headers["mcp_servers."+server+".http_headers."+name] = value
-		}
+	if r.options.IssueRoomToken != nil {
+		headers["mcp_servers.aicat.http_headers.Authorization"] = "Bearer " + r.options.IssueRoomToken(room.Headers)
+	}
+	for name, value := range room.Headers {
+		headers["mcp_servers.aicat.http_headers."+name] = value
 	}
 	id, err := r.thread(ctx, binary, previous.ThreadID, room, headers)
 	if err != nil {
