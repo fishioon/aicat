@@ -156,8 +156,8 @@ func (r *codexRunner) openRoom(ctx context.Context, binary string, room RoomSess
 	if r.options.IssueRoomToken != nil {
 		headers["mcp_servers.aicat.http_headers.Authorization"] = "Bearer " + r.options.IssueRoomToken(room.Headers)
 	}
-	for name, value := range room.Headers {
-		headers["mcp_servers.aicat.http_headers."+name] = value
+	if roomID := room.Headers["X-Aicat-Room"]; roomID != "" {
+		headers["mcp_servers.aicat.http_headers.X-Aicat-Room"] = roomID
 	}
 	id, err := r.thread(ctx, binary, previous.ThreadID, room, headers)
 	if err != nil {

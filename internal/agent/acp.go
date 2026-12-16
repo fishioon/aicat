@@ -107,8 +107,8 @@ func acpServers(options Options, room RoomSession) ([]acpServer, error) {
 	if options.IssueRoomToken != nil {
 		headers = append(headers, acpHeader{"Authorization", "Bearer " + options.IssueRoomToken(room.Headers)})
 	}
-	for k, v := range room.Headers {
-		headers = append(headers, acpHeader{k, v})
+	if roomID := room.Headers["X-Aicat-Room"]; roomID != "" {
+		headers = append(headers, acpHeader{"X-Aicat-Room", roomID})
 	}
 	return []acpServer{{"http", "aicat", options.MCPURL, headers}}, nil
 }
