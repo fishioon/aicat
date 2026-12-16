@@ -1,5 +1,6 @@
 """预检 mini 验收消息。默认不发送，只有用户明确要求时才可发送。"""
 import argparse
+import fcntl
 from hashlib import sha256
 import json
 from pathlib import Path
@@ -125,10 +126,20 @@ def main():
         print(f"{RULE} OK · 企业微信 / {GROUP} · 未发送")
         return
 
+    lock_path = Path.home() / "Library/Caches/aicat/desktop.lock"
+    try:
+        lock = lock_path.open("a")
+    except OSError:
+        sys.exit(f"{RULE} 无法独占桌面，工作屏或其他脚本可能正在运行。未发送。")
     uncertain = f"{RULE} 未确认发送结果，先核对 mini 入站记录，勿重发或切换客户端"
     try:
-        result = subprocess.run(["/usr/bin/osascript", "-", text], input=SCRIPT,
-                                text=True, capture_output=True, timeout=30)
+        with lock:
+            try:
+                fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            except OSError:
+                sys.exit(f"{RULE} 工作屏或其他脚本正在运行。未发送。")
+            result = subprocess.run(["/usr/bin/osascript", "-", text], input=SCRIPT,
+                                    text=True, capture_output=True, timeout=30)
     except (OSError, subprocess.TimeoutExpired):
         sys.exit(uncertain)
     if result.returncode != 0 or result.stdout.strip() != "submitted":

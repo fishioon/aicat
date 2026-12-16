@@ -1,7 +1,6 @@
 package messages
 
 import (
-	"bufio"
 	"bytes"
 	"context"
 	"encoding/json"
@@ -230,6 +229,11 @@ func cachedRoomMedia(roomDir, refFile string) (RoomMedia, error) {
 	return RoomMedia{}, nil
 }
 
+type roomMediaSource struct {
+	msgtype            string
+	sourceConversation string
+}
+
 func (c *Channel) GetRoomMedia(ctx context.Context, room RoomIdentity, mediaID string) (RoomMedia, error) {
 	if room.Channel != c.id || room.ID != roomID(c.id, room.Source, room.Conversation) || strings.TrimSpace(mediaID) == "" || len(mediaID) > 1024 {
 		return RoomMedia{}, errors.New("无效媒体引用")
@@ -238,10 +242,11 @@ func (c *Channel) GetRoomMedia(ctx context.Context, room RoomIdentity, mediaID s
 	if err := ctx.Err(); err != nil {
 		return RoomMedia{}, err
 	}
-	msgtype, err := findRoomMediaType(ctx, roomDir, mediaID)
+	src, err := findRoomMediaSource(ctx, roomDir, mediaID)
 	if err != nil {
 		return RoomMedia{}, err
 	}
+	msgtype := src.msgtype
 	refFile := filepath.Join(roomDir, "attachments", ".media-"+digest([]byte(msgtype+"\x00"+mediaID))+".json")
 	if media, err := cachedRoomMedia(roomDir, refFile); err != nil || media.Status == "available" {
 		return media, err
@@ -257,7 +262,11 @@ func (c *Channel) GetRoomMedia(ctx context.Context, room RoomIdentity, mediaID s
 		return RoomMedia{}, err
 	}
 	defer os.RemoveAll(directory)
-	raw, err := account.GetMedia(ctx, room.Conversation, msgtype, mediaID, directory)
+	pullConversation := room.Conversation
+	if src.sourceConversation != "" {
+		pullConversation = src.sourceConversation
+	}
+	raw, err := account.GetMedia(ctx, pullConversation, msgtype, mediaID, directory)
 	if err != nil {
 		return RoomMedia{}, err
 	}
@@ -296,30 +305,30 @@ func (c *Channel) GetRoomMedia(ctx context.Context, room RoomIdentity, mediaID s
 	return availableRoomMedia(attachment.id), nil
 }
 
-func findRoomMediaType(ctx context.Context, roomDir, mediaID string) (string, error) {
-	file, err := os.Open(filepath.Join(roomDir, "context", "messages.log"))
-	if err != nil {
-		return "", err
-	}
-	defer file.Close()
-	scanner := bufio.NewScanner(file)
-	scanner.Buffer(make([]byte, 4096), 2<<20)
-	for scanner.Scan() {
-		if err = ctx.Err(); err != nil {
-			return "", err
-		}
-		var message Message
-		if json.Unmarshal(scanner.Bytes(), &message) != nil {
-			continue
-		}
+func findRoomMediaSource(ctx context.Context, roomDir, mediaID string) (roomMediaSource, error) {
+	var found roomMediaSource
+	err := scanRoomLog(ctx, roomDir, func(message Message) bool {
 		if kind := messageMediaType(message, mediaID, 0); kind != "" {
-			return kind, nil
+			found = roomMediaSource{msgtype: kind}
+			return false
 		}
+		if r := message.Relay; r != nil {
+			for _, m := range r.Messages {
+				if kind := messageMediaType(m, mediaID, 0); kind != "" {
+					found = roomMediaSource{msgtype: kind, sourceConversation: r.SourceConversation}
+					return false
+				}
+			}
+		}
+		return true
+	})
+	if err != nil {
+		return roomMediaSource{}, err
 	}
-	if err = scanner.Err(); err != nil {
-		return "", err
+	if found.msgtype == "" {
+		return roomMediaSource{}, errors.New("Room 中没有这个媒体文件")
 	}
-	return "", errors.New("Room 中没有这个媒体文件")
+	return found, nil
 }
 
 func mediaIDOf(message Message) string {

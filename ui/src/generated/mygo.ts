@@ -10,6 +10,11 @@ export interface AccountConfig {
   secret: string;
 }
 
+export interface Application {
+  bundleID: string;
+  name: string;
+}
+
 export type BodyID = string;
 
 export interface BodyInfo {
@@ -192,6 +197,7 @@ export interface MCPServiceState {
 export interface Message {
   sender_identity?: SenderIdentity;
   schedule?: Occurrence;
+  relay?: RelayContext;
   historical?: boolean;
   summary?: string;
   context_key?: string;
@@ -335,6 +341,17 @@ export interface ProviderModel {
   context?: number;
   efforts?: string[];
   images?: boolean;
+}
+
+export interface RelayContext {
+  source_room_id?: string;
+  source_conversation?: string;
+  source_room_name?: string;
+  source_message_id: string;
+  requester_id: string;
+  requester_name?: string;
+  note?: string;
+  messages?: Message[];
 }
 
 export interface Report {
@@ -534,12 +551,24 @@ export interface View {
   next_run?: string;
 }
 
+export interface WorkScreen {
+  supported: boolean;
+  accessibility: boolean;
+  session: boolean;
+  ready: boolean;
+  apps: Application[];
+  selected: Application;
+  windows: number;
+  problem?: string;
+}
+
 // ---- Services ----
 
 export const Desktop = {
   body: bind<[BodyID], BodySnapshot>("Desktop.Body", (id: BodyID) => [id]),
   cancelExtensionInstallation: bind<[string], void>("Desktop.CancelExtensionInstallation", (id: string) => [id]),
   cancelExtensionSourceInstallation: bind<[], void>("Desktop.CancelExtensionSourceInstallation", () => []),
+  changeWorkScreen: bind<[string, string], void>("Desktop.ChangeWorkScreen", (operation: string, bundleID: string) => [operation, bundleID]),
   clearTraffic: bind<[], void>("Desktop.ClearTraffic", () => []),
   codexRuntime: bind<[boolean], CodexRuntime>("Desktop.CodexRuntime", (readVersion: boolean) => [readVersion]),
   configureMessageChannel: bind<[string, AccountConfig], void>("Desktop.ConfigureMessageChannel", (id: string, account: AccountConfig) => [id, account]),
@@ -591,6 +620,7 @@ export const Desktop = {
   updateRoomSettings: bind<[string, RoomPatch], void>("Desktop.UpdateRoomSettings", (id: string, patch: RoomPatch) => [id, patch]),
   usage: bind<[string], Report>("Desktop.Usage", (period: string) => [period]),
   watchTraffic: bind<[Channel<TrafficBatch>], void>("Desktop.WatchTraffic", (updates: Channel<TrafficBatch>) => [updates]),
+  workScreen: bind<[], WorkScreen>("Desktop.WorkScreen", () => []),
 } as const;
 
 // ---- Events ----

@@ -18,6 +18,7 @@ import (
 	"github.com/fishioon/aicat/internal/app/locales"
 	"github.com/fishioon/aicat/internal/certificate"
 	"github.com/fishioon/aicat/internal/config"
+	"github.com/fishioon/aicat/internal/workscreen"
 )
 
 type application struct {
@@ -94,7 +95,10 @@ func Run(o Options, version string) error {
 		}
 		go func() {
 			a.mu.Lock()
-			err := a.r.connection.prepareQuit()
+			err := workscreen.Change(context.Background(), "stop", "")
+			if err == nil {
+				err = a.r.connection.prepareQuit()
+			}
 			a.mu.Unlock()
 			if err != nil {
 				a.restart.Store(false)

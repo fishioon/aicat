@@ -8,6 +8,7 @@ import (
 	"os"
 	"path/filepath"
 	"testing"
+	"time"
 )
 
 func TestCodexSelection(t *testing.T) {
@@ -90,5 +91,46 @@ esac
 	}
 	if b, err := os.ReadFile(filepath.Join(c.dir, "installs")); err != nil || string(b) != "installed\ninstalled\n" {
 		t.Fatal(string(b), err)
+	}
+}
+
+func TestCodexUsesIsolatedCodexHome(t *testing.T) {
+	home := t.TempDir()
+	workspace := t.TempDir()
+	systemCodex := t.TempDir()
+	t.Setenv("CODEX_HOME", systemCodex)
+
+	outFile := filepath.Join(home, "captured-codex-home")
+	fakeCodex := filepath.Join(home, "fake-codex")
+	script := "#!/bin/sh\nprintf '%s' \"$CODEX_HOME\" > '" + outFile + "'\nIFS= read -r _\nprintf '%s\\n' '{\"jsonrpc\":\"2.0\",\"id\":1,\"result\":{}}'\nexec cat >/dev/null\n"
+	if err := os.WriteFile(fakeCodex, []byte(script), 0700); err != nil {
+		t.Fatal(err)
+	}
+
+	client, err := startCodexClient(CodexRuntime{Path: fakeCodex}, workspace, Options{
+		Home:             home,
+		ModelBaseURL:     "http://127.0.0.1:1/v1",
+		ModelCatalogPath: filepath.Join(home, "models.json"),
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer client.stop()
+
+	want := filepath.Join(home, "codex")
+	var got string
+	deadline := time.Now().Add(3 * time.Second)
+	for time.Now().Before(deadline) {
+		if b, err := os.ReadFile(outFile); err == nil && string(b) == want {
+			got = string(b)
+			break
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+	if got != want {
+		t.Fatalf("CODEX_HOME = %q, want %q", got, want)
+	}
+	if info, err := os.Stat(want); err != nil || !info.IsDir() {
+		t.Fatalf("isolated CODEX_HOME dir missing: %v", err)
 	}
 }

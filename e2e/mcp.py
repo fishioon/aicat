@@ -92,6 +92,7 @@ def main():
     process = None
     token = ''
     rpc_id = 0
+    session_id = ''
     log = (root / 'app.log').open('w')
 
     def check(label, condition):
@@ -103,12 +104,16 @@ def main():
         return status, data
 
     def rpc(method, params=None, extra=None, authorized=True):
-        nonlocal rpc_id
+        nonlocal rpc_id, session_id
         rpc_id += 1
         headers = {'Content-Type': 'application/json', 'Accept': 'application/json, text/event-stream', **(extra or {})}
         if authorized:
             headers['Authorization'] = 'Bearer ' + token
-        status, data = request('POST', '/mcp', json.dumps({'jsonrpc': '2.0', 'id': rpc_id, 'method': method, 'params': params or {}}), headers)
+        if session_id and method != 'initialize' and 'Mcp-Session-Id' not in headers:
+            headers['Mcp-Session-Id'] = session_id
+        status, resp_headers, data = http_req('127.0.0.1', port, '/mcp', method='POST', body=json.dumps({'jsonrpc': '2.0', 'id': rpc_id, 'method': method, 'params': params or {}}), headers=headers)
+        if sid := resp_headers.get('Mcp-Session-Id') or resp_headers.get('mcp-session-id'):
+            session_id = sid
         with (root / 'mcp.ndjson').open('a') as transcript:
             transcript.write(json.dumps({'method': method, 'status': status, 'response': data.decode()}) + '\n')
         return status, json.loads(data) if status == 200 else data.decode()
@@ -135,14 +140,19 @@ def main():
         code, tools = rpc('tools/list')
         names = {value['name'] for value in tools['result']['tools']}
         check('traffic, Room messaging, image retrieval and schedule MCP tools are advertised', names == {
-            'images_generate', 'images_models_list', 'traffic_list', 'traffic_get', 'traffic_body', 'rooms_list', 'rooms_get', 'messages_send', 'messages_get_media',
+            'images_generate', 'images_models_list', 'traffic_list', 'traffic_get', 'traffic_body', 'rooms_list', 'rooms_get', 'messages_send', 'messages_get_media', 'messages_relay_direct',
             'schedules_set', 'schedules_list', 'schedules_delete', 'rooms_models_list', 'rooms_model_set',
         })
         check('rooms_list returns an empty items array without configured message channels', tool('rooms_list', {}) == {'items': []})
         room_id = hashlib.sha256(b'image-test\0account\0room').hexdigest()
         room_dir = home / 'rooms' / room_id
         room_dir.mkdir(parents=True)
-        (room_dir / 'room.json').write_text(json.dumps({'version': 2, 'id': room_id, 'source': 'account', 'channel': 'image-test', 'conversation': 'room'}))
+        import sqlite3
+        with sqlite3.connect(home / 'rooms.db') as conn:
+            conn.execute(
+                'INSERT INTO rooms (id, channel, source, conversation, registered) VALUES (?, ?, ?, ?, 1)',
+                (room_id, 'image-test', 'account', 'room'),
+            )
         headers = {'X-Aicat-Room': room_id, 'X-Aicat-Channel': 'image-test', 'X-Aicat-Scope': 'account'}
         check('only enabled GPT Image models are advertised with Sunburst first',
               tool('images_models_list', {}) == {'items': [sunburst, flare]})
@@ -165,7 +175,7 @@ def main():
               Path(generated_path).name == generated_path and (room_dir / generated_path).read_bytes() == image_png)
         _, invalid = rpc('tools/call', {'name': 'images_generate', 'arguments': {'prompt': 'damaged'}}, extra=headers)
         check('invalid image response leaves no partial file',
-              invalid['result']['isError'] and sorted(p.name for p in room_dir.iterdir()) == sorted([generated_path, 'room.json']))
+              invalid['result']['isError'] and sorted(p.name for p in room_dir.iterdir()) == [generated_path])
         _, fast = rpc('tools/call', {'name': 'images_generate', 'arguments': {'prompt': '画一只猫', 'model': flare}}, extra=headers)
         output = fast['result']['structuredContent']
         check('explicit Flare sends exactly one request and saves a second PNG in the Room',

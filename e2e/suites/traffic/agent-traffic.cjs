@@ -48,13 +48,16 @@ async function agentTraffic({ page, root, home, proxyPort, current, wait, stop, 
     assert.equal(res.status, 200);
     return JSON.parse(res.data);
   };
+  let mcpSessionID = "";
   const rpc = async (method, params = {}, target = "/mcp") => {
     const res = await req("POST", target, JSON.stringify({ jsonrpc: "2.0", id: ++rpcID, method, params }), {
       Authorization: "Bearer " + token,
       "Content-Type": "application/json",
       Accept: "application/json, text/event-stream",
+      ...(mcpSessionID && method !== "initialize" ? { "Mcp-Session-Id": mcpSessionID } : {}),
     });
     assert.equal(res.status, 200);
+    if (res.headers?.["mcp-session-id"]) mcpSessionID = res.headers["mcp-session-id"];
     const result = JSON.parse(res.data);
     transcript.push({
       method,

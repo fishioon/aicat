@@ -20,10 +20,7 @@ import (
 	"github.com/fishioon/aicat/internal/fileio"
 )
 
-var (
-	roomCatalogMu sync.Mutex
-	roomLogLocks  sync.Map
-)
+var roomLogLocks sync.Map
 
 func newID() string {
 	var b [16]byte
@@ -84,29 +81,29 @@ func readRegularJSON(file string, dst any, invalidMsg string) error {
 	return nil
 }
 
-func appendJSONL(file string, records []*Record) error {
+func appendJSONL(file string, records []*Record) (int64, error) {
 	dir := filepath.Dir(file)
 	if err := prepareDir(dir); err != nil {
-		return err
+		return 0, err
 	}
 	if info, err := os.Lstat(file); err == nil && !info.Mode().IsRegular() {
-		return errors.New("Room 日志必须是普通文件")
+		return 0, errors.New("Room 日志必须是普通文件")
 	}
 	f, err := os.OpenFile(file, os.O_CREATE|os.O_RDWR, 0600)
 	if err != nil {
-		return err
+		return 0, err
 	}
 	defer f.Close()
 	end, err := f.Seek(0, io.SeekEnd)
 	if err != nil {
-		return err
+		return 0, err
 	}
 	buf := make([]byte, 4096)
 	for end > 0 {
 		start := max(int64(0), end-int64(len(buf)))
 		block := buf[:end-start]
 		if _, err = f.ReadAt(block, start); err != nil {
-			return err
+			return 0, err
 		}
 		if i := bytes.LastIndexByte(block, '\n'); i >= 0 {
 			end = start + int64(i) + 1
@@ -115,27 +112,27 @@ func appendJSONL(file string, records []*Record) error {
 		end = start
 	}
 	if err = f.Truncate(end); err != nil {
-		return err
+		return 0, err
 	}
 	if _, err = f.Seek(end, io.SeekStart); err != nil {
-		return err
+		return 0, err
 	}
 	for _, record := range records {
 		line, err := json.Marshal(record.Event.Data)
 		if err != nil {
-			return err
+			return 0, err
 		}
 		record.Offset = end
 		n, err := f.Write(append(line, '\n'))
 		if err != nil {
-			return err
+			return 0, err
 		}
 		end += int64(n)
 	}
 	if err = f.Sync(); err != nil {
-		return err
+		return 0, err
 	}
-	return fileio.SyncDir(dir)
+	return end, fileio.SyncDir(dir)
 }
 
 type roomStore struct {
@@ -156,35 +153,23 @@ func (s *roomStore) directory(source, room string) string {
 func (s *roomStore) appendRoom(source, room string, records []*Record) error {
 	s.logMu.Lock()
 	defer s.logMu.Unlock()
-	if err := s.register(source, room, records[0].RecordedAt); err != nil {
+	size, err := appendJSONL(filepath.Join(s.directory(source, room), "context", "messages.log"), records)
+	if err != nil {
 		return err
 	}
-	return appendJSONL(filepath.Join(s.directory(source, room), "context", "messages.log"), records)
+	db, err := openRoomDB(s.home)
+	if err != nil {
+		return err
+	}
+	return db.recordMessages(s.channel, source, room, records[0].RecordedAt, records, size)
 }
 
 func (s *roomStore) register(source, conversation, timestamp string) error {
-	roomCatalogMu.Lock()
-	defer roomCatalogMu.Unlock()
-	id := roomID(s.channel, source, conversation)
-	if _, err := RoomIdentityByID(s.home, id); err == nil {
-		return nil
-	} else if !os.IsNotExist(err) {
+	db, err := openRoomDB(s.home)
+	if err != nil {
 		return err
 	}
-	dir := filepath.Join(s.home, "rooms", id)
-	if err := prepareDir(dir); err != nil {
-		return err
-	}
-	contextDir := filepath.Join(dir, "context")
-	mkdirErr := os.Mkdir(contextDir, 0700)
-	if mkdirErr != nil && !os.IsExist(mkdirErr) {
-		return mkdirErr
-	}
-	err := writeRoomRecord(s.home, RoomRecord{RoomIdentity: RoomIdentity{ID: id, Channel: s.channel, Source: source, Conversation: conversation, CreatedAt: timestamp}})
-	if err != nil && mkdirErr == nil {
-		return errors.Join(err, os.Remove(contextDir))
-	}
-	return err
+	return db.recordMessages(s.channel, source, conversation, timestamp, nil, 0)
 }
 
 func (s *roomStore) readMessages(source, room string, limit int) ([]Message, error) {
@@ -250,73 +235,42 @@ func (s *roomStore) readMessages(source, room string, limit int) ([]Message, err
 	return result, nil
 }
 
-func (s *roomStore) summary(identity RoomIdentity, settings config.RoomSettings) (RoomSummary, error) {
-	rows, err := s.readMessages(identity.Source, identity.Conversation, 1)
-	if err != nil {
-		return RoomSummary{}, err
+func summaryFromRow(row roomRow, settings config.RoomSettings) RoomSummary {
+	updatedAt := time.UnixMilli(row.UpdatedAtMs).UTC()
+	if row.UpdatedAtMs == 0 && row.CreatedAt != "" {
+		if parsed, err := time.Parse(time.RFC3339Nano, row.CreatedAt); err == nil {
+			updatedAt = parsed.UTC()
+		}
 	}
-	dir := filepath.Join(s.home, "rooms", identity.ID)
-	info, err := os.Stat(filepath.Join(dir, "context", "messages.log"))
-	if os.IsNotExist(err) {
-		info, err = os.Stat(filepath.Join(dir, "room.json"))
+	return RoomSummary{
+		RoomIdentity: row.RoomIdentity,
+		MessageBytes: row.MessageBytes,
+		DisplayName:  cmp.Or(row.Presentation.Name, row.Conversation),
+		Presentation: row.Presentation,
+		LastMessage:  row.LastMessage,
+		UpdatedAt:    updatedAt,
+		Settings:     settings,
 	}
-	if err != nil {
-		return RoomSummary{}, err
-	}
-	presentation, err := readPresentation(s.home, identity.ID)
-	if err != nil {
-		return RoomSummary{}, err
-	}
-	result := RoomSummary{DisplayName: cmp.Or(presentation.Name, identity.Conversation), Presentation: presentation, RoomIdentity: identity, Settings: settings, UpdatedAt: info.ModTime().UTC()}
-	if len(rows) == 0 {
-		return result, nil
-	}
-	result.MessageBytes = info.Size()
-	last := rows[len(rows)-1]
-	if last.Time != nil {
-		result.UpdatedAt = time.UnixMilli(*last.Time)
-	}
-	preview := cmp.Or(last.Summary, last.TextContent())
-	if runes := []rune(preview); len(runes) > 160 {
-		preview = string(runes[:160]) + "…"
-	}
-	result.LastMessage = preview
-	return result, nil
 }
 
 func readRoomRecord(home, id string) (RoomRecord, error) {
-	if !config.ValidRoomID(id) {
-		return RoomRecord{}, errors.New("无效 Room ID")
-	}
-	var record RoomRecord
-	if err := readRegularJSON(filepath.Join(home, "rooms", id, "room.json"), &record, "Room 记录无效"); err != nil {
+	db, err := openRoomDB(home)
+	if err != nil {
 		return RoomRecord{}, err
 	}
-	if record.Version != roomRecordVersion || record.ID != id || record.Channel == "" || record.Source == "" || record.Conversation == "" || roomID(record.Channel, record.Source, record.Conversation) != id {
-		return RoomRecord{}, errors.New("Room 记录无效")
+	row, err := db.getRegistered(id)
+	if err != nil {
+		return RoomRecord{}, err
 	}
-	return record, nil
-}
-
-func writeRoomRecord(home string, record RoomRecord) error {
-	record.Version = roomRecordVersion
-	if record.ID == "" || record.Channel == "" || record.Source == "" || record.Conversation == "" || roomID(record.Channel, record.Source, record.Conversation) != record.ID {
-		return errors.New("Room 记录无效")
-	}
-	return writeJSON(filepath.Join(home, "rooms", record.ID, "room.json"), record)
+	return row.RoomRecord, nil
 }
 
 func updateRoomRecord(home, id string, edit func(*RoomRecord) error) error {
-	roomCatalogMu.Lock()
-	defer roomCatalogMu.Unlock()
-	record, err := readRoomRecord(home, id)
+	db, err := openRoomDB(home)
 	if err != nil {
 		return err
 	}
-	if err = edit(&record); err != nil {
-		return err
-	}
-	return writeRoomRecord(home, record)
+	return db.updateRecord(id, edit)
 }
 
 func RoomIdentityByID(home, id string) (RoomIdentity, error) {

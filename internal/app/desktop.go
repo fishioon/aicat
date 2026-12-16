@@ -29,6 +29,7 @@ import (
 	"github.com/fishioon/aicat/internal/systemproxy"
 	"github.com/fishioon/aicat/internal/traffic"
 	"github.com/fishioon/aicat/internal/usage"
+	"github.com/fishioon/aicat/internal/workscreen"
 )
 
 type Desktop struct{ app *application }
@@ -509,4 +510,12 @@ func (d *Desktop) DeleteSchedule(ctx context.Context, roomID, id string) error {
 		_, err := d.app.r.schedules.Delete(ctx, scheduler.DeleteInput{RoomID: roomID, ID: id})
 		return err
 	})
+}
+
+func (d *Desktop) WorkScreen(ctx context.Context) (workscreen.WorkScreen, error) {
+	return withReadyCtx(d, ctx, workscreen.Status)
+}
+
+func (d *Desktop) ChangeWorkScreen(ctx context.Context, operation, bundleID string) error {
+	return d.mutate(ctx, func() error { return workscreen.Change(ctx, operation, bundleID) })
 }

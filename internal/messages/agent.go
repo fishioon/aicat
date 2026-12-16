@@ -70,6 +70,15 @@ func (d *Dispatcher) connected() bool {
 	return c.account != nil && c.state.Phase == "connected"
 }
 
+func (d *Dispatcher) runningTrigger(conversation, msgID string) (Message, bool) {
+	for _, item := range d.rooms.tasks.selectTasks(d.source, d.rooms.directory(d.source, conversation), "running") {
+		if item.task.Trigger.ID == msgID {
+			return item.task.Trigger, true
+		}
+	}
+	return Message{}, false
+}
+
 func (d *Dispatcher) enqueueRoom(records []*Record, batch string, snapshot *roomSnapshot, settingsErr error) {
 	room := records[0].Event.Data.RoomID
 	dir := d.rooms.directory(d.source, room)
@@ -290,6 +299,13 @@ func (d *Dispatcher) session(dir string, task Task, snapshot *roomSnapshot) (age
 type roomCaller struct{ kind, peer, identity string }
 
 func caller(trigger Message) roomCaller {
+	if trigger.Relay != nil && trigger.RoomType == "direct" && trigger.Relay.RequesterID != "" {
+		c := roomCaller{kind: "direct", peer: trigger.Relay.RequesterID}
+		if id := trigger.SenderIdentity; id != nil {
+			c.identity = id.Authority + "/" + id.Subject
+		}
+		return c
+	}
 	c := roomCaller{kind: trigger.RoomType}
 	if trigger.RoomType == "direct" && !trigger.Self && trigger.From != "" {
 		c.peer = trigger.From
@@ -341,6 +357,7 @@ type agentMessage struct {
 	MentionIDs     []string        `json:"mention_ids,omitempty"`
 	MediaStatus    string          `json:"media_status,omitempty"`
 	Schedule       *agentSchedule  `json:"schedule,omitempty"`
+	Relay          *RelayContext   `json:"relay,omitempty"`
 	ArchiveBody
 }
 
@@ -360,6 +377,18 @@ func triggerPrompt(tasks []queuedTask, self string) string {
 		if s := m.Schedule; s != nil {
 			input.Schedule = &agentSchedule{ID: s.ScheduleID, Name: s.Name, ScheduledFor: s.ScheduledFor}
 		}
+		if r := m.Relay; r != nil {
+			relay := *r
+			relay.SourceRoomID, relay.SourceConversation, relay.SourceRoomName = "", "", ""
+			relay.Messages = make([]Message, len(r.Messages))
+			for i, rm := range r.Messages {
+				rm.ArchiveBody.Image = roomImageForAgent(rm)
+				relay.Messages[i] = rm
+			}
+			input.Summary = ""
+			input.ArchiveBody.Text = nil
+			input.Relay = &relay
+		}
 		msgs = append(msgs, input)
 	}
 	raw, _ := json.Marshal(struct {
@@ -373,7 +402,7 @@ func shouldTrigger(trigger config.RoomTrigger, message Message, self string) boo
 }
 
 func matchesNormalTrigger(trigger config.RoomTrigger, message Message, self string) bool {
-	if message.Schedule != nil {
+	if message.Schedule != nil || message.Relay != nil {
 		return true
 	}
 	if message.Self {

@@ -106,6 +106,18 @@ func (h *Host) GetRoomMedia(ctx context.Context, roomID, mediaID string) (messag
 	return messages.RoomMedia{Status: "unavailable"}, nil
 }
 
+func (h *Host) RelayDirectMessage(ctx context.Context, sourceRoomID string, req messages.RelayRequest) (messages.RelayResult, error) {
+	room, err := messages.RoomIdentityByID(h.home, sourceRoomID)
+	if err != nil {
+		return messages.RelayResult{}, err
+	}
+	it := h.find(room.Channel)
+	if it == nil || it.channel == nil || !it.on.Load() {
+		return messages.RelayResult{}, errors.New("消息渠道未启用")
+	}
+	return it.channel.ReceiveRelay(ctx, room, req)
+}
+
 func writeRoomResponse(w http.ResponseWriter, data any, err error, errorStatus int) {
 	w.Header().Set("Cache-Control", "no-store")
 	if err != nil {

@@ -11,14 +11,18 @@ exports.checkRoomDetails = async ({base, home, root, room, emit, checks}) => {
       const chunks = [];
       for await (const chunk of req) chunks.push(chunk);
       const body = Buffer.concat(chunks);
-      const request = JSON.parse(body.toString());
+      const request = body.length ? JSON.parse(body.toString()) : null;
+      const headers = {'Content-Type':'application/json',Accept:'application/json, text/event-stream',Authorization:req.headers.authorization};
+      if (req.headers['mcp-session-id']) headers['Mcp-Session-Id'] = req.headers['mcp-session-id'];
       const response = await fetch(base + '/mcp', {
-        method:'POST', body,
-        headers:{'Content-Type':'application/json',Accept:'application/json, text/event-stream',Authorization:req.headers.authorization},
+        method: req.method, body: body.length ? body : undefined,
+        headers,
       });
       const text = await response.text();
       calls.push({request,status:response.status,response:text});
-      res.writeHead(response.status,{'Content-Type':response.headers.get('content-type') || 'application/json'});
+      const respHeaders = {'Content-Type':response.headers.get('content-type') || 'application/json'};
+      if (response.headers.get('mcp-session-id')) respHeaders['Mcp-Session-Id'] = response.headers.get('mcp-session-id');
+      res.writeHead(response.status, respHeaders);
       res.end(text);
     } catch (error) {
       res.writeHead(500); res.end(String(error));

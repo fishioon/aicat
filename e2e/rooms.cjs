@@ -2,7 +2,7 @@ const { sendFixture } = require("./fixtures/channel-control.cjs");
 const { sleep: pause, freePort: port, launchBrowser } = require("./preview.cjs");
 const fs=require('node:fs'),path=require('node:path'),http=require('node:http'),crypto=require('node:crypto');
 const {execFileSync}=require('node:child_process'),assert=require('node:assert/strict');
-const { roomScenario, rows } = require("./fixtures/room.cjs");
+const { roomScenario, rows, roomRecord } = require("./fixtures/room.cjs");
 const { binary, root, home, report, check, channel, start, stop, rpc, wait,
   emit, list, room, configure, tasks, completed, sent: channelSends } = roomScenario("rooms", {
   coverage: 'Real Bun NPM installation, stdio channel protocol, Room storage/dispatch, authenticated HTTP MCP and headless UI. Channel, Codex and ACP agents are protocol fixtures; no native UI or live delivery.',
@@ -12,7 +12,24 @@ let cliFixture;
 let browser,server,preview,base,registry,page;
 const groupRoom='S:account-a_group';
 async function messages(conversation){return rows(path.join(home,'rooms',(await room(conversation)).id,'context/messages.log'));}
-async function tool(name,args,auth=true,headers={}){const r=await fetch(base+'/mcp',{method:'POST',headers:{'Content-Type':'application/json','Accept':'application/json, text/event-stream',...headers,...(auth?{Authorization:'Bearer '+fs.readFileSync(path.join(home,'mcp-token'),'utf8').trim()}: {})},body:JSON.stringify({jsonrpc:'2.0',id:'fixture',method:'tools/call',params:{name,arguments:args}})});if(r.status!==200)return {httpStatus:r.status};return r.json();}
+let mcpSessionId = '';
+async function mcpPost(body, auth=true, headers={}){
+  return fetch(base+'/mcp',{method:'POST',headers:{'Content-Type':'application/json','Accept':'application/json, text/event-stream',...headers,...(auth?{Authorization:'Bearer '+fs.readFileSync(path.join(home,'mcp-token'),'utf8').trim()}:{})},body:JSON.stringify(body)});
+}
+async function ensureMcpSession(){
+  if(mcpSessionId) return mcpSessionId;
+  const r = await mcpPost({jsonrpc:'2.0',id:'init',method:'initialize',params:{protocolVersion:'2025-06-18',capabilities:{},clientInfo:{name:'rooms-e2e',version:'1'}}});
+  if(r.status===200) mcpSessionId = r.headers.get('mcp-session-id') || '';
+  return mcpSessionId;
+}
+async function tool(name,args,auth=true,headers={}){
+  const call = async (sid) => mcpPost({jsonrpc:'2.0',id:'fixture',method:'tools/call',params:{name,arguments:args}}, auth, {...headers, ...(sid ? {'Mcp-Session-Id': sid} : {})});
+  if(!auth){const r=await call('');if(r.status!==200)return {httpStatus:r.status};return r.json();}
+  let r = await call(await ensureMcpSession());
+  if(r.status===404){mcpSessionId='';r=await call(await ensureMcpSession());}
+  if(r.status!==200)return {httpStatus:r.status};
+  return r.json();
+}
 const sendArgs=(target,text)=>({target_room_id:target,text});
 const receipt=r=>r.result?.structuredContent||JSON.parse(r.result.content[0].text);
 async function checkRoomAgents() {
@@ -89,7 +106,7 @@ async function checkRealRoomAgents() {
       await emit(name,msg);
       const task = await wait(async () => (await tasks(name)).find(t=>t.trigger.msgid===msg&&['completed','failed','unknown'].includes(t.status)),100000);
       assert.equal(task.status,'completed',task.error);
-      const record = JSON.parse(fs.readFileSync(path.join(home,'rooms',id,'room.json'),'utf8'));
+      const record = roomRecord(home, id);
       assert.equal(record.runtime.agent,agent);
       assert(record.runtime.threadId);
       session ??= record.runtime.threadId;
@@ -320,8 +337,7 @@ async function checkRestart(a, b, p, before) {
  assert(sent().some(x => x.data.text.content === 'MCP reply before-listener-restart'));
  const sentBeforeRestart = sent().length;
  await stop();
- const bRecordPath = path.join(home, 'rooms', b.id, 'room.json');
- const savedB = JSON.parse(fs.readFileSync(bRecordPath, 'utf8'));
+ const savedB = roomRecord(home, b.id);
  const { threadId } = savedB.runtime;
  preview = await start(cliFixture?.env);
  await wait(async()=> (await rpc('State')).messageChannels[channel].phase === 'connected');
@@ -483,7 +499,7 @@ async function checkRestart(a, b, p, before) {
  check('channel sender identity reaches model input and history unchanged; absent identity stays absent');
  assert.deepEqual(firstTrigger.text,{content:'reply-a'});
  check('turn/start receives normalized message content while platform metadata is available in Room history');
- const storedA=JSON.parse(fs.readFileSync(path.join(home,'rooms',a.id,'room.json'),'utf8'));check('Room binding, settings and thread state share room.json',storedA.version===2&&storedA.id===a.id&&storedA.settings.automatic===true&&storedA.runtime.threadId&&!fs.existsSync(path.join(home,'rooms',a.id,'settings.json'))&&!fs.existsSync(path.join(home,'rooms',a.id,'agent.json')));
+ const storedA=roomRecord(home,a.id);check('Room binding, settings and thread state live in rooms.db outside the Room workspace',storedA.id===a.id&&storedA.settings.automatic===true&&storedA.runtime.threadId&&!fs.existsSync(path.join(home,'rooms',a.id,'room.json'))&&!fs.existsSync(path.join(home,'rooms',a.id,'presentation.json'))&&!fs.existsSync(path.join(home,'rooms',a.id,'settings.json'))&&!fs.existsSync(path.join(home,'rooms',a.id,'agent.json')));
  const configFile=path.join(home,'aicat.yaml'),globalConfig=JSON.parse(execFileSync(path.join(path.dirname(binary),'channel-host/bun'),['-e','console.log(JSON.stringify(Bun.YAML.parse(await Bun.file(process.argv.at(-1)).text())))',configFile],{encoding:'utf8'}));
  globalConfig.roomDefaults={automatic:false,model:'fixture/room-a',prompt:'GLOBAL_PROFILE',context:{global:'profile'}};fs.writeFileSync(configFile,JSON.stringify(globalConfig));
  await emit('profile-room','profile-seed');const profileRoom=await room('profile-room');
@@ -536,9 +552,8 @@ async function checkRestart(a, b, p, before) {
  await emit('model-room','model-seed');
  await configure('model-room',{automatic:true,model:'fixture/room-a',prompt:'MODEL_PROMPT',context:{keep:'value'}});
  const modelRoom = await room('model-room');
- const modelRecord = path.join(home,'rooms',modelRoom.id,'room.json');
  const currentHeaders = {'X-Aicat-Room':modelRoom.id,'X-Aicat-Channel':channel,'X-Aicat-Scope':modelRoom.source};
- const beforeModelErrors = fs.readFileSync(modelRecord,'utf8');
+ const beforeModelErrors = JSON.stringify(roomRecord(home,modelRoom.id));
  for (const [args,headers] of [
    [{model:'fixture/room-b'},{}],
    [{model:'fixture/room-b'},{...currentHeaders,'X-Aicat-Scope':'wrong-account'}],
@@ -549,19 +564,19 @@ async function checkRestart(a, b, p, before) {
    [{model:''},currentHeaders],
  ]) {
    assert((await tool('rooms_model_set',args,true,headers)).result.isError);
-   assert.equal(fs.readFileSync(modelRecord,'utf8'),beforeModelErrors);
+   assert.equal(JSON.stringify(roomRecord(home,modelRoom.id)),beforeModelErrors);
  }
  assert.equal((await tool('rooms_model_set',{model:'fixture/room-b'},false,currentHeaders)).httpStatus,401);
  await rpc('SetProviderModels','fixture',['room-a']);
  assert((await tool('rooms_model_set',{model:'fixture/room-b'},true,currentHeaders)).result.isError);
- assert.equal(fs.readFileSync(modelRecord,'utf8'),beforeModelErrors);
+ assert.equal(JSON.stringify(roomRecord(home,modelRoom.id)),beforeModelErrors);
  await rpc('SetProviderModels','fixture',['room-a','room-b','bad-model','rerouted']);
  check('model switching rejects missing or mismatched Room context, unknown IDs, empty models and disabled provider models without changing settings');
  fs.writeFileSync(path.join(root,'codex-gates.json'),JSON.stringify(['model-switch-confirmation']));
  await emit('model-room','model-switch','switch-model:fixture/room-b');
  await wait(async()=> (await room('model-room')).settings.model==='fixture/room-b');
  assert(await completed('model-room','model-switch','running'));
- const duringSwitch = JSON.parse(fs.readFileSync(modelRecord,'utf8'));
+ const duringSwitch = roomRecord(home,modelRoom.id);
  assert.equal(duringSwitch.runtime.model,'fixture/room-a');
  assert.deepEqual((await room('model-room')).settings,{...modelRoom.settings,model:'fixture/room-b'});
  assert.equal((await room(groupRoom)).settings.model,'fixture/room-b');

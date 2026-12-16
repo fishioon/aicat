@@ -8,7 +8,7 @@ const { createMCPClient } = require("./lib/mocks.cjs");
 const { roomDesktop } = require("./preview.cjs");
 const { sendFixture } = require("./fixtures/channel-control.cjs");
 const { createRegistry } = require("./fixtures/channel-registry.cjs");
-const { rows: readJSONL } = require("./fixtures/room.cjs");
+const { rows: readJSONL, roomRecord } = require("./fixtures/room.cjs");
 
 const binary = path.resolve(process.argv[2] || "bin/aicat-e2e");
 const root = path.resolve(process.argv[3] || "build/room-attachments-" + Date.now());
@@ -449,12 +449,12 @@ export function createChannel(api) { return fixtureChannel(api, {
 
     assert.deepEqual((await rpc("ListRoomModels", room.id)).map((m) => m.model), [modelID, providerID + "/fixture-second-model"]);
     assert(!fs.existsSync(path.join(isolated, "auth.json")));
-    const beforeRestart = JSON.parse(fs.readFileSync(path.join(roomDir, "room.json"))).runtime.threadId;
+    const beforeRestart = roomRecord(home, room.id).runtime.threadId;
     await stopApp(); preview = await startApp();
     await wait(async () => (await rpc("State")).messageChannels[channel].phase === "connected");
     phase = { id: "api-after-restart", roomID: room.id, plainReply: "API_RESTART_OK" };
     await emit({ ...seed, msgid: phase.id, text: { content: "Reply API_RESTART_OK" } }); await completed(phase.id);
-    assert.equal(JSON.parse(fs.readFileSync(path.join(roomDir, "room.json"))).runtime.threadId, beforeRestart);
+    assert.equal(roomRecord(home, room.id).runtime.threadId, beforeRestart);
     assert(readJSONL(sentLog).some((ev) => ev.data.text.content === "API_RESTART_OK"));
 
     const secondSeed = { ...seed, roomid: "second-api-room", msgid: "second-seed" };
@@ -466,7 +466,7 @@ export function createChannel(api) { return fixtureChannel(api, {
     assert(readJSONL(sentLog).some((ev) => ev.data.roomid === secondSeed.roomid && ev.data.text.content === "SECOND_MODEL_OK"));
     phase = { id: "api-first-room-again", roomID: room.id, plainReply: "FIRST_MODEL_OK" };
     await emit({ ...seed, msgid: phase.id, text: { content: "Reply FIRST_MODEL_OK" } }); await completed(phase.id);
-    assert.equal(JSON.parse(fs.readFileSync(path.join(roomDir, "room.json"))).runtime.threadId, beforeRestart);
+    assert.equal(roomRecord(home, room.id).runtime.threadId, beforeRestart);
 
     await assert.rejects(rpc("UpdateRoomSettings", room.id, { ...(await rpc("ReadRoomByID", room.id)).settings, model: "missing/model" }));
     await rpc("SetProviderModels", providerID, ["fixture-second-model"]);

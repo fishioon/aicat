@@ -58,6 +58,8 @@ const messageKey = (msg: Message, index: number) =>
 
 const senderDisplayName = (msg: Message) => {
   if (msg.sender_kind === "room") return room.value?.displayName || "—";
+  if (msg.relay)
+    return msg.relay.requester_name || msg.relay.requester_id || t("内部转交");
   const from = msg.from ?? "";
   return members.value[from]?.name || msg.sender_remark || from || "—";
 };
@@ -151,6 +153,13 @@ function messageDetails(msg: Message) {
         .join(", "),
     });
   if (msg.reply_to?.trim()) code(t("回复对象"), msg.reply_to, "message-reply");
+  if (msg.relay) {
+    fields.push({
+      label: t("来源会话"),
+      value: msg.relay.source_room_name || msg.relay.source_room_id || "",
+    });
+    code(t("来源消息"), msg.relay.source_message_id, "message-relay-source");
+  }
   return fields;
 }
 
@@ -305,6 +314,9 @@ onBeforeUnmount(() => {
                       ><span class="sender">{{ senderDisplayName(msg) }}</span
                       ><span v-if="msg.self" class="room-pill primary">{{
                         t("自己")
+                      }}</span
+                      ><span v-if="msg.relay" class="room-pill">{{
+                        t("内部转交")
                       }}</span
                       ><span
                         v-if="msg.sender_identity?.subject"

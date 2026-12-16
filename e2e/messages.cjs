@@ -4,6 +4,7 @@ const path = require("node:path");
 const { freePort, launchBrowser, sleep: pause } = require("./lib/harness.cjs");
 const { createMCPClient } = require("./lib/mocks.cjs");
 const { sendFixture } = require("./fixtures/channel-control.cjs");
+const { roomRecord } = require("./fixtures/room.cjs");
 const { createRegistry } = require("./fixtures/channel-registry.cjs");
 const { roomScenario } = require("./fixtures/room.cjs");
 
@@ -253,7 +254,7 @@ async function checkChannelFilter() {
     const saved = (await rpc("ReadRoomByID", orders.id)).settings;
     assert.deepEqual(saved.trigger, { chat: { enabled: true }, proactive: { enabled: true }, regex: { enabled: true, pattern: "订单" }, self: { enabled: true, pattern: "^#run" } });
     assert(saved.automatic && saved.model === "fixture/room-b" && saved.prompt === "UNSAVED_ROOM_PROMPT" && saved.context.scope === "message-e2e");
-    assert.deepEqual(JSON.parse(fs.readFileSync(path.join(home, "rooms", orders.id, "room.json"), "utf8")).settings.trigger, { proactive: true, self: { enabled: true, pattern: "^#run" }, regex: { pattern: "订单" } });
+    assert.deepEqual(roomRecord(home, orders.id).settings.trigger, { proactive: true, self: { enabled: true, pattern: "^#run" }, regex: { pattern: "订单" } });
     await item.locator(".side-dot.proactive").waitFor();
     await screenshot("rooms-dark");
 

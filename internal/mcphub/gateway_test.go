@@ -10,6 +10,8 @@ import (
 	"path/filepath"
 	"reflect"
 	"slices"
+	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -208,5 +210,224 @@ func TestCannotShadowBuiltinOrPublishUnselectedTool(t *testing.T) {
 	states, err := gateway.List()
 	if err != nil || len(states) != 0 {
 		t.Fatalf("states: %+v %v", states, err)
+	}
+}
+
+func TestClientSessionIsolationHTTP(t *testing.T) {
+	ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
+	defer cancel()
+
+	var mu sync.Mutex
+	pages := map[string]string{}
+	var closedSessions atomic.Int32
+
+	upServer := mcp.NewServer(&mcp.Implementation{Name: "Stateful Browser", Version: "1"}, nil)
+	upServer.AddTool(&mcp.Tool{Name: "set_page", InputSchema: json.RawMessage(`{"type":"object","properties":{"url":{"type":"string"}}}`)}, func(_ context.Context, req *mcp.CallToolRequest) (*mcp.CallToolResult, error) {
+		var args struct {
+			URL string `json:"url"`
+		}
+		_ = json.Unmarshal(req.Params.Arguments, &args)
+		sid := req.Session.ID()
+		mu.Lock()
+		if _, seen := pages[sid]; !seen {
+			pages[sid] = ""
+			go func(s *mcp.ServerSession) {
+				_ = s.Wait()
+				closedSessions.Add(1)
+			}(req.Session)
+		}
+		pages[sid] = args.URL
+		mu.Unlock()
+		return &mcp.CallToolResult{Content: []mcp.Content{&mcp.TextContent{Text: sid + ":" + args.URL}}}, nil
+	})
+	upServer.AddTool(&mcp.Tool{Name: "get_page", InputSchema: json.RawMessage(`{"type":"object"}`)}, func(_ context.Context, req *mcp.CallToolRequest) (*mcp.CallToolResult, error) {
+		sid := req.Session.ID()
+		mu.Lock()
+		val := pages[sid]
+		mu.Unlock()
+		return &mcp.CallToolResult{Content: []mcp.Content{&mcp.TextContent{Text: sid + ":" + val}}}, nil
+	})
+	upHTTP := httptest.NewServer(mcp.NewStreamableHTTPHandler(func(*http.Request) *mcp.Server { return upServer }, &mcp.StreamableHTTPOptions{JSONResponse: true}))
+	defer upHTTP.Close()
+
+	gateway := New(t.TempDir())
+	gwServer := mcp.NewServer(&mcp.Implementation{Name: "aicat", Version: "1"}, nil)
+	gateway.Attach(gwServer)
+	gateway.Start(ctx)
+	defer gateway.Stop()
+
+	if err := gateway.Save(ctx, MCPServiceInput{
+		Name:    "browser",
+		URL:     upHTTP.URL,
+		Tools:   []string{"set_page", "get_page"},
+		Enabled: true,
+	}); err != nil {
+		t.Fatal(err)
+	}
+
+	gwHTTP := httptest.NewServer(mcp.NewStreamableHTTPHandler(func(*http.Request) *mcp.Server { return gwServer }, &mcp.StreamableHTTPOptions{JSONResponse: true}))
+	defer gwHTTP.Close()
+
+	connectClient := func(name string) *mcp.ClientSession {
+		t.Helper()
+		c, err := mcp.NewClient(&mcp.Implementation{Name: name, Version: "1"}, nil).Connect(ctx, &mcp.StreamableClientTransport{
+			Endpoint:             gwHTTP.URL,
+			DisableStandaloneSSE: true,
+			MaxRetries:           -1,
+		}, nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return c
+	}
+
+	clientA := connectClient("room-a")
+	clientB := connectClient("room-b")
+	defer clientB.Close()
+
+	call := func(c *mcp.ClientSession, tool string, args string) string {
+		t.Helper()
+		res, err := c.CallTool(ctx, &mcp.CallToolParams{Name: tool, Arguments: json.RawMessage(args)})
+		if err != nil || res.IsError {
+			t.Fatalf("%s failed: %v %v", tool, res, err)
+		}
+		return res.Content[0].(*mcp.TextContent).Text
+	}
+
+	setA := call(clientA, "browser_set_page", `{"url":"https://a.example"}`)
+	setB := call(clientB, "browser_set_page", `{"url":"https://b.example"}`)
+	gotA := call(clientA, "browser_get_page", `{}`)
+	gotB := call(clientB, "browser_get_page", `{}`)
+
+	if gotA != setA {
+		t.Fatalf("client A lost or mixed state: got %q, want %q", gotA, setA)
+	}
+	if gotB != setB {
+		t.Fatalf("client B lost or mixed state: got %q, want %q", gotB, setB)
+	}
+	if setA == setB {
+		t.Fatalf("clients unexpectedly shared upstream session: %q", setA)
+	}
+
+	if err := clientA.Close(); err != nil {
+		t.Fatal(err)
+	}
+	deadline := time.Now().Add(3 * time.Second)
+	for closedSessions.Load() < 1 && time.Now().Before(deadline) {
+		time.Sleep(20 * time.Millisecond)
+	}
+	if closedSessions.Load() < 1 {
+		t.Fatalf("expected client A upstream session to be closed on disconnect")
+	}
+
+	if gotB2 := call(clientB, "browser_get_page", `{}`); gotB2 != setB {
+		t.Fatalf("client B broken after client A closed: got %q, want %q", gotB2, setB)
+	}
+}
+
+func TestStdioMCPHelper(t *testing.T) {
+	if os.Getenv("AICAT_TEST_STDIO_MCP") != "1" {
+		return
+	}
+	var state string
+	pid := os.Getpid()
+	s := mcp.NewServer(&mcp.Implementation{Name: "stdio-stateful", Version: "1"}, nil)
+	s.AddTool(&mcp.Tool{Name: "set", InputSchema: json.RawMessage(`{"type":"object","properties":{"v":{"type":"string"}}}`)}, func(_ context.Context, req *mcp.CallToolRequest) (*mcp.CallToolResult, error) {
+		var args struct {
+			V string `json:"v"`
+		}
+		_ = json.Unmarshal(req.Params.Arguments, &args)
+		state = args.V
+		return &mcp.CallToolResult{Content: []mcp.Content{&mcp.TextContent{Text: fmt.Sprintf("%d:%s", pid, state)}}}, nil
+	})
+	s.AddTool(&mcp.Tool{Name: "get", InputSchema: json.RawMessage(`{"type":"object"}`)}, func(_ context.Context, _ *mcp.CallToolRequest) (*mcp.CallToolResult, error) {
+		return &mcp.CallToolResult{Content: []mcp.Content{&mcp.TextContent{Text: fmt.Sprintf("%d:%s", pid, state)}}}, nil
+	})
+	_ = s.Run(context.Background(), &mcp.StdioTransport{})
+	os.Exit(0)
+}
+
+func TestClientSessionIsolationStdio(t *testing.T) {
+	ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
+	defer cancel()
+
+	gateway := New(t.TempDir())
+	gwServer := mcp.NewServer(&mcp.Implementation{Name: "aicat", Version: "1"}, nil)
+	gateway.Attach(gwServer)
+	gateway.Start(ctx)
+	defer gateway.Stop()
+
+	if err := gateway.Save(ctx, MCPServiceInput{
+		Name:    "proc",
+		Command: "/usr/bin/env",
+		Args:    []string{"AICAT_TEST_STDIO_MCP=1", os.Args[0], "-test.run=^TestStdioMCPHelper$"},
+		Tools:   []string{"set", "get"},
+		Enabled: true,
+	}); err != nil {
+		t.Fatal(err)
+	}
+
+	gwHTTP := httptest.NewServer(mcp.NewStreamableHTTPHandler(func(*http.Request) *mcp.Server { return gwServer }, &mcp.StreamableHTTPOptions{JSONResponse: true}))
+	defer gwHTTP.Close()
+
+	connectClient := func(name string) *mcp.ClientSession {
+		t.Helper()
+		c, err := mcp.NewClient(&mcp.Implementation{Name: name, Version: "1"}, nil).Connect(ctx, &mcp.StreamableClientTransport{
+			Endpoint:             gwHTTP.URL,
+			DisableStandaloneSSE: true,
+			MaxRetries:           -1,
+		}, nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return c
+	}
+
+	clientA := connectClient("stdio-room-a")
+	clientB := connectClient("stdio-room-b")
+	defer clientB.Close()
+
+	call := func(c *mcp.ClientSession, tool string, args string) string {
+		t.Helper()
+		res, err := c.CallTool(ctx, &mcp.CallToolParams{Name: tool, Arguments: json.RawMessage(args)})
+		if err != nil || res.IsError {
+			t.Fatalf("%s failed: %v %v", tool, res, err)
+		}
+		return res.Content[0].(*mcp.TextContent).Text
+	}
+
+	setA := call(clientA, "proc_set", `{"v":"alpha"}`)
+	setB := call(clientB, "proc_set", `{"v":"beta"}`)
+	if gotA := call(clientA, "proc_get", `{}`); gotA != setA {
+		t.Fatalf("client A stdio state mismatch: got %q, want %q", gotA, setA)
+	}
+	if gotB := call(clientB, "proc_get", `{}`); gotB != setB {
+		t.Fatalf("client B stdio state mismatch: got %q, want %q", gotB, setB)
+	}
+	if setA == setB {
+		t.Fatalf("stdio clients shared same process/state: %q", setA)
+	}
+
+	if err := clientA.Close(); err != nil {
+		t.Fatal(err)
+	}
+	deadline := time.Now().Add(3 * time.Second)
+	for time.Now().Before(deadline) {
+		gateway.mu.Lock()
+		remaining := len(gateway.clients)
+		gateway.mu.Unlock()
+		if remaining == 1 {
+			break
+		}
+		time.Sleep(20 * time.Millisecond)
+	}
+	gateway.mu.Lock()
+	remaining := len(gateway.clients)
+	gateway.mu.Unlock()
+	if remaining != 1 {
+		t.Fatalf("expected 1 active client pool after closing A, got %d", remaining)
+	}
+	if gotB := call(clientB, "proc_get", `{}`); gotB != setB {
+		t.Fatalf("client B broken after closing A: got %q, want %q", gotB, setB)
 	}
 }

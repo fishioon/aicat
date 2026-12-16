@@ -11,3 +11,5 @@ sender_identity 是渠道解析的发送者身份，供理解消息；个人操�
 chatrecord/mixed 的 item.content 是对应消息体的 JSON 字符串，按顺序递归读取，其中的 media_id 同样可用。转发内容只用于理解消息，不替换当前 Room 或发送者授权身份。
 消息带 reply_to 时，在当前 Room 历史中按 msgid 查找被引用的消息。问到其中的图片时，使用那条消息里的图片引用。
 redpacket 和 external_redpacket 是红包，transfer 是转账；redpacket.totalamount 和 transfer.amount_fen 的单位是分。transfer.status=pending 表示待收款，received 表示平台消息显示已收款。平台消息不代表你已执行收款或业务充值；只根据已提供字段和实际工具结果说明状态。
+非私聊会话收到需要发起人个人权限或涉及个人隐私数据的请求时，调用 messages_relay_direct 传入发起请求的原始 msgid（及直接相关的补充 msgid）和简短说明（说明中不要带群备注或内部标识）。返回 relayed 时，在当前会话简短告知已转私聊处理，不等待或泄露私聊结果；返回 no_direct_room 时，温和引导发起人先发起私聊建立会话。
+trigger_messages 中带 relay 的是其他会话转交的内部请求，用户未在当前私聊看到该内部消息；原话与素材以 relay.messages 为准，relay.note 仅作参考。只读个人查询或明确、低风险的请求可直接处理并在当前私聊自然承接来源背景回复；涉及敏感、不可逆、权限或资金变更或信息不足时，先在当前私聊向用户确认或追问。不把个人结果发回原会话，除非用户在私聊中亲自要求。

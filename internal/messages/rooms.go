@@ -12,15 +12,12 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
-	"sort"
 	"strings"
-	"sync"
 	"unicode/utf8"
 
 	"github.com/fishioon/aicat/internal/agent"
 	"github.com/fishioon/aicat/internal/channelplugin"
 	"github.com/fishioon/aicat/internal/config"
-	"github.com/fishioon/aicat/internal/fileio"
 )
 
 type roomOverrides struct {
@@ -291,10 +288,14 @@ func (p RoomPatch) merge(old *roomOverrides, defaults, next config.RoomSettings,
 }
 
 func ListRooms(ctx context.Context, home string) ([]RoomSummary, error) {
-	entries, err := os.ReadDir(filepath.Join(home, "rooms"))
-	if os.IsNotExist(err) {
-		return []RoomSummary{}, nil
+	if err := ctx.Err(); err != nil {
+		return nil, err
 	}
+	db, err := openRoomDB(home)
+	if err != nil {
+		return nil, err
+	}
+	rows, err := db.listRegistered(ctx)
 	if err != nil {
 		return nil, err
 	}
@@ -302,52 +303,26 @@ func ListRooms(ctx context.Context, home string) ([]RoomSummary, error) {
 	if err != nil {
 		return nil, err
 	}
-	result := make([]RoomSummary, 0, len(entries))
-	stores := map[string]*roomStore{}
+	result := make([]RoomSummary, 0, len(rows))
 	defaults := map[[2]string]config.RoomSettings{}
-	for _, entry := range entries {
+	for _, row := range rows {
 		if err = ctx.Err(); err != nil {
 			return nil, err
 		}
-		if !entry.IsDir() || !config.ValidRoomID(entry.Name()) {
-			continue
-		}
-		record, err := readRoomRecord(home, entry.Name())
-		if os.IsNotExist(err) {
-			continue
-		}
-		if err != nil {
-			return nil, fmt.Errorf("Room %s: %w", entry.Name(), err)
-		}
-		store := stores[record.Channel]
-		if store == nil {
-			store = newRoomStore(home, record.Channel)
-			stores[record.Channel] = store
-		}
-		binding := [2]string{record.Channel, record.Source}
+		binding := [2]string{row.Channel, row.Source}
 		base, ok := defaults[binding]
 		if !ok {
-			if base, err = record.channelSettings(home, cfg.RoomDefaults.Settings()); err != nil {
+			if base, err = row.channelSettings(home, cfg.RoomDefaults.Settings()); err != nil {
 				return nil, err
 			}
 			defaults[binding] = base
 		}
-		settings, err := effectiveRoomSettings(base, record.Settings)
+		settings, err := effectiveRoomSettings(base, row.Settings)
 		if err != nil {
-			return nil, fmt.Errorf("Room %s: %w", record.ID, err)
+			return nil, fmt.Errorf("Room %s: %w", row.ID, err)
 		}
-		summary, err := store.summary(record.RoomIdentity, settings)
-		if err != nil {
-			return nil, fmt.Errorf("Room %s: %w", record.ID, err)
-		}
-		result = append(result, summary)
+		result = append(result, summaryFromRow(row, settings))
 	}
-	sort.Slice(result, func(i, j int) bool {
-		if result[i].UpdatedAt.Equal(result[j].UpdatedAt) {
-			return result[i].ID < result[j].ID
-		}
-		return result[i].UpdatedAt.After(result[j].UpdatedAt)
-	})
 	return result, nil
 }
 
@@ -355,11 +330,19 @@ func ReadRoom(ctx context.Context, home, id string) (RoomSummary, error) {
 	if err := ctx.Err(); err != nil {
 		return RoomSummary{}, err
 	}
-	room, err := loadRoom(home, id)
+	db, err := openRoomDB(home)
 	if err != nil {
 		return RoomSummary{}, err
 	}
-	return newRoomStore(home, room.record.Channel).summary(room.record.RoomIdentity, room.settings)
+	row, err := db.getRegistered(id)
+	if err != nil {
+		return RoomSummary{}, err
+	}
+	room, err := row.RoomRecord.resolve(home)
+	if err != nil {
+		return RoomSummary{}, err
+	}
+	return summaryFromRow(row, room.settings), nil
 }
 
 func ReadRoomMessages(ctx context.Context, home, id string, limit int) ([]Message, error) {
@@ -481,47 +464,17 @@ func (s *Inbox) updatePresentations(source string, raw json.RawMessage) error {
 		}
 		seen[room.RoomID] = true
 	}
-	s.rooms.logMu.Lock()
-	defer s.rooms.logMu.Unlock()
-	write := func(room RoomPresentation) error {
-		return writeJSON(filepath.Join(s.rooms.directory(source, room.RoomID), "presentation.json"), room)
-	}
-	if len(rooms) == 1 {
-		return write(rooms[0])
-	}
-	parent := filepath.Join(s.rooms.home, "rooms")
-	if err := prepareDir(parent); err != nil {
+	db, err := openRoomDB(s.rooms.home)
+	if err != nil {
 		return err
 	}
-	var mkdirErr error
-	for _, room := range rooms {
-		if err := os.Mkdir(s.rooms.directory(source, room.RoomID), 0700); err != nil && !os.IsExist(err) {
-			mkdirErr = err
-			break
-		}
-	}
-	if err := errors.Join(mkdirErr, fileio.SyncDir(parent)); err != nil {
-		return err
-	}
-	for chunk := range slices.Chunk(rooms, 8) {
-		var group sync.WaitGroup
-		errs := make([]error, len(chunk))
-		for i, room := range chunk {
-			group.Go(func() { errs[i] = write(room) })
-		}
-		group.Wait()
-		if err := errors.Join(errs...); err != nil {
-			return err
-		}
-	}
-	return nil
+	return db.upsertPresentations(s.rooms.channel, source, rooms)
 }
 
 func readPresentation(home, id string) (RoomPresentation, error) {
-	var value RoomPresentation
-	err := readRegularJSON(filepath.Join(home, "rooms", id, "presentation.json"), &value, "会话展示信息无效")
-	if os.IsNotExist(err) {
-		return value, nil
+	db, err := openRoomDB(home)
+	if err != nil {
+		return RoomPresentation{}, err
 	}
-	return value, err
+	return db.getPresentation(id)
 }

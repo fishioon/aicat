@@ -9,17 +9,22 @@ const { execFileSync } = require("node:child_process");
 
 function createMCPClient(port, token, { host = "127.0.0.1" } = {}) {
   let id = 0;
+  let sessionId = "";
   async function rpc(method, params = {}, { headers = {}, auth = true } = {}) {
+    if (method === "initialize") sessionId = "";
     const res = await fetch(`http://${host}:${port}/mcp`, {
       method: "POST",
       headers: {
         "Content-Type": "application/json",
         Accept: "application/json, text/event-stream",
         ...(auth && token ? { Authorization: `Bearer ${token}` } : {}),
+        ...(sessionId && method !== "initialize" ? { "Mcp-Session-Id": sessionId } : {}),
         ...headers,
       },
       body: JSON.stringify({ jsonrpc: "2.0", id: ++id, method, params }),
     });
+    const sid = res.headers.get("mcp-session-id");
+    if (sid) sessionId = sid;
     const text = await res.text();
     let json;
     try {

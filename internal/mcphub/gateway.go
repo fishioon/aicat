@@ -44,26 +44,44 @@ type MCPServiceState struct {
 	Error    string `json:"error"`
 }
 
-type upstream struct {
-	session   *mcp.ClientSession
-	close     func()
+type publishedTarget struct {
+	target    savedTarget
 	tools     map[string]*mcp.Tool
 	published []string
 	enabled   atomic.Bool
 }
 
+type upstreamConn struct {
+	pub     *publishedTarget
+	session *mcp.ClientSession
+	close   func()
+}
+
+type clientPool struct {
+	mu     sync.Mutex
+	closed bool
+	conns  map[string]*upstreamConn
+}
+
 type Gateway struct {
-	home     string
-	mu       sync.Mutex
-	ctx      context.Context
-	server   *mcp.Server
-	reserved map[string]bool
-	live     map[string]*upstream
-	failures map[string]string
+	home      string
+	mu        sync.Mutex
+	ctx       context.Context
+	server    *mcp.Server
+	reserved  map[string]bool
+	published map[string]*publishedTarget
+	clients   map[*mcp.ServerSession]*clientPool
+	failures  map[string]string
 }
 
 func New(home string) *Gateway {
-	return &Gateway{home: home, live: map[string]*upstream{}, failures: map[string]string{}, reserved: map[string]bool{}}
+	return &Gateway{
+		home:      home,
+		published: map[string]*publishedTarget{},
+		clients:   map[*mcp.ServerSession]*clientPool{},
+		failures:  map[string]string{},
+		reserved:  map[string]bool{},
+	}
 }
 
 func (g *Gateway) Attach(server *mcp.Server, reserved ...string) {
@@ -88,7 +106,7 @@ func (g *Gateway) Start(ctx context.Context) {
 			continue
 		}
 		g.mu.Lock()
-		if g.ctx == ctx && g.live[target.Name] == nil {
+		if g.ctx == ctx && g.published[target.Name] == nil {
 			if current, i, err := g.targetsFor(target.Name); err == nil && i >= 0 && current[i].Enabled {
 				if next, err := g.prepare(ctx, current[i], ""); err != nil {
 					g.failures[target.Name] = err.Error()
@@ -103,12 +121,20 @@ func (g *Gateway) Start(ctx context.Context) {
 
 func (g *Gateway) Stop() {
 	g.mu.Lock()
-	defer g.mu.Unlock()
 	g.ctx = nil
-	for name := range g.live {
-		g.withdraw(name)
+	for name := range g.published {
+		g.withdrawLocked(name)
+	}
+	pools := make([]*clientPool, 0, len(g.clients))
+	for cs, pool := range g.clients {
+		pools = append(pools, pool)
+		delete(g.clients, cs)
 	}
 	clear(g.failures)
+	g.mu.Unlock()
+	for _, pool := range pools {
+		closeClientPool(pool)
+	}
 }
 
 func (g *Gateway) Run(ctx context.Context) {
@@ -135,7 +161,7 @@ func (g *Gateway) List() ([]MCPServiceState, error) {
 	}
 	out := make([]MCPServiceState, 0, len(targets))
 	for _, t := range targets {
-		out = append(out, MCPServiceState{Target: t.Target, HasToken: t.Credential != "", Ready: g.live[t.Name] != nil, Error: g.failures[t.Name]})
+		out = append(out, MCPServiceState{Target: t.Target, HasToken: t.Credential != "", Ready: g.published[t.Name] != nil, Error: g.failures[t.Name]})
 	}
 	return out, nil
 }
@@ -206,6 +232,12 @@ func (g *Gateway) Probe(ctx context.Context, in MCPServiceInput) (MCPServiceProb
 }
 
 func (g *Gateway) Save(ctx context.Context, in MCPServiceInput) error {
+	var cleanup func()
+	defer func() {
+		if cleanup != nil {
+			cleanup()
+		}
+	}()
 	g.mu.Lock()
 	defer g.mu.Unlock()
 	if err := validateConnection(in); err != nil {
@@ -231,15 +263,16 @@ func (g *Gateway) Save(ctx context.Context, in MCPServiceInput) error {
 	if index >= 0 && targets[index].URL == in.URL {
 		target.Credential = targets[index].Credential
 	}
-	return g.saveTarget(ctx, targets, index, target, in.Token)
+	cleanup, err = g.saveTargetLocked(ctx, targets, index, target, in.Token)
+	return err
 }
 
-func (g *Gateway) saveTarget(ctx context.Context, targets []savedTarget, index int, target savedTarget, token string) error {
-	var next *upstream
+func (g *Gateway) saveTargetLocked(ctx context.Context, targets []savedTarget, index int, target savedTarget, token string) (func(), error) {
+	var next *publishedTarget
 	var err error
 	if target.Enabled && g.ctx != nil && g.ctx.Err() == nil {
 		if next, err = g.prepare(ctx, target, token); err != nil {
-			return err
+			return nil, err
 		}
 	}
 	var old savedTarget
@@ -249,12 +282,12 @@ func (g *Gateway) saveTarget(ctx context.Context, targets []savedTarget, index i
 	created := ""
 	if token != "" {
 		if created, err = storeToken(g.home, token); err != nil {
-			if next != nil {
-				next.close()
-			}
-			return err
+			return nil, err
 		}
 		target.Credential = created
+	}
+	if next != nil {
+		next.target = target
 	}
 	if index >= 0 {
 		targets[index] = target
@@ -262,23 +295,26 @@ func (g *Gateway) saveTarget(ctx context.Context, targets []savedTarget, index i
 		targets = append(targets, target)
 	}
 	if err = writeTargets(g.home, targets); err != nil {
-		if next != nil {
-			next.close()
-		}
 		removeToken(g.home, created)
-		return err
+		return nil, err
 	}
 	if old.Credential != target.Credential {
 		removeToken(g.home, old.Credential)
 	}
-	g.withdraw(old.Name)
+	cleanup := g.withdrawLocked(old.Name)
 	if next != nil {
 		g.publish(target.Name, next)
 	}
-	return nil
+	return cleanup, nil
 }
 
 func (g *Gateway) SetEnabled(ctx context.Context, name string, enabled bool) error {
+	var cleanup func()
+	defer func() {
+		if cleanup != nil {
+			cleanup()
+		}
+	}()
 	g.mu.Lock()
 	defer g.mu.Unlock()
 	targets, i, err := g.targetsFor(name)
@@ -289,13 +325,20 @@ func (g *Gateway) SetEnabled(ctx context.Context, name string, enabled bool) err
 		return errors.New("MCP target no longer exists")
 	}
 	targets[i].Enabled = enabled
-	if enabled && g.live[name] != nil {
+	if enabled && g.published[name] != nil {
 		return writeTargets(g.home, targets)
 	}
-	return g.saveTarget(ctx, targets, i, targets[i], "")
+	cleanup, err = g.saveTargetLocked(ctx, targets, i, targets[i], "")
+	return err
 }
 
 func (g *Gateway) Delete(name string) error {
+	var cleanup func()
+	defer func() {
+		if cleanup != nil {
+			cleanup()
+		}
+	}()
 	g.mu.Lock()
 	defer g.mu.Unlock()
 	targets, i, err := g.targetsFor(name)
@@ -306,12 +349,12 @@ func (g *Gateway) Delete(name string) error {
 	if err = writeTargets(g.home, slices.Delete(targets, i, i+1)); err != nil {
 		return err
 	}
-	g.withdraw(name)
+	cleanup = g.withdrawLocked(name)
 	removeToken(g.home, ref)
 	return nil
 }
 
-func (g *Gateway) prepare(ctx context.Context, target savedTarget, token string) (*upstream, error) {
+func (g *Gateway) prepare(ctx context.Context, target savedTarget, token string) (*publishedTarget, error) {
 	if len(target.Tools) == 0 {
 		return nil, errors.New("select at least one MCP tool")
 	}
@@ -328,23 +371,22 @@ func (g *Gateway) prepare(ctx context.Context, target savedTarget, token string)
 	stop := context.AfterFunc(g.ctx, cancel)
 	defer func() { stop(); cancel() }()
 	t := target.Target
-	s, closeSession, tools, err := connectAndListTools(ctx, MCPServiceInput{URL: t.URL, Command: t.Command, Args: t.Args, Token: token})
+	_, closeSession, tools, err := connectAndListTools(ctx, MCPServiceInput{URL: t.URL, Command: t.Command, Args: t.Args, Token: token})
 	if err != nil {
 		return nil, err
 	}
-	next := &upstream{session: s, close: closeSession, tools: map[string]*mcp.Tool{}}
+	closeSession()
+	next := &publishedTarget{target: target, tools: map[string]*mcp.Tool{}}
 	for _, original := range t.Tools {
 		fullName := t.Name + "_" + original
 		tool := tools[original]
 		if tool == nil || !toolNamePattern.MatchString(fullName) || g.reserved[fullName] {
-			closeSession()
 			return nil, fmt.Errorf("cannot expose MCP tool %q", fullName)
 		}
 		exported := *tool
 		exported.Name = fullName
 		schema, err := publicSchema(tool.InputSchema)
 		if err != nil {
-			closeSession()
 			return nil, fmt.Errorf("MCP tool %q: %w", fullName, err)
 		}
 		exported.InputSchema = schema
@@ -353,37 +395,145 @@ func (g *Gateway) prepare(ctx context.Context, target savedTarget, token string)
 	return next, nil
 }
 
-func (g *Gateway) publish(name string, next *upstream) {
+func (g *Gateway) publish(name string, next *publishedTarget) {
 	next.enabled.Store(true)
-	g.live[name] = next
+	g.published[name] = next
 	delete(g.failures, name)
 	for original, tool := range next.tools {
 		g.server.AddTool(tool, func(ctx context.Context, req *mcp.CallToolRequest) (*mcp.CallToolResult, error) {
 			if !next.enabled.Load() {
 				return nil, errors.New("MCP target is disabled")
 			}
-			return next.session.CallTool(ctx, &mcp.CallToolParams{Name: original, Arguments: req.Params.Arguments})
+			conn, err := g.getOrConnect(req.Session, name, next)
+			if err != nil {
+				return nil, err
+			}
+			return conn.session.CallTool(ctx, &mcp.CallToolParams{Name: original, Arguments: req.Params.Arguments})
 		})
 		next.published = append(next.published, tool.Name)
 	}
-	go func() {
-		_ = next.session.Wait()
-		g.mu.Lock()
-		defer g.mu.Unlock()
-		if g.live[name] == next {
-			g.withdraw(name)
-			g.failures[name] = "MCP connection closed"
-		}
-	}()
 }
 
-func (g *Gateway) withdraw(name string) {
+func (g *Gateway) getOrConnect(cs *mcp.ServerSession, name string, pub *publishedTarget) (*upstreamConn, error) {
+	if cs == nil {
+		return nil, errors.New("MCP client session is required")
+	}
+	g.mu.Lock()
+	baseCtx := g.ctx
+	if baseCtx == nil || baseCtx.Err() != nil || !pub.enabled.Load() || g.published[name] != pub {
+		g.mu.Unlock()
+		return nil, errors.New("MCP target is disabled")
+	}
+	pool := g.clients[cs]
+	if pool == nil {
+		pool = &clientPool{conns: map[string]*upstreamConn{}}
+		g.clients[cs] = pool
+		go g.watchClient(cs)
+	}
+	target := pub.target
+	g.mu.Unlock()
+
+	pool.mu.Lock()
+	defer pool.mu.Unlock()
+	if pool.closed {
+		return nil, errors.New("MCP client session is closed")
+	}
+	if existing := pool.conns[name]; existing != nil {
+		if existing.pub == pub {
+			return existing, nil
+		}
+		delete(pool.conns, name)
+		go existing.close()
+	}
+	token, err := readToken(g.home, target.Credential)
+	if err != nil {
+		return nil, err
+	}
+	startupCtx, cancel := context.WithTimeout(baseCtx, upstreamStartupTimeout)
+	defer cancel()
+	session, closeSession, err := connect(startupCtx, MCPServiceInput{
+		URL:     target.URL,
+		Command: target.Command,
+		Args:    target.Args,
+		Token:   token,
+	})
+	if err != nil {
+		return nil, fmt.Errorf("connect to MCP upstream: %w", err)
+	}
+	var closeOnce sync.Once
+	closeFn := func() { closeOnce.Do(closeSession) }
+	if pool.closed || !pub.enabled.Load() {
+		closeFn()
+		return nil, errors.New("MCP target is disabled")
+	}
+	conn := &upstreamConn{pub: pub, session: session, close: closeFn}
+	pool.conns[name] = conn
+	go watchUpstream(pool, name, conn)
+	return conn, nil
+}
+
+func (g *Gateway) watchClient(cs *mcp.ServerSession) {
+	_ = cs.Wait()
+	g.mu.Lock()
+	pool := g.clients[cs]
+	delete(g.clients, cs)
+	g.mu.Unlock()
+	if pool != nil {
+		closeClientPool(pool)
+	}
+}
+
+func watchUpstream(pool *clientPool, name string, conn *upstreamConn) {
+	_ = conn.session.Wait()
+	pool.mu.Lock()
+	if pool.conns[name] == conn {
+		delete(pool.conns, name)
+	}
+	pool.mu.Unlock()
+	conn.close()
+}
+
+func closeClientPool(pool *clientPool) {
+	pool.mu.Lock()
+	pool.closed = true
+	conns := make([]*upstreamConn, 0, len(pool.conns))
+	for name, conn := range pool.conns {
+		conns = append(conns, conn)
+		delete(pool.conns, name)
+	}
+	pool.mu.Unlock()
+	for _, conn := range conns {
+		conn.close()
+	}
+}
+
+func (g *Gateway) withdrawLocked(name string) func() {
 	delete(g.failures, name)
-	if old := g.live[name]; old != nil {
-		old.enabled.Store(false)
-		g.server.RemoveTools(old.published...)
-		delete(g.live, name)
-		old.close()
+	old := g.published[name]
+	if old == nil {
+		return nil
+	}
+	old.enabled.Store(false)
+	g.server.RemoveTools(old.published...)
+	delete(g.published, name)
+	pools := make([]*clientPool, 0, len(g.clients))
+	for _, pool := range g.clients {
+		pools = append(pools, pool)
+	}
+	return func() {
+		for _, pool := range pools {
+			pool.mu.Lock()
+			conn := pool.conns[name]
+			if conn != nil && conn.pub == old {
+				delete(pool.conns, name)
+			} else {
+				conn = nil
+			}
+			pool.mu.Unlock()
+			if conn != nil {
+				conn.close()
+			}
+		}
 	}
 }
 

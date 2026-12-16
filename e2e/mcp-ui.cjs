@@ -108,6 +108,7 @@ const scenarios = {
       assert.equal((await call("personal_echo")).result.content[0].text, "stdio:message");
       await stop();
       await launch();
+      await rpc("initialize", { protocolVersion: "2025-11-25", capabilities: {}, clientInfo: { name: "mcp-aggregate-e2e", version: "1" } });
       await wait(async () => (await list()).includes("personal_echo"));
       assert.deepEqual((await list()).sort(), builtins.concat("personal_echo").sort());
       await openServers();
@@ -197,7 +198,7 @@ const scenarios = {
     const tools = await mcp.listTools();
     assert.equal(tools.status, 200);
     assert.deepEqual(tools.json.result.tools.map((t) => t.name).sort(), [
-      "images_generate", "images_models_list", "messages_get_media", "messages_send",
+      "images_generate", "images_models_list", "messages_get_media", "messages_relay_direct", "messages_send",
       "rooms_get", "rooms_list", "rooms_model_set", "rooms_models_list",
       "schedules_delete", "schedules_list", "schedules_set",
       "traffic_body", "traffic_get", "traffic_list",

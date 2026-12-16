@@ -74,9 +74,33 @@ type SenderIdentity struct {
 	Subject   string `json:"subject"`
 }
 
+type RelayContext struct {
+	SourceRoomID       string    `json:"source_room_id,omitempty"`
+	SourceConversation string    `json:"source_conversation,omitempty"`
+	SourceRoomName     string    `json:"source_room_name,omitempty"`
+	SourceMessageID    string    `json:"source_message_id"`
+	RequesterID        string    `json:"requester_id"`
+	RequesterName      string    `json:"requester_name,omitempty"`
+	Note               string    `json:"note,omitempty"`
+	Messages           []Message `json:"messages,omitempty"`
+}
+
+type RelayRequest struct {
+	SourceMessageID   string   `json:"source_message_id"`
+	ContextMessageIDs []string `json:"context_message_ids,omitempty"`
+	Message           string   `json:"message,omitempty"`
+}
+
+type RelayResult struct {
+	Status  string `json:"status"`
+	RelayID string `json:"relay_id,omitempty"`
+	Message string `json:"message,omitempty"`
+}
+
 type Message struct {
 	SenderIdentity *SenderIdentity       `json:"sender_identity,omitempty"`
 	Schedule       *scheduler.Occurrence `json:"schedule,omitempty"`
+	Relay          *RelayContext         `json:"relay,omitempty"`
 	Historical     bool                  `json:"historical,omitempty"`
 	Summary        string                `json:"summary,omitempty"`
 	ContextKey     string                `json:"context_key,omitempty"`

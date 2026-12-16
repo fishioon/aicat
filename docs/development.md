@@ -198,3 +198,19 @@ messageExecution:
 Room 负责对话和回传，持续委托遵循私云发布的 `skill://netcat/references/github.md`。例如“给 alice/aicat 增加导出入口”会定位仓库和 Issue，后台带着原链接和验收条件处理，仍可在原会话问进度。重启后发送“继续刚才那件事”或指定 Issue 链接。由私云按当前私聊身份重新授权。AICat 不维护项目表或 Issue 状态副本。
 
 跨仓验证由 netcat 的 `web/e2e/github.mjs` 启动，指定本仓库的 `AICAT_REPO` 和 `AICAT_E2E_BINARY`。它调用 `e2e/room-attachments.cjs` 的 `github` 模式，只接受本机回环的测试端点，不向真实渠道发送消息。
+
+## macOS 虚拟工作屏
+
+在「设置 → 通用 → 虚拟工作屏」选择已运行的应用，再打开开关。每次管理一个应用的普通窗口。新开窗口后可点「重新移入窗口」。关闭开关或正常退出 aicat 会恢复原位置和尺寸。切换应用前先关闭工作屏。选择只在当前进程有效。
+
+需要辅助功能权限、实体主屏和可用的 macOS 私有显示接口。全屏、最小化、模态窗口及多个同一应用实例不参与搬移。窗口恢复失败或有其他应用的窗口留在工作屏上时，先处理提示再重试关闭。强制退出、系统注销或拔掉显示器时无法保证恢复。
+
+工作屏是同一登录会话中的 1920 × 1080 扩展屏，仍共享登录会话、剪贴板、鼠标、键盘与前台焦点，只负责将所选应用窗口移入虚拟屏并在关闭或退出时恢复原位置。
+
+原生实现沿用历史提交 `47db803` 中的 Yomado 显示管理代码，保留[原始许可](../internal/workscreen/YOMADO-LICENSE.txt)。在 Mac 上用以下命令运行独立测试应用。测试会临时创建一块真实的虚拟显示器，专用构建只允许选中测试应用。
+
+```sh
+make frontend-e2e bin/channel-host/.ready
+go build -tags e2e,workscreencheck -o bin/aicat-workscreen-e2e ./cmd/aicat
+node e2e/work-screen.cjs bin/aicat-workscreen-e2e
+```

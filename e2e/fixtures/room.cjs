@@ -1,11 +1,32 @@
 const fs = require("node:fs");
 const path = require("node:path");
 const assert = require("node:assert/strict");
+const { DatabaseSync } = require("node:sqlite");
 const { sendFixture } = require("./channel-control.cjs");
 const { roomDesktop, sha256 } = require("../preview.cjs");
 
 function rows(file) {
   return fs.existsSync(file) ? fs.readFileSync(file, "utf8").split("\n").filter(Boolean).map(JSON.parse) : [];
+}
+
+function roomRecord(home, id) {
+  const db = new DatabaseSync(path.join(home, "rooms.db"), { readOnly: true });
+  try {
+    const row = db.prepare("SELECT id, channel, source, conversation, kind, peer_id, settings_json, runtime_json FROM rooms WHERE id = ? AND registered = 1").get(id);
+    assert(row, "Missing Room row " + id);
+    return {
+      id: row.id,
+      channel: row.channel,
+      source: row.source,
+      conversation: row.conversation,
+      kind: row.kind,
+      peer_id: row.peer_id,
+      settings: row.settings_json ? JSON.parse(row.settings_json) : undefined,
+      runtime: row.runtime_json ? JSON.parse(row.runtime_json) : undefined,
+    };
+  } finally {
+    db.close();
+  }
 }
 
 function roomScenario(name, { channel = "fixture.room-channel", sender = "peer", timeout, coverage } = {}) {
@@ -54,4 +75,4 @@ function roomScenario(name, { channel = "fixture.room-channel", sender = "peer",
   return { ...desktop, binary, root, home, channel, report, check, emit, list, room, configure, tasks, completed, sent };
 }
 
-module.exports = { roomScenario, rows };
+module.exports = { roomScenario, rows, roomRecord };

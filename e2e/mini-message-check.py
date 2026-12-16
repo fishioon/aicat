@@ -1,6 +1,7 @@
 """Check the mini acceptance route without opening any messaging client."""
 from concurrent.futures import ThreadPoolExecutor
 import contextlib
+import fcntl
 import io
 import json
 import os
@@ -130,6 +131,14 @@ class MiniMessageLint(unittest.TestCase):
 
         with ThreadPoolExecutor(max_workers=4) as pool:
             self.assertCountEqual(pool.map(claim, range(4)), [VALID["text"], None, None, None])
+        self.launch.assert_not_called()
+
+    def test_work_screen_blocks_foreground_script(self):
+        self.invoke()
+        with (Path.home() / "Library/Caches/aicat/desktop.lock").open("a") as lock:
+            fcntl.flock(lock, fcntl.LOCK_EX)
+            with self.assertRaisesRegex(SystemExit, "工作屏"):
+                self.invoke("--send")
         self.launch.assert_not_called()
 
     def test_uncertain_delivery_consumes_check(self):

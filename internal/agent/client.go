@@ -168,7 +168,16 @@ func startCodexClient(cli CodexRuntime, workspace string, o Options) (*rpcClient
 	}
 	cmd := cli.command(context.Background(), args...)
 	cmd.Dir, cmd.Stderr = workspace, io.Discard
-	cmd.Env = append(cmd.Environ(), env...)
+	if o.Home != "" {
+		codexHome := filepath.Join(o.Home, "codex")
+		if err := os.MkdirAll(codexHome, 0700); err != nil {
+			return nil, err
+		}
+		cmd.Env = setEnv(cmd.Environ(), "CODEX_HOME", codexHome)
+	} else {
+		cmd.Env = cmd.Environ()
+	}
+	cmd.Env = append(cmd.Env, env...)
 	if runtime.GOOS == "darwin" {
 		appendAgentPath(cmd, agentBinDirs())
 	}
@@ -235,3 +244,14 @@ func (c *rpcClient) terminalError() error { return c.rpc.Err() }
 func (c *rpcClient) stop() { c.rpc.Close() }
 
 func (c *rpcClient) isDone() bool { return c.rpc.IsDone() }
+
+func setEnv(base []string, key, value string) []string {
+	prefix := key + "="
+	out := make([]string, 0, len(base)+1)
+	for _, entry := range base {
+		if !strings.HasPrefix(entry, prefix) {
+			out = append(out, entry)
+		}
+	}
+	return append(out, prefix+value)
+}

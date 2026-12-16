@@ -56,6 +56,7 @@ type AgentRooms interface {
 	SendRoomMessage(context.Context, string, string) (messages.Receipt, error)
 	SendRoomFile(context.Context, string, string) (messages.Receipt, error)
 	GetRoomMedia(context.Context, string, string) (messages.RoomMedia, error)
+	RelayDirectMessage(context.Context, string, messages.RelayRequest) (messages.RelayResult, error)
 }
 
 type RoomListInput struct {
@@ -110,7 +111,16 @@ type GetMediaInput struct {
 	MediaID string `json:"media_id" jsonschema:"Opaque media_id from an image, file, voice, video, or emotion message, including nested chatrecord/mixed items, in this Room."`
 }
 
-const imageProvider = "netcat"
+type RelayDirectInput struct {
+	SourceMessageID   string   `json:"source_message_id" jsonschema:"Original msgid in the current Room from the user who made the request."`
+	ContextMessageIDs []string `json:"context_message_ids,omitempty" jsonschema:"Optional additional msgids in the current Room directly related to the request (up to 5). Any reply_to message is attached automatically."`
+	Message           string   `json:"message,omitempty" jsonschema:"Optional brief handoff note for the receiving direct-chat agent. Do not include internal group remarks or room IDs."`
+}
+
+const (
+	imageProvider     = "netcat"
+	mcpSessionTimeout = 30 * time.Minute
+)
 
 type generateImageInput struct {
 	Model  string `json:"model,omitempty" jsonschema:"Optional exact ID from images_models_list. Omit for the default (prefers gpt-image-2.6-sunburst for detail). Use gpt-image-2.6-flare for speed when enabled."`
@@ -138,7 +148,10 @@ func add[In, Out any](s *builtinTools, name, description string, readOnly, destr
 		tool.InputSchema = schemas[0]
 	}
 	s.names = append(s.names, name)
-	mcp.AddTool(s.Server, tool, func(ctx context.Context, _ *mcp.CallToolRequest, in In) (*mcp.CallToolResult, Out, error) {
+	mcp.AddTool(s.Server, tool, func(ctx context.Context, req *mcp.CallToolRequest, in In) (*mcp.CallToolResult, Out, error) {
+		if req != nil && req.Extra != nil && req.Extra.Header != nil {
+			ctx = withRoomHeaders(ctx, req.Extra.Header)
+		}
 		out, err := fn(ctx, in)
 		return nil, out, err
 	})
@@ -239,6 +252,7 @@ func New(home string, flows *traffic.Service, rooms AgentRooms, providers *provi
 			return listOutput[RoomListItem]{}, err
 		}
 		query := strings.ToLower(strings.TrimSpace(in.Query))
+		currentRoom := roomHeadersFromContext(ctx).Room
 		result := []RoomListItem{}
 		for _, item := range items {
 			if in.Channel != "" && item.Channel != in.Channel {
@@ -248,7 +262,11 @@ func New(home string, flows *traffic.Service, rooms AgentRooms, providers *provi
 			if query != "" && !strings.Contains(haystack, query) {
 				continue
 			}
-			result = append(result, RoomListItem{ID: item.ID, Name: item.DisplayName, Channel: item.Channel, LastMessage: item.LastMessage, UpdatedAt: item.UpdatedAt.UTC().Format(time.RFC3339Nano)})
+			lastMessage := item.LastMessage
+			if currentRoom != "" && item.ID != currentRoom {
+				lastMessage = ""
+			}
+			result = append(result, RoomListItem{ID: item.ID, Name: item.DisplayName, Channel: item.Channel, LastMessage: lastMessage, UpdatedAt: item.UpdatedAt.UTC().Format(time.RFC3339Nano)})
 			if len(result) == limit {
 				break
 			}
@@ -269,6 +287,17 @@ func New(home string, flows *traffic.Service, rooms AgentRooms, providers *provi
 	})
 	add(server, "messages_get_media", "Fetch the original media (image, file, voice, video, or emotion) identified by media_id in the specified Room's history, including nested chatrecord/mixed items. Returns its Room-relative path and filename when available.", false, false, func(ctx context.Context, in GetMediaInput) (messages.RoomMedia, error) {
 		return rooms.GetRoomMedia(ctx, in.RoomID, in.MediaID)
+	})
+	add(server, "messages_relay_direct", "Relay a real user request message from the current non-direct Room to the requester's existing direct-chat Room as an internal message so the direct-chat agent can handle personal-permission actions. The host resolves the target direct Room from the verified sender of source_message_id and never creates a new Room. Call once without retrying automatically. Returns status relayed or no_direct_room.", false, false, func(ctx context.Context, in RelayDirectInput) (messages.RelayResult, error) {
+		room, err := currentRoomIdentity(ctx, home)
+		if err != nil {
+			return messages.RelayResult{}, err
+		}
+		return rooms.RelayDirectMessage(ctx, room.ID, messages.RelayRequest{
+			SourceMessageID:   in.SourceMessageID,
+			ContextMessageIDs: in.ContextMessageIDs,
+			Message:           in.Message,
+		})
 	})
 
 	listSchema, err := jsonschema.For[ListInput](nil)
@@ -312,7 +341,10 @@ func New(home string, flows *traffic.Service, rooms AgentRooms, providers *provi
 	})
 
 	attach(server.Server, server.names...)
-	handler := mcp.NewStreamableHTTPHandler(func(*http.Request) *mcp.Server { return server.Server }, &mcp.StreamableHTTPOptions{Stateless: true, JSONResponse: true})
+	handler := mcp.NewStreamableHTTPHandler(func(*http.Request) *mcp.Server { return server.Server }, &mcp.StreamableHTTPOptions{
+		JSONResponse:   true,
+		SessionTimeout: mcpSessionTimeout,
+	})
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Cache-Control", "no-store")
 		if r.Header.Get("Origin") != "" {
@@ -325,7 +357,7 @@ func New(home string, flows *traffic.Service, rooms AgentRooms, providers *provi
 			return
 		}
 		r.Body = http.MaxBytesReader(w, r.Body, 2<<20)
-		handler.ServeHTTP(w, r.WithContext(withRoomHeaders(r.Context(), r.Header)))
+		handler.ServeHTTP(w, r)
 	}), nil
 }
 

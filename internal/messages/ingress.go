@@ -62,7 +62,7 @@ func (s *Inbox) receiveAndDispatch(source, attachmentDirectory string, events []
 }
 
 func (s *Inbox) prepareRecord(source, attachmentDirectory string, incoming Event, direct bool) (Record, error) {
-	if incoming.Source != source || incoming.Type != Received || incoming.Data.RoomID == "" || incoming.Data.Schedule != nil ||
+	if incoming.Source != source || incoming.Type != Received || incoming.Data.RoomID == "" || incoming.Data.Schedule != nil || incoming.Data.Relay != nil ||
 		len(incoming.Data.ReplyTo) > 256 || (incoming.Data.ReplyTo != "" && incoming.Data.ReplyTo == incoming.Data.ID) {
 		return Record{}, errors.New("无效入站消息")
 	}
@@ -156,7 +156,7 @@ func (c *Channel) Deliver(ctx context.Context, source string, event Event, befor
 	if event.SpecVersion != "1.0" || event.Type != SendRequested || event.ContentType != "application/json" ||
 		event.Source != "aicat-agent://mcp" ||
 		event.ID == "" || len(event.ID) > 256 || m.Action != "send" || m.ID != "" || m.From != "" ||
-		m.Time != nil || m.Schedule != nil || m.ContextKey != "" || m.Self || m.RoomID == "" || len(m.RoomID) > 256 {
+		m.Time != nil || m.Schedule != nil || m.Relay != nil || m.ContextKey != "" || m.Self || m.RoomID == "" || len(m.RoomID) > 256 {
 		return Receipt{}, errors.New("无效外发请求")
 	}
 	switch m.Type {
