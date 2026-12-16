@@ -5,7 +5,6 @@ import (
 	"crypto/rand"
 	"crypto/subtle"
 	"encoding/hex"
-	"encoding/json"
 	"net/http"
 	"strings"
 	"sync"
@@ -21,16 +20,19 @@ type RoomContext struct {
 	PeerProfile  string `json:"peer_profile,omitempty"`
 }
 
+type roomAuthEntry struct {
+	token string
+	ctx   RoomContext
+}
+
 type RoomTokens struct {
-	mu       sync.RWMutex
-	byToken  map[string]RoomContext
-	byDigest map[string]string
+	mu     sync.RWMutex
+	byRoom map[string]roomAuthEntry
 }
 
 func NewRoomTokens() *RoomTokens {
 	return &RoomTokens{
-		byToken:  map[string]RoomContext{},
-		byDigest: map[string]string{},
+		byRoom: map[string]roomAuthEntry{},
 	}
 }
 
@@ -61,33 +63,48 @@ func roomContextFromHTTPHeader(h http.Header) RoomContext {
 	}
 }
 
-func (rt *RoomTokens) Issue(headers map[string]string) string {
-	ctx := roomContextFromHeaders(headers)
-	rawKey, _ := json.Marshal(ctx)
-	key := string(rawKey)
-	rt.mu.Lock()
-	defer rt.mu.Unlock()
-	if existing, ok := rt.byDigest[key]; ok {
-		return existing
-	}
+func randomHexToken() string {
 	var b [32]byte
 	if _, err := rand.Read(b[:]); err != nil {
 		panic(err)
 	}
-	token := hex.EncodeToString(b[:])
-	rt.byToken[token] = ctx
-	rt.byDigest[key] = token
+	return hex.EncodeToString(b[:])
+}
+
+func (rt *RoomTokens) Issue(headers map[string]string) string {
+	ctx := roomContextFromHeaders(headers)
+	if ctx.Room == "" {
+		return ""
+	}
+	rt.mu.Lock()
+	defer rt.mu.Unlock()
+	if existing, ok := rt.byRoom[ctx.Room]; ok {
+		sameCaller := existing.ctx.Channel == ctx.Channel &&
+			existing.ctx.Scope == ctx.Scope &&
+			existing.ctx.Peer == ctx.Peer &&
+			existing.ctx.PeerIdentity == ctx.PeerIdentity
+		if sameCaller {
+			existing.ctx = ctx
+			rt.byRoom[ctx.Room] = existing
+			return existing.token
+		}
+	}
+	token := randomHexToken()
+	rt.byRoom[ctx.Room] = roomAuthEntry{token: token, ctx: ctx}
 	return token
 }
 
-func (rt *RoomTokens) Lookup(token string) (RoomContext, bool) {
-	if rt == nil || token == "" {
+func (rt *RoomTokens) Verify(roomID, token string) (RoomContext, bool) {
+	if rt == nil || roomID == "" || token == "" {
 		return RoomContext{}, false
 	}
 	rt.mu.RLock()
-	defer rt.mu.RUnlock()
-	ctx, ok := rt.byToken[token]
-	return ctx, ok
+	entry, ok := rt.byRoom[roomID]
+	rt.mu.RUnlock()
+	if !ok || subtle.ConstantTimeCompare([]byte(entry.token), []byte(token)) != 1 {
+		return RoomContext{}, false
+	}
+	return entry.ctx, true
 }
 
 type authScopeKey struct{}
@@ -154,7 +171,11 @@ func resolveAuthScope(h http.Header, adminToken string, roomTokens *RoomTokens) 
 	if adminToken != "" && subtle.ConstantTimeCompare([]byte(tok), []byte(adminToken)) == 1 {
 		return authScope{authorized: true, isRoom: false, room: roomContextFromHTTPHeader(h)}
 	}
-	if rc, ok := roomTokens.Lookup(tok); ok {
+	roomID := ""
+	if h != nil {
+		roomID = strings.TrimSpace(h.Get("X-Aicat-Room"))
+	}
+	if rc, ok := roomTokens.Verify(roomID, tok); ok {
 		return authScope{authorized: true, isRoom: true, room: rc}
 	}
 	return authScope{}

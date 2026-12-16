@@ -106,9 +106,40 @@ func TestRoomTokenIsolationAndDefaultRoom(t *testing.T) {
 		return c
 	}
 
+	// Forging X-Aicat-Room to roomB with roomA's token must be rejected (401).
+	req, _ := http.NewRequestWithContext(ctx, http.MethodPost, srv.URL, nil)
+	req.Header.Set("Authorization", "Bearer "+roomAToken)
+	req.Header.Set("X-Aicat-Room", roomB)
+	resp, err := http.DefaultClient.Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	resp.Body.Close()
+	if resp.StatusCode != http.StatusUnauthorized {
+		t.Fatalf("expected 401 for mismatched room ID + token, got %d", resp.StatusCode)
+	}
+
+	// Rotating caller on roomA replaces the single entry and invalidates the old token.
+	roomATokenRotated := roomTokens.Issue(map[string]string{
+		"X-Aicat-Room":          roomA,
+		"X-Aicat-Channel":       "wecom-local",
+		"X-Aicat-Scope":         "acct-1",
+		"X-Aicat-Peer":          "alice",
+		"X-Aicat-Peer-Identity": "corp/alice",
+	})
+	if roomATokenRotated == roomAToken {
+		t.Fatal("expected token rotation on caller change")
+	}
+	if _, ok := roomTokens.Verify(roomA, roomAToken); ok {
+		t.Fatal("old room token should be invalidated after rotation")
+	}
+	if len(roomTokens.byRoom) != 1 {
+		t.Fatalf("expected 1 entry in byRoom, got %d", len(roomTokens.byRoom))
+	}
+
 	roomClient := connect(map[string]string{
-		"Authorization": "Bearer " + roomAToken,
-		"X-Aicat-Room":  roomB, // Forged header must be ignored for Room token
+		"Authorization": "Bearer " + roomATokenRotated,
+		"X-Aicat-Room":  roomA,
 	})
 	defer roomClient.Close()
 
