@@ -23,6 +23,7 @@ import (
 	"github.com/fishioon/aicat/internal/scheduler"
 	"github.com/fishioon/aicat/internal/traffic"
 	"github.com/google/jsonschema-go/jsonschema"
+	"github.com/modelcontextprotocol/go-sdk/auth"
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 )
 
@@ -439,19 +440,28 @@ func New(home string, flows *traffic.Service, rooms AgentRooms, providers *provi
 		JSONResponse:   true,
 		SessionTimeout: mcpSessionTimeout,
 	})
+	authed := auth.RequireBearerToken(func(_ context.Context, _ string, r *http.Request) (*auth.TokenInfo, error) {
+		scope := resolveAuthScope(r.Header, token, roomTokens)
+		if !scope.authorized {
+			return nil, auth.ErrInvalidToken
+		}
+		userID := "admin"
+		if scope.isRoom {
+			userID = "room:" + scope.room.Room
+		}
+		return &auth.TokenInfo{
+			Expiration: time.Now().Add(24 * time.Hour),
+			UserID:     userID,
+		}, nil
+	}, nil)(handler)
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Cache-Control", "no-store")
 		if r.Header.Get("Origin") != "" {
 			http.Error(w, "browser origins are not allowed", http.StatusForbidden)
 			return
 		}
-		if !resolveAuthScope(r.Header, token, roomTokens).authorized {
-			w.Header().Set("WWW-Authenticate", `Bearer realm="aicat"`)
-			http.Error(w, "MCP bearer token required", http.StatusUnauthorized)
-			return
-		}
 		r.Body = http.MaxBytesReader(w, r.Body, 2<<20)
-		handler.ServeHTTP(w, r)
+		authed.ServeHTTP(w, r)
 	}), nil
 }
 

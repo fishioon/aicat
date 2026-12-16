@@ -220,12 +220,6 @@ func start(ctx context.Context, o Options) (result *runtime, startErr error) {
 		providers: providers, usage: calls, extensions: extensions, messageRunner: messageRunner, schedules: schedules, mcpGateway: mcpGateway,
 		connection: &connection{proxy: systemproxy.New(o.Home), home: o.Home, addr: cfg.Gateway.Addr, savedAddr: cfg.Gateway.Addr, authority: ca, disconnect: gw.ResetConnections, desired: cfg.SystemProxy.Enabled},
 	}
-	for id, section := range cfg.Extensions {
-		if section.Enabled {
-			_ = extensions.Set(id, true)
-		}
-	}
-	addon.SetRecording(extensions.Enabled(trafficID) && cfg.Traffic.Recording)
 	go func() {
 		r.err = gw.Run(runCtx)
 		if e := r.connection.prepareQuit(); e != nil {
@@ -235,7 +229,17 @@ func start(ctx context.Context, o Options) (result *runtime, startErr error) {
 	}()
 	select {
 	case <-gw.Ready():
-		r.background.Go(func() { mcpGateway.Run(runCtx) })
+		mcpGateway.Start(runCtx)
+		for id, section := range cfg.Extensions {
+			if section.Enabled {
+				_ = extensions.Set(id, true)
+			}
+		}
+		addon.SetRecording(extensions.Enabled(trafficID) && cfg.Traffic.Recording)
+		r.background.Go(func() {
+			<-runCtx.Done()
+			mcpGateway.Stop()
+		})
 		r.background.Go(func() { schedules.Run(runCtx) })
 		slog.Info("aicat ready at", "addr", cfg.Gateway.Addr, "ca", filepath.Join(caDir, "mitmproxy-ca-cert.pem"), "interceptHosts", cfg.Gateway.InterceptHosts)
 		return r, nil

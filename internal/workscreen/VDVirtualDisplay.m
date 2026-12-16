@@ -220,63 +220,6 @@ static BOOL VDFail(NSError **error, NSInteger code, NSString *message) {
     self.hiDPI = NO;
 }
 
-+ (NSArray<NSDictionary<NSString *,id> *> *)onlineDisplays {
-    CGDirectDisplayID ids[64] = {0};
-    uint32_t count = 0;
-    if (CGGetOnlineDisplayList(64, ids, &count) != kCGErrorSuccess) {
-        return @[];
-    }
-    NSMutableArray<NSDictionary<NSString *,id> *> *result = [NSMutableArray arrayWithCapacity:count];
-    NSMutableDictionary<NSNumber *, NSString *> *displayNames = [NSMutableDictionary dictionary];
-    for (NSScreen *screen in NSScreen.screens) {
-        NSNumber *screenID = screen.deviceDescription[@"NSScreenNumber"];
-        if (screenID != nil) {
-            displayNames[screenID] = screen.localizedName;
-        }
-    }
-    for (uint32_t index = 0; index < count; index++) {
-        CGDirectDisplayID display = ids[index];
-        CGRect bounds = CGDisplayBounds(display);
-        CGDisplayModeRef mode = CGDisplayCopyDisplayMode(display);
-        NSMutableDictionary<NSString *,id> *item = [@{
-            @"displayID": @(display),
-            @"vendorID": @(CGDisplayVendorNumber(display)),
-            @"modelNumber": @(CGDisplayModelNumber(display)),
-            @"serialNumber": @(CGDisplaySerialNumber(display)),
-            @"isMain": @(CGDisplayIsMain(display)),
-            @"isBuiltin": @(CGDisplayIsBuiltin(display)),
-            @"isActive": @(CGDisplayIsActive(display)),
-            @"isOnline": @(CGDisplayIsOnline(display)),
-            @"mirrorOf": @(CGDisplayMirrorsDisplay(display)),
-            @"isInMirrorSet": @(CGDisplayIsInMirrorSet(display)),
-            @"rotation": @(CGDisplayRotation(display)),
-            @"active": @(CGDisplayIsActive(display)),
-            @"main": @(CGDisplayIsMain(display)),
-            @"builtin": @(CGDisplayIsBuiltin(display)),
-            @"vendor": @(CGDisplayVendorNumber(display)),
-            @"model": @(CGDisplayModelNumber(display)),
-            @"name": displayNames[@(display)] ?: [NSString stringWithFormat:@"Display %u", display],
-            @"isVirtual": @([self isVirtualDisplay:display]),
-            @"bounds": @{@"x": @(bounds.origin.x), @"y": @(bounds.origin.y),
-                          @"width": @(bounds.size.width), @"height": @(bounds.size.height)},
-            @"x": @(bounds.origin.x),
-            @"y": @(bounds.origin.y),
-            @"logicalWidth": @(bounds.size.width),
-            @"logicalHeight": @(bounds.size.height)
-        } mutableCopy];
-        if (mode != NULL) {
-            item[@"pixelWidth"] = @(CGDisplayModeGetPixelWidth(mode));
-            item[@"pixelHeight"] = @(CGDisplayModeGetPixelHeight(mode));
-            item[@"modeWidth"] = @(CGDisplayModeGetWidth(mode));
-            item[@"modeHeight"] = @(CGDisplayModeGetHeight(mode));
-            item[@"refreshRate"] = @(CGDisplayModeGetRefreshRate(mode));
-            CGDisplayModeRelease(mode);
-        }
-        [result addObject:item];
-    }
-    return result;
-}
-
 + (BOOL)isVirtualDisplay:(CGDirectDisplayID)displayID {
     // This optional private export is checked at runtime. Never link against it.
     typedef bool (*VDIsVirtualFunction)(CGDirectDisplayID);

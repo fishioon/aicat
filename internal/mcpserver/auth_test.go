@@ -184,6 +184,19 @@ func TestRoomTokenIsolationAndDefaultRoom(t *testing.T) {
 		t.Fatalf("cross-room send should not have executed: %v", rooms.sent)
 	}
 
+	// Another principal (admin or roomB) must not be able to hijack roomA's Mcp-Session-Id.
+	hijackReq, _ := http.NewRequestWithContext(ctx, http.MethodDelete, srv.URL, nil)
+	hijackReq.Header.Set("Authorization", "Bearer "+adminToken)
+	hijackReq.Header.Set("Mcp-Session-Id", roomClient.ID())
+	hijackResp, err := http.DefaultClient.Do(hijackReq)
+	if err != nil {
+		t.Fatal(err)
+	}
+	hijackResp.Body.Close()
+	if hijackResp.StatusCode == http.StatusOK || hijackResp.StatusCode == http.StatusNoContent {
+		t.Fatalf("expected cross-principal session hijack to fail, got %d", hijackResp.StatusCode)
+	}
+
 	// Admin client sees all tools and can send to roomB explicitly.
 	adminClient := connect(map[string]string{"Authorization": "Bearer " + adminToken})
 	defer adminClient.Close()

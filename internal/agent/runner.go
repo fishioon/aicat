@@ -154,6 +154,14 @@ func (r *codexRunner) thread(ctx context.Context, binary, threadID string, room 
 	callCtx, cancel := context.WithTimeout(ctx, 30*time.Second)
 	defer cancel()
 	result, err := client.request(callCtx, method, params)
+	if err != nil && threadID != "" && isMissingThreadError(err) {
+		slog.Warn("codex thread missing, starting fresh thread", "thread", threadID, "err", err)
+		delete(params, "threadId")
+		delete(params, "excludeTurns")
+		params["serviceName"] = "aicat_messages"
+		threadID = ""
+		result, err = client.request(callCtx, "thread/start", params)
+	}
 	if err != nil {
 		return "", err
 	}
@@ -176,6 +184,14 @@ func (r *codexRunner) thread(ctx context.Context, binary, threadID string, room 
 	r.loaded[resp.Thread.ID] = true
 	r.mu.Unlock()
 	return resp.Thread.ID, nil
+}
+
+func isMissingThreadError(err error) bool {
+	if err == nil {
+		return false
+	}
+	msg := strings.ToLower(err.Error())
+	return strings.Contains(msg, "no rollout found") || strings.Contains(msg, "thread not found")
 }
 
 func (r *codexRunner) Unsubscribe(ctx context.Context, threadID string) error {

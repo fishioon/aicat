@@ -180,24 +180,11 @@ python3 scripts/release-macos.py finish "$release" --wait 1800
 
 跨仓库入口为 X 扩展 E2E 产出的 `identity-headers.json`，接续 netcat Web 的账户绑定 E2E，详见其 e2e/README.md。
 
-## 通过私云 MCP 处理 GitHub 工作
+## Room 接入外部 MCP
 
-在共享助手的 `aicat.yaml` 中沿用私云助手入口。已经配置的服务只需确认启用了 `roomHeaders`。
-
-```yaml
-messageExecution:
-  mcpServers:
-    netcat:
-      url: https://ai.tiny.yun/mcp/assistant
-      tokenEnv: NETCAT_ASSISTANT_TOKEN
-      roomHeaders: true
-```
-
-`NETCAT_ASSISTANT_TOKEN` 是助手服务凭证。GitHub App 的用户授权由会员在私云「账户设置」完成，宿主机无需登录 GitHub。共享服务应使用独立系统账号和独立 Codex 配置，避免复用个人凭据。Codex 的 Room 命令环境排除配置的 MCP 凭据变量，文件权限禁止读取对应票据文件。其他 ACP 客户端需自行提供命令隔离。仅接入可信渠道和运行时。
-
-Room 负责对话和回传，持续委托遵循私云发布的 `skill://netcat/references/github.md`。例如“给 alice/aicat 增加导出入口”会定位仓库和 Issue，后台带着原链接和验收条件处理，仍可在原会话问进度。重启后发送“继续刚才那件事”或指定 Issue 链接。由私云按当前私聊身份重新授权。AICat 不维护项目表或 Issue 状态副本。
-
-跨仓验证由 netcat 的 `web/e2e/github.mjs` 启动，指定本仓库的 `AICAT_REPO` 和 `AICAT_E2E_BINARY`。它调用 `e2e/room-attachments.cjs` 的 `github` 模式，只接受本机回环的测试端点，不向真实渠道发送消息。
+在「设置 → 外部 MCP 服务」添加可信的 HTTP 服务，配置服务凭据并选择要共享的工具。
+Room 连接本机 aicat 网关。网关按会话隔离上游连接，向 HTTP 上游传递已校验的 Room 身份。
+服务端仍须校验调用者权限。共享助手使用独立系统账号，避免复用个人凭据。
 
 ## macOS 虚拟工作屏
 

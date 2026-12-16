@@ -11,7 +11,11 @@ func TestReadRoomMessages(t *testing.T) {
 	source := "aicat-channel://wecom-local/test"
 	conv := "R:100"
 	id := roomID("wecom-local", source, conv)
-	if err := store.register(source, conv, "2026-12-03T10:00:00Z"); err != nil {
+	db, err := openRoomDB(home)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := db.recordMessages(store.channel, source, conv, "2026-12-03T10:00:00Z", nil, 0); err != nil {
 		t.Fatalf("register room: %v", err)
 	}
 	empty, err := ReadRoomMessages(context.Background(), home, id, 50)

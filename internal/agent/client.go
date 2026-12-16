@@ -223,8 +223,6 @@ func (c *rpcClient) rejectServerRequest(msg rpcMessage) error {
 	return c.rpc.RespondError(msg.ID, -32601, "aicat Claw does not support interactive server requests")
 }
 
-func (c *rpcClient) terminalError() error { return c.rpc.Err() }
-
 func (c *rpcClient) stop() { c.rpc.Close() }
 
 func (c *rpcClient) isDone() bool { return c.rpc.IsDone() }

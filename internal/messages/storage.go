@@ -164,14 +164,6 @@ func (s *roomStore) appendRoom(source, room string, records []*Record) error {
 	return db.recordMessages(s.channel, source, room, records[0].RecordedAt, records, size)
 }
 
-func (s *roomStore) register(source, conversation, timestamp string) error {
-	db, err := openRoomDB(s.home)
-	if err != nil {
-		return err
-	}
-	return db.recordMessages(s.channel, source, conversation, timestamp, nil, 0)
-}
-
 func (s *roomStore) readMessages(source, room string, limit int) ([]Message, error) {
 	if room == "" || len(room) > 256 {
 		return nil, errors.New("无效 Room")

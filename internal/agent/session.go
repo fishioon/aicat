@@ -163,12 +163,13 @@ func (r *codexRunner) openRoom(ctx context.Context, binary string, room RoomSess
 	if err != nil {
 		return nil, err
 	}
-	if previous.ThreadID != "" && previous.InstructionsHash != next.InstructionsHash {
+	resumed := previous.ThreadID != "" && id == previous.ThreadID
+	if resumed && previous.InstructionsHash != next.InstructionsHash {
 		if err = r.InjectText(ctx, id, "developer", room.instructions()); err != nil {
 			return nil, err
 		}
 	}
-	if previous.ContextHash != next.ContextHash && (previous.ThreadID != "" || len(room.Context) > 0) {
+	if (resumed && previous.ContextHash != next.ContextHash) || (!resumed && len(room.Context) > 0) {
 		if err = r.InjectText(ctx, id, "user", room.contextInput()); err != nil {
 			return nil, err
 		}

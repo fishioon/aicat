@@ -57,10 +57,15 @@ type upstreamConn struct {
 	close   func()
 }
 
+type targetSlot struct {
+	mu   sync.Mutex
+	conn *upstreamConn
+}
+
 type clientPool struct {
 	mu     sync.Mutex
 	closed bool
-	conns  map[string]*upstreamConn
+	slots  map[string]*targetSlot
 }
 
 type Gateway struct {
@@ -108,22 +113,41 @@ func (g *Gateway) Start(ctx context.Context) {
 	if err != nil {
 		return
 	}
+	var wg sync.WaitGroup
 	for _, target := range targets {
 		if !target.Enabled || ctx.Err() != nil {
 			continue
 		}
-		g.mu.Lock()
-		if g.ctx == ctx && g.published[target.Name] == nil {
-			if current, i, err := g.targetsFor(target.Name); err == nil && i >= 0 && current[i].Enabled {
-				if next, err := g.prepare(ctx, current[i], ""); err != nil {
-					g.failures[target.Name] = err.Error()
-				} else {
-					g.publish(target.Name, next)
-				}
+		wg.Add(1)
+		go func(name string) {
+			defer wg.Done()
+			g.mu.Lock()
+			if g.ctx != ctx || g.published[name] != nil {
+				g.mu.Unlock()
+				return
 			}
-		}
-		g.mu.Unlock()
+			current, i, err := g.targetsFor(name)
+			if err != nil || i < 0 || !current[i].Enabled {
+				g.mu.Unlock()
+				return
+			}
+			t := current[i]
+			g.mu.Unlock()
+
+			next, err := g.prepare(ctx, t, "")
+			g.mu.Lock()
+			defer g.mu.Unlock()
+			if g.ctx != ctx || g.published[name] != nil {
+				return
+			}
+			if err != nil {
+				g.failures[name] = err.Error()
+			} else {
+				g.publish(name, next)
+			}
+		}(target.Name)
 	}
+	wg.Wait()
 }
 
 func (g *Gateway) Stop() {
@@ -434,7 +458,7 @@ func (g *Gateway) getOrConnect(callCtx context.Context, cs *mcp.ServerSession, n
 	}
 	pool := g.clients[cs]
 	if pool == nil {
-		pool = &clientPool{conns: map[string]*upstreamConn{}}
+		pool = &clientPool{slots: map[string]*targetSlot{}}
 		g.clients[cs] = pool
 		go g.watchClient(cs)
 	}
@@ -442,16 +466,26 @@ func (g *Gateway) getOrConnect(callCtx context.Context, cs *mcp.ServerSession, n
 	g.mu.Unlock()
 
 	pool.mu.Lock()
-	defer pool.mu.Unlock()
 	if pool.closed {
+		pool.mu.Unlock()
 		return nil, errors.New("MCP client session is closed")
 	}
-	if existing := pool.conns[name]; existing != nil {
-		if existing.pub == pub {
-			return existing, nil
+	slot := pool.slots[name]
+	if slot == nil {
+		slot = &targetSlot{}
+		pool.slots[name] = slot
+	}
+	pool.mu.Unlock()
+
+	slot.mu.Lock()
+	defer slot.mu.Unlock()
+	if slot.conn != nil {
+		if slot.conn.pub == pub {
+			return slot.conn, nil
 		}
-		delete(pool.conns, name)
-		go existing.close()
+		old := slot.conn
+		slot.conn = nil
+		go old.close()
 	}
 	token, err := readToken(g.home, target.Credential)
 	if err != nil {
@@ -471,13 +505,16 @@ func (g *Gateway) getOrConnect(callCtx context.Context, cs *mcp.ServerSession, n
 	}
 	var closeOnce sync.Once
 	closeFn := func() { closeOnce.Do(closeSession) }
-	if pool.closed || !pub.enabled.Load() {
+	pool.mu.Lock()
+	closed := pool.closed
+	pool.mu.Unlock()
+	if closed || !pub.enabled.Load() {
 		closeFn()
 		return nil, errors.New("MCP target is disabled")
 	}
 	conn := &upstreamConn{pub: pub, session: session, close: closeFn}
-	pool.conns[name] = conn
-	go watchUpstream(pool, name, conn)
+	slot.conn = conn
+	go watchUpstream(slot, conn)
 	return conn, nil
 }
 
@@ -492,27 +529,33 @@ func (g *Gateway) watchClient(cs *mcp.ServerSession) {
 	}
 }
 
-func watchUpstream(pool *clientPool, name string, conn *upstreamConn) {
+func watchUpstream(slot *targetSlot, conn *upstreamConn) {
 	_ = conn.session.Wait()
-	pool.mu.Lock()
-	if pool.conns[name] == conn {
-		delete(pool.conns, name)
+	slot.mu.Lock()
+	if slot.conn == conn {
+		slot.conn = nil
 	}
-	pool.mu.Unlock()
+	slot.mu.Unlock()
 	conn.close()
 }
 
 func closeClientPool(pool *clientPool) {
 	pool.mu.Lock()
 	pool.closed = true
-	conns := make([]*upstreamConn, 0, len(pool.conns))
-	for name, conn := range pool.conns {
-		conns = append(conns, conn)
-		delete(pool.conns, name)
+	slots := make([]*targetSlot, 0, len(pool.slots))
+	for name, slot := range pool.slots {
+		slots = append(slots, slot)
+		delete(pool.slots, name)
 	}
 	pool.mu.Unlock()
-	for _, conn := range conns {
-		conn.close()
+	for _, slot := range slots {
+		slot.mu.Lock()
+		conn := slot.conn
+		slot.conn = nil
+		slot.mu.Unlock()
+		if conn != nil {
+			conn.close()
+		}
 	}
 }
 
@@ -532,13 +575,19 @@ func (g *Gateway) withdrawLocked(name string) func() {
 	return func() {
 		for _, pool := range pools {
 			pool.mu.Lock()
-			conn := pool.conns[name]
+			slot := pool.slots[name]
+			pool.mu.Unlock()
+			if slot == nil {
+				continue
+			}
+			slot.mu.Lock()
+			conn := slot.conn
 			if conn != nil && conn.pub == old {
-				delete(pool.conns, name)
+				slot.conn = nil
 			} else {
 				conn = nil
 			}
-			pool.mu.Unlock()
+			slot.mu.Unlock()
 			if conn != nil {
 				conn.close()
 			}

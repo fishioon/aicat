@@ -36,10 +36,6 @@ FOUNDATION_EXPORT NSErrorDomain const VDVirtualDisplayErrorDomain;
 /// Call on the main thread, after restoring any disconnected physical displays.
 - (void)destroy;
 
-/// Read-only CoreGraphics inventory; numeric dimensions distinguish desktop
-/// coordinates from pixel dimensions. Works even when the private API is absent.
-+ (NSArray<NSDictionary<NSString *, id> *> *)onlineDisplays;
-
 /// Uses CGDisplayIsVirtual when exported by the running CoreGraphics framework;
 /// otherwise recognizes this utility's own product/vendor and macOS's 'virt'
 /// model number. The fallback can leave unrelated virtual displays unrecognized.
