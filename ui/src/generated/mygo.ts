@@ -173,6 +173,7 @@ export interface MCPServiceInput {
   args: string[];
   tools: string[];
   enabled: boolean;
+  roomHeaders?: boolean;
   token: string;
 }
 
@@ -189,6 +190,7 @@ export interface MCPServiceState {
   args: string[];
   tools: string[];
   enabled: boolean;
+  roomHeaders?: boolean;
   hasToken: boolean;
   ready: boolean;
   error: string;
