@@ -64,14 +64,21 @@ type clientPool struct {
 }
 
 type Gateway struct {
-	home      string
-	mu        sync.Mutex
-	ctx       context.Context
-	server    *mcp.Server
-	reserved  map[string]bool
-	published map[string]*publishedTarget
-	clients   map[*mcp.ServerSession]*clientPool
-	failures  map[string]string
+	home        string
+	mu          sync.Mutex
+	ctx         context.Context
+	server      *mcp.Server
+	reserved    map[string]bool
+	published   map[string]*publishedTarget
+	clients     map[*mcp.ServerSession]*clientPool
+	failures    map[string]string
+	roomHeaders func(context.Context) map[string]string
+}
+
+func (g *Gateway) SetRoomHeaders(fn func(context.Context) map[string]string) {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	g.roomHeaders = fn
 }
 
 func New(home string) *Gateway {
@@ -169,7 +176,7 @@ func (g *Gateway) List() ([]MCPServiceState, error) {
 func connectAndListTools(ctx context.Context, in MCPServiceInput) (*mcp.ClientSession, func(), map[string]*mcp.Tool, error) {
 	startupCtx, cancelStartup := context.WithTimeout(ctx, upstreamStartupTimeout)
 	defer cancelStartup()
-	session, closeSession, err := connect(startupCtx, in)
+	session, closeSession, err := connect(startupCtx, in, nil)
 	if err != nil {
 		return nil, nil, nil, fmt.Errorf("connect to MCP upstream: %w", err)
 	}
@@ -404,7 +411,7 @@ func (g *Gateway) publish(name string, next *publishedTarget) {
 			if !next.enabled.Load() {
 				return nil, errors.New("MCP target is disabled")
 			}
-			conn, err := g.getOrConnect(req.Session, name, next)
+			conn, err := g.getOrConnect(ctx, req.Session, name, next)
 			if err != nil {
 				return nil, err
 			}
@@ -414,12 +421,13 @@ func (g *Gateway) publish(name string, next *publishedTarget) {
 	}
 }
 
-func (g *Gateway) getOrConnect(cs *mcp.ServerSession, name string, pub *publishedTarget) (*upstreamConn, error) {
+func (g *Gateway) getOrConnect(callCtx context.Context, cs *mcp.ServerSession, name string, pub *publishedTarget) (*upstreamConn, error) {
 	if cs == nil {
 		return nil, errors.New("MCP client session is required")
 	}
 	g.mu.Lock()
 	baseCtx := g.ctx
+	roomHeaders := g.roomHeaders
 	if baseCtx == nil || baseCtx.Err() != nil || !pub.enabled.Load() || g.published[name] != pub {
 		g.mu.Unlock()
 		return nil, errors.New("MCP target is disabled")
@@ -449,14 +457,15 @@ func (g *Gateway) getOrConnect(cs *mcp.ServerSession, name string, pub *publishe
 	if err != nil {
 		return nil, err
 	}
-	startupCtx, cancel := context.WithTimeout(baseCtx, upstreamStartupTimeout)
-	defer cancel()
+	startupCtx, cancel := context.WithTimeout(context.WithoutCancel(callCtx), upstreamStartupTimeout)
+	stop := context.AfterFunc(baseCtx, cancel)
+	defer func() { stop(); cancel() }()
 	session, closeSession, err := connect(startupCtx, MCPServiceInput{
 		URL:     target.URL,
 		Command: target.Command,
 		Args:    target.Args,
 		Token:   token,
-	})
+	}, roomHeaders)
 	if err != nil {
 		return nil, fmt.Errorf("connect to MCP upstream: %w", err)
 	}

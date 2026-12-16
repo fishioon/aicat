@@ -180,6 +180,7 @@ func start(ctx context.Context, o Options) (result *runtime, startErr error) {
 		PublishDirectory: publishDirectory,
 	})
 	mcpGateway := mcphub.New(o.Home)
+	mcpGateway.SetRoomHeaders(mcpserver.RoomHeadersFromContext)
 	extensions, err := extension.New(runCtx, o.Home, messageRunner, builtinExtensions(codexGateway.Extension))
 	if err != nil {
 		return nil, err

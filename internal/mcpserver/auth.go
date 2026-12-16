@@ -107,6 +107,33 @@ func authScopeFromContext(ctx context.Context) authScope {
 	return scope
 }
 
+func RoomHeadersFromContext(ctx context.Context) map[string]string {
+	r := authScopeFromContext(ctx).room
+	if r.Room == "" {
+		return nil
+	}
+	h := map[string]string{"X-Aicat-Room": r.Room}
+	if r.RoomKind != "" {
+		h["X-Aicat-Room-Kind"] = r.RoomKind
+	}
+	if r.Channel != "" {
+		h["X-Aicat-Channel"] = r.Channel
+	}
+	if r.Scope != "" {
+		h["X-Aicat-Scope"] = r.Scope
+	}
+	if r.Peer != "" {
+		h["X-Aicat-Peer"] = r.Peer
+	}
+	if r.PeerIdentity != "" {
+		h["X-Aicat-Peer-Identity"] = r.PeerIdentity
+	}
+	if r.PeerProfile != "" {
+		h["X-Aicat-Peer-Profile"] = r.PeerProfile
+	}
+	return h
+}
+
 func bearerToken(h http.Header) string {
 	if h == nil {
 		return ""

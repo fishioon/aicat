@@ -245,12 +245,19 @@ func TestClientSessionIsolationHTTP(t *testing.T) {
 		mu.Lock()
 		val := pages[sid]
 		mu.Unlock()
-		return &mcp.CallToolResult{Content: []mcp.Content{&mcp.TextContent{Text: sid + ":" + val}}}, nil
+		roomHdr := ""
+		if req.Extra != nil && req.Extra.Header != nil {
+			roomHdr = req.Extra.Header.Get("X-Aicat-Room")
+		}
+		return &mcp.CallToolResult{Content: []mcp.Content{&mcp.TextContent{Text: sid + ":" + val + "|" + roomHdr}}}, nil
 	})
 	upHTTP := httptest.NewServer(mcp.NewStreamableHTTPHandler(func(*http.Request) *mcp.Server { return upServer }, &mcp.StreamableHTTPOptions{JSONResponse: true}))
 	defer upHTTP.Close()
 
 	gateway := New(t.TempDir())
+	gateway.SetRoomHeaders(func(ctx context.Context) map[string]string {
+		return map[string]string{"X-Aicat-Room": "room-from-gateway"}
+	})
 	gwServer := mcp.NewServer(&mcp.Implementation{Name: "aicat", Version: "1"}, nil)
 	gateway.Attach(gwServer)
 	gateway.Start(ctx)
@@ -299,11 +306,11 @@ func TestClientSessionIsolationHTTP(t *testing.T) {
 	gotA := call(clientA, "browser_get_page", `{}`)
 	gotB := call(clientB, "browser_get_page", `{}`)
 
-	if gotA != setA {
-		t.Fatalf("client A lost or mixed state: got %q, want %q", gotA, setA)
+	if gotA != setA+"|room-from-gateway" {
+		t.Fatalf("client A lost or mixed state: got %q, want %q", gotA, setA+"|room-from-gateway")
 	}
-	if gotB != setB {
-		t.Fatalf("client B lost or mixed state: got %q, want %q", gotB, setB)
+	if gotB != setB+"|room-from-gateway" {
+		t.Fatalf("client B lost or mixed state: got %q, want %q", gotB, setB+"|room-from-gateway")
 	}
 	if setA == setB {
 		t.Fatalf("clients unexpectedly shared upstream session: %q", setA)
@@ -320,8 +327,8 @@ func TestClientSessionIsolationHTTP(t *testing.T) {
 		t.Fatalf("expected client A upstream session to be closed on disconnect")
 	}
 
-	if gotB2 := call(clientB, "browser_get_page", `{}`); gotB2 != setB {
-		t.Fatalf("client B broken after client A closed: got %q, want %q", gotB2, setB)
+	if gotB2 := call(clientB, "browser_get_page", `{}`); gotB2 != setB+"|room-from-gateway" {
+		t.Fatalf("client B broken after client A closed: got %q, want %q", gotB2, setB+"|room-from-gateway")
 	}
 }
 
@@ -352,6 +359,9 @@ func TestClientSessionIsolationStdio(t *testing.T) {
 	defer cancel()
 
 	gateway := New(t.TempDir())
+	gateway.SetRoomHeaders(func(ctx context.Context) map[string]string {
+		return map[string]string{"X-Aicat-Room": "room-from-gateway"}
+	})
 	gwServer := mcp.NewServer(&mcp.Implementation{Name: "aicat", Version: "1"}, nil)
 	gateway.Attach(gwServer)
 	gateway.Start(ctx)

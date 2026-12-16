@@ -115,8 +115,9 @@ func removeToken(home, ref string) {
 }
 
 type bearerTransport struct {
-	base  http.RoundTripper
-	token string
+	base        http.RoundTripper
+	token       string
+	roomHeaders func(context.Context) map[string]string
 }
 
 func (b bearerTransport) RoundTrip(req *http.Request) (*http.Response, error) {
@@ -124,6 +125,11 @@ func (b bearerTransport) RoundTrip(req *http.Request) (*http.Response, error) {
 	req.Header.Del("Authorization")
 	if b.token != "" {
 		req.Header.Set("Authorization", "Bearer "+b.token)
+	}
+	if b.roomHeaders != nil {
+		for k, v := range b.roomHeaders(req.Context()) {
+			req.Header.Set(k, v)
+		}
 	}
 	return b.base.RoundTrip(req)
 }
@@ -143,7 +149,7 @@ func validateConnection(in MCPServiceInput) error {
 	return nil
 }
 
-func connect(ctx context.Context, in MCPServiceInput) (*mcp.ClientSession, func(), error) {
+func connect(ctx context.Context, in MCPServiceInput, roomHeaders func(context.Context) map[string]string) (*mcp.ClientSession, func(), error) {
 	if err := validateConnection(in); err != nil {
 		return nil, nil, err
 	}
@@ -155,7 +161,7 @@ func connect(ctx context.Context, in MCPServiceInput) (*mcp.ClientSession, func(
 		transport = &mcp.StreamableClientTransport{
 			Endpoint: in.URL,
 			HTTPClient: &http.Client{
-				Transport:     bearerTransport{base: base, token: in.Token},
+				Transport:     bearerTransport{base: base, token: in.Token, roomHeaders: roomHeaders},
 				CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },
 			},
 			DisableStandaloneSSE: true,
