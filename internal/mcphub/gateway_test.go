@@ -221,7 +221,10 @@ func TestClientSessionIsolationHTTP(t *testing.T) {
 	pages := map[string]string{}
 	var closedSessions atomic.Int32
 
-	upServer := mcp.NewServer(&mcp.Implementation{Name: "Stateful Browser", Version: "1"}, nil)
+	upServer := mcp.NewServer(&mcp.Implementation{Name: "Stateful Browser", Version: "1"}, &mcp.ServerOptions{Instructions: "Read skill://browser/guide.md first."})
+	upServer.AddResource(&mcp.Resource{URI: "skill://browser/guide.md", Name: "guide", MIMEType: "text/markdown"}, func(_ context.Context, req *mcp.ReadResourceRequest) (*mcp.ReadResourceResult, error) {
+		return &mcp.ReadResourceResult{Contents: []*mcp.ResourceContents{{URI: req.Params.URI, MIMEType: "text/markdown", Text: "browser-skill-body"}}}, nil
+	})
 	upServer.AddTool(&mcp.Tool{Name: "set_page", InputSchema: json.RawMessage(`{"type":"object","properties":{"url":{"type":"string"}}}`)}, func(_ context.Context, req *mcp.CallToolRequest) (*mcp.CallToolResult, error) {
 		var args struct {
 			URL string `json:"url"`
@@ -264,12 +267,16 @@ func TestClientSessionIsolationHTTP(t *testing.T) {
 	defer gateway.Stop()
 
 	if err := gateway.Save(ctx, MCPServiceInput{
-		Name:    "browser",
-		URL:     upHTTP.URL,
-		Tools:   []string{"set_page", "get_page"},
-		Enabled: true,
+		Name:        "browser",
+		URL:         upHTTP.URL,
+		Tools:       []string{"set_page", "get_page"},
+		Enabled:     true,
+		RoomHeaders: true,
 	}); err != nil {
 		t.Fatal(err)
+	}
+	if instr := gateway.Instructions(); instr != "[browser]\nRead skill://browser/guide.md first." {
+		t.Fatalf("Instructions() = %q", instr)
 	}
 
 	gwHTTP := httptest.NewServer(mcp.NewStreamableHTTPHandler(func(*http.Request) *mcp.Server { return gwServer }, &mcp.StreamableHTTPOptions{JSONResponse: true}))
@@ -305,6 +312,15 @@ func TestClientSessionIsolationHTTP(t *testing.T) {
 	setB := call(clientB, "browser_set_page", `{"url":"https://b.example"}`)
 	gotA := call(clientA, "browser_get_page", `{}`)
 	gotB := call(clientB, "browser_get_page", `{}`)
+
+	resList, err := clientA.ListResources(ctx, nil)
+	if err != nil || len(resList.Resources) != 1 || resList.Resources[0].URI != "skill://browser/guide.md" {
+		t.Fatalf("ListResources = %+v, %v", resList, err)
+	}
+	resRead, err := clientA.ReadResource(ctx, &mcp.ReadResourceParams{URI: "skill://browser/guide.md"})
+	if err != nil || len(resRead.Contents) != 1 || resRead.Contents[0].Text != "browser-skill-body" {
+		t.Fatalf("ReadResource = %+v, %v", resRead, err)
+	}
 
 	if gotA != setA+"|room-from-gateway" {
 		t.Fatalf("client A lost or mixed state: got %q, want %q", gotA, setA+"|room-from-gateway")

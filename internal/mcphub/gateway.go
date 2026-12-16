@@ -45,10 +45,13 @@ type MCPServiceState struct {
 }
 
 type publishedTarget struct {
-	target    savedTarget
-	tools     map[string]*mcp.Tool
-	published []string
-	enabled   atomic.Bool
+	target             savedTarget
+	tools              map[string]*mcp.Tool
+	resources          []*mcp.Resource
+	instructions       string
+	published          []string
+	publishedResources []string
+	enabled            atomic.Bool
 }
 
 type upstreamConn struct {
@@ -134,7 +137,7 @@ func (g *Gateway) Start(ctx context.Context) {
 			t := current[i]
 			g.mu.Unlock()
 
-			next, err := g.prepare(ctx, t, "")
+			next, err := g.prepare(ctx, ctx, t, "")
 			g.mu.Lock()
 			defer g.mu.Unlock()
 			if g.ctx != ctx || g.published[name] != nil {
@@ -197,12 +200,27 @@ func (g *Gateway) List() ([]MCPServiceState, error) {
 	return out, nil
 }
 
-func connectAndListTools(ctx context.Context, in MCPServiceInput) (*mcp.ClientSession, func(), map[string]*mcp.Tool, error) {
+func (g *Gateway) Instructions() string {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	names := slices.Sorted(maps.Keys(g.published))
+	var parts []string
+	for _, name := range names {
+		if pub := g.published[name]; pub != nil && pub.enabled.Load() {
+			if text := strings.TrimSpace(pub.instructions); text != "" {
+				parts = append(parts, "["+name+"]\n"+text)
+			}
+		}
+	}
+	return strings.Join(parts, "\n\n")
+}
+
+func connectAndDiscover(ctx context.Context, in MCPServiceInput) (*mcp.ClientSession, func(), map[string]*mcp.Tool, []*mcp.Resource, string, error) {
 	startupCtx, cancelStartup := context.WithTimeout(ctx, upstreamStartupTimeout)
 	defer cancelStartup()
 	session, closeSession, err := connect(startupCtx, in, nil)
 	if err != nil {
-		return nil, nil, nil, fmt.Errorf("connect to MCP upstream: %w", err)
+		return nil, nil, nil, nil, "", fmt.Errorf("connect to MCP upstream: %w", err)
 	}
 	listCtx := startupCtx
 	if in.URL != "" {
@@ -214,13 +232,29 @@ func connectAndListTools(ctx context.Context, in MCPServiceInput) (*mcp.ClientSe
 	for tool, err := range session.Tools(listCtx, nil) {
 		if err != nil {
 			closeSession()
-			return nil, nil, nil, fmt.Errorf("list MCP tools: %w", err)
+			return nil, nil, nil, nil, "", fmt.Errorf("list MCP tools: %w", err)
 		}
 		if tool != nil {
 			tools[tool.Name] = tool
 		}
 	}
-	return session, closeSession, tools, nil
+	var resources []*mcp.Resource
+	var instructions string
+	if initRes := session.InitializeResult(); initRes != nil {
+		instructions = strings.TrimSpace(initRes.Instructions)
+		if initRes.Capabilities != nil && initRes.Capabilities.Resources != nil {
+			for res, err := range session.Resources(listCtx, nil) {
+				if err != nil {
+					break
+				}
+				if res != nil && res.URI != "" {
+					copied := *res
+					resources = append(resources, &copied)
+				}
+			}
+		}
+	}
+	return session, closeSession, tools, resources, instructions, nil
 }
 
 func (g *Gateway) Probe(ctx context.Context, in MCPServiceInput) (MCPServiceProbe, error) {
@@ -235,7 +269,7 @@ func (g *Gateway) Probe(ctx context.Context, in MCPServiceInput) (MCPServiceProb
 			return MCPServiceProbe{}, err
 		}
 	}
-	session, closeSession, tools, err := connectAndListTools(ctx, in)
+	session, closeSession, tools, _, _, err := connectAndDiscover(ctx, in)
 	if err != nil {
 		return MCPServiceProbe{}, err
 	}
@@ -263,14 +297,6 @@ func (g *Gateway) Probe(ctx context.Context, in MCPServiceInput) (MCPServiceProb
 }
 
 func (g *Gateway) Save(ctx context.Context, in MCPServiceInput) error {
-	var cleanup func()
-	defer func() {
-		if cleanup != nil {
-			cleanup()
-		}
-	}()
-	g.mu.Lock()
-	defer g.mu.Unlock()
 	if err := validateConnection(in); err != nil {
 		return err
 	}
@@ -280,7 +306,10 @@ func (g *Gateway) Save(ctx context.Context, in MCPServiceInput) error {
 	if len(in.Tools) == 0 && in.Enabled {
 		return errors.New("select at least one MCP tool")
 	}
+	g.mu.Lock()
 	targets, index, err := g.targetsFor(in.Previous)
+	baseCtx := g.ctx
+	g.mu.Unlock()
 	if err != nil {
 		return err
 	}
@@ -290,27 +319,51 @@ func (g *Gateway) Save(ctx context.Context, in MCPServiceInput) error {
 	if i := targetIndex(targets, in.Name); i >= 0 && i != index {
 		return errors.New("MCP target name is already in use")
 	}
-	target := savedTarget{Target: Target{Name: in.Name, URL: in.URL, Command: in.Command, Args: in.Args, Tools: in.Tools, Enabled: in.Enabled}}
+	target := savedTarget{Target: Target{Name: in.Name, URL: in.URL, Command: in.Command, Args: in.Args, Tools: in.Tools, Enabled: in.Enabled, RoomHeaders: in.RoomHeaders}}
 	if index >= 0 && targets[index].URL == in.URL {
 		target.Credential = targets[index].Credential
 	}
-	cleanup, err = g.saveTargetLocked(ctx, targets, index, target, in.Token)
+	var next *publishedTarget
+	if target.Enabled && baseCtx != nil && baseCtx.Err() == nil {
+		if next, err = g.prepare(ctx, baseCtx, target, in.Token); err != nil {
+			return err
+		}
+	}
+	var cleanup func()
+	defer func() {
+		if cleanup != nil {
+			cleanup()
+		}
+	}()
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	targets, index, err = g.targetsFor(in.Previous)
+	if err != nil {
+		return err
+	}
+	if in.Previous != "" && index < 0 {
+		return errors.New("MCP target no longer exists")
+	}
+	if i := targetIndex(targets, in.Name); i >= 0 && i != index {
+		return errors.New("MCP target name is already in use")
+	}
+	if index >= 0 && targets[index].URL == in.URL {
+		target.Credential = targets[index].Credential
+	}
+	if g.ctx == nil || g.ctx.Err() != nil {
+		next = nil
+	}
+	cleanup, err = g.commitTargetLocked(targets, index, target, in.Token, next)
 	return err
 }
 
-func (g *Gateway) saveTargetLocked(ctx context.Context, targets []savedTarget, index int, target savedTarget, token string) (func(), error) {
-	var next *publishedTarget
-	var err error
-	if target.Enabled && g.ctx != nil && g.ctx.Err() == nil {
-		if next, err = g.prepare(ctx, target, token); err != nil {
-			return nil, err
-		}
-	}
+func (g *Gateway) commitTargetLocked(targets []savedTarget, index int, target savedTarget, token string, next *publishedTarget) (func(), error) {
 	var old savedTarget
 	if index >= 0 {
 		old = targets[index]
 	}
 	created := ""
+	var err error
 	if token != "" {
 		if created, err = storeToken(g.home, token); err != nil {
 			return nil, err
@@ -340,6 +393,25 @@ func (g *Gateway) saveTargetLocked(ctx context.Context, targets []savedTarget, i
 }
 
 func (g *Gateway) SetEnabled(ctx context.Context, name string, enabled bool) error {
+	g.mu.Lock()
+	targets, i, err := g.targetsFor(name)
+	baseCtx := g.ctx
+	alreadyLive := g.published[name] != nil
+	g.mu.Unlock()
+	if err != nil {
+		return err
+	}
+	if i < 0 {
+		return errors.New("MCP target no longer exists")
+	}
+	target := targets[i]
+	target.Enabled = enabled
+	var next *publishedTarget
+	if enabled && !alreadyLive && baseCtx != nil && baseCtx.Err() == nil {
+		if next, err = g.prepare(ctx, baseCtx, target, ""); err != nil {
+			return err
+		}
+	}
 	var cleanup func()
 	defer func() {
 		if cleanup != nil {
@@ -348,7 +420,7 @@ func (g *Gateway) SetEnabled(ctx context.Context, name string, enabled bool) err
 	}()
 	g.mu.Lock()
 	defer g.mu.Unlock()
-	targets, i, err := g.targetsFor(name)
+	targets, i, err = g.targetsFor(name)
 	if err != nil {
 		return err
 	}
@@ -359,7 +431,10 @@ func (g *Gateway) SetEnabled(ctx context.Context, name string, enabled bool) err
 	if enabled && g.published[name] != nil {
 		return writeTargets(g.home, targets)
 	}
-	cleanup, err = g.saveTargetLocked(ctx, targets, i, targets[i], "")
+	if g.ctx == nil || g.ctx.Err() != nil {
+		next = nil
+	}
+	cleanup, err = g.commitTargetLocked(targets, i, targets[i], "", next)
 	return err
 }
 
@@ -385,11 +460,15 @@ func (g *Gateway) Delete(name string) error {
 	return nil
 }
 
-func (g *Gateway) prepare(ctx context.Context, target savedTarget, token string) (*publishedTarget, error) {
+func (g *Gateway) prepare(ctx, baseCtx context.Context, target savedTarget, token string) (*publishedTarget, error) {
 	if len(target.Tools) == 0 {
 		return nil, errors.New("select at least one MCP tool")
 	}
-	if g.server == nil {
+	g.mu.Lock()
+	hasServer := g.server != nil
+	reserved := maps.Clone(g.reserved)
+	g.mu.Unlock()
+	if !hasServer {
 		return nil, errors.New("local MCP endpoint is unavailable")
 	}
 	var err error
@@ -399,19 +478,19 @@ func (g *Gateway) prepare(ctx context.Context, target savedTarget, token string)
 		}
 	}
 	ctx, cancel := context.WithCancel(ctx)
-	stop := context.AfterFunc(g.ctx, cancel)
+	stop := context.AfterFunc(baseCtx, cancel)
 	defer func() { stop(); cancel() }()
 	t := target.Target
-	_, closeSession, tools, err := connectAndListTools(ctx, MCPServiceInput{URL: t.URL, Command: t.Command, Args: t.Args, Token: token})
+	_, closeSession, tools, resources, instructions, err := connectAndDiscover(ctx, MCPServiceInput{URL: t.URL, Command: t.Command, Args: t.Args, Token: token})
 	if err != nil {
 		return nil, err
 	}
 	closeSession()
-	next := &publishedTarget{target: target, tools: map[string]*mcp.Tool{}}
+	next := &publishedTarget{target: target, tools: map[string]*mcp.Tool{}, resources: resources, instructions: instructions}
 	for _, original := range t.Tools {
 		fullName := t.Name + "_" + original
 		tool := tools[original]
-		if tool == nil || !toolNamePattern.MatchString(fullName) || g.reserved[fullName] {
+		if tool == nil || !toolNamePattern.MatchString(fullName) || reserved[fullName] {
 			return nil, fmt.Errorf("cannot expose MCP tool %q", fullName)
 		}
 		exported := *tool
@@ -442,6 +521,20 @@ func (g *Gateway) publish(name string, next *publishedTarget) {
 			return conn.session.CallTool(ctx, &mcp.CallToolParams{Name: original, Arguments: req.Params.Arguments})
 		})
 		next.published = append(next.published, tool.Name)
+	}
+	for _, res := range next.resources {
+		uri := res.URI
+		g.server.AddResource(res, func(ctx context.Context, req *mcp.ReadResourceRequest) (*mcp.ReadResourceResult, error) {
+			if !next.enabled.Load() {
+				return nil, errors.New("MCP target is disabled")
+			}
+			conn, err := g.getOrConnect(ctx, req.Session, name, next)
+			if err != nil {
+				return nil, err
+			}
+			return conn.session.ReadResource(ctx, &mcp.ReadResourceParams{URI: uri})
+		})
+		next.publishedResources = append(next.publishedResources, uri)
 	}
 }
 
@@ -494,12 +587,16 @@ func (g *Gateway) getOrConnect(callCtx context.Context, cs *mcp.ServerSession, n
 	startupCtx, cancel := context.WithTimeout(context.WithoutCancel(callCtx), upstreamStartupTimeout)
 	stop := context.AfterFunc(baseCtx, cancel)
 	defer func() { stop(); cancel() }()
+	var hdrFn func(context.Context) map[string]string
+	if target.RoomHeaders {
+		hdrFn = roomHeaders
+	}
 	session, closeSession, err := connect(startupCtx, MCPServiceInput{
 		URL:     target.URL,
 		Command: target.Command,
 		Args:    target.Args,
 		Token:   token,
-	}, roomHeaders)
+	}, hdrFn)
 	if err != nil {
 		return nil, fmt.Errorf("connect to MCP upstream: %w", err)
 	}
@@ -567,6 +664,9 @@ func (g *Gateway) withdrawLocked(name string) func() {
 	}
 	old.enabled.Store(false)
 	g.server.RemoveTools(old.published...)
+	if len(old.publishedResources) > 0 {
+		g.server.RemoveResources(old.publishedResources...)
+	}
 	delete(g.published, name)
 	pools := make([]*clientPool, 0, len(g.clients))
 	for _, pool := range g.clients {

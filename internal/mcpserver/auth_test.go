@@ -71,7 +71,7 @@ func TestRoomTokenIsolationAndDefaultRoom(t *testing.T) {
 	rooms := &stubRooms{}
 	roomTokens := NewRoomTokens()
 
-	handler, err := New(home, flows, rooms, providers, sched, roomTokens, func(*mcp.Server, ...string) {})
+	handler, err := New(home, flows, rooms, providers, sched, roomTokens, nil, func(*mcp.Server, ...string) {})
 	if err != nil {
 		t.Fatal(err)
 	}
