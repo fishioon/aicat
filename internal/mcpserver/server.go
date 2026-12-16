@@ -17,6 +17,7 @@ import (
 	"time"
 
 	"github.com/fishioon/aicat/internal/agent"
+	"github.com/fishioon/aicat/internal/config"
 	"github.com/fishioon/aicat/internal/messages"
 	"github.com/fishioon/aicat/internal/provider"
 	"github.com/fishioon/aicat/internal/scheduler"
@@ -146,6 +147,21 @@ var adminOnlyTools = map[string]bool{
 	"traffic_body": true,
 }
 
+type scheduleSetInput struct {
+	RoomID   string              `json:"room_id,omitempty" jsonschema:"Stable aicat Room ID. Optional inside a Room session (defaults to the current Room)."`
+	ID       string              `json:"id" jsonschema:"Stable schedule ID using lowercase letters, digits, underscore or hyphen."`
+	Schedule config.ScheduleSpec `json:"schedule" jsonschema:"Schedule definition. Set exactly one of at or cron."`
+}
+
+type scheduleRoomInput struct {
+	RoomID string `json:"room_id,omitempty" jsonschema:"Stable aicat Room ID. Optional inside a Room session (defaults to the current Room)."`
+}
+
+type scheduleDeleteInput struct {
+	RoomID string `json:"room_id,omitempty" jsonschema:"Stable aicat Room ID. Optional inside a Room session (defaults to the current Room)."`
+	ID     string `json:"id" jsonschema:"Schedule ID to delete."`
+}
+
 func add[In, Out any](s *builtinTools, name, description string, readOnly, destructive bool, fn func(context.Context, In) (Out, error), schemas ...any) {
 	open := !readOnly
 	tool := &mcp.Tool{Name: name, Description: description, Annotations: &mcp.ToolAnnotations{ReadOnlyHint: readOnly, DestructiveHint: &destructive, OpenWorldHint: &open}}
@@ -243,30 +259,27 @@ func New(home string, flows *traffic.Service, rooms AgentRooms, providers *provi
 		}
 	})
 
-	add(server, "schedules_set", "Create or replace a Room schedule. Reuse its ID to edit or pause it. When due, the schedule triggers the Room agent.", false, false, func(ctx context.Context, in scheduler.SetInput) (scheduler.View, error) {
+	add(server, "schedules_set", "Create or replace a Room schedule. Reuse its ID to edit or pause it. When due, the schedule triggers the Room agent.", false, false, func(ctx context.Context, in scheduleSetInput) (scheduler.View, error) {
 		roomID, err := resolveTargetRoom(ctx, in.RoomID, "room_id")
 		if err != nil {
 			return scheduler.View{}, err
 		}
-		in.RoomID = roomID
-		return schedules.Set(ctx, in)
+		return schedules.Set(ctx, scheduler.SetInput{RoomID: roomID, ID: in.ID, Schedule: in.Schedule})
 	})
-	add(server, "schedules_list", "List schedules for a Room.", true, false, func(ctx context.Context, in scheduler.RoomInput) (listOutput[scheduler.View], error) {
+	add(server, "schedules_list", "List schedules for a Room.", true, false, func(ctx context.Context, in scheduleRoomInput) (listOutput[scheduler.View], error) {
 		roomID, err := resolveTargetRoom(ctx, in.RoomID, "room_id")
 		if err != nil {
 			return listOutput[scheduler.View]{}, err
 		}
-		in.RoomID = roomID
-		items, err := schedules.List(ctx, in)
+		items, err := schedules.List(ctx, scheduler.RoomInput{RoomID: roomID})
 		return listOutput[scheduler.View]{Items: items}, err
 	})
-	add(server, "schedules_delete", "Delete a Room schedule. Previously triggered tasks continue.", false, true, func(ctx context.Context, in scheduler.DeleteInput) (map[string]string, error) {
+	add(server, "schedules_delete", "Delete a Room schedule. Previously triggered tasks continue.", false, true, func(ctx context.Context, in scheduleDeleteInput) (map[string]string, error) {
 		roomID, err := resolveTargetRoom(ctx, in.RoomID, "room_id")
 		if err != nil {
 			return nil, err
 		}
-		in.RoomID = roomID
-		return schedules.Delete(ctx, in)
+		return schedules.Delete(ctx, scheduler.DeleteInput{RoomID: roomID, ID: in.ID})
 	})
 
 	add(server, "rooms_models_list", "List selectable models from the message Agent execution backend. Use exact model IDs when switching; availability in this list does not guarantee a successful inference request.", true, false, func(ctx context.Context, _ struct{}) (listOutput[agent.Model], error) {
