@@ -38,6 +38,8 @@ const scenarios = {
       scenario: "mcp-aggregate",
       config: "",
       upstream: async (req, res) => {
+        assert.equal(req.headers["x-aicat-room"], undefined);
+        assert.equal(req.headers["x-aicat-peer"], undefined);
         if (req.headers.authorization !== "Bearer " + key) return res.writeHead(401).end();
         const chunks = [];
         for await (const c of req) chunks.push(c);
@@ -59,6 +61,7 @@ const scenarios = {
         await page.locator("#mcp-service-name").fill(name);
         await page.getByLabel(name + "_echo", { exact: true }).check();
         await page.getByRole("button", { name: /^(保存服务|Save server)$/ }).click();
+        await page.locator("#mcp-service-form").waitFor({ state: "hidden" });
         await page.locator(`[data-target="${name}"]`).waitFor();
       };
 
@@ -87,6 +90,15 @@ const scenarios = {
       await saveTarget("work");
       check("UI probe suggests serverInfo name and publishes only after save");
 
+      const work = page.locator('[data-target="work"]');
+      const editWork = work.getByRole("button", { name: /^(编辑|Edit)$/ });
+      await editWork.click();
+      await test.click();
+      await page.getByRole("status").filter({ hasText: "Echo Fixture" }).waitFor();
+      await saveTarget("work");
+      assert.equal((await call("work_echo")).result.content[0].text, "http:message");
+      check("editing the HTTP service keeps its credential and tools");
+
       await add.click();
       await page.locator("#mcp-transport").selectOption("stdio");
       await page.locator("#mcp-service-command").fill(process.execPath);
@@ -100,7 +112,6 @@ const scenarios = {
       await shot("servers");
       check("authenticated /mcp routes same-named tools to HTTP and stdio");
 
-      const work = page.locator('[data-target="work"]');
       await work.getByRole("button", { name: /^(停用|Disable)$/ }).click();
       await work.getByRole("button", { name: /^(启用|Enable)$/ }).waitFor();
       const old = await call("work_echo");

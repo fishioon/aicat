@@ -30,6 +30,7 @@
   "连接方式": "Transport",
   "服务地址": "Server URL",
   "Bearer 令牌（可选）": "Bearer token (optional)",
+  "会话调用此服务时会发送会话和成员身份信息。请只添加可信服务。": "Calls from a room include room and member identity information. Only add trusted servers.",
   "启动命令": "Command",
   "参数（每行一个）": "Arguments (one per line)",
   "测试连接": "Test connection",

@@ -267,11 +267,10 @@ func TestClientSessionIsolationHTTP(t *testing.T) {
 	defer gateway.Stop()
 
 	if err := gateway.Save(ctx, MCPServiceInput{
-		Name:        "browser",
-		URL:         upHTTP.URL,
-		Tools:       []string{"set_page", "get_page"},
-		Enabled:     true,
-		RoomHeaders: true,
+		Name:    "browser",
+		URL:     upHTTP.URL,
+		Tools:   []string{"set_page", "get_page"},
+		Enabled: true,
 	}); err != nil {
 		t.Fatal(err)
 	}

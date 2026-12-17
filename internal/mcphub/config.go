@@ -17,25 +17,23 @@ import (
 )
 
 type Target struct {
-	Name        string   `json:"name" yaml:"name"`
-	URL         string   `json:"url" yaml:"url,omitempty"`
-	Command     string   `json:"command" yaml:"command,omitempty"`
-	Args        []string `json:"args" yaml:"args,omitempty"`
-	Tools       []string `json:"tools" yaml:"tools"`
-	Enabled     bool     `json:"enabled" yaml:"enabled"`
-	RoomHeaders bool     `json:"roomHeaders,omitempty" yaml:"roomHeaders,omitempty"`
+	Name    string   `json:"name" yaml:"name"`
+	URL     string   `json:"url" yaml:"url,omitempty"`
+	Command string   `json:"command" yaml:"command,omitempty"`
+	Args    []string `json:"args" yaml:"args,omitempty"`
+	Tools   []string `json:"tools" yaml:"tools"`
+	Enabled bool     `json:"enabled" yaml:"enabled"`
 }
 
 type MCPServiceInput struct {
-	Name        string   `json:"name"`
-	Previous    string   `json:"previous"`
-	URL         string   `json:"url"`
-	Command     string   `json:"command"`
-	Args        []string `json:"args"`
-	Tools       []string `json:"tools"`
-	Enabled     bool     `json:"enabled"`
-	RoomHeaders bool     `json:"roomHeaders,omitempty"`
-	Token       string   `json:"token"`
+	Name     string   `json:"name"`
+	Previous string   `json:"previous"`
+	URL      string   `json:"url"`
+	Command  string   `json:"command"`
+	Args     []string `json:"args"`
+	Tools    []string `json:"tools"`
+	Enabled  bool     `json:"enabled"`
+	Token    string   `json:"token"`
 }
 
 type savedTarget struct {

@@ -319,7 +319,7 @@ func (g *Gateway) Save(ctx context.Context, in MCPServiceInput) error {
 	if i := targetIndex(targets, in.Name); i >= 0 && i != index {
 		return errors.New("MCP target name is already in use")
 	}
-	target := savedTarget{Target: Target{Name: in.Name, URL: in.URL, Command: in.Command, Args: in.Args, Tools: in.Tools, Enabled: in.Enabled, RoomHeaders: in.RoomHeaders}}
+	target := savedTarget{Target: Target{Name: in.Name, URL: in.URL, Command: in.Command, Args: in.Args, Tools: in.Tools, Enabled: in.Enabled}}
 	if index >= 0 && targets[index].URL == in.URL {
 		target.Credential = targets[index].Credential
 	}
@@ -587,16 +587,12 @@ func (g *Gateway) getOrConnect(callCtx context.Context, cs *mcp.ServerSession, n
 	startupCtx, cancel := context.WithTimeout(context.WithoutCancel(callCtx), upstreamStartupTimeout)
 	stop := context.AfterFunc(baseCtx, cancel)
 	defer func() { stop(); cancel() }()
-	var hdrFn func(context.Context) map[string]string
-	if target.RoomHeaders {
-		hdrFn = roomHeaders
-	}
 	session, closeSession, err := connect(startupCtx, MCPServiceInput{
 		URL:     target.URL,
 		Command: target.Command,
 		Args:    target.Args,
 		Token:   token,
-	}, hdrFn)
+	}, roomHeaders)
 	if err != nil {
 		return nil, fmt.Errorf("connect to MCP upstream: %w", err)
 	}

@@ -49,6 +49,11 @@ function edit(target?: MCPServiceState) {
   probe.value = undefined;
 }
 
+function changeEndpoint(input: MCPServiceInput) {
+  probe.value = undefined;
+  input.token = "";
+}
+
 function request(input: MCPServiceInput): MCPServiceInput {
   const http = transport.value === "http";
   return {
@@ -178,7 +183,7 @@ onMounted(() => act(refresh));
         v-model="transport"
         class="field"
         :disabled="busy"
-        @change="probe = undefined"
+        @change="changeEndpoint(draft)"
       >
         <option value="http">Streamable HTTP</option>
         <option value="stdio">stdio</option>
@@ -192,7 +197,7 @@ onMounted(() => act(refresh));
           class="field"
           :disabled="busy"
           required
-          @input="probe = undefined"
+          @input="changeEndpoint(draft)"
         />
         <label for="mcp-service-token">{{ t("Bearer 令牌（可选）") }}</label>
         <input
@@ -204,6 +209,9 @@ onMounted(() => act(refresh));
           :disabled="busy"
           @input="probe = undefined"
         />
+        <small class="wide">{{
+          t("会话调用此服务时会发送会话和成员身份信息。请只添加可信服务。")
+        }}</small>
       </template>
       <template v-else>
         <label for="mcp-service-command">{{ t("启动命令") }}</label>

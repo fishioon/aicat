@@ -274,7 +274,7 @@ export function createChannel(api) { return fixtureChannel(api, {
   const port = await freePort();
   fs.writeFileSync(path.join(home, "aicat.yaml"), JSON.stringify({
     gateway: { addr: "127.0.0.1:" + port }, systemProxy: { enabled: false }, extensions: { traffic: { enabled: false } },
-    messageExecution: { codexBinary: entry, mcpServers: github ? { netcat: { url: githubURL, tokenEnv: "AICAT_TEST_GITHUB_AUTH", roomHeaders: true } } : undefined },
+    messageExecution: { codexBinary: entry, mcpServers: github ? { netcat: { url: githubURL, tokenEnv: "AICAT_TEST_GITHUB_AUTH" } } : undefined },
     roomDefaults: { automatic: false },
   }));
   fs.writeFileSync(path.join(root, "os-state.json"), JSON.stringify({ services: [], trusted: true, recordProxyWrites: true }));
