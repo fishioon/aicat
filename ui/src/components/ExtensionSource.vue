@@ -73,9 +73,7 @@ async function addSource() {
         </div>
         <p class="wide t12 ink3" id="custom-source-hint">
           {{
-            t(
-              "例如 @publisher/channel@^1.0.0 或 https://github.com/owner/repo#main",
-            )
+            t("例如 @publisher/channel@^1.0.0 或 https://github.com/owner/repo")
           }}
         </p>
         <section

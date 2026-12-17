@@ -33,10 +33,6 @@ var Catalog = []Descriptor{
 	{ID: "wechat-linux", Name: "Linux 微信", Summary: "通过 Apple container 运行 Linux 微信，接入备注以 webox. 开头的会话", Format: "aicat", Package: "@aicat/wechat-linux", Source: "https://github.com/fishioon/aicat-wechat-linux", Publisher: "aicat", Registry: registry()},
 }
 
-func (d Descriptor) RecommendedGitHub() bool {
-	return d.Source != "" && slices.ContainsFunc(Catalog, func(b Descriptor) bool { return b.ID == d.ID && b.Source == d.Source })
-}
-
 var (
 	catalogMu    sync.Mutex
 	fixedVersion = regexp.MustCompile(`^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)(-[0-9A-Za-z-]+(\.[0-9A-Za-z-]+)*)?(\+[0-9A-Za-z-]+(\.[0-9A-Za-z-]+)*)?$`)
@@ -146,6 +142,14 @@ func (s *Store) register(d Descriptor, source bool) error {
 		if b.ID == d.ID {
 			if !source || b.Package != d.Package || b.Format != d.Format {
 				return errors.New("不能覆盖推荐渠道的包身份或格式")
+			}
+			if d.Source == b.Source {
+				// The catalog already supplies this source. Drop any previous override.
+				i := slices.IndexFunc(added, func(cur Descriptor) bool { return cur.ID == d.ID })
+				if i < 0 {
+					return nil
+				}
+				return fileio.WriteJSONAtomic(filepath.Join(s.home, "channel-catalog.json"), slices.Delete(added, i, i+1))
 			}
 			d.Name, d.Summary, d.Publisher = b.Name, b.Summary, b.Publisher
 		}

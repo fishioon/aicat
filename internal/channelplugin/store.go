@@ -255,9 +255,8 @@ func (s *Store) prepare(ctx context.Context, d Descriptor, current *Installation
 	if err = s.stage(ctx, op, "downloading"); err != nil {
 		return Descriptor{}, err
 	}
-	// Older custom installations locked a transient file: tarball. Re-add the original spec once.
-	// Registry installations used bare version directories and still pin the old npm dependency.
-	if current == nil || current.SourceSHA256 != "" || (d.RecommendedGitHub() && current.Directory == "") {
+	// Legacy locks point to a temporary tarball or the former registry package.
+	if current == nil || (d.Source != "" && (current.SourceSHA256 != "" || current.Directory == "")) {
 		err = s.addPackage(ctx, stage, d)
 	} else {
 		err = s.updatePackage(ctx, stage, d, *current)
@@ -316,9 +315,6 @@ func (s *Store) addPackage(ctx context.Context, stage string, d Descriptor) erro
 	}
 	if d.Source == "" {
 		return s.bun(ctx, stage, d, "add", d.Package+"@"+d.Version)
-	}
-	if d.RecommendedGitHub() {
-		d.Source = catalogSource(d)
 	}
 	err := s.bun(ctx, stage, d, "add", d.Source)
 	if repo := githubRepo.FindStringSubmatch(d.Source); err != nil && repo != nil && strings.Contains(err.Error(), "404") {
@@ -449,7 +445,7 @@ func (s *Store) commitInstallation(ctx context.Context, d Descriptor, operation,
 	if err := fileio.ReplaceSynced(current, raw); err != nil {
 		return err
 	}
-	if d.Source != "" && (!d.RecommendedGitHub() || operation == SourceOperationID) {
+	if d.Source != "" {
 		if err := s.register(d, true); err != nil {
 			if previous == nil {
 				return errors.Join(err, os.Remove(current))

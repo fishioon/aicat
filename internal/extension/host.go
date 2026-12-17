@@ -139,7 +139,7 @@ func (h *Host) Snapshot(cfg config.Config) ([]State, map[string]messages.State) 
 			if d.Source != "" {
 				ext.PackageOrigin = channelplugin.DisplaySource(d.Source)
 				ext.PackageSource = "custom"
-				if d.RecommendedGitHub() {
+				if d.Version == "" {
 					ext.PackageSource = "github"
 					ext.Version = d.InstalledVersion
 				}

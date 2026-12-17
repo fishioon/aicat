@@ -11,11 +11,15 @@ func registry() string {
 	return "https://registry.npmjs.org"
 }
 
-func catalogSource(d Descriptor) string {
+// Keep fixture installs on the local registry even when production uses private Git repositories.
+func init() {
 	if os.Getenv("AICAT_E2E_PLUGIN_REGISTRY") != "" {
-		return d.Package
+		for i, d := range Catalog {
+			if d.Source != "" {
+				Catalog[i].Source = d.Package
+			}
+		}
 	}
-	return d.Source
 }
 
 func catalogVersion(version string) string {
