@@ -16,6 +16,7 @@ export function packageSuccess(
   x: ExtensionState | undefined,
   updated: boolean,
 ) {
+  if (updated && x?.operation.unchanged) return t("已是最新版本");
   if (x?.automaticSetup && !uiOf(x).Settings)
     return t(updated ? "插件已更新" : "插件已安装");
   return t(

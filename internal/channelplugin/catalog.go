@@ -29,8 +29,12 @@ type Descriptor struct {
 
 var Catalog = []Descriptor{
 	{ID: "wecom", Name: "企业微信 BOT", Summary: "官方 OpenClaw 企业微信长连接机器人插件", Package: "@wecom/wecom-openclaw-plugin", Version: catalogVersion("2026.10.30"), Publisher: "WecomTeam", Registry: registry()},
-	{ID: "wecom-local", Name: "企业微信客户端", Summary: "读取客户端会话消息到 Room，经授权可通过客户端发送文本", Format: "aicat", Package: "@aicat/wecom-local", Version: "0.1.14", Publisher: "aicat", Registry: registry()},
-	{ID: "wechat-linux", Name: "Linux 微信", Summary: "经 Webox 读取备注以 webox. 开头的微信会话到 Room，经授权回复文本", Format: "aicat", Package: "@aicat/wechat-linux", Version: "0.1.3", Publisher: "aicat", Registry: registry()},
+	{ID: "wecom-local", Name: "企业微信客户端", Summary: "读取客户端会话消息到 Room，经授权可通过客户端发送文本", Format: "aicat", Package: "@aicat/wecom-local", Source: "https://github.com/fishioon/aicat-wecom-local", Publisher: "aicat", Registry: registry()},
+	{ID: "wechat-linux", Name: "Linux 微信", Summary: "通过 Apple container 运行 Linux 微信，接入备注以 webox. 开头的会话", Format: "aicat", Package: "@aicat/wechat-linux", Source: "https://github.com/fishioon/aicat-wechat-linux", Publisher: "aicat", Registry: registry()},
+}
+
+func (d Descriptor) RecommendedGitHub() bool {
+	return d.Source != "" && slices.ContainsFunc(Catalog, func(b Descriptor) bool { return b.ID == d.ID && b.Source == d.Source })
 }
 
 var (
@@ -71,7 +75,16 @@ func (s *Store) readCatalog() ([]Descriptor, []Descriptor, error) {
 		return nil, nil, errors.New("已登记渠道包目录损坏")
 	}
 	seen := map[string]bool{}
-	for _, d := range added {
+	for i, d := range added {
+		if d.Reference != "" {
+			sep := "@"
+			if strings.HasPrefix(d.Source, "https://github.com/") {
+				sep = "#"
+			}
+			d.Source += sep + d.Reference
+			d.Reference = ""
+			added[i] = d
+		}
 		if err := validateDescriptor(d); err != nil {
 			return nil, nil, err
 		}
@@ -95,16 +108,20 @@ func (s *Store) readCatalog() ([]Descriptor, []Descriptor, error) {
 	return result, added, nil
 }
 
+func validPackage(name string) bool {
+	parts := strings.Split(strings.TrimPrefix(name, "@"), "/")
+	return !strings.HasPrefix(name, "-") && len(name) <= 214 && len(parts) <= 2 && (len(parts) == 2) == strings.HasPrefix(name, "@") && !slices.ContainsFunc(parts, func(p string) bool { return !validSlug(p) })
+}
+
 func validateDescriptor(d Descriptor) error {
 	if len(d.ID) > 128 || !validSlug(d.ID) || !validVersion(d.Version) || (d.Format != "aicat" && d.Format != "openclaw") {
 		return errors.New("渠道包标识、版本或格式无效")
 	}
-	parts := strings.Split(strings.TrimPrefix(d.Package, "@"), "/")
-	if d.Package == "" || len(d.Package) > 214 || len(parts) > 2 || (len(parts) == 2) != strings.HasPrefix(d.Package, "@") || slices.ContainsFunc(parts, func(p string) bool { return !validSlug(p) }) {
+	if !validPackage(d.Package) {
 		return errors.New("NPM 包名无效")
 	}
 	if d.Source != "" {
-		if _, err := ParseSource(d.Source, d.Reference); err != nil {
+		if err := validateSpec(d.Source); err != nil {
 			return err
 		}
 	}

@@ -21,7 +21,6 @@ import (
 type Installation struct {
 	Directory    string `json:"directory,omitempty"`
 	SourceSHA256 string `json:"sourceSHA256,omitempty"`
-	Revision     string `json:"revision,omitempty"`
 	Package      string `json:"package"`
 	Version      string `json:"version"`
 	InstalledAt  string `json:"installedAt"`
@@ -118,11 +117,11 @@ func (s *Store) verifyFiles(d Descriptor, inst Installation) (pluginFiles, error
 	if kit.ReadJSON(filepath.Join(dir, "installation.json"), &stamp) != nil || stamp != inst {
 		return pluginFiles{}, errors.New("渠道插件安装记录不一致，请重新安装")
 	}
-	lock, err := os.ReadFile(filepath.Join(dir, "bun.lock"))
+	hash, err := lockHash(dir)
 	if err != nil {
-		return pluginFiles{}, errors.New("渠道插件依赖锁缺失，请重新安装")
+		return pluginFiles{}, err
 	}
-	if sum := sha256.Sum256(lock); inst.LockSHA256 != hex.EncodeToString(sum[:]) {
+	if hash != inst.LockSHA256 {
 		return pluginFiles{}, errors.New("渠道插件依赖锁已变更，请重新安装")
 	}
 	d.Version = inst.Version
@@ -197,10 +196,8 @@ func (s *Store) Install(ctx context.Context, id string) error {
 			}
 			return bindRuntime(files.dir, rt)
 		}
-		if d.Source != "" {
-			return s.updateSource(ctx, id, d)
-		}
-		return s.prepare(ctx, d)
+		_, err := s.prepare(ctx, d, nil, nil)
+		return err
 	})
 }
 
@@ -210,14 +207,15 @@ func (s *Store) Update(ctx context.Context, id string) error {
 		if !ok {
 			return errors.New("未知渠道插件")
 		}
-		if d.Source != "" {
-			return s.updateSource(ctx, id, d)
-		}
-		installed, err := s.verified(d)
-		if err != nil || installed.version == d.Version {
+		current, err := s.current(d)
+		if err != nil {
 			return err
 		}
-		return s.prepare(ctx, d)
+		if _, err = s.verifyFiles(d, current); err != nil {
+			return err
+		}
+		_, err = s.prepare(ctx, d, &current, nil)
+		return err
 	})
 }
 
@@ -236,87 +234,197 @@ func (s *Store) Uninstall(ctx context.Context, id string) error {
 	})
 }
 
-func (s *Store) prepare(ctx context.Context, d Descriptor) error {
-	if !validVersion(d.Version) {
-		return errors.New("渠道版本无效")
+func (s *Store) prepare(ctx context.Context, d Descriptor, current *Installation, guard func(Descriptor) error) (Descriptor, error) {
+	op, parent, prefix := d.ID, s.root(d.ID), ".install-"
+	if d.Source != "" {
+		parent, prefix = filepath.Join(s.home, "extensions"), ".source-"
 	}
-	parent := s.root(d.ID)
+	if guard != nil {
+		op = SourceOperationID
+	}
+	ctx, cancel := context.WithTimeout(ctx, 3*time.Minute)
+	defer cancel()
 	if err := os.MkdirAll(parent, 0700); err != nil {
-		return err
+		return Descriptor{}, err
 	}
-	stage, err := os.MkdirTemp(parent, ".install-")
+	stage, err := os.MkdirTemp(parent, prefix)
 	if err != nil {
-		return err
+		return Descriptor{}, err
 	}
 	defer os.RemoveAll(stage)
-	installed, err := s.installInto(ctx, d, stage, d.Version, d.ID)
-	if err != nil {
-		return err
+	if err = s.stage(ctx, op, "downloading"); err != nil {
+		return Descriptor{}, err
 	}
-	return s.commitInstallation(ctx, d.ID, d.ID, stage, installed)
+	// Older custom installations locked a transient file: tarball. Re-add the original spec once.
+	// Registry installations used bare version directories and still pin the old npm dependency.
+	if current == nil || current.SourceSHA256 != "" || (d.RecommendedGitHub() && current.Directory == "") {
+		err = s.addPackage(ctx, stage, d)
+	} else {
+		err = s.updatePackage(ctx, stage, d, *current)
+	}
+	if err != nil {
+		return Descriptor{}, err
+	}
+	if err = s.stage(ctx, op, "verifying"); err != nil {
+		return Descriptor{}, err
+	}
+	if d.Source != "" {
+		next, err := sourceDescriptor(stage, d.Source, d.Registry)
+		if err != nil {
+			return Descriptor{}, err
+		}
+		if guard != nil {
+			if err = guard(next); err != nil {
+				return Descriptor{}, err
+			}
+		} else if next.ID != d.ID || next.Package != d.Package || next.Format != d.Format {
+			return Descriptor{}, errors.New("安装来源中的扩展身份已改变")
+		}
+		d = next
+	}
+	installed, err := inspectInstallation(stage, d)
+	if err != nil {
+		return Descriptor{}, err
+	}
+	if d.Source != "" {
+		installed.Directory = installed.Version + "-" + strings.TrimPrefix(filepath.Base(stage), prefix)
+	}
+	if d.Format != "aicat" {
+		rt, err := RuntimeDir()
+		if err != nil {
+			return Descriptor{}, err
+		}
+		if err = bindRuntime(stage, rt); err != nil {
+			return Descriptor{}, err
+		}
+	}
+	return d, s.commitInstallation(ctx, d, op, stage, installed)
 }
 
-func (s *Store) installInto(ctx context.Context, d Descriptor, stage, dependency, operation string) (Installation, error) {
-	rt, err := RuntimeDir()
-	if err != nil {
-		return Installation{}, err
-	}
-	deps := map[string]string{d.Package: dependency}
-	if d.Format != "aicat" {
+func (s *Store) addPackage(ctx context.Context, stage string, d Descriptor) error {
+	deps := map[string]string{}
+	if d.Source == "" && d.Format != "aicat" {
+		rt, err := RuntimeDir()
+		if err != nil {
+			return err
+		}
 		deps["openclaw"] = "file:" + filepath.Join(rt, "shim")
 	}
 	raw, _ := json.Marshal(map[string]any{"name": "aicat-channel-package", "private": true, "type": "module", "dependencies": deps})
-	if err = os.WriteFile(filepath.Join(stage, "package.json"), raw, 0600); err != nil {
-		return Installation{}, err
+	if err := os.WriteFile(filepath.Join(stage, "package.json"), raw, 0600); err != nil {
+		return err
 	}
-	installCtx, cancel := context.WithTimeout(ctx, 3*time.Minute)
-	defer cancel()
-	cmd := exec.CommandContext(installCtx, BunPath(rt), "install", "--ignore-scripts", "--save-text-lockfile", "--no-progress", "--registry", d.Registry)
-	cmd.Dir, cmd.Env = stage, append(RuntimeEnv(rt, stage, os.TempDir()), "BUN_INSTALL_CACHE_DIR="+filepath.Join(s.home, "cache", "channel-packages"))
-	if err := s.stage(ctx, operation, "downloading"); err != nil {
-		return Installation{}, err
+	if d.Source == "" {
+		return s.bun(ctx, stage, d, "add", d.Package+"@"+d.Version)
 	}
-	output, err := cmd.CombinedOutput()
+	if d.RecommendedGitHub() {
+		d.Source = catalogSource(d)
+	}
+	err := s.bun(ctx, stage, d, "add", d.Source)
+	if repo := githubRepo.FindStringSubmatch(d.Source); err != nil && repo != nil && strings.Contains(err.Error(), "404") {
+		d.Source = "git+ssh://git@github.com/" + strings.TrimSuffix(repo[1], ".git") + ".git" + repo[2]
+		return s.bun(ctx, stage, d, "add", d.Source)
+	}
+	return err
+}
+
+func (s *Store) updatePackage(ctx context.Context, stage string, d Descriptor, current Installation) error {
+	dir := filepath.Join(s.root(d.ID), installDir(current))
+	for _, name := range []string{"package.json", "bun.lock"} {
+		b, err := os.ReadFile(filepath.Join(dir, name))
+		if err != nil {
+			return err
+		}
+		if err = os.WriteFile(filepath.Join(stage, name), b, 0600); err != nil {
+			return err
+		}
+	}
+	target := d.Package
+	if d.Source == "" {
+		target += "@" + d.Version
+	}
+	if err := s.bun(ctx, stage, d, "update", "--lockfile-only", target); err != nil {
+		return err
+	}
+	hash, err := lockHash(stage)
 	if err != nil {
-		if errors.Is(installCtx.Err(), context.DeadlineExceeded) {
-			return Installation{}, errors.New("下载插件超时，请检查网络后重试（最长等待 3 分钟）")
+		return err
+	}
+	// Bun locks a local directory by path, not by its contents.
+	if hash == current.LockSHA256 {
+		if info, err := os.Stat(strings.TrimPrefix(d.Source, "file:")); err != nil || !info.IsDir() {
+			return errUnchanged
 		}
-		if installCtx.Err() != nil {
-			return Installation{}, fmt.Errorf("插件安装中断：%w", installCtx.Err())
+	}
+	return s.bun(ctx, stage, d, "install", "--frozen-lockfile")
+}
+
+func (s *Store) bun(ctx context.Context, stage string, d Descriptor, args ...string) error {
+	rt, err := RuntimeDir()
+	if err != nil {
+		return err
+	}
+	args = append(args, "--ignore-scripts", "--no-env-file", "--save-text-lockfile", "--no-progress", "--registry", d.Registry)
+	cmd := exec.CommandContext(ctx, BunPath(rt), args...)
+	cmd.Dir = stage
+	cmd.WaitDelay = 2 * time.Second
+	env := RuntimeEnv(rt, stage, os.TempDir())
+	// Only a Git install needs the user's credential helper or SSH agent. Never pass these to the channel runtime.
+	if (args[0] != "add" && githubRepo.MatchString(d.Source)) || strings.HasPrefix(d.Source, "git+") || strings.HasPrefix(d.Source, "git@") || strings.HasPrefix(d.Source, "git://") {
+		home, err := os.UserHomeDir()
+		if err != nil {
+			return err
 		}
+		env = append(RuntimeEnv(rt, home, os.TempDir()), "PATH="+rt+string(os.PathListSeparator)+os.Getenv("PATH"), "GIT_TERMINAL_PROMPT=0", "GIT_SSH_COMMAND=ssh -oBatchMode=yes -oStrictHostKeyChecking=yes", "GIT_ALLOW_PROTOCOL=ssh:https:git")
+		for _, key := range []string{"SSH_AUTH_SOCK", "XDG_CONFIG_HOME", "GH_CONFIG_DIR"} {
+			if value := os.Getenv(key); value != "" {
+				env = append(env, key+"="+value)
+			}
+		}
+	}
+	cmd.Env = append(env, "BUN_INSTALL_CACHE_DIR="+filepath.Join(s.home, "cache", "channel-packages"))
+	output, err := cmd.CombinedOutput()
+	if errors.Is(ctx.Err(), context.DeadlineExceeded) {
+		return errors.New("下载插件超时，请检查网络后重试（最长等待 3 分钟）")
+	}
+	if ctx.Err() != nil {
+		return ctx.Err()
+	}
+	if err != nil {
 		detail := strings.TrimSpace(string(output))
-		if strings.Contains(detail, "401") || strings.Contains(detail, "403") {
-			return Installation{}, errors.New("插件安装失败：此来源或依赖需要认证或访问被拒绝，当前不支持安装凭据")
+		if strings.Contains(d.Source, "?") {
+			return errors.New("插件安装失败，请检查下载链接或访问权限")
 		}
 		if len(detail) > 1500 {
 			detail = detail[len(detail)-1500:]
 		}
-		return Installation{}, fmt.Errorf("插件安装失败（%v）：%s", err, detail)
+		return fmt.Errorf("插件安装失败（%v）：%s", err, detail)
 	}
-	if err = installCtx.Err(); err != nil {
+	return nil
+}
+
+func lockHash(dir string) (string, error) {
+	lock, err := os.ReadFile(filepath.Join(dir, "bun.lock"))
+	if err != nil {
+		return "", errors.New("渠道插件依赖锁缺失，请重新安装")
+	}
+	sum := sha256.Sum256(lock)
+	return hex.EncodeToString(sum[:]), nil
+}
+
+func inspectInstallation(stage string, d Descriptor) (Installation, error) {
+	if _, err := inspect(stage, d); err != nil {
 		return Installation{}, err
 	}
-	if err = s.stage(ctx, operation, "verifying"); err != nil {
-		return Installation{}, err
-	}
-	if _, err = inspect(stage, d); err != nil {
-		return Installation{}, err
-	}
-	if d.Format != "aicat" {
-		if err = bindRuntime(stage, rt); err != nil {
-			return Installation{}, err
-		}
-	}
-	lock, err := os.ReadFile(filepath.Join(stage, "bun.lock"))
+	hash, err := lockHash(stage)
 	if err != nil {
 		return Installation{}, err
 	}
-	sum := sha256.Sum256(lock)
-	return Installation{Package: d.Package, Version: d.Version, InstalledAt: time.Now().UTC().Format(time.RFC3339Nano), LockSHA256: hex.EncodeToString(sum[:])}, nil
+	return Installation{Package: d.Package, Version: d.Version, InstalledAt: time.Now().UTC().Format(time.RFC3339Nano), LockSHA256: hash}, nil
 }
 
-func (s *Store) commitInstallation(ctx context.Context, id, operation, stage string, installed Installation) error {
-	parent := s.root(id)
+func (s *Store) commitInstallation(ctx context.Context, d Descriptor, operation, stage string, installed Installation) error {
+	parent := s.root(d.ID)
 	if err := os.MkdirAll(parent, 0700); err != nil {
 		return err
 	}
@@ -330,8 +438,24 @@ func (s *Store) commitInstallation(ctx context.Context, id, operation, stage str
 	if err := s.stage(ctx, operation, "activating"); err != nil {
 		return err
 	}
+	current := filepath.Join(parent, "current.json")
+	previous, err := os.ReadFile(current)
+	if err != nil && !os.IsNotExist(err) {
+		return err
+	}
 	if err := replacePath(filepath.Join(parent, installDir(installed)), stage); err != nil {
 		return err
 	}
-	return fileio.WriteAtomic(filepath.Join(parent, "current.json"), raw)
+	if err := fileio.ReplaceSynced(current, raw); err != nil {
+		return err
+	}
+	if d.Source != "" && (!d.RecommendedGitHub() || operation == SourceOperationID) {
+		if err := s.register(d, true); err != nil {
+			if previous == nil {
+				return errors.Join(err, os.Remove(current))
+			}
+			return errors.Join(err, fileio.WriteAtomic(current, previous))
+		}
+	}
+	return fileio.SyncDir(parent)
 }

@@ -304,6 +304,7 @@ export interface Occurrence {
 }
 
 export interface Operation {
+  unchanged: boolean;
   action: string;
   status: string;
   stage: string;
@@ -463,15 +464,8 @@ export interface SenderIdentity {
   subject: string;
 }
 
-export interface Source {
-  kind: string;
-  address: string;
-  version: string;
-}
-
 export interface SourceRequest {
   source: string;
-  version: string;
 }
 
 export type State = "request" | "response" | "completed" | "failed" | "canceled";
@@ -594,7 +588,6 @@ export const Desktop = {
   openFilesAndFolders: bind<[], void>("Desktop.OpenFilesAndFolders", () => []),
   openKeychain: bind<[], void>("Desktop.OpenKeychain", () => []),
   openLink: bind<[string], void>("Desktop.OpenLink", (link: string) => [link]),
-  parseExtensionSource: bind<[SourceRequest], Source>("Desktop.ParseExtensionSource", (request: SourceRequest) => [request]),
   readExtensionConfig: bind<[string], Record<string, unknown>>("Desktop.ReadExtensionConfig", (id: string) => [id]),
   recentMessages: bind<[string], MessagesRecord[]>("Desktop.RecentMessages", (id: string) => [id]),
   recheckCertificate: bind<[], void>("Desktop.RecheckCertificate", () => []),

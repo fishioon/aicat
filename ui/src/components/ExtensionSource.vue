@@ -1,50 +1,15 @@
 <script setup lang="ts">
 import { computed, ref, watch } from "vue";
-import { host } from "../host";
 import { t } from "../i18n";
 import { state, shell, errorMessage } from "../state/desktop";
 import { cancelInstall, installPackage, isInstalling } from "../state/packages";
 import InstallProgress from "./InstallProgress.vue";
 
 const emit = defineEmits<{ installed: [id: string] }>();
-const kinds: Record<string, string> = {
-  npm: "NPM 包",
-  github: "GitHub 仓库",
-  archive: "安装包地址或路径",
-};
-const kind = ref("");
-let previousKind = "";
-const parseError = ref("");
+const source = computed(() => shell.customInstallSource.trim());
 const failure = ref("");
 const operation = computed(() => state.value?.extensionInstallation);
 const installing = computed(() => isInstalling());
-const hint = computed(() =>
-  t(
-    parseError.value ||
-      kinds[kind.value] ||
-      "例如 @publisher/channel、github:owner/repo 或 https://example.com/extension.tgz",
-  ),
-);
-
-watch(
-  () => shell.customInstallSource,
-  async (source, _, onCleanup) => {
-    let stale = false;
-    onCleanup(() => (stale = true));
-    kind.value = parseError.value = "";
-    if (!source.trim()) return;
-    try {
-      const parsed = await host.parseExtensionSource({ source, version: "" });
-      if (stale) return;
-      if (previousKind && previousKind !== parsed.kind)
-        shell.customInstallVersion = "";
-      previousKind = kind.value = parsed.kind;
-    } catch (error) {
-      if (!stale) parseError.value = errorMessage(error);
-    }
-  },
-  { immediate: true },
-);
 watch(
   [() => operation.value?.startedAt, () => operation.value?.status],
   ([, status]) => {
@@ -52,29 +17,16 @@ watch(
   },
   { immediate: true },
 );
-watch(
-  [() => shell.customInstallSource, () => shell.customInstallVersion],
-  () => (failure.value = ""),
-);
-const failureText = computed(() => {
-  const match = failure.value.match(/^(.*)（HTTP (\d{3})）$/);
-  return match
-    ? t("{message}（HTTP {status}）", {
-        message: t(match[1]),
-        status: match[2],
-      })
-    : t(failure.value);
-});
+watch(source, () => (failure.value = ""));
 async function addSource() {
-  if (!kind.value) return;
+  if (!source.value || installing.value) return;
   failure.value = "";
   try {
-    const id = await installPackage({
-      source: shell.customInstallSource.trim(),
-      version:
-        kind.value === "archive" ? "" : shell.customInstallVersion.trim(),
-    });
-    if (id) emit("installed", id);
+    const id = await installPackage({ source: source.value });
+    if (id) {
+      shell.customInstallSource = "";
+      emit("installed", id);
+    }
   } catch (error) {
     failure.value = errorMessage(error);
   }
@@ -88,7 +40,7 @@ async function addSource() {
       <p class="lede">
         {{
           t(
-            "填写 NPM 包名、公开 GitHub 仓库、下载地址或本地安装包的完整路径（.tgz 或 .tar.gz）。",
+            "输入 npm 包名、Git 仓库地址、安装包链接或本地路径。私有仓库使用本机 Git 授权。",
           )
         }}
       </p>
@@ -109,45 +61,23 @@ async function addSource() {
             :disabled="installing"
             autocomplete="off"
             spellcheck="false"
-            :aria-invalid="!!parseError"
             aria-describedby="custom-source-hint"
           />
           <button
             class="btn primary"
             id="custom-install"
-            :disabled="!kind || installing"
+            :disabled="!source || installing"
           >
             {{ t(installing ? "安装中…" : "安装") }}
           </button>
         </div>
-        <p class="wide t12 ink3" id="custom-source-hint" aria-live="polite">
-          {{ hint }}
+        <p class="wide t12 ink3" id="custom-source-hint">
+          {{
+            t(
+              "例如 @publisher/channel@^1.0.0 或 https://github.com/owner/repo#main",
+            )
+          }}
         </p>
-        <details
-          v-if="kind !== 'archive'"
-          class="wide"
-          id="custom-more-options"
-        >
-          <summary>{{ t("更多选项") }}</summary>
-          <div class="form">
-            <label for="custom-version">{{ t("版本") }}</label>
-            <input
-              id="custom-version"
-              class="field"
-              v-model="shell.customInstallVersion"
-              :disabled="installing"
-              :placeholder="
-                t(
-                  kind === 'github'
-                    ? '分支、标签或 commit；留空使用默认分支'
-                    : '固定版本或标签；留空使用 latest',
-                )
-              "
-              autocomplete="off"
-              spellcheck="false"
-            />
-          </div>
-        </details>
         <section
           v-if="installing || operation?.status === 'cancelled' || failure"
           class="wide extension-install-status"
@@ -165,7 +95,7 @@ async function addSource() {
             {{ t("安装已取消。") }}
           </p>
           <p v-else-if="failure" role="alert" id="custom-install-error">
-            {{ failureText }}
+            {{ t(failure) }}
           </p>
         </section>
         <div class="acts wide">

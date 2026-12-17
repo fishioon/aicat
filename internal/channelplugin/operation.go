@@ -7,7 +7,10 @@ import (
 	"time"
 )
 
+var errUnchanged = errors.New("已是最新版本")
+
 type Operation struct {
+	Unchanged   bool   `json:"unchanged"`
 	Action      string `json:"action"`
 	Status      string `json:"status"`
 	Stage       string `json:"stage"`
@@ -93,7 +96,10 @@ func (s *Store) operate(ctx context.Context, id, action string, run func(context
 	_ = s.changeOperation(id, func(v *Operation) error {
 		s.operations.cancel = nil
 		v.Cancellable, v.FinishedAt, v.Status = false, time.Now().UTC().Format(time.RFC3339Nano), "completed"
-		if errors.Is(err, context.Canceled) {
+		if errors.Is(err, errUnchanged) {
+			v.Unchanged = true
+			err = nil
+		} else if errors.Is(err, context.Canceled) {
 			v.Status, v.Error = "cancelled", ""
 		} else if err != nil {
 			v.Status, v.Error = "failed", err.Error()

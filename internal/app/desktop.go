@@ -403,9 +403,6 @@ func (d *Desktop) RequestCURL(ctx context.Context, id traffic.ID) (string, error
 func (d *Desktop) InstallExtensionSource(ctx context.Context, request channelplugin.SourceRequest) (string, error) {
 	return withReadyNotify(d, func() (string, error) { return d.app.r.extensions.InstallSource(ctx, request) })
 }
-func (d *Desktop) ParseExtensionSource(ctx context.Context, request channelplugin.SourceRequest) (channelplugin.Source, error) {
-	return channelplugin.ParseSource(request.Source, request.Version)
-}
 func (d *Desktop) CancelExtensionSourceInstallation(ctx context.Context) error {
 	return d.readyNotify(d.app.r.extensions.CancelSourceInstallation)
 }

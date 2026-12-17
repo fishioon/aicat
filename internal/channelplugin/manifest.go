@@ -80,18 +80,26 @@ func safeEntry(packageDir, entry string) (string, error) {
 	return resolved, nil
 }
 
-func inspect(dir string, d Descriptor) (pluginFiles, error) {
-	packageDir := filepath.Join(dir, "node_modules", filepath.FromSlash(d.Package))
+func packageDirectory(dir, name string) (string, error) {
+	packageDir := filepath.Join(dir, "node_modules", filepath.FromSlash(name))
 	root, err := filepath.EvalSymlinks(dir)
 	if err != nil {
-		return pluginFiles{}, err
+		return "", err
 	}
 	resolvedPkg, err := filepath.EvalSymlinks(packageDir)
 	if err != nil {
-		return pluginFiles{}, err
+		return "", err
 	}
 	if !withinDir(root, resolvedPkg) {
-		return pluginFiles{}, errors.New("渠道包目录越界")
+		return "", errors.New("渠道包目录越界")
+	}
+	return resolvedPkg, nil
+}
+
+func inspect(dir string, d Descriptor) (pluginFiles, error) {
+	packageDir, err := packageDirectory(dir, d.Package)
+	if err != nil {
+		return pluginFiles{}, err
 	}
 	files := pluginFiles{dir: dir, version: d.Version}
 	if d.Format == "aicat" {
@@ -102,19 +110,34 @@ func inspect(dir string, d Descriptor) (pluginFiles, error) {
 	return files, err
 }
 
+type channelPackage struct {
+	Name        string    `json:"name"`
+	Version     string    `json:"version"`
+	Description string    `json:"description"`
+	Aicat       *Manifest `json:"aicat"`
+}
+
+func readManifest(packageDir string) (channelPackage, error) {
+	var pkg channelPackage
+	file, err := safeEntry(packageDir, "package.json")
+	if err != nil {
+		return pkg, err
+	}
+	if info, err := os.Stat(file); err != nil || info.Size() > 256<<10 {
+		return pkg, errors.New("渠道包声明文件无效或过大")
+	}
+	if kit.ReadJSON(file, &pkg) != nil || pkg.Aicat == nil {
+		return pkg, errors.New("安装包缺少匹配的 aicat 渠道声明")
+	}
+	return pkg, nil
+}
+
 func inspectManifest(packageDir string, d Descriptor) (Manifest, string, error) {
-	file := filepath.Join(packageDir, "package.json")
-	if info, err := os.Stat(file); err != nil {
+	pkg, err := readManifest(packageDir)
+	if err != nil {
 		return Manifest{}, "", err
-	} else if !info.Mode().IsRegular() || info.Size() > 256<<10 {
-		return Manifest{}, "", errors.New("渠道包声明文件无效或过大")
 	}
-	var pkg struct {
-		Name    string    `json:"name"`
-		Version string    `json:"version"`
-		Aicat   *Manifest `json:"aicat"`
-	}
-	if kit.ReadJSON(file, &pkg) != nil || pkg.Name != d.Package || pkg.Version != d.Version || pkg.Aicat == nil {
+	if pkg.Name != d.Package || pkg.Version != d.Version {
 		return Manifest{}, "", errors.New("NPM 包缺少匹配的 aicat 渠道声明")
 	}
 	m := *pkg.Aicat

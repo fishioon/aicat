@@ -26,7 +26,7 @@ function installFromDirectory(x: ExtensionState) {
 const sourceOf = (x: ExtensionState): ExtensionSourceFilter =>
   x.builtin
     ? "builtin"
-    : x.packageSource && x.packageSource !== "registry"
+    : x.packageSource === "custom"
       ? "custom"
       : "recommended";
 

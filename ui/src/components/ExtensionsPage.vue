@@ -452,9 +452,13 @@ function openExtensionMenu(event: MouseEvent, x: ExtensionState) {
                 {{
                   current.builtin
                     ? t("内置")
-                    : current.packageFormat === "aicat"
-                      ? "NPM"
-                      : "OpenClaw"
+                    : current.packageSource === "github"
+                      ? "GitHub"
+                      : current.packageSource === "custom"
+                        ? t("自定义")
+                        : current.packageFormat === "aicat"
+                          ? "NPM"
+                          : "OpenClaw"
                 }}
               </dd>
               <dt>{{ t("版本") }}</dt>
@@ -462,7 +466,9 @@ function openExtensionMenu(event: MouseEvent, x: ExtensionState) {
                 {{
                   current.installedVersion ||
                   current.version ||
-                  t("随 aicat 发布")
+                  (current.packageSource === "github"
+                    ? t("默认分支")
+                    : t("随 aicat 发布"))
                 }}
               </dd>
             </dl>
@@ -477,7 +483,10 @@ function openExtensionMenu(event: MouseEvent, x: ExtensionState) {
                 }}</span
               >
               <span
-                ><code>{{ current.package }}@{{ current.version }}</code></span
+                ><code
+                  >{{ current.package
+                  }}{{ current.version ? "@" + current.version : "" }}</code
+                ></span
               >
             </p>
           </details>

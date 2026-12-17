@@ -138,8 +138,10 @@ func (h *Host) Snapshot(cfg config.Config) ([]State, map[string]messages.State) 
 			ext.Version, ext.Name, ext.Summary, ext.Lede, ext.PackageOrigin = d.Version, d.Name, d.Summary, d.Summary, d.Registry
 			if d.Source != "" {
 				ext.PackageOrigin = channelplugin.DisplaySource(d.Source)
-				if src, err := channelplugin.ParseSource(d.Source, d.Reference); err == nil {
-					ext.PackageSource = src.Kind
+				ext.PackageSource = "custom"
+				if d.RecommendedGitHub() {
+					ext.PackageSource = "github"
+					ext.Version = d.InstalledVersion
 				}
 			}
 		}

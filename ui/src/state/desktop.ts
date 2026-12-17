@@ -56,7 +56,6 @@ export const shell = reactive({
   extension: "",
   customInstallOpen: false,
   customInstallSource: "",
-  customInstallVersion: "",
   provider: "",
   sidebarHidden: false,
   sidebarWidth: sidebarMinWidth,

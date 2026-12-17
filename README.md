@@ -20,7 +20,7 @@ Currently available for macOS, with a separate Windows build entry point; see [D
 | Traffic inspection | Browse live requests, filter by domain or app and search URLs, inspect requests and responses, copy cURL commands, and export JSON. |
 | Model providers | Add a provider with a name, endpoint, and API key. Keep its model list and transparently forward requests, returning upstream errors directly. |
 | Codex extension | Use provider models in Codex's model list while keeping ChatGPT sign-in. |
-| WeCom desktop client | An NPM channel that checks sign-in and prepares database access and keys when enabled. Reads the local database and WAL with stock SQLite3MC, saves incremental messages to Rooms, resumes after restart, triggers agents per conversation, and requests text sends through MCP. |
+| WeCom desktop client | Checks sign-in and prepares database access and keys when enabled. Reads the local database and WAL with stock SQLite3MC, saves incremental messages to Rooms, resumes after restart, triggers agents per conversation, and requests text sends through MCP. |
 | WeCom BOT | Install the official plugin from the recommended extensions, configure it, verify Bot authentication, and enable it. Receive direct messages, persist Room history, configure each Room's model and automatic processing in Messages, and send replies explicitly through MCP. |
 | Agent interfaces | Query requests that actually passed through the gateway using HTTP API and MCP. |
 | Unified messaging | Route WeCom channel conversations into Rooms. Choose Codex or an ACP agent and configure models and triggers per Room, and send replies explicitly through MCP. |
@@ -109,9 +109,9 @@ traffic:
 
 Traffic records are held in bounded memory. Records may be evicted or truncated when limits are reached and are cleared on exit. These limits do not affect forwarding. Provider keys are stored separately in `providers.json` under the data directory with permissions `0600`, rather than in `aicat.yaml`.
 
-This repository contains the desktop application, built-in extensions, and the shared extension host. NPM extension source and acceptance tests live in a separate repository: [aicat-wecom-local](https://github.com/fishioon/aicat-wecom-local). Its package is not bundled with the app and has not yet been published to the public NPM registry.
+In **Extensions**, select **Install** for the WeCom desktop or WeChat for Linux extension. Each installs from the default branch of its GitHub repository. Your local Git setup needs read access to the private repository.
 
-To install the WeCom desktop extension, go to **Extensions → Add**, paste the full local path to a trusted `.tgz` or `.tar.gz` package, and select **Install**. If installation from the catalog failed, choose **Install from another source**. AiCat saves the path and reads the file again for updates and reinstalls. If you move it, use **Add** to specify its new path.
+For other sources, go to **Extensions → Add** and enter a trusted npm package, Git repository, archive URL, or local path. Include a version or branch in the same field, for example `@publisher/channel@^1.0.0` or `https://github.com/owner/repo#main`. Disable the extension and select **Check for updates** to have the bundled Bun update the saved dependency. Installation skips lifecycle scripts, so the repository must include a ready-to-load plugin entry point.
 
 On macOS 27, if the extension needs file access, select **Open Files & Folders**, expand **aicat** with the cloud icon, and turn on **WeCom**. Return to AiCat to retry once. After activation, the extension reconnects when AiCat starts.
 

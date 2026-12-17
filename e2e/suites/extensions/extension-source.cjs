@@ -3,7 +3,8 @@ const crypto = require("node:crypto");
 const fs = require("node:fs");
 const http = require("node:http");
 const path = require("node:path");
-const { execFileSync } = require("node:child_process");
+const net = require("node:net");
+const { execFileSync, spawn } = require("node:child_process");
 const { buildTarball } = require("./_helpers.cjs");
 
 async function extensionSource({ page, root, home, rpc, wait, launch, stop, errors }) {
@@ -23,8 +24,8 @@ async function extensionSource({ page, root, home, rpc, wait, launch, stop, erro
   };
   makeArchive("npm-v1");
   makeArchive("npm-v2", { version: "1.1.0" });
-  makeArchive("github-v1", { id: "fixture.github", name: "@fixture/github-channel", prefix: "repository-" + "a".repeat(40), marker: "first commit" });
-  makeArchive("github-v2", { id: "fixture.github", name: "@fixture/github-channel", prefix: "repository-" + "b".repeat(40), marker: "second commit, same package version" });
+  makeArchive("directory", { id: "fixture.directory", name: "@fixture/local-channel" });
+  makeArchive("git", { id: "fixture.git", name: "@fixture/git-channel", marker: "first commit" });
   makeArchive("archive", { id: "fixture.archive", name: "@fixture/archive-channel" });
   makeArchive("slow", { id: "fixture.slow", name: "@fixture/slow-channel" });
   makeArchive("invalid", { id: "fixture.invalid", name: "@fixture/invalid-channel", api: 99 });
@@ -40,7 +41,22 @@ async function extensionSource({ page, root, home, rpc, wait, launch, stop, erro
   ]);
   archives.set("unsafe", fs.readFileSync(malicious));
 
-  let registry, slow = true, githubRevision = "a".repeat(40), githubFailure = false, npmFailure = false, integrityFailure = false;
+  const repository = path.join(root, "fixtures", "git", "package");
+  const git = (...args) => execFileSync("git", ["-c", "user.name=Fixture", "-c", "user.email=test@example.invalid", "-c", "commit.gpgsign=false", ...args], { cwd: repository });
+  git("init", "-b", "main");
+  git("add", ".");
+  git("commit", "-m", "first");
+  const gitServer = net.createServer((socket) => {
+    const proc = spawn("git", ["daemon", "--inetd", "--export-all", "--base-path=" + path.dirname(repository), repository], { stdio: ["pipe", "pipe", "ignore"] });
+    socket.on("error", () => socket.destroy());
+    proc.stdin.on("error", () => socket.destroy());
+    socket.pipe(proc.stdin);
+    proc.stdout.pipe(socket);
+    socket.on("close", () => proc.kill());
+  });
+  await new Promise((r) => gitServer.listen(0, "127.0.0.1", r));
+  const gitSource = "git://127.0.0.1:" + gitServer.address().port + "/package#main";
+  let registry, slow = true;
   const requests = [];
   const server = http.createServer((req, res) => {
     const url = new URL(req.url, registry || "http://127.0.0.1");
@@ -56,31 +72,27 @@ async function extensionSource({ page, root, home, rpc, wait, launch, stop, erro
       if (url.searchParams.get("signature") !== "fixture-signed-secret") return reject(403);
       return res.end(archives.get("archive"));
     }
-    if (url.pathname.startsWith("/github/")) {
-      if (githubFailure) return reject(403);
-      if (url.pathname.includes("/commits/")) return json({ sha: githubRevision });
-      if (url.pathname.includes("/tarball/")) {
-        res.writeHead(302, { Location: registry + "/github-download/" + (url.pathname.endsWith("b".repeat(40)) ? "github-v2" : "github-v1") });
-        return res.end();
-      }
-      return reject(404);
-    }
-    if (url.pathname.startsWith("/github-download/")) return res.end(archives.get(url.pathname.split("/").pop()));
     const key = url.pathname.replace(/^\//, "").replace(/\.tgz$/, "");
     if (archives.has(key)) {
       if (key === "slow" && slow) { req.on("close", () => res.destroy()); return; }
       return res.end(archives.get(key));
     }
     if (url.pathname.includes("source-channel")) {
-      if (npmFailure) return reject(503);
-      const version = url.pathname.endsWith("/1.0.0") ? "1.0.0" : "1.1.0";
-      const archiveKey = version === "1.0.0" ? "npm-v1" : "npm-v2";
+      const bad = url.pathname.includes("bad-source-channel");
+      const name = bad ? "@fixture/bad-source-channel" : "@fixture/source-channel";
       return json({
-        name: "@fixture/source-channel", version,
-        dist: {
-          tarball: registry + "/" + archiveKey + ".tgz",
-          integrity: "sha512-" + crypto.createHash("sha512").update(integrityFailure ? "incorrect" : archives.get(archiveKey)).digest("base64"),
-        },
+        name,
+        "dist-tags": { latest: "1.1.0" },
+        versions: Object.fromEntries(["1.0.0", "1.1.0"].map((version, i) => {
+          const key = "npm-v" + (i + 1);
+          return [version, {
+            name, version,
+            dist: {
+              tarball: registry + "/" + key + ".tgz",
+              integrity: "sha512-" + crypto.createHash("sha512").update(bad ? "incorrect" : archives.get(key)).digest("base64"),
+            },
+          }];
+        })),
       });
     }
     reject(404);
@@ -97,34 +109,28 @@ async function extensionSource({ page, root, home, rpc, wait, launch, stop, erro
   };
   const start = async () => {
     await launch({
-      extraEnv: { AICAT_E2E_PLUGIN_REGISTRY: registry, AICAT_E2E_GITHUB_URL: registry + "/github" },
+      extraEnv: { AICAT_E2E_PLUGIN_REGISTRY: registry },
       waitOverview: false,
     });
     await wait(async () => !!(await state()).extensions.length, 25000);
     await page.locator("#nav-extensions").waitFor();
     await rpc("SetPreferences", { language: "zh-Hans", theme: "light" });
   };
-  const openSource = async (source, version = "") => {
+  const openSource = async (source) => {
     await page.locator("#nav-extensions").click();
     await page.locator("#extensions-all").click();
     await page.locator("#channel-package-add").click();
     await page.locator("#custom-source").fill(source);
     await wait(() => page.locator("#custom-install").isEnabled(), 25000);
-    const more = page.locator("#custom-more-options");
-    if (await more.count()) {
-      if (!(await more.getAttribute("open"))) await more.locator("summary").click();
-      await page.locator("#custom-version").fill(version);
-      await more.locator("summary").click();
-    }
   };
-  const install = async (source, id, version = "") => {
-    await openSource(source, version);
+  const install = async (source, id) => {
+    await openSource(source);
     await page.locator("#custom-install").click();
     await page.locator(`.extension-detail[data-extension="${id}"]`).waitFor({ timeout: 30000 });
     assert.equal((await extension(id)).installed, true);
     assert.equal((await extension(id)).enabled, false);
   };
-  const rejection = (source, expected, version = "") => assert.rejects(rpc("InstallExtensionSource", { source, version }), expected);
+  const rejection = (source, expected) => assert.rejects(rpc("InstallExtensionSource", { source }), expected);
   const assertClean = () => assert(!fs.readdirSync(path.join(home, "extensions")).some((n) => n.startsWith(".source-")));
 
   try {
@@ -143,87 +149,91 @@ async function extensionSource({ page, root, home, rpc, wait, launch, stop, erro
     await page.keyboard.press("Enter");
     assert.equal(await page.locator("#breadcrumb .ext-crumb-cur").innerText(), "自定义安装");
     assert.equal(await page.locator("#custom-source").count(), 1);
-    assert.equal(await page.locator("#custom-more-options").getAttribute("open"), null);
+    assert.equal(await page.locator("#channel-package-form input").count(), 1);
     assert.equal(await page.locator('input[type="password"]').count(), 0);
     assert.equal(await page.locator("#custom-install").isDisabled(), true);
     await page.screenshot({ path: path.join(root, "source-form.png") });
-    checks.push("扩展目录添加入口、键盘打开表单、唯一来源框、更多选项默认折叠、无凭据输入及空值禁用");
+    checks.push("扩展目录添加入口、键盘打开表单、唯一来源框、无凭据输入及空值禁用");
 
-    await install("@fixture/source-channel", "fixture.source", "1.0.0");
+    await install("@fixture/source-channel@1.0.0", "fixture.source");
+    const pinned = fs.readFileSync(currentFile("fixture.source"), "utf8");
+    await rpc("UpdateExtension", "fixture.source");
+    assert.equal(fs.readFileSync(currentFile("fixture.source"), "utf8"), pinned);
     assert.equal((await extension("fixture.source")).installedVersion, "1.0.0");
-    await openSource("@fixture/source-channel");
-    assert.match(await page.locator("#custom-source-hint").innerText(), /NPM/);
-    await page.screenshot({ path: path.join(root, "npm-recognized.png") });
-    await page.locator("#custom-install").click();
-    await page.locator('.extension-detail[data-extension="fixture.source"]').waitFor({ timeout: 30000 });
+    await install("@fixture/source-channel@^1.0.0", "fixture.source");
     assert.equal((await extension("fixture.source")).installedVersion, "1.1.0");
-    assert(fs.existsSync(path.join(home, "extensions/fixture.source")));
-    checks.push("公开 NPM 名称自动识别；更多选项固定版本安装，空版本解析 latest；使用包声明中的真实 ID 登记");
+    checks.push("单框输入 npm 固定版本及范围，Bun 解析版本，固定版本检查不重装");
 
-    await install("github:fixture/channel", "fixture.github");
-    assert(requests.some((r) => r.pathname.endsWith("/commits/HEAD")));
-    const firstGit = fs.readFileSync(currentFile("fixture.github"), "utf8");
-    const firstDir = installedPath("fixture.github");
-    githubFailure = true;
-    await assert.rejects(rpc("UpdateExtension", "fixture.github"), /不支持安装凭据/);
-    assert.equal(fs.readFileSync(currentFile("fixture.github"), "utf8"), firstGit);
-    githubFailure = false;
-    githubRevision = "b".repeat(40);
-    await rpc("UpdateExtension", "fixture.github");
-    assert.equal(JSON.parse(fs.readFileSync(currentFile("fixture.github"), "utf8")).revision, githubRevision);
-    assert.notEqual(installedPath("fixture.github"), firstDir);
+    await install(gitSource, "fixture.git");
+    const firstGit = fs.readFileSync(currentFile("fixture.git"), "utf8");
+    const firstDir = installedPath("fixture.git");
+    await page.locator("#extension-update").click();
+    await wait(async () => (await page.locator("#extension-install-status").innerText()).includes("已是最新版本"));
+    assert.equal(fs.readFileSync(currentFile("fixture.git"), "utf8"), firstGit);
+    fs.writeFileSync(path.join(repository, "content.txt"), "second commit");
+    git("commit", "-am", "second");
+    await rpc("UpdateExtension", "fixture.git");
+    const secondDir = installedPath("fixture.git");
+    assert.notEqual(secondDir, firstDir);
     assert(fs.existsSync(firstDir));
-    assert.equal(fs.readFileSync(path.join(installedPath("fixture.github"), "node_modules/@fixture/github-channel/content.txt"), "utf8"), "second commit, same package version");
-    await install("https://github.com/fixture/channel.git#release", "fixture.github");
-    assert(requests.some((r) => r.pathname.endsWith("/commits/release")));
-    checks.push("GitHub 简写、HTTPS、.git 和 #ref 识别，默认分支经公开 API 固定 commit 后下载；失败更新保留旧版，相同包版本的新 commit 使用独立目录原子切换");
+    assert.equal(fs.readFileSync(path.join(secondDir, "node_modules/@fixture/git-channel/content.txt"), "utf8"), "second commit");
+    assert(fs.readFileSync(path.join(secondDir, "bun.lock"), "utf8").includes(git("rev-parse", "HEAD").toString().trim()));
+    const manifest = path.join(repository, "package.json");
+    const pkg = JSON.parse(fs.readFileSync(manifest));
+    pkg.aicat.id = "changed-id";
+    fs.writeFileSync(manifest, JSON.stringify(pkg));
+    git("commit", "-am", "invalid identity");
+    await assert.rejects(rpc("UpdateExtension", "fixture.git"), /身份/);
+    assert.equal(installedPath("fixture.git"), secondDir);
+    checks.push("真实 Git 分支无变更时不重装，同版本新提交切换目录，身份不符保留原安装");
+
+    const folder = path.join(root, "fixtures", "directory", "package");
+    await install(folder, "fixture.directory");
+    fs.writeFileSync(path.join(folder, "content.txt"), "local edit");
+    await rpc("UpdateExtension", "fixture.directory");
+    assert.equal(fs.readFileSync(path.join(installedPath("fixture.directory"), "node_modules/@fixture/local-channel/content.txt"), "utf8"), "local edit");
+    checks.push("本地目录内容变更后重新安装，即使版本和依赖不变也能读到新内容");
 
     const signed = registry + "/signed?signature=fixture-signed-secret";
     await install(signed, "fixture.archive");
     await page.locator("#extension-information summary").click();
     assert(!(await page.locator("#extension-package-source").innerText()).includes("fixture-signed-secret"));
-    assert.equal((await extension("fixture.archive")).packageSource, "archive");
+    assert.equal((await extension("fixture.archive")).packageSource, "custom");
     await page.screenshot({ path: path.join(root, "archive-installed.png") });
     await openSource(signed);
     assert.equal(await page.locator("#custom-more-options").count(), 0);
     await page.screenshot({ path: path.join(root, "archive-recognized.png") });
     checks.push("不要求 .tgz 后缀的安装包地址与临时授权链接可用；安装包不显示独立版本字段，界面来源不暴露查询参数");
 
-    await rpc("InstallExtensionSource", { source: registry + "/signed-redirect?signature=fixture-signed-secret", version: "" });
+    await rpc("InstallExtensionSource", { source: registry + "/signed-redirect?signature=fixture-signed-secret" });
     const before = fs.readFileSync(path.join(home, "channel-catalog.json"), "utf8");
     const stable = fs.readFileSync(currentFile("fixture.archive"), "utf8");
-    for (const [src, pat, ver] of [
-      [registry + "/unauthorized", /不支持安装凭据/],
-      [registry + "/forbidden", /不支持安装凭据/],
-      [registry + "/redirect-auth", /不支持安装凭据/],
-      [registry + "/not-found", /不可公开访问/],
+    for (const [src, pat] of [
+      [registry + "/unauthorized", /插件安装失败/],
+      [registry + "/forbidden", /插件安装失败/],
+      [registry + "/redirect-auth", /插件安装失败/],
+      [registry + "/not-found", /插件安装失败/],
       [registry + "/invalid.tgz", /渠道 API/],
       [registry + "/collision.tgz", /内置扩展/],
       [registry + "/identity.tgz", /扩展标识/],
-      [registry + "/unsafe.tgz", /越界路径/],
-      [signed, /单独指定版本/, "1.0.0"],
-      ["@fixture/source-channel@1.0.0", /版本不一致/, "1.1.0"],
+      [registry + "/unsafe.tgz", /声明|安装失败/],
+      ["--global", /有效的安装来源/],
       ["https://user:password@github.com/fixture/channel", /账号密码/],
-      ["git@github.com:fixture/channel.git", /不支持安装凭据/],
-    ])
-      await rejection(src, pat, ver || "");
-    assert.equal((await rpc("ParseExtensionSource", { source: "http://extensions.internal/channel.tgz", version: "" })).kind, "archive");
-    integrityFailure = true;
-    await rejection("@fixture/source-channel", /完整性/);
-    integrityFailure = false;
+    ]) await rejection(src, pat);
+    await rejection("@fixture/bad-source-channel", /integrity/i);
     assert.equal(fs.readFileSync(path.join(home, "channel-catalog.json"), "utf8"), before);
     assert.equal(fs.readFileSync(currentFile("fixture.archive"), "utf8"), stable);
     assertClean();
-    checks.push("401/403、重定向后认证、404、无效 API、内置 ID 与包身份冲突、越界链接、版本冲突及完整性错误拒绝；不污染目录或覆盖原安装");
+    checks.push("401/403、重定向后认证、404、无效 API、内置 ID 与包身份冲突、无效归档、命令行参数及完整性错误拒绝；不污染目录或覆盖原安装");
 
     await openSource(registry + "/unauthorized");
     await page.locator("#custom-install").click();
-    await wait(async () => /不支持安装凭据/.test(await page.locator("#custom-install-error").innerText()), 25000);
-    await page.screenshot({ path: path.join(root, "authentication-not-supported.png") });
+    await wait(async () => /插件安装失败/.test(await page.locator("#custom-install-error").innerText()), 25000);
+    await page.screenshot({ path: path.join(root, "authentication-failed.png") });
     await openSource(registry + "/slow.tgz");
     await page.locator("#custom-install").click();
     await page.locator("#custom-install-cancel").waitFor();
-    await assert.rejects(rpc("InstallExtensionSource", { source: "@fixture/source-channel", version: "" }), /登记其他渠道包|安装操作/);
+    await assert.rejects(rpc("InstallExtensionSource", { source: "@fixture/source-channel" }), /登记其他渠道包|安装操作/);
     await page.locator("#nav-settings").click();
     await page.locator("#nav-extensions").click();
     await page.locator("#extensions-all").click();
@@ -251,19 +261,40 @@ async function extensionSource({ page, root, home, rpc, wait, launch, stop, erro
     assert.equal((await extension("wecom-local")).name, "企业微信客户端");
     const local = path.join(root, "企业微信 客户端.tgz");
     fs.copyFileSync(path.join(root, "wecom-local.tgz"), local);
-    await rejection(local, /不支持单独指定版本/, "1.0.0");
-    await rejection(malicious, /越界路径/);
+    await rejection(malicious, /声明|安装失败/);
     await install(local, "wecom-local");
     assert.equal((await extension("wecom-local")).packageOrigin, local);
 
     await stop();
+    // Recreate an installation from the old downloader with a now-missing temporary tarball.
+    const oldDir = installedPath("fixture.source");
+    const catalogFile = path.join(home, "channel-catalog.json");
+    const catalog = JSON.parse(fs.readFileSync(catalogFile));
+    const legacy = catalog.find(x => x.id === "fixture.source");
+    legacy.source = legacy.package;
+    legacy.reference = "1.0.0";
+    fs.writeFileSync(catalogFile, JSON.stringify(catalog));
+    const oldStamp = JSON.parse(fs.readFileSync(currentFile("fixture.source")));
+    oldStamp.sourceSHA256 = "a".repeat(64);
+    for (const file of [currentFile("fixture.source"), path.join(oldDir, "installation.json")])
+      fs.writeFileSync(file, JSON.stringify(oldStamp));
+    fs.writeFileSync(path.join(oldDir, "package.json"), JSON.stringify({ dependencies: { [legacy.package]: "file:/removed/package.tgz" } }));
     await start();
-    const installedIds = ["fixture.source", "fixture.github", "fixture.archive", "fixture.slow", "wecom-local"];
+    await rpc("UpdateExtension", "fixture.source");
+    assert.equal((await extension("fixture.source")).installedVersion, "1.0.0");
+    const migrated = JSON.parse(fs.readFileSync(catalogFile)).find(x => x.id === "fixture.source");
+    assert.equal(migrated.source, "@fixture/source-channel@1.0.0");
+    assert(!migrated.reference);
+    const migratedDir = installedPath("fixture.source");
+    await rpc("UpdateExtension", "fixture.source");
+    assert.equal(installedPath("fixture.source"), migratedDir);
+    checks.push("旧版的独立版本字段与临时安装包记录迁移为 Bun 依赖，后续检查不重装");
+    const installedIds = ["fixture.source", "fixture.directory", "fixture.git", "fixture.archive", "fixture.slow", "wecom-local"];
     for (const id of installedIds) assert.equal((await extension(id)).installed, true, id);
-    assert.equal((await extension("wecom-local")).packageSource, "archive");
+    assert.equal((await extension("wecom-local")).packageSource, "custom");
     await rpc("UninstallExtension", "wecom-local");
     fs.renameSync(local, local + ".bak");
-    await assert.rejects(rpc("InstallExtension", "wecom-local"), /本地安装包/);
+    await assert.rejects(rpc("InstallExtension", "wecom-local"), /插件安装失败/);
     fs.renameSync(local + ".bak", local);
     await rpc("InstallExtension", "wecom-local");
     assert.equal((await extension("wecom-local")).installed, true);
@@ -288,12 +319,12 @@ async function extensionSource({ page, root, home, rpc, wait, launch, stop, erro
 
     await rpc("SetPreferences", { language: "en", theme: "dark" });
     await page.setViewportSize({ width: 860, height: 800 });
-    await openSource(registry + "/unauthorized");
+    await openSource("--global");
     await page.locator("#custom-install").click();
-    await wait(async () => /credentials are not supported/.test(await page.locator("#custom-install-error").innerText()), 25000);
+    await wait(async () => /valid install source/.test(await page.locator("#custom-install-error").innerText()), 25000);
     await openSource("https://github.com/fixture/channel");
     assert.equal(await page.locator("#breadcrumb .ext-crumb-cur").innerText(), "Custom install");
-    assert.equal(await page.locator("#custom-more-options").getAttribute("open"), null);
+    assert.equal(await page.locator("#channel-package-form input").count(), 1);
     await page.screenshot({ path: path.join(root, "source-en-dark-860.png") });
     const width = await page.locator("#custom-source").boundingBox();
     const installButton = await page.locator("#custom-install").boundingBox();
@@ -302,6 +333,7 @@ async function extensionSource({ page, root, home, rpc, wait, launch, stop, erro
     checks.push("英文深色及 860px 窗口可用，输入与操作不溢出；无浏览器脚本错误");
     return { passed: true, checks };
   } finally {
+    gitServer.close();
     server.closeAllConnections();
     await new Promise((r) => server.close(r));
     fs.writeFileSync(path.join(root, "requests.json"), JSON.stringify(requests, null, 2));
