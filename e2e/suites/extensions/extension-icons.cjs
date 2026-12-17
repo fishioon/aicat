@@ -1,7 +1,6 @@
 const assert = require("node:assert/strict");
 const fs = require("node:fs");
 const path = require("node:path");
-const { createRegistryMock } = require("../../lib/mocks.cjs");
 
 async function extensionIcons({ page, root, home, url, rpc, wait, errors }) {
   const checks = [];
@@ -11,22 +10,6 @@ async function extensionIcons({ page, root, home, url, rpc, wait, errors }) {
     if (!req.url().startsWith(origin) && !req.url().startsWith("data:")) external.push(req.url());
   });
   await page.locator("#nav-extensions").click();
-  const registry = await createRegistryMock(path.join(root, "xchat-registry"), {
-    "@aicat/xchat": {
-      "1.0.0": {
-        pkg: { type: "module", aicat: { api: 3, id: "xchat", entry: "index.mjs", fields: [] } },
-        files: { "index.mjs": "export function createChannel() {}" },
-      },
-    },
-  });
-  try {
-    await rpc("InstallChannelPackage", {
-      id: "xchat", name: "XChat", format: "aicat", package: "@aicat/xchat",
-      version: "1.0.0", registry: registry.url, publisher: "aicat",
-    });
-  } finally {
-    await registry.close();
-  }
   const channels = ["wechat-linux", "xchat", "wecom-local", "wecom"];
   const rooms = channels.map((channel, i) => ({
     channel, id: channel, conversation: channel, settings: {},

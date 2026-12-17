@@ -42,11 +42,14 @@ type MediaPullOptions struct {
 }
 
 type Field struct {
-	Key      string `json:"key"`
-	Label    string `json:"label"`
-	Type     string `json:"type"`
-	Required bool   `json:"required"`
-	Prepared bool   `json:"prepared,omitempty"`
+	Hint        map[string]string `json:"hint,omitempty"`
+	Input       string            `json:"input,omitempty"`
+	Placeholder string            `json:"placeholder,omitempty"`
+	Key         string            `json:"key"`
+	Label       string            `json:"label"`
+	Type        string            `json:"type"`
+	Required    bool              `json:"required"`
+	Prepared    bool              `json:"prepared,omitempty"`
 }
 
 type pluginFiles struct {

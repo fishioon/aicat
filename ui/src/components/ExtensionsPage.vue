@@ -3,6 +3,7 @@ import { computed, reactive, ref } from "vue";
 import {
   state,
   currentExtension as current,
+  extensionOf,
   shell,
   navigate,
   popup,
@@ -21,12 +22,7 @@ import { host } from "../host";
 import { locale, t } from "../i18n";
 import { uiOf } from "../extensions";
 import type { ExtensionState } from "../generated/mygo";
-import {
-  cancelInstall,
-  installPackage,
-  isInstalling,
-  packageSuccess,
-} from "../state/packages";
+import { cancelInstall, installPackage, isInstalling } from "../state/packages";
 import MainHeader from "./MainHeader.vue";
 import InstallProgress from "./InstallProgress.vue";
 import SidebarPanel from "./SidebarPanel.vue";
@@ -48,7 +44,15 @@ const enabling = ref("");
 const enableErrors = reactive<Record<string, string>>({});
 const operation = computed(() => current.value?.operation);
 const installing = computed(() => current.value && isInstalling(current.value));
+const settings = ref<{ dirty?: boolean }>();
 const enabled = computed(() => !!current.value?.enabled);
+const lede = computed(() => {
+  const x = current.value;
+  if (!x) return "";
+  const guide =
+    x.statusMessages?.[locale.value]?.[x.enabled ? "CONNECTED" : "SETUP"];
+  return guide || t(x.lede);
+});
 const status = computed(() => ui.value.status?.());
 const workArea = computed(() => ui.value.workArea?.());
 const recovery = computed(() => {
@@ -73,10 +77,8 @@ const result = computed(() => {
     return t(
       op.action === "update" ? "更新已取消，原版本仍可使用。" : "安装已取消。",
     );
-  if (op.status === "completed")
-    return op.action === "uninstall"
-      ? t("扩展已卸载，配置和数据已保留")
-      : packageSuccess(current.value, op.action === "update");
+  if (op.status === "completed" && op.action === "uninstall")
+    return t("扩展已卸载，配置和数据已保留");
   return "";
 });
 
@@ -114,7 +116,7 @@ function choose(id: string) {
 
 function detailStateLabel(x: ExtensionState) {
   if (enabling.value === x.id) return t("正在启用…");
-  if (!x.enabled) return t("未开启");
+  if (!x.enabled) return t(x.canEnable ? "未开启" : "待配置");
   const ch = state.value?.messageChannels[x.id];
   if (ch)
     return t(
@@ -128,7 +130,16 @@ function detailStateLabel(x: ExtensionState) {
 }
 
 const toggleDisabled = (x: ExtensionState) =>
-  busy.value || isInstalling(x) || (!x.enabled && !x.canEnable);
+  busy.value ||
+  isInstalling(x) ||
+  (!x.enabled &&
+    (!x.canEnable || (x.id === current.value?.id && !!settings.value?.dirty)));
+
+function saved(id: string, enable = false) {
+  enableErrors[id] = "";
+  const x = extensionOf(id);
+  if (enable && x && !x.enabled && x.canEnable) void set(x, true);
+}
 
 async function set(x: ExtensionState, on: boolean) {
   if (busy.value) return;
@@ -363,7 +374,7 @@ function openExtensionMenu(event: MouseEvent, x: ExtensionState) {
               </div>
             </div>
 
-            <p class="lede">{{ t(current.lede) }}</p>
+            <p class="lede">{{ lede }}</p>
 
             <section
               v-if="installing || (result && !recovery)"
@@ -405,7 +416,7 @@ function openExtensionMenu(event: MouseEvent, x: ExtensionState) {
               v-else-if="enableErrors[current.id]"
               id="extension-enable-error"
               role="alert"
-              class="xd-status fx g6 t12 error"
+              class="xd-status sel-text wrap fx g6 t12 error"
             >
               {{ enableErrors[current.id] }}
             </p>
@@ -416,7 +427,7 @@ function openExtensionMenu(event: MouseEvent, x: ExtensionState) {
                 !installing &&
                 enabling !== current.id
               "
-              class="xd-status fx g6 t12 ink2"
+              class="xd-status sel-text wrap fx g6 t12 ink2"
               :id="status.id"
             >
               <Icon name="info" />{{ status.text }}
@@ -429,7 +440,12 @@ function openExtensionMenu(event: MouseEvent, x: ExtensionState) {
             id="extension-settings-page"
             :data-extension="current.id"
           >
-            <component :is="ui.Settings" :key="current.id" />
+            <component
+              ref="settings"
+              :is="ui.Settings"
+              :key="current.id"
+              v-on="current.package ? { saved } : {}"
+            />
           </section>
           <section v-if="ui.Body" class="extension-panel">
             <component :is="ui.Body" :key="current.id" />

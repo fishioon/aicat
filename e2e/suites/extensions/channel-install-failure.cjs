@@ -42,7 +42,7 @@ async function channelInstallFailure({ page, home, current, stop, launch, previe
     await choose();
     await page.locator("#extension-install").click();
     await page.locator("#wecom-settings").waitFor({ timeout: 120000 });
-    await settle();
+    await page.locator("#extension-install-status").waitFor({ state: "detached" });
     assert.equal((await current()).extensions.find((x) => x.id === "wecom").installed, true);
     assert.equal(await page.locator("#feature-wecom").isDisabled(), true);
     assert(!fs.existsSync(path.join(home, "state/channel-host")));
@@ -72,7 +72,7 @@ async function channelInstallFailure({ page, home, current, stop, launch, previe
     await choose();
     await page.locator("#extension-install").click();
     await page.locator("#wecom-settings").waitFor({ timeout: 120000 });
-    await settle();
+    await page.locator("#extension-install-status").waitFor({ state: "detached" });
     assert.equal(JSON.parse(fs.readFileSync(stamp, "utf8")).version, "2026.10.30");
     assert(!fs.readdirSync(parent).some((x) => x.startsWith(".replaced-")));
     return {

@@ -16,7 +16,6 @@ import (
 
 type Extension struct {
 	StatusMessages map[string]map[string]string `json:"statusMessages,omitempty"`
-	AutomaticSetup bool                         `json:"automaticSetup"`
 	CanSend        bool                         `json:"canSend"`
 	PackageSource  string                       `json:"packageSource,omitempty"`
 	PackageOrigin  string                       `json:"packageOrigin,omitempty"`
@@ -146,7 +145,7 @@ func (h *Host) Snapshot(cfg config.Config) ([]State, map[string]messages.State) 
 			}
 		}
 		if ext.PackageFormat == "aicat" {
-			ext.CanSend, ext.AutomaticSetup, ext.ConfigFields, ext.StatusMessages = d.Manifest.Capabilities.Send, d.Manifest.HasOpenConfiguration(), d.Manifest.Fields, d.Manifest.StatusMessages
+			ext.CanSend, ext.ConfigFields, ext.StatusMessages = d.Manifest.Capabilities.Send, d.Manifest.Fields, d.Manifest.StatusMessages
 		} else {
 			ext.CanSend = true
 		}
@@ -154,7 +153,7 @@ func (h *Host) Snapshot(cfg config.Config) ([]State, map[string]messages.State) 
 		channels[it.ID] = ch
 		out = append(out, State{
 			Extension: ext, Enabled: it.on.Load(), Installed: d.Installed, Ready: ch.Validated,
-			CanEnable: d.Installed && (ext.PackageFormat == "aicat" || ch.Validated),
+			CanEnable: d.Installed && (ch.Validated || (ext.PackageFormat == "aicat" && ch.Configured)),
 			Operation: h.plugins.Operation(it.ID), PackagePresent: d.Present, InstalledVersion: d.InstalledVersion,
 			UpdateAvailable: d.Installed && (d.InstalledVersion != ext.Version || ext.PackageSource != "registry"),
 		})

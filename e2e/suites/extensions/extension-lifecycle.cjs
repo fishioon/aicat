@@ -116,7 +116,7 @@ async function extensionLifecycle({ page, root, home, rpc, wait, launch, stop, e
     await page.locator("#extension-install").click();
     await wait(async () => (await state()).installed, 20000);
     await wait(async () => (await state()).operation.status === "completed", 20000);
-    await wait(async () => (await page.locator("#extension-install-status").innerText()).includes("插件已安装"), 20000);
+    await wait(async () => (await page.locator("#notice").innerText()).includes("插件已安装"), 20000);
     assert.equal((await state()).installedVersion, "1.0.0");
     assert(!fs.existsSync(path.join(home, "extensions/wecom/1.0.0/node_modules", packageName, "INSTALL_SCRIPT_RAN")));
     assert.equal((await rpc("State")).messageChannels.wecom.pid, 0);

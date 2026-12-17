@@ -116,7 +116,9 @@ async function mcp(outgoing, auth = true) {
   assert(room, "missing MCP target Room");
   const port = Number((await rpc("State")).gateway.addr.split(":").pop());
   const bearer = fs.readFileSync(path.join(home, "mcp-token"), "utf8").trim();
-  const res = await createMCPClient(port, bearer).tool("messages_send", { target_room_id: room.id, text: outgoing.data.text.content }, { auth, headers: { "MCP-Protocol-Version": "2025-06-18" } });
+  const client = createMCPClient(port, bearer);
+  if (auth) await client.rpc("initialize", { protocolVersion: "2025-06-18", capabilities: {}, clientInfo: { name: "wecom-e2e", version: "1" } });
+  const res = await client.tool("messages_send", { target_room_id: room.id, text: outgoing.data.text.content }, { auth, headers: { "MCP-Protocol-Version": "2025-06-18" } });
   if (res.status !== 200) return { httpStatus: res.status };
   assert(!res.json.error, JSON.stringify(res.json));
   return res.json.result;
@@ -302,7 +304,14 @@ async function runRecovery() {
     await page.locator("#wecom-secret").fill(secret);
     await page.locator("#wecom-save").click();
     await wait(async () => (await state()).validated);
-    await wait(async () => (await page.locator("#wecom-secret").inputValue()) === "");
+    await wait(async () => (await state()).phase === "connected");
+    await page.locator("#wecom-config").waitFor({state:"detached"});
+    await page.locator("#wecom-status").waitFor();
+    assert.match(await page.locator("#wecom-status").innerText(), /synthetic-bot/);
+    await toggle();
+    await wait(async () => (await state()).phase === "stopped");
+    await page.locator("#wecom-secret").waitFor();
+    assert.equal(await page.locator("#wecom-secret").inputValue(), "");
     assert.equal(fs.statSync(path.join(home, "credentials/wecom.json")).mode & 0o777, 0o600);
     assert(!JSON.stringify(await rpc("State")).includes(secret));
     assert(!fs.readFileSync(path.join(home, "aicat.yaml"), "utf8").includes(secret));

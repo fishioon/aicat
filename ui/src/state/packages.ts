@@ -1,7 +1,6 @@
 import { reactive } from "vue";
 import { extensionOf, state, problem, refresh, say } from "./desktop";
 import { host } from "../host";
-import { uiOf } from "../extensions";
 import { t } from "../i18n";
 import type { ExtensionState, SourceRequest } from "../generated/mygo";
 
@@ -12,18 +11,9 @@ export function isInstalling(x?: ExtensionState) {
   return pending.has(x?.id ?? "") || operation?.status === "running";
 }
 
-export function packageSuccess(
-  x: ExtensionState | undefined,
-  updated: boolean,
-) {
+function packageSuccess(x: ExtensionState | undefined, updated: boolean) {
   if (updated && x?.operation.unchanged) return t("已是最新版本");
-  if (x?.automaticSetup && !uiOf(x).Settings)
-    return t(updated ? "插件已更新" : "插件已安装");
-  return t(
-    updated
-      ? "插件已更新，请重新验证账号后启用"
-      : "插件已安装，请配置并验证账号",
-  );
+  return t(updated ? "插件已更新" : "插件已安装");
 }
 export async function installPackage(
   target: ExtensionState | SourceRequest,

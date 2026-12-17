@@ -171,12 +171,13 @@ type Record struct {
 }
 
 type State struct {
-	AccountID  string `json:"accountId"`
-	Configured bool   `json:"configured"`
-	Validated  bool   `json:"validated"`
-	Phase      string `json:"phase"`
-	Error      string `json:"error"`
-	PID        int    `json:"pid"`
+	SavedSecrets []string `json:"savedSecrets,omitempty"`
+	AccountID    string   `json:"accountId"`
+	Configured   bool     `json:"configured"`
+	Validated    bool     `json:"validated"`
+	Phase        string   `json:"phase"`
+	Error        string   `json:"error"`
+	PID          int      `json:"pid"`
 }
 
 type RoomMedia struct {

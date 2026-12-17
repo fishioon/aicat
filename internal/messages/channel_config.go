@@ -54,11 +54,14 @@ func (c *Channel) Snapshot(pkg channelplugin.Status, cfg config.Extension) State
 		s.Configured = account.AccountID != "" && account.Secret != ""
 	}
 	if pkg.Format == "aicat" {
-		s.Validated = pkg.Installed && err == nil && validateNativeSettings(pkg.Manifest, mergedSettings(cfg.Values, account), false) == nil
-		s.Configured = s.Validated
-		if settings, _ := cfg.Values["settings"].(map[string]any); settings != nil {
-			if self, _ := settings[pkg.Manifest.SelfField].(string); self != "" {
-				s.AccountID = self
+		settings := mergedSettings(cfg.Values, account)
+		public, _ := cfg.Values["settings"].(map[string]any)
+		s.AccountID, _ = public[pkg.Manifest.SelfField].(string)
+		s.Configured = pkg.Installed && err == nil && validateNativeSettings(pkg.Manifest, settings, true) == nil
+		s.Validated = s.Configured && validateNativeSettings(pkg.Manifest, settings, false) == nil
+		for _, field := range pkg.Manifest.Fields {
+			if value, _ := account.Values[field.Key].(string); !field.Prepared && field.Type == "secret" && value != "" {
+				s.SavedSecrets = append(s.SavedSecrets, field.Key)
 			}
 		}
 	} else {
@@ -241,10 +244,8 @@ func (c *Channel) prepareNative(m *channelplugin.Manifest, account AccountConfig
 		return nil, err
 	}
 	settings := mergedSettings(values, account)
-	if !m.HasOpenConfiguration() {
-		if err := validateNativeSettings(*m, settings, false); err != nil {
-			return nil, err
-		}
+	if err := validateNativeSettings(*m, settings, true); err != nil {
+		return nil, err
 	}
 	c.mu.Lock()
 	c.manifest = m
@@ -327,6 +328,9 @@ func (c *Channel) configureNative(m channelplugin.Manifest, patch map[string]any
 	settings := mergedSettings(values, account)
 	patch = maps.Clone(patch)
 	for _, field := range m.Fields {
+		if _, ok := patch[field.Key]; field.Prepared && ok {
+			return errors.New("该字段由插件自动获取：" + field.Label)
+		}
 		if val, ok := patch[field.Key].(string); field.Type == "secret" && ok && val == "" {
 			delete(patch, field.Key)
 		}

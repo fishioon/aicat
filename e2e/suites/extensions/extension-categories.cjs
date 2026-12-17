@@ -10,7 +10,7 @@ async function extensionCategories({ page, root, home, url, rpc, wait, errors })
     if (!req.url().startsWith(origin) && !req.url().startsWith("data:")) external.push(req.url());
   });
   await page.locator("#nav-extensions").click();
-  const channels = ["wecom-local", "wechat-linux", "wecom"];
+  const channels = ["wecom-local", "wechat-linux", "wecom", "xchat"];
   const all = (await rpc("State")).extensions;
   assert.ok(!all.some((item) => item.id === "mcp"));
   const installed = all.filter((i) => i.installed).map((i) => i.id).sort();
@@ -32,6 +32,11 @@ async function extensionCategories({ page, root, home, url, rpc, wait, errors })
     await page.locator("#extension-cat-all").click();
     await expectDirectory(all.map((i) => i.id));
     await checkInstalled();
+    await page.locator("#extension-source-filter").click();
+    await page.getByRole("menuitem", { name: language === "en" ? "Recommended" : "官方推荐" }).click();
+    await expectDirectory(channels);
+    await page.locator("#extension-source-filter").click();
+    await page.getByRole("menuitem").first().click();
     await page.locator("#extension-cat-channel").click();
     await expectDirectory(channels);
     assert.equal(await page.locator("#extension-cat-channel").getAttribute("aria-selected"), "true");

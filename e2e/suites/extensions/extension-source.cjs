@@ -43,9 +43,10 @@ async function extensionSource({ page, root, home, rpc, wait, launch, stop, erro
 
   const repository = path.join(root, "fixtures", "git", "package");
   const git = (...args) => execFileSync("git", ["-c", "user.name=Fixture", "-c", "user.email=test@example.invalid", "-c", "commit.gpgsign=false", ...args], { cwd: repository });
-  git("init", "-b", "main");
+  git("init", "-b", "stable");
   git("add", ".");
   git("commit", "-m", "first");
+  git("branch", "main");
   const gitServer = net.createServer((socket) => {
     const proc = spawn("git", ["daemon", "--inetd", "--export-all", "--base-path=" + path.dirname(repository), repository], { stdio: ["pipe", "pipe", "ignore"] });
     socket.on("error", () => socket.destroy());
@@ -55,7 +56,7 @@ async function extensionSource({ page, root, home, rpc, wait, launch, stop, erro
     socket.on("close", () => proc.kill());
   });
   await new Promise((r) => gitServer.listen(0, "127.0.0.1", r));
-  const gitSource = "git://127.0.0.1:" + gitServer.address().port + "/package#main";
+  const gitSource = "git://127.0.0.1:" + gitServer.address().port + "/package";
   let registry, slow = true;
   const requests = [];
   const server = http.createServer((req, res) => {
@@ -166,9 +167,11 @@ async function extensionSource({ page, root, home, rpc, wait, launch, stop, erro
 
     await install(gitSource, "fixture.git");
     const firstGit = fs.readFileSync(currentFile("fixture.git"), "utf8");
+    const deps = JSON.parse(fs.readFileSync(path.join(installedPath("fixture.git"), "package.json"))).dependencies;
+    assert.equal(deps["@fixture/git-channel"], gitSource);
     const firstDir = installedPath("fixture.git");
     await page.locator("#extension-update").click();
-    await wait(async () => (await page.locator("#extension-install-status").innerText()).includes("已是最新版本"));
+    await wait(async () => (await page.locator("#notice").innerText()).includes("已是最新版本"));
     assert.equal(fs.readFileSync(currentFile("fixture.git"), "utf8"), firstGit);
     fs.writeFileSync(path.join(repository, "content.txt"), "second commit");
     git("commit", "-am", "second");
@@ -185,7 +188,7 @@ async function extensionSource({ page, root, home, rpc, wait, launch, stop, erro
     git("commit", "-am", "invalid identity");
     await assert.rejects(rpc("UpdateExtension", "fixture.git"), /身份/);
     assert.equal(installedPath("fixture.git"), secondDir);
-    checks.push("真实 Git 分支无变更时不重装，同版本新提交切换目录，身份不符保留原安装");
+    checks.push("未指定分支时由 Bun 跟踪默认分支 stable，main 保持不变，检查无变化不重装，同版本新提交切换目录，身份不符保留原安装");
 
     const folder = path.join(root, "fixtures", "directory", "package");
     await install(folder, "fixture.directory");

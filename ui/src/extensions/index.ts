@@ -1,5 +1,6 @@
 import { state, navigate } from "../state/desktop";
 import type { ExtensionState } from "../generated/mygo";
+import BotSettings from "./wecom/Settings.vue";
 import ChannelSettings from "../channels/Settings.vue";
 import { t, locale } from "../i18n";
 import type { ExtensionUI } from "./types";
@@ -16,47 +17,46 @@ const channelIcons = import.meta.glob<string>("./*/assets/*.png", {
   query: "?url",
   import: "default",
 });
-function channelStatus(x: ExtensionState) {
-  const channel = state.value?.messageChannels[x.id];
-  if (channel?.error) {
-    const message =
-      x.statusMessages?.[locale.value]?.[channel.error] ?? channel.error;
-    if (message) return message;
-  }
-  if (!x.installed) return t("请先安装插件");
-  if (x.enabled)
-    return t(channel?.phase === "connected" ? "已连接" : "正在连接");
-  if (!channel?.validated)
-    return t(x.automaticSetup ? "启用时自动准备账号" : "请配置并验证账号");
-  return t(
-    x.packageFormat === "aicat"
-      ? "配置完成，可以启用"
-      : "配置验证通过，可以启用",
-  );
-}
-
 export function uiOf(x?: ExtensionState): ExtensionUI {
   if (!x) return {};
   if (x.packageFormat !== "aicat" && uis[x.id]) return uis[x.id];
   if (!x.package) return {};
-  const automaticOnly =
-    x.automaticSetup && x.configFields.every((field) => field.prepared);
+  const native = x.packageFormat === "aicat";
+  const editable = x.configFields?.filter((f) => !f.prepared) ?? [];
+  const channel = state.value?.messageChannels[x.id];
+  const messages = x.statusMessages?.[locale.value];
   return {
     iconImage:
       uis[x.id]?.iconImage ?? channelIcons[`./${x.id}/assets/${x.id}.png`],
     recovery: uis[x.id]?.recovery,
-    Settings: automaticOnly ? undefined : ChannelSettings,
+    Settings:
+      x.enabled || (native && !editable.length)
+        ? undefined
+        : native
+          ? ChannelSettings
+          : BotSettings,
     workArea: () => {
-      if (!x.enabled && !automaticOnly) return;
+      if (!x.enabled) return;
       return {
-        label: automaticOnly ? "打开消息" : "消息",
+        label: "打开消息",
         icon: "messages",
         run: () => navigate("messages"),
       };
     },
     status: () => {
-      if (automaticOnly && !state.value?.messageChannels[x.id]?.error) return;
-      return { id: x.id + "-status", text: channelStatus(x) };
+      const id = x.id + "-status";
+      if (channel?.error)
+        return { id, text: messages?.[channel.error] ?? channel.error };
+      if (x.enabled && channel?.accountId)
+        return { id, text: t("当前账号 {id}", { id: channel.accountId }) };
+      if (
+        !x.enabled &&
+        x.installed &&
+        native &&
+        x.canEnable &&
+        editable.some((f) => f.required)
+      )
+        return { id, text: t("配置完成，可以启用") };
     },
   };
 }

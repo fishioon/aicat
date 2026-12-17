@@ -31,6 +31,7 @@ var Catalog = []Descriptor{
 	{ID: "wecom", Name: "企业微信 BOT", Summary: "官方 OpenClaw 企业微信长连接机器人插件", Package: "@wecom/wecom-openclaw-plugin", Version: catalogVersion("2026.10.30"), Publisher: "WecomTeam", Registry: registry()},
 	{ID: "wecom-local", Name: "企业微信客户端", Summary: "读取客户端会话消息到 Room，经授权可通过客户端发送文本", Format: "aicat", Package: "@aicat/wecom-local", Source: "https://github.com/fishioon/aicat-wecom-local", Publisher: "aicat", Registry: registry()},
 	{ID: "wechat-linux", Name: "Linux 微信", Summary: "通过 Apple container 运行 Linux 微信，接入备注以 webox. 开头的会话", Format: "aicat", Package: "@aicat/wechat-linux", Source: "https://github.com/fishioon/aicat-wechat-linux", Publisher: "aicat", Registry: registry()},
+	{ID: "xchat", Name: "XChat", Summary: "接收 X 的一对一加密私信，经授权回复文字消息", Format: "aicat", Package: "@aicat/xchat", Source: "https://github.com/fishioon/aicat-xchat", Publisher: "aicat", Registry: registry()},
 }
 
 var (
@@ -94,7 +95,11 @@ func (s *Store) readCatalog() ([]Descriptor, []Descriptor, error) {
 				if d.Source == "" || d.Package != b.Package || d.Format != b.Format {
 					return nil, nil, errors.New("不能改变推荐渠道的包身份或格式")
 				}
-				result[i], merged = d, true
+				if d.Source != b.Source {
+					d.Name, d.Summary, d.Publisher = b.Name, b.Summary, b.Publisher
+					result[i] = d
+				}
+				merged = true
 			}
 		}
 		if !merged {
@@ -151,7 +156,6 @@ func (s *Store) register(d Descriptor, source bool) error {
 				}
 				return fileio.WriteJSONAtomic(filepath.Join(s.home, "channel-catalog.json"), slices.Delete(added, i, i+1))
 			}
-			d.Name, d.Summary, d.Publisher = b.Name, b.Summary, b.Publisher
 		}
 	}
 	found := false

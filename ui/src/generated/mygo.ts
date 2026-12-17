@@ -104,7 +104,6 @@ export interface Event {
 
 export interface ExtensionState {
   statusMessages?: Record<string, Record<string, string>>;
-  automaticSetup: boolean;
   canSend: boolean;
   packageSource?: string;
   packageOrigin?: string;
@@ -133,6 +132,9 @@ export interface ExtensionState {
 }
 
 export interface Field {
+  hint?: Record<string, string>;
+  input?: string;
+  placeholder?: string;
   key: string;
   label: string;
   type: string;
@@ -274,6 +276,7 @@ export interface MessagesRecord {
 }
 
 export interface MessagesState {
+  savedSecrets?: string[];
   accountId: string;
   configured: boolean;
   validated: boolean;
