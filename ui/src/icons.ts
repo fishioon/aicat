@@ -1,4 +1,5 @@
 import type { Component } from "vue";
+import { navIconPaths } from "./nav-icons";
 import {
   AppWindow,
   ArrowLeftRight,
@@ -11,12 +12,9 @@ import {
   Download,
   Ellipsis,
   Globe,
-  House,
   Info,
-  LayoutGridPlus,
   List,
   Lock,
-  MessageCircle,
   Moon,
   PanelLeft,
   PanelRight,
@@ -29,7 +27,6 @@ import {
   Server,
   Settings,
   SlidersHorizontal,
-  SquareActivity,
   Sun,
   TriangleAlert,
   User,
@@ -37,7 +34,8 @@ import {
   X,
 } from "@lucide/vue";
 
-const icons: Record<string, Component> = {
+const icons: Record<string, Component | string> = {
+  ...navIconPaths,
   usage: ChartColumn,
   plug: Plug,
   requests: List,
@@ -45,7 +43,6 @@ const icons: Record<string, Component> = {
   person: User,
   people: Users,
   warning: TriangleAlert,
-  messages: MessageCircle,
   sidebar: PanelLeft,
   inspector: PanelRight,
   lock: Lock,
@@ -60,13 +57,10 @@ const icons: Record<string, Component> = {
   down: Download,
   plus: Plus,
   x: X,
-  home: House,
-  traffic: SquareActivity,
   domain: Globe,
   application: AppWindow,
   server: Server,
   provider: Box,
-  extensions: LayoutGridPlus,
   more: Ellipsis,
   settings: SlidersHorizontal,
   pin: Pin,
@@ -75,5 +69,5 @@ const icons: Record<string, Component> = {
   schedule: Clock,
 };
 
-export const iconComponent = (name: string): Component =>
-  icons[name] ?? icons.extensions;
+export const iconFor = (name: string) =>
+  Object.hasOwn(icons, name) ? icons[name] : navIconPaths.extensions;

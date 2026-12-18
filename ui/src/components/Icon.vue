@@ -1,10 +1,27 @@
 <script setup lang="ts">
-import { iconComponent } from "../icons";
-defineProps<{ name: string }>();
+import { computed } from "vue";
+import { iconFor } from "../icons";
+
+const props = defineProps<{ name: string }>();
+const icon = computed(() => iconFor(props.name));
 </script>
 <template>
-  <span class="icon lucide-icon" aria-hidden="true">
-    <component :is="iconComponent(name)" :stroke-width="2" />
+  <span
+    class="icon"
+    :class="{ 'lucide-icon': typeof icon !== 'string' }"
+    aria-hidden="true"
+  >
+    <svg
+      v-if="typeof icon === 'string'"
+      viewBox="0 0 20 20"
+      fill="none"
+      stroke="currentColor"
+      stroke-width="1"
+      stroke-linecap="round"
+      stroke-linejoin="round"
+      v-html="icon"
+    />
+    <component v-else :is="icon" :stroke-width="2" />
   </span>
 </template>
 <style scoped>

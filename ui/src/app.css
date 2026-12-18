@@ -730,6 +730,10 @@ select.field {
   border-radius: 999px;
   color: var(--ink-3);
 }
+.rail .icon {
+  width: 20px;
+  height: 20px;
+}
 .rail button[aria-current="page"] {
   position: relative;
   background: var(--rail-active);

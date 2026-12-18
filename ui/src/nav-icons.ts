@@ -7,5 +7,3 @@ export const navIconPaths = {
   extensions:
     '<rect x="3.5" y="3.5" width="5.5" height="5.5" rx="1.5"/><rect x="3.5" y="11" width="5.5" height="5.5" rx="1.5"/><rect x="11" y="11" width="5.5" height="5.5" rx="1.5"/><path d="M13.75 3.5v5.5M11 6.25h5.5"/>',
 };
-
-export type NavIconName = keyof typeof navIconPaths | "settings";

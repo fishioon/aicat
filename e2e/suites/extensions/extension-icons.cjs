@@ -10,9 +10,14 @@ async function extensionIcons({ page, root, home, url, rpc, wait, errors }) {
     if (!req.url().startsWith(origin) && !req.url().startsWith("data:")) external.push(req.url());
   });
   await page.locator("#nav-extensions").click();
+  const glyph = (selector) => page.locator(selector + " svg").evaluate((svg) => ({
+    viewBox: svg.getAttribute("viewBox"),
+    shapes: svg.innerHTML,
+  }));
   const channels = ["wechat-linux", "xchat", "wecom-local", "wecom"];
   const rooms = channels.map((channel, i) => ({
     channel, id: channel, conversation: channel, settings: {},
+    presentation: { roomid: channel, members: {} },
     displayName: ["周末骑行", "Mika", "产品讨论", "发布助手"][i],
     lastMessage: ["明天八点在公园见。", "Thanks for the update!", "设计稿已更新。", "构建完成。"][i],
     updatedAt: new Date(Date.now() - i * 60000).toISOString(),
@@ -27,6 +32,11 @@ async function extensionIcons({ page, root, home, url, rpc, wait, errors }) {
   for (const theme of ["light", "dark"]) {
     await rpc("SetPreferences", { language: "zh-Hans", theme });
     await page.waitForFunction((t) => document.documentElement.dataset.theme === t, theme);
+    const traffic = await glyph("#nav-traffic");
+    assert.deepEqual(await glyph("#extensions-all"), await glyph("#nav-extensions"));
+    assert.deepEqual(await glyph("#extension-traffic"), traffic);
+    assert.deepEqual(await glyph("#directory-extension-traffic .xicon"), traffic);
+    await page.screenshot({ path: path.join(root, `extensions-${theme}.png`), animations: "disabled" });
     const sources = {};
     for (const id of ["codex", ...channels]) {
       await page.locator("#extensions-all").click();
@@ -67,7 +77,9 @@ async function extensionIcons({ page, root, home, url, rpc, wait, errors }) {
       }
     }
     await page.locator("#extension-traffic").click();
-    assert.equal(await page.locator('.extension-detail[data-extension="traffic"] .extension-emblem svg').count(), 1);
+    assert.deepEqual(await glyph('.extension-detail[data-extension="traffic"] .extension-emblem'), traffic);
+    assert.deepEqual(await glyph(".xd-module-tag"), traffic);
+    checks.push(`${theme}: extension and traffic icons match the navigation across sidebar, directory and detail`);
     assert.equal(await page.locator('.extension-detail[data-extension="traffic"] .extension-emblem img').count(), 0);
     await page.locator("#extensions-all").click();
     await page.locator("#extension-cat-channel").click();
@@ -92,6 +104,7 @@ async function extensionIcons({ page, root, home, url, rpc, wait, errors }) {
     await page.locator("#nav-extensions").click();
   }
   assert.deepEqual(errors, []);
+  assert.deepEqual(await page.evaluate(() => window.trafficView.metrics.errors), []);
   assert.deepEqual(external, []);
   assert.equal(fs.existsSync(path.join(home, "state/channel-host")), false);
   checks.push("icons load locally without remote requests or channel activation");

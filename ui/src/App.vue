@@ -19,7 +19,7 @@ import { clearSelection } from "./state/traffic";
 import IconButton from "./components/IconButton.vue";
 import BrandMark from "./components/BrandMark.vue";
 import SidebarToggle from "./components/SidebarToggle.vue";
-import NavIcon from "./components/NavIcon.vue";
+import Icon from "./components/Icon.vue";
 import Overlays from "./components/Overlays.vue";
 import TrafficPage from "./components/TrafficPage.vue";
 import SettingsPage from "./components/SettingsPage.vue";
@@ -193,7 +193,7 @@ if (import.meta.env.MODE === "e2e")
         :aria-current="item.active ? 'page' : undefined"
         @click="item.run"
       >
-        <NavIcon :name="item.icon" />
+        <Icon :name="item.icon" />
       </button>
       <span class="grow"></span>
       <button
@@ -203,7 +203,7 @@ if (import.meta.env.MODE === "e2e")
         :aria-current="settings ? 'page' : undefined"
         @click="navigate('general')"
       >
-        <NavIcon name="settings" />
+        <Icon name="settings" />
       </button>
     </nav>
     <main
