@@ -8,6 +8,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"slices"
+	"strings"
 	"time"
 
 	"github.com/fishioon/aicat/internal/config"
@@ -237,37 +238,56 @@ func handleACPRequests(client *rpcClient, servers []acpServer) {
 				_ = client.rejectServerRequest(msg)
 				continue
 			}
-			var req struct {
-				ToolCall struct {
-					Meta struct {
-						Gemini struct {
-							MCP struct {
-								Server string `json:"server_name"`
-							}
-						} `json:"gemini-cli"`
-						Claude struct {
-							MCPServer struct{ Name, Source string } `json:"mcpServer"`
-						} `json:"claudeCode"`
-					} `json:"_meta"`
-				}
-				Options []struct{ OptionID, Kind string }
-			}
-			_ = json.Unmarshal(msg.Params, &req)
-			want := "reject_once"
-			for _, server := range servers {
-				if req.ToolCall.Meta.Gemini.MCP.Server == server.Name || (req.ToolCall.Meta.Claude.MCPServer.Name == server.Name && req.ToolCall.Meta.Claude.MCPServer.Source == "dynamic") {
-					want = "allow_once"
-					break
-				}
-			}
-			outcome := map[string]string{"outcome": "cancelled"}
-			for _, opt := range req.Options {
-				if opt.Kind == want {
-					outcome = map[string]string{"outcome": "selected", "optionId": opt.OptionID}
-					break
-				}
-			}
-			_ = client.respond(msg.ID, map[string]any{"outcome": outcome})
+			_ = client.respond(msg.ID, map[string]any{"outcome": acpPermissionOutcome(msg.Params, servers)})
 		}
 	}
+}
+
+// acpPermissionOutcome 只放行 aicat 自己注入的 MCP 服务的工具调用，其余一律拒绝。
+// 各 ACP Agent 标识 MCP 工具的方式不同：
+//   - Gemini CLI：toolCall._meta["gemini-cli"].mcp.server_name
+//   - Claude Code：toolCall._meta.claudeCode.mcpServer（source 为 dynamic）
+//   - CodeBuddy（WorkBuddy）：toolCall._meta["codebuddy.ai/toolName"] 为
+//     mcp__<server>__<tool>；开启工具延迟加载时为 DeferExecuteTool，
+//     实际工具名在 toolCall.rawInput.toolName。
+func acpPermissionOutcome(params json.RawMessage, servers []acpServer) map[string]string {
+	var req struct {
+		ToolCall struct {
+			RawInput json.RawMessage `json:"rawInput"`
+			Meta     struct {
+				Gemini struct {
+					MCP struct {
+						Server string `json:"server_name"`
+					}
+				} `json:"gemini-cli"`
+				Claude struct {
+					MCPServer struct{ Name, Source string } `json:"mcpServer"`
+				} `json:"claudeCode"`
+				CodeBuddyTool string `json:"codebuddy.ai/toolName"`
+			} `json:"_meta"`
+		}
+		Options []struct{ OptionID, Kind string }
+	}
+	_ = json.Unmarshal(params, &req)
+	codeBuddyTool := req.ToolCall.Meta.CodeBuddyTool
+	if codeBuddyTool == "DeferExecuteTool" {
+		var deferred struct{ ToolName string }
+		_ = json.Unmarshal(req.ToolCall.RawInput, &deferred)
+		codeBuddyTool = deferred.ToolName
+	}
+	want := "reject_once"
+	for _, server := range servers {
+		if req.ToolCall.Meta.Gemini.MCP.Server == server.Name ||
+			(req.ToolCall.Meta.Claude.MCPServer.Name == server.Name && req.ToolCall.Meta.Claude.MCPServer.Source == "dynamic") ||
+			(server.Name != "" && strings.HasPrefix(codeBuddyTool, "mcp__"+server.Name+"__") && len(codeBuddyTool) > len("mcp__"+server.Name+"__")) {
+			want = "allow_once"
+			break
+		}
+	}
+	for _, opt := range req.Options {
+		if opt.Kind == want {
+			return map[string]string{"outcome": "selected", "optionId": opt.OptionID}
+		}
+	}
+	return map[string]string{"outcome": "cancelled"}
 }
