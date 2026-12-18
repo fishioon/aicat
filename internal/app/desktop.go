@@ -42,8 +42,9 @@ var (
 )
 
 type DesktopState struct {
-	CodexMirror       bool   `json:"codexMirror"`
-	ProvidersRevision uint64 `json:"providersRevision"`
+	ExtraPaths        []string `json:"extraPaths"`
+	CodexMirror       bool     `json:"codexMirror"`
+	ProvidersRevision uint64   `json:"providersRevision"`
 	StateChange
 	ExtensionInstallation channelplugin.Operation   `json:"extensionInstallation"`
 	MCPTokenPath          string                    `json:"mcpTokenPath"`
@@ -179,6 +180,7 @@ func (d *Desktop) State(ctx context.Context) (DesktopState, error) {
 	extensions, channels := a.r.extensions.Snapshot(cfg)
 	providers, providersRevision := a.r.providers.Snapshot()
 	return DesktopState{
+		ExtraPaths:  cfg.ExtraPaths,
 		CodexMirror: cfg.MessageExecution.CodexMirror,
 		StateChange: change, Preferences: cfg.UI, Language: mygo.App.Locale(), Production: !mygo.IsDev(),
 		Extensions: extensions, MessageChannels: channels, ExtensionInstallation: a.r.extensions.SourceInstallation(),
@@ -188,6 +190,18 @@ func (d *Desktop) State(ctx context.Context) (DesktopState, error) {
 		Gateway: a.r.gateway.Status(), SavedAddress: a.r.connection.savedAddr, Addresses: addresses, Proxy: a.r.connection.status(),
 		Certificate: a.certificate, CertificateError: errorText(a.certificateError),
 	}, nil
+}
+
+func (d *Desktop) SetExtraPaths(ctx context.Context, dirs []string) error {
+	return d.mutate(ctx, func() error {
+		for _, dir := range dirs {
+			info, err := os.Stat(dir)
+			if !validPathDir(dir) || err != nil || !info.IsDir() {
+				return errors.New(tr("请输入有效的目录绝对路径") + " · " + dir)
+			}
+		}
+		return config.SetExtraPaths(d.app.r.home, dirs)
+	})
 }
 
 func (d *Desktop) SetPreferences(ctx context.Context, p config.Preferences) error {

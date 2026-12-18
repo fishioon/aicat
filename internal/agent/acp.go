@@ -6,7 +6,6 @@ import (
 	"errors"
 	"fmt"
 	"os/exec"
-	"path/filepath"
 	"slices"
 	"time"
 
@@ -115,17 +114,7 @@ func acpServers(options Options, room RoomSession) ([]acpServer, error) {
 
 func acpProcess(spec config.ACPCommand, workspace string) *exec.Cmd {
 	cmd := exec.Command(spec.Command, spec.Args...)
-	dirs := agentBinDirs()
-	if errors.Is(cmd.Err, exec.ErrNotFound) {
-		for _, dir := range dirs {
-			if binary, err := exec.LookPath(filepath.Join(dir, spec.Command)); err == nil {
-				cmd = exec.Command(binary, spec.Args...)
-				break
-			}
-		}
-	}
 	cmd.Dir = workspace
-	appendAgentPath(cmd, dirs)
 	return cmd
 }
 

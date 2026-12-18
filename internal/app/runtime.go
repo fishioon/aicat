@@ -100,6 +100,9 @@ func start(ctx context.Context, o Options) (result *runtime, startErr error) {
 	if err != nil {
 		return nil, err
 	}
+	if err := initCommandPath(cfg.ExtraPaths); err != nil {
+		return nil, err
+	}
 	if o.Addr != "" {
 		cfg.Gateway.Addr = o.Addr
 	}

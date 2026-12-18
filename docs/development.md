@@ -26,7 +26,9 @@ Room 启动 Codex app-server 时传入 `model_auto_compact_token_limit=150000`�
 
 aicat 启动时从本地供应商配置和 `provider-models.json` 生成 `cache/codex-models.json`，保存供应商、同步模型或调整启用范围后会更新这份缓存。Room 启动 Codex 时通过 `model_catalog_json` 传入文件路径，子代理可以用 `供应商 ID/模型 ID` 指定已启用的对话模型。已加载的会话会沿用原目录，直到重新加载。此功能不依赖 Codex 代理扩展。
 
-Room 优先使用 `messageExecution.codexBinary`，路径失效时会提示修正。未指定时，使用 aicat 的 `PATH` 中支持 Room 的 `codex` 命令。命令不可用时，使用 aicat 私有副本，尚未安装可在「设置 → 通用」点击「安装 Codex」。
+所有 Agent 共用「设置 → 通用 → 命令搜索路径（PATH）」中的目录（`aicat.yaml` 顶层 `extraPaths`）。重启后按列表顺序优先查找，再查找继承的 `PATH`。未配置或清空列表时使用本机已有的常用目录。只添加可信目录，避免同名命令被替换。
+
+Room 优先使用 `messageExecution.codexBinary`，路径失效时会提示修正。未指定时，使用 `PATH` 中支持 Room 的 `codex` 命令。命令不可用时，使用 aicat 私有副本，尚未安装可在「设置 → 通用」点击「安装 Codex」。
 
 「设置 → 通用」里的安装和更新都运行内置 Bun 的 `bun add --global @openai/codex@latest --ignore-scripts`。aicat 将 `BUN_INSTALL` 和安装进程的主目录指向数据目录下的 `runtime/codex`，不修改系统安装。Room 用内置 Bun 运行包自带的入口，无需另装 Node。
 

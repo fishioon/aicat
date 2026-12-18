@@ -108,6 +108,16 @@ func value(m *yaml.Node, key string, kind yaml.Kind) *yaml.Node {
 	return n
 }
 
+func SetExtraPaths(home string, dirs []string) error {
+	return updateConfig(home, func(root *yaml.Node) error {
+		if len(dirs) == 0 {
+			removeField(root, "extraPaths")
+			return nil
+		}
+		return value(root, "extraPaths", yaml.SequenceNode).Encode(dirs)
+	})
+}
+
 func SetCodexMirror(home string, enabled bool) error {
 	return setSectionField(home, "messageExecution", "codexMirror", yaml.ScalarNode, enabled)
 }

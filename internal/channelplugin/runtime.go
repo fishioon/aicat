@@ -15,8 +15,8 @@ func BunPath(dir string) string {
 	return filepath.Join(dir, "bun")
 }
 
-func RuntimeEnv(dir, home, tmp string) []string {
-	env := []string{"HOME=" + home, "TMPDIR=" + tmp, "PATH=" + dir, "LANG=en_US.UTF-8"}
+func RuntimeEnv(searchPath, home, tmp string) []string {
+	env := []string{"HOME=" + home, "TMPDIR=" + tmp, "PATH=" + searchPath, "LANG=en_US.UTF-8"}
 	if runtime.GOOS == "windows" {
 		env = append(env, "USERPROFILE="+home, "TEMP="+tmp, "TMP="+tmp, "APPDATA="+filepath.Join(home, "AppData", "Roaming"), "LOCALAPPDATA="+filepath.Join(home, "AppData", "Local"))
 		for _, k := range []string{"SystemRoot", "SystemDrive", "WINDIR", "PATHEXT"} {

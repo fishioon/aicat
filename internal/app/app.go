@@ -56,6 +56,7 @@ func Version(fallback string) string {
 }
 
 func Run(o Options, version string) error {
+	inheritedPath := os.Getenv("PATH")
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
 	a := &application{localeOverride: os.Getenv("MYGO_LOCALE") != ""}
@@ -121,6 +122,8 @@ func Run(o Options, version string) error {
 				if !a.localeOverride {
 					os.Unsetenv("MYGO_LOCALE")
 				}
+				// Do not pass removed search directories to the replacement process.
+				_ = os.Setenv("PATH", inheritedPath)
 				mygo.App.Relaunch(args...)
 				return
 			}

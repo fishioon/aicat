@@ -6,9 +6,11 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"runtime"
 	"slices"
 	"sort"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/fishioon/aicat/internal/traffic"
@@ -72,6 +74,7 @@ type Extension struct {
 }
 
 type Config struct {
+	ExtraPaths       []string            `yaml:"extraPaths,omitempty"`
 	MessageExecution MessageExecution    `yaml:"messageExecution,omitempty"`
 	RoomDefaults     RoomDefaults        `yaml:"roomDefaults"`
 	Schedules        map[string]Schedule `yaml:"schedules,omitempty"`
@@ -98,6 +101,24 @@ type Config struct {
 	} `yaml:"traffic"`
 }
 
+var defaultExtraPaths = sync.OnceValue(func() []string {
+	var dirs []string
+	if runtime.GOOS == "windows" {
+		dirs = []string{filepath.Join(os.Getenv("APPDATA"), "npm")}
+	} else {
+		home, _ := os.UserHomeDir()
+		brew := "/home/linuxbrew/.linuxbrew/bin"
+		if runtime.GOOS == "darwin" {
+			brew = "/opt/homebrew/bin"
+		}
+		dirs = []string{brew, "/usr/local/bin", filepath.Join(home, ".local", "bin")}
+	}
+	return slices.DeleteFunc(dirs, func(dir string) bool {
+		info, err := os.Stat(dir)
+		return !filepath.IsAbs(dir) || err != nil || !info.IsDir()
+	})
+})
+
 func Load(home string) (Config, error) {
 	var c Config
 	c.UI = Preferences{Language: "system", Theme: "system"}
@@ -119,6 +140,9 @@ func Load(home string) (Config, error) {
 	}
 	if err != nil {
 		return c, fmt.Errorf("read %s: %w", path, err)
+	}
+	if len(c.ExtraPaths) == 0 {
+		c.ExtraPaths = slices.Clone(defaultExtraPaths())
 	}
 	if _, ok := c.Extensions["traffic"]; !ok {
 		if c.Extensions == nil {

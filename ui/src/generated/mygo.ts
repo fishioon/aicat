@@ -65,6 +65,7 @@ export interface DesktopIntent {
 }
 
 export interface DesktopState {
+  extraPaths: string[];
   codexMirror: boolean;
   providersRevision: number;
   roomsRevision: number;
@@ -601,6 +602,7 @@ export const Desktop = {
   setDecryptionDomain: bind<[string, boolean], void>("Desktop.SetDecryptionDomain", (host: string, enabled: boolean) => [host, enabled]),
   setDomainPins: bind<[string[]], void>("Desktop.SetDomainPins", (values: string[]) => [values]),
   setExtensionEnabled: bind<[string, boolean], void>("Desktop.SetExtensionEnabled", (id: string, enabled: boolean) => [id, enabled]),
+  setExtraPaths: bind<[string[]], void>("Desktop.SetExtraPaths", (dirs: string[]) => [dirs]),
   setListener: bind<[string], void>("Desktop.SetListener", (address: string) => [address]),
   setMCPServiceEnabled: bind<[string, boolean], void>("Desktop.SetMCPServiceEnabled", (name: string, enabled: boolean) => [name, enabled]),
   setPreferences: bind<[Preferences], void>("Desktop.SetPreferences", (p: Preferences) => [p]),

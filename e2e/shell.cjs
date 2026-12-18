@@ -1,7 +1,7 @@
 const { verifyIcons, verifyAppTree, verifyListSelection } = require("./suites/shell/_helpers.cjs");
 
 const names = [
-  "shell", "settings-navigation", "tray", "list-selection", "app-tree", "overview",
+  "shell", "settings-navigation", "command-path", "tray", "list-selection", "app-tree", "overview",
   "titlebar-navigation", "sidebar-resize", "navigation", "desktop-shell", "busy-state", "branding",
 ];
 const scenarios = Object.fromEntries(names.map((n) => [n, require(`./suites/shell/${n}.cjs`)]));

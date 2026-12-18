@@ -3,6 +3,7 @@
   "openAicat": "打开 aicat",
   "settings2": "设置…",
   "quitAicat": "退出 aicat",
+  "invalidPathDirectory": "请输入有效的目录绝对路径",
   "export": "导出",
   "publicCertificate": "公开证书",
   "exportRootCertificate": "导出根证书",

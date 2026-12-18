@@ -6,6 +6,8 @@
   "选择运行中的应用": "Select a running app",
   "重新移入窗口": "Move windows again",
   "虚拟屏仍共享剪贴板、键鼠与前台焦点，仅用于隔离窗口显示。": "The virtual display still shares the clipboard, keyboard, mouse and foreground focus; it only isolates window placement.",
+  "命令搜索路径（PATH）": "Command search path (PATH)",
+  "每行一个目录，清空后恢复默认。重启后生效。": "One directory per line. Clear to restore defaults. Restart to apply.",
   "优先使用国内镜像": "Prefer the mirror in China",
   "先从 npmmirror 下载 Codex，失败后改用 npm 官方源。": "Try npmmirror first for Codex, then the official npm registry if needed.",
   "正在检查并更新…": "Checking for updates and installing…",

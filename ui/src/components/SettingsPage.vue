@@ -25,6 +25,20 @@ import MCPServices from "./MCPServices.vue";
 
 defineProps<{ title: string }>();
 
+const savedPaths = computed(() => state.value?.extraPaths?.join("\n") ?? "");
+const paths = ref(savedPaths.value);
+watch(savedPaths, (value) => (paths.value = value));
+async function savePaths() {
+  const dirs = paths.value
+    .split("\n")
+    .map((dir) => dir.trim())
+    .filter(Boolean);
+  if (await run(() => host.setExtraPaths([...new Set(dirs)]))) {
+    paths.value = savedPaths.value;
+    say(t("设置已保存"));
+  }
+}
+
 const listener = ref("127.0.0.1");
 const port = ref("");
 watch(
@@ -201,6 +215,27 @@ const day = (value: string) => (value ? value.slice(0, 10) : "");
             </div>
             <WorkScreen />
             <CodexRuntime />
+            <details id="command-path" class="row">
+              <summary>{{ t("命令搜索路径（PATH）") }}</summary>
+              <textarea
+                v-model="paths"
+                class="field"
+                :aria-label="t('命令搜索路径（PATH）')"
+                :rows="Math.min(8, Math.max(3, paths.split('\n').length))"
+                spellcheck="false"
+                :readonly="busy"
+              />
+              <div class="wide between">
+                <p>{{ t("每行一个目录，清空后恢复默认。重启后生效。") }}</p>
+                <button
+                  class="btn"
+                  :disabled="busy || paths === savedPaths"
+                  @click="savePaths"
+                >
+                  {{ t("保存") }}
+                </button>
+              </div>
+            </details>
           </div>
         </div>
         <MCPServices v-else-if="shell.route === 'mcp'" />
@@ -423,3 +458,20 @@ const day = (value: string) => (value ? value.slice(0, 10) : "");
     </section>
   </div>
 </template>
+
+<style scoped>
+#command-path {
+  display: block;
+}
+#command-path > summary {
+  font-weight: 500;
+}
+#command-path textarea {
+  display: block;
+  width: 100%;
+  margin-top: 10px;
+  padding: 8px 11px;
+  font: var(--t12) / 21px var(--code);
+  resize: vertical;
+}
+</style>

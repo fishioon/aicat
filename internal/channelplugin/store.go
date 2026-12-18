@@ -364,19 +364,25 @@ func (s *Store) bun(ctx context.Context, stage string, d Descriptor, args ...str
 	cmd := exec.CommandContext(ctx, BunPath(rt), args...)
 	cmd.Dir = stage
 	cmd.WaitDelay = 2 * time.Second
-	env := RuntimeEnv(rt, stage, os.TempDir())
+	var env []string
 	// Only a Git install needs the user's credential helper or SSH agent. Never pass these to the channel runtime.
 	if (args[0] != "add" && githubRepo.MatchString(d.Source)) || strings.HasPrefix(d.Source, "git+") || strings.HasPrefix(d.Source, "git@") || strings.HasPrefix(d.Source, "git://") {
 		home, err := os.UserHomeDir()
 		if err != nil {
 			return err
 		}
-		env = append(RuntimeEnv(rt, home, os.TempDir()), "PATH="+rt+string(os.PathListSeparator)+os.Getenv("PATH"), "GIT_TERMINAL_PROMPT=0", "GIT_SSH_COMMAND=ssh -oBatchMode=yes -oStrictHostKeyChecking=yes", "GIT_ALLOW_PROTOCOL=ssh:https:git")
+		search := rt
+		if path := os.Getenv("PATH"); path != "" {
+			search += string(os.PathListSeparator) + path
+		}
+		env = append(RuntimeEnv(search, home, os.TempDir()), "GIT_TERMINAL_PROMPT=0", "GIT_SSH_COMMAND=ssh -oBatchMode=yes -oStrictHostKeyChecking=yes", "GIT_ALLOW_PROTOCOL=ssh:https:git")
 		for _, key := range []string{"SSH_AUTH_SOCK", "XDG_CONFIG_HOME", "GH_CONFIG_DIR"} {
 			if value := os.Getenv(key); value != "" {
 				env = append(env, key+"="+value)
 			}
 		}
+	} else {
+		env = RuntimeEnv(rt, stage, os.TempDir())
 	}
 	cmd.Env = append(env, "BUN_INSTALL_CACHE_DIR="+filepath.Join(s.home, "cache", "channel-packages"))
 	output, err := cmd.CombinedOutput()

@@ -68,11 +68,7 @@ func (c CodexRuntime) command(ctx context.Context, args ...string) *exec.Cmd {
 	if c.bun != "" {
 		return exec.CommandContext(ctx, c.bun, append([]string{"--no-install", "--no-env-file", c.Path}, args...)...)
 	}
-	cmd := exec.CommandContext(ctx, c.Path, args...)
-	if filepath.IsAbs(c.Path) {
-		appendAgentPath(cmd, []string{filepath.Dir(c.Path)})
-	}
-	return cmd
+	return exec.CommandContext(ctx, c.Path, args...)
 }
 
 func (c CodexRuntime) Install(ctx context.Context, mirror bool) error {
@@ -112,7 +108,6 @@ func startCodexClient(cli CodexRuntime, workspace string, o Options) (*rpcClient
 		"-c", fmt.Sprintf("model_catalog_json=%q", o.ModelCatalogPath),
 		"-c", "model_auto_compact_token_limit=150000",
 	}
-	var env []string
 	denied := map[string]bool{}
 	denyPath := func(p string) {
 		if p == "" {
@@ -157,13 +152,7 @@ func startCodexClient(cli CodexRuntime, workspace string, o Options) (*rpcClient
 		if err := os.MkdirAll(codexHome, 0700); err != nil {
 			return nil, err
 		}
-		cmd.Env = setEnv(cmd.Environ(), "CODEX_HOME", codexHome)
-	} else {
-		cmd.Env = cmd.Environ()
-	}
-	cmd.Env = append(cmd.Env, env...)
-	if runtime.GOOS == "darwin" {
-		appendAgentPath(cmd, agentBinDirs())
+		cmd.Env = append(cmd.Environ(), "CODEX_HOME="+codexHome)
 	}
 	client, err := startRPC(cmd, "")
 	if err != nil {
@@ -226,14 +215,3 @@ func (c *rpcClient) rejectServerRequest(msg rpcMessage) error {
 func (c *rpcClient) stop() { c.rpc.Close() }
 
 func (c *rpcClient) isDone() bool { return c.rpc.IsDone() }
-
-func setEnv(base []string, key, value string) []string {
-	prefix := key + "="
-	out := make([]string, 0, len(base)+1)
-	for _, entry := range base {
-		if !strings.HasPrefix(entry, prefix) {
-			out = append(out, entry)
-		}
-	}
-	return append(out, prefix+value)
-}
