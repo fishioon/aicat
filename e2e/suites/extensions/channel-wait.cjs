@@ -44,18 +44,20 @@ async function channelWait({ page, root, rpc, wait, check }) {
   await rpc("InstallExtensionSource", { source: file });
   await page.locator("#nav-extensions").click();
   await page.locator("#extension-" + id).click();
-  const toggle = page.locator("#feature-" + id);
+  await page.locator("#feature-"+id).click();
+  assert.equal(await page.locator("#native-channel-settings, #add-account").count(),0);
+  const key=await wait(async ()=>(await rpc("State")).extensions.find(x=>x.channelId===id && x.packageSource==="managed")?.id);
+  const toggle = page.locator("#feature-" + key);
   const guide = page.locator("#channel-initialization a").first();
-  await toggle.click();
   await guide.waitFor({ timeout: 5000 });
   assert.equal(await guide.getAttribute("href"), link);
   assert.equal(await guide.innerText(), "打开登录页");
   assert.equal(await toggle.innerText(), "取消启用");
   assert(await toggle.isEnabled());
   const state = await rpc("State");
-  const ext = state.extensions.find(x => x.id === id);
-  assert(ext.enabling && !ext.enabled && !state.messageChannels[id].error);
-  await assert.rejects(rpc("SetExtensionEnabled", id, true), /正在执行其他操作/);
+  const ext = state.extensions.find(x => x.id === key);
+  assert(ext.enabling && !ext.enabled && !state.messageChannels[key].error);
+  await assert.rejects(rpc("SetExtensionEnabled", key, true), /正在执行其他操作/);
   let opened;
   await page.route("**/rpc", async route => {
     const { method, args } = route.request().postDataJSON();
@@ -72,16 +74,19 @@ async function channelWait({ page, root, rpc, wait, check }) {
   await toggle.click();
   await wait(async () => (await toggle.getAttribute("aria-label")) === "启用" && await toggle.isEnabled());
   const cancelled = await rpc("State");
-  assert(!cancelled.extensions.find(x => x.id === id).enabled);
-  assert(!cancelled.messageChannels[id].error && !cancelled.messageChannels[id].progress);
+  assert(!cancelled.extensions.find(x => x.id === key).enabled);
+  assert(!cancelled.messageChannels[key].error && !cancelled.messageChannels[key].progress);
   assert.equal(await guide.count(), 0);
   check("等待期间可取消并清除登录提示");
   await toggle.click();
   await guide.waitFor({ timeout: 5000 });
   fs.writeFileSync(login, "ok");
-  await page.locator("#" + id + "-status").filter({ hasText: "fixture-user" }).waitFor({timeout:5000});
+  await page.locator(".xd-state-text").filter({hasText:"已连接"}).waitFor();
+  assert.equal(await page.locator("#extension-" + key + ", #add-account").count(),0);
+  await page.locator("#extension-information summary").click();
+  await page.locator("#" + key + "-status").filter({ hasText: "fixture-user" }).waitFor({timeout:5000});
   assert.equal(await guide.count(), 0);
-  assert((await rpc("State")).extensions.find(x => x.id === id).enabled);
+  assert((await rpc("State")).extensions.find(x => x.id === key).enabled);
   check("再次启用后完成登录即可绑定账号");
 }
 

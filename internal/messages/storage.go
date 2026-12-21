@@ -146,38 +146,38 @@ func (s *roomStore) dirByID(id string) string {
 	return filepath.Join(s.home, "rooms", id)
 }
 
-func (s *roomStore) resolveID(source, room string) (string, error) {
+func (s *roomStore) resolveID(username, room string) (string, error) {
 	db, err := openRoomDB(s.home)
 	if err != nil {
 		return "", err
 	}
-	return db.resolveRoomID(source, room)
+	return db.resolveRoomID(s.channel, username, room)
 }
 
-func (s *roomStore) ensureID(source, room string) (string, error) {
+func (s *roomStore) ensureID(username, room string) (string, error) {
 	db, err := openRoomDB(s.home)
 	if err != nil {
 		return "", err
 	}
-	return db.ensureRoomID(s.channel, source, room)
+	return db.ensureRoomID(s.channel, username, room)
 }
 
-func (s *roomStore) directory(source, room string) (string, error) {
-	id, err := s.ensureID(source, room)
+func (s *roomStore) directory(username, room string) (string, error) {
+	id, err := s.ensureID(username, room)
 	if err != nil {
 		return "", err
 	}
 	return s.dirByID(id), nil
 }
 
-func (s *roomStore) appendRoom(source, room string, records []*Record) (string, error) {
+func (s *roomStore) appendRoom(username, room string, records []*Record) (string, error) {
 	s.logMu.Lock()
 	defer s.logMu.Unlock()
 	db, err := openRoomDB(s.home)
 	if err != nil {
 		return "", err
 	}
-	id, err := db.ensureRoomID(s.channel, source, room)
+	id, err := db.ensureRoomID(s.channel, username, room)
 	if err != nil {
 		return "", err
 	}
@@ -185,13 +185,13 @@ func (s *roomStore) appendRoom(source, room string, records []*Record) (string, 
 	if err != nil {
 		return "", err
 	}
-	if err := db.recordMessages(id, s.channel, source, room, records[0].RecordedAt, records, size); err != nil {
+	if err := db.recordMessages(id, s.channel, username, room, records[0].RecordedAt, records, size); err != nil {
 		return "", err
 	}
 	return id, nil
 }
 
-func (s *roomStore) readMessages(source, room string, limit int) ([]Message, error) {
+func (s *roomStore) readMessages(username, room string, limit int) ([]Message, error) {
 	if room == "" || len(room) > 256 {
 		return nil, errors.New("无效 Room")
 	}
@@ -200,7 +200,7 @@ func (s *roomStore) readMessages(source, room string, limit int) ([]Message, err
 	}
 	s.logMu.Lock()
 	defer s.logMu.Unlock()
-	id, err := s.resolveID(source, room)
+	id, err := s.resolveID(username, room)
 	if err != nil || id == "" {
 		return []Message{}, err
 	}
@@ -270,7 +270,7 @@ func summaryFromRow(row roomRow, settings config.RoomSettings) RoomSummary {
 		}
 	}
 	return RoomSummary{
-		RoomIdentity:    row.RoomIdentity,
+		RoomIdentity: row.RoomIdentity, AccountKey: config.ChannelKey(row.Channel, row.Username),
 		MessageBytes:    row.MessageBytes,
 		DisplayName:     cmp.Or(row.Presentation.Name, row.Conversation),
 		Presentation:    row.Presentation,
@@ -345,7 +345,7 @@ func (s *taskStore) save(items ...queuedTask) {
 		} else {
 			delete(s.active, task.ID)
 		}
-		recent := slices.DeleteFunc(s.recent[task.Source], func(t Task) bool { return t.ID == task.ID })
+		recent := slices.DeleteFunc(s.recent[task.Username], func(t Task) bool { return t.ID == task.ID })
 		recent = append(recent, task)
 		sort.Slice(recent, func(i, j int) bool {
 			if recent[i].CreatedAt == recent[j].CreatedAt {
@@ -356,22 +356,22 @@ func (s *taskStore) save(items ...queuedTask) {
 		if len(recent) > 50 {
 			recent = recent[len(recent)-50:]
 		}
-		s.recent[task.Source] = recent
+		s.recent[task.Username] = recent
 	}
 }
 
-func (s *taskStore) list(source string) []Task {
+func (s *taskStore) list(username string) []Task {
 	s.mu.RLock()
 	defer s.mu.RUnlock()
-	return append([]Task{}, s.recent[source]...)
+	return append([]Task{}, s.recent[username]...)
 }
 
-func (s *taskStore) selectTasks(source, dir, status string) []queuedTask {
+func (s *taskStore) selectTasks(username, dir, status string) []queuedTask {
 	s.mu.RLock()
 	defer s.mu.RUnlock()
 	result := []queuedTask{}
 	for _, item := range s.active {
-		if item.task.Source == source && item.task.Status == status && (dir == "" || item.dir == dir) {
+		if item.task.Username == username && item.task.Status == status && (dir == "" || item.dir == dir) {
 			result = append(result, item)
 		}
 	}

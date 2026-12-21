@@ -9,7 +9,7 @@ const trace = (value) =>
   );
 const emit = (value) => process.stdout.write(JSON.stringify(value) + "\n");
 function roomIDFromInstructions(text) {
-  const header = /^roomid: ([0-9a-f]{64})(?:\n|$)/.exec(text);
+  const header = /^roomid: ([0-9a-f]{32})(?:\n|$)/.exec(text);
   assert(header, "missing thread Room ID");
   return header[1];
 }

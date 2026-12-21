@@ -6,8 +6,7 @@ import { bind, event, type Channel } from "mygo-runtime";
 
 export interface AccountConfig {
   values?: Record<string, unknown>;
-  accountId: string;
-  secret: string;
+  secret?: string;
 }
 
 export interface Application {
@@ -96,6 +95,8 @@ export interface DesktopState {
 }
 
 export interface ExtensionState {
+  managedAvailable?: boolean;
+  channelId?: string;
   statusMessages?: Record<string, Record<string, string>>;
   canSend: boolean;
   packageSource?: string;
@@ -153,7 +154,6 @@ export interface Group {
 export interface HTTPRegistration {
   id: string;
   existing?: boolean;
-  accountId?: string;
   login?: Progress;
 }
 
@@ -437,9 +437,10 @@ export interface RoomSettings {
 }
 
 export interface RoomSummary {
+  accountKey: string;
   id: string;
   channel: string;
-  source: string;
+  username: string;
   conversation: string;
   createdAt: string;
   messageBytes: number;
@@ -583,7 +584,7 @@ export const Desktop = {
   changeWorkScreen: bind<[string, string], void>("Desktop.ChangeWorkScreen", (operation: string, bundleID: string) => [operation, bundleID]),
   clearTraffic: bind<[], void>("Desktop.ClearTraffic", () => []),
   codexRuntime: bind<[boolean], CodexRuntime>("Desktop.CodexRuntime", (readVersion: boolean) => [readVersion]),
-  configureMessageChannel: bind<[string, AccountConfig], void>("Desktop.ConfigureMessageChannel", (id: string, account: AccountConfig) => [id, account]),
+  configureMessageChannel: bind<[string, AccountConfig], HTTPRegistration>("Desktop.ConfigureMessageChannel", (id: string, account: AccountConfig) => [id, account]),
   copyText: bind<[string], void>("Desktop.CopyText", (text: string) => [text]),
   deleteCertificate: bind<[], void>("Desktop.DeleteCertificate", () => []),
   deleteMCPService: bind<[string], void>("Desktop.DeleteMCPService", (name: string) => [name]),

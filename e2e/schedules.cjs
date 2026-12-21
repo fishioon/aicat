@@ -1,3 +1,4 @@
+let key;
 const assert = require("node:assert/strict");
 const fs = require("node:fs");
 const path = require("node:path");
@@ -12,7 +13,7 @@ if (realAgent && (!process.env.AICAT_TEST_PROVIDER_URL || !process.env.AICAT_TES
   throw Error("real-agent requires AICAT_TEST_PROVIDER_URL, AICAT_TEST_PROVIDER_KEY and AICAT_TEST_MODEL");
 }
 const { root, home, report, check, channel, start, stop, rpc, wait, emit, list, room, configure, tasks, completed, sent } = roomScenario("schedules", {
-  coverage: "Real Bun NPM installation, stdio channel protocol, Room storage/dispatch, authenticated HTTP MCP and real minute cron boundaries.",
+  coverage: "Real Bun NPM installation, Channel API v1, Room storage/dispatch, authenticated HTTP MCP and real minute cron boundaries.",
 });
 
 let registry, portNum;
@@ -62,14 +63,14 @@ const agentActions = async (conv, id, actions) => { await emit(conv, id, "schedu
     fs.writeFileSync(path.join(home, "aicat.yaml"), JSON.stringify({ ui: { language: "zh-Hans", theme: "light" }, gateway: { addr: "127.0.0.1:" + portNum }, systemProxy: { enabled: false }, extensions: { traffic: { enabled: false } }, messageExecution: { codexBinary: codex } }));
     fs.writeFileSync(path.join(root, "os-state.json"), JSON.stringify({ services: [], trusted: true, recordProxyWrites: true }));
     registry = await createRegistry(root,
-      { name: "@fixture/room-channel", version: "1.0.0", type: "module", aicat: { api: 3, id: channel, entry: "index.mjs", identityFields: ["account"], fields: [{ key: "account", type: "string", required: true, label: "账号" }], capabilities: { send: true }, room: { trigger: { chat: { enabled: true }, regex: { enabled: true, pattern: ".*" } } } } },
-      `import {fixtureChannel} from './channel-control.cjs';import fs from 'node:fs';import path from 'node:path';export function createChannel(api){return fixtureChannel(api,{open(){return {opened:true}},close(){},async receive(q){if(q?.message)await api.publish([q.message]);return {}},send(e){fs.appendFileSync(path.join(api.stateDirectory,'sent.jsonl'),JSON.stringify(e)+'\\n');return {confirmation:'fixture_platform',chatId:e.roomid}}})}`,
+      { name: "@fixture/room-channel", version: "1.0.0", type: "module", aicat: { api: 4, id: channel, entry: "index.mjs",  fields: [{ key: "username", type: "string", required: true, label: "账号" }],  room: { trigger: { chat: { enabled: true }, regex: { enabled: true, pattern: ".*" } } } } },
+      `import {fixtureChannel} from './channel-control.cjs';fixtureChannel()`,
       { control: true });
     await start();
     await rpc("InstallChannelPackage", { id: channel, name: "定时渠道夹具", package: "@fixture/room-channel", version: "1.0.0", format: "aicat", registry: registry.url, publisher: "fixture", summary: "定时任务协议验收" });
-    await rpc("ConfigureMessageChannel", channel, { accountId: "", secret: "", values: { account: "account-a" } });
-    await rpc("SetExtensionEnabled", channel, true);
-    await wait(async () => (await rpc("State")).messageChannels[channel].phase === "connected");
+    ({id:key}=await rpc("ConfigureMessageChannel", channel, { accountId: "", secret: "", values: { username: "account-a" } }));
+    await rpc("SetExtensionEnabled", key, true);
+    await wait(async () => (await rpc("State")).messageChannels[key].phase === "connected");
     await emit("chat-a", "seed-a"); await emit("chat-b", "seed-b");
     const a = await room("chat-a"), b = await room("chat-b");
 
@@ -118,7 +119,7 @@ const agentActions = async (conv, id, actions) => { await emit(conv, id, "schedu
     await wait(() => delivered("chat-a", "once"));
     const onceMsg = (await occurrences("chat-a", "once"))[0];
     const onceTask = await trigger("chat-a", onceMsg.msgid);
-    const recent = await rpc("RecentMessages", channel);
+    const recent = await rpc("RecentMessages", key);
     assert.equal(recent.find(r => r.id === onceMsg.msgid).taskStatus, "completed");
     assert.equal(onceTask.trigger.sender_kind, "system");
     assert.equal(onceTask.trigger.from, "aicat://scheduler");
@@ -175,9 +176,9 @@ const agentActions = async (conv, id, actions) => { await emit(conv, id, "schedu
     await configure("chat-a", { automatic: true }); await pause(1100);
     assert.equal((await occurrences("chat-a", "automatic-off")).length, 0);
     await set(a.id, "channel-off", spec("关闭渠道", 1500));
-    await rpc("SetExtensionEnabled", channel, false); await pause(1800);
-    await rpc("SetExtensionEnabled", channel, true);
-    await wait(async () => (await rpc("State")).messageChannels[channel].phase === "connected");
+    await rpc("SetExtensionEnabled", key, false); await pause(1800);
+    await rpc("SetExtensionEnabled", key, true);
+    await wait(async () => (await rpc("State")).messageChannels[key].phase === "connected");
     await pause(1100); assert.equal((await occurrences("chat-a", "channel-off")).length, 0);
     assert(!rows(path.join(home, "rooms", a.id, "context/messages.log")).some((m) => m.schedule || m.from === "aicat://scheduler" || m.self));
     check("tz cron, replace/pause/delete, send, disabled skips");
@@ -208,17 +209,17 @@ const agentActions = async (conv, id, actions) => { await emit(conv, id, "schedu
 
     const missedDue = new Date((await set(a.id, "offline-minute", minute)).next_run).getTime();
     await stop(); await pause(Math.max(0, missedDue - Date.now()) + 300); await start();
-    await wait(async () => (await rpc("State")).messageChannels[channel].phase === "connected");
+    await wait(async () => (await rpc("State")).messageChannels[key].phase === "connected");
     await pause(1100);
     assert.equal((await occurrences("chat-a", "offline-minute")).length, 0);
     assert(new Date((await schedules(a.id)).find((x) => x.id === "offline-minute").next_run).getTime() > missedDue);
     await remove(a.id, "offline-minute");
 
     await set(a.id, "account-bound", spec("旧账号任务", 2000));
-    await rpc("SetExtensionEnabled", channel, false);
-    await rpc("ConfigureMessageChannel", channel, { accountId: "", secret: "", values: { account: "account-b" } });
-    await rpc("SetExtensionEnabled", channel, true);
-    await wait(async () => (await rpc("State")).messageChannels[channel].phase === "connected");
+    await rpc("SetExtensionEnabled", key, false);
+    ({id:key}=await rpc("ConfigureMessageChannel", channel, { accountId: "", secret: "", values: { username: "account-b" } }));
+    await rpc("SetExtensionEnabled", key, true);
+    await wait(async () => (await rpc("State")).messageChannels[key].phase === "connected");
     await emit("chat-a", "new-account-seed"); await pause(2300);
     const newRoom = (await list()).find((r) => r.channel === channel && r.conversation === "chat-a" && r.id !== a.id);
     assert(newRoom);

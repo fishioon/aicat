@@ -1,5 +1,4 @@
 import argparse
-import base64
 import hashlib
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import io
@@ -47,7 +46,7 @@ def main():
     server = None
     log = (root / 'app.log').open('w', encoding='utf-8')
     opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))
-    control_file = home / 'state' / CHANNEL / 'fixture-control.json'
+    control_file = home / 'state' / 'channels' / CHANNEL / 'fixture-control.json'
 
     def stop():
         nonlocal proc
@@ -55,7 +54,13 @@ def main():
             return
         stop_proc(proc, timeout=15)
         proc = None
-        wait_for(lambda: not control_file.exists(), 30, 0.1)
+        if control_file.exists():
+            control = json.loads(control_file.read_text())
+            try:
+                send(control, {})
+                raise AssertionError("plugin still running after shutdown")
+            except urllib.error.URLError:
+                control_file.unlink()
         assert not list((home / 'state').rglob('host.lock'))
 
     def start():
@@ -79,19 +84,9 @@ def main():
         )
         package = {
             'name': '@fixture/runtime', 'version': '1.0.0', 'type': 'module',
-            'aicat': {'api': 3, 'id': CHANNEL, 'entry': 'index.mjs', 'capabilities': {'send': True}, 'fields': [], 'identityFields': []},
+            'aicat': {'api': 4, 'id': CHANNEL, 'username': 'local', 'entry': 'index.mjs', 'fields': []},
         }
-        entry = """import {fixtureChannel} from './control.cjs';
-import fs from 'node:fs';import path from 'node:path';
-export function createChannel(api){return fixtureChannel(api,{
-open(){return {}},
-async receive(query){
- if(query.prepare){fs.writeFileSync(path.join(api.attachmentDirectory,'image.png'),Buffer.from(query.prepare,'base64'));return {directory:api.attachmentDirectory};}
- if(query.presentation)await api.updateRoom(query.presentation);
- if(query.messages)await api.publish(query.messages);
- return {};
-},send(){return {confirmation:'fixture'}}});}
-"""
+        entry = "import {fixtureChannel} from './control.cjs';fixtureChannel();"
         archive = io.BytesIO()
         with tarfile.open(fileobj=archive, mode='w:gz') as tar:
             for name, data in {
@@ -128,28 +123,11 @@ async receive(query){
         room = files[0].parent.parent
         assert json.loads(files[0].read_text(encoding='utf-8').strip())['text'] == message['text']
         report['checks'].append('production CLI starts its bundled channel host and persists a Room and presentation')
-        image = base64.b64decode('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+/l1kAAAAASUVORK5CYII=')
-        attachment = send(control, {'prepare': base64.b64encode(image).decode()})
-        image_message = {**message, 'msgid': 'runtime-image', 'msgtype': 'image', 'image': {'path': 'image.png', 'md5sum': hashlib.md5(image).hexdigest()}}
-        image_message.pop('text')
-        send(control, {'messages': [image_message]})
-        assert (room / 'attachments' / hashlib.md5(image).hexdigest() / 'image.png').read_bytes() == image
-        report['checks'].append('regular image is copied and persisted through the production attachment path')
-        directory = filesystem_path(Path(attachment['directory']))
-        (directory / 'invalid').mkdir()
-        bad_names = ['invalid', '../outside']
-        if os.name != 'nt':
-            (directory / 'link').symlink_to(directory / 'image.png')
-            os.mkfifo(directory / 'pipe')
-            bad_names += ['link', 'pipe']
-        for name in bad_names:
-            invalid = {**image_message, 'msgid': 'invalid-' + name, 'image': {**image_message['image'], 'path': name}}
-            try:
-                send(control, {'messages': [invalid]})
-                raise AssertionError('invalid attachment accepted: ' + name)
-            except urllib.error.HTTPError as error:
-                assert error.code == 500
-        report['checks'].append('directories and traversal are rejected; Unix also rejects symlinks and FIFOs without hanging')
+        image = {**message, 'msgid': 'runtime-image', 'msgtype': 'image', 'image': {'media_id': 'opaque-1'}}
+        image.pop('text')
+        send(control, {'messages': [image]})
+        assert json.loads(files[0].read_text(encoding='utf-8').splitlines()[-1])['image'] == image['image']
+        report['checks'].append('opaque media reference is persisted')
         stop()
         control = start()
         assert len(files[0].read_text(encoding='utf-8').splitlines()) == 2

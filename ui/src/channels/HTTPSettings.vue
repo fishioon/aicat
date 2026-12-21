@@ -6,16 +6,17 @@ import { host } from "../host";
 import {
   busy,
   confirmDestructive,
-  currentExtension,
   navigate,
   run,
   say,
   state,
 } from "../state/desktop";
+import type { ExtensionState } from "../generated/mygo";
 import { t } from "../i18n";
 
 const emit = defineEmits<{ saved: [id: string, enable: boolean] }>();
-const ext = computed(() => currentExtension.value);
+const props = defineProps<{ extension: ExtensionState }>();
+const ext = computed(() => props.extension);
 const channel = computed(() =>
   ext.value ? state.value?.messageChannels[ext.value.id] : undefined,
 );
@@ -26,9 +27,7 @@ const nameChanged = computed(
   () => name.value.trim() !== (ext.value?.customName ?? ""),
 );
 const connectionChanged = computed(
-  () =>
-    url.value.trim() !== (channel.value?.endpoint ?? "") ||
-    !!token.value.trim(),
+  () => url.value.trim() !== (channel.value?.endpoint ?? "") || !!token.value,
 );
 const dirty = computed(() => nameChanged.value || connectionChanged.value);
 const renameOnly = computed(
@@ -57,7 +56,7 @@ function save() {
     name.value.trim(),
     url.value.trim(),
     channel.value?.username ?? "",
-    token.value.trim(),
+    token.value,
     () => {
       token.value = "";
       if (rename) say(t("渠道名称已保存"));
@@ -87,7 +86,7 @@ function remove() {
     <p v-if="!ext?.enabled">
       {{
         t(
-          "先在本机或远程服务器启动兼容 AICat HTTP v1 规范的消息服务，再将服务地址和 Token 填到这里。",
+          "先在本机或远程服务器启动兼容 AICat HTTP v1 规范的消息服务，填写服务地址和服务要求的凭据。更换地址时请重新输入凭据。",
         )
       }}
     </p>
@@ -118,7 +117,7 @@ function remove() {
           spellcheck="false"
           required
         />
-        <label for="http-channel-token">Token</label>
+        <label for="http-channel-token">Password</label>
         <input
           id="http-channel-token"
           class="field"
@@ -127,9 +126,9 @@ function remove() {
           type="password"
           autocomplete="new-password"
           :placeholder="
-            channel?.configured
-              ? t('留空保留已保存的 Token')
-              : t('Bearer Token（可选）')
+            channel?.endpoint && channel.endpoint === url.trim()
+              ? t('留空保留原凭据')
+              : t('密码或 API Key（可选）')
           "
         />
       </template>
@@ -142,7 +141,7 @@ function remove() {
           {{ renameOnly ? t("保存名称") : t("保存并启用") }}
         </button>
         <button
-          v-if="!ext?.enabled"
+          v-if="!ext?.enabled && channel?.endpoint"
           id="http-channel-remove"
           class="btn"
           type="button"

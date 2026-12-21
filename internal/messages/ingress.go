@@ -19,7 +19,7 @@ type Inbox struct {
 	ingressMu sync.Mutex
 }
 
-func (s *Inbox) receiveAndDispatch(source string, msgs []Message, d *Dispatcher, batch string) ([]Record, error) {
+func (s *Inbox) receiveAndDispatch(username string, msgs []Message, d *Dispatcher, batch string) ([]Record, error) {
 	s.ingressMu.Lock()
 	defer s.ingressMu.Unlock()
 	records := make([]Record, len(msgs))
@@ -39,7 +39,7 @@ func (s *Inbox) receiveAndDispatch(source string, msgs []Message, d *Dispatcher,
 	}
 	roomIDs := make(map[string]string, len(rooms))
 	for _, room := range rooms {
-		id, err := s.rooms.appendRoom(source, room, groups[room])
+		id, err := s.rooms.appendRoom(username, room, groups[room])
 		if err != nil {
 			return nil, fmt.Errorf("Room %s, message %s: %w", room, groups[room][0].Message.ID, err)
 		}
@@ -80,13 +80,13 @@ func (s *Inbox) prepareRecord(incoming Message, direct bool) (Record, error) {
 	return Record{ID: newID(), RecordedAt: time.Now().UTC().Format(time.RFC3339Nano), Message: incoming}, nil
 }
 
-func (s *Inbox) Room(source, room string) (map[string]any, error) {
-	rows, err := s.rooms.readMessages(source, room, 100)
+func (s *Inbox) Room(username, room string) (map[string]any, error) {
+	rows, err := s.rooms.readMessages(username, room, 100)
 	if err != nil {
 		return nil, err
 	}
 	tasks := []Task{}
-	for _, t := range s.rooms.tasks.list(source) {
+	for _, t := range s.rooms.tasks.list(username) {
 		if t.Room == room {
 			tasks = append(tasks, t)
 		}
@@ -94,12 +94,12 @@ func (s *Inbox) Room(source, room string) (map[string]any, error) {
 	return map[string]any{"roomId": room, "messages": rows, "tasks": tasks}, nil
 }
 
-func (c *Channel) Deliver(ctx context.Context, targetRoomID, source string, req SendRequest, beforeSend func() error) (Receipt, error) {
+func (c *Channel) Deliver(ctx context.Context, targetRoomID, username string, req SendRequest, beforeSend func() error) (Receipt, error) {
 	snapshot, err := loadRoom(c.home, targetRoomID)
 	if err != nil {
 		return Receipt{}, err
 	}
-	if snapshot.record.Channel != c.id || snapshot.record.Source != source || snapshot.record.Conversation != req.RoomID {
+	if snapshot.record.Channel != c.id || snapshot.record.Username != username || snapshot.record.Conversation != req.RoomID {
 		return Receipt{}, errors.New("发送绑定的 Room 或账号已发生变化")
 	}
 	if req.RequestID == "" || len(req.RequestID) > 256 || req.RoomID == "" || len(req.RoomID) > 256 || strings.ContainsAny(req.RoomID, "\r\n") {
@@ -124,7 +124,7 @@ func (c *Channel) Deliver(ctx context.Context, targetRoomID, source string, req 
 	var receipt Receipt
 	sendErr := beforeSend()
 	if sendErr == nil {
-		receipt, sendErr = c.sendHTTP(ctx, targetRoomID, source, req)
+		receipt, sendErr = c.sendHTTP(ctx, targetRoomID, username, req)
 	}
 	if sendErr != nil || receipt.Status != "sent" {
 		if receipt.Status != "failed" {
@@ -153,7 +153,7 @@ func (c *Channel) Deliver(ctx context.Context, targetRoomID, source string, req 
 	if receipt.Result != nil {
 		record.Confirmation = receipt.Result.Confirmation
 	}
-	if d != nil && d.source == source {
+	if d != nil && d.username == username {
 		c.remember(d, record)
 	}
 	attrs := []any{"channel", c.id, "room_id", room, "conversation", req.RoomID, "request", req.RequestID, "status", receipt.Status}
@@ -169,11 +169,8 @@ func (c *Channel) ReceiveScheduled(ctx context.Context, room RoomIdentity, occur
 	if err := ctx.Err(); err != nil {
 		return err
 	}
-	source, err := c.BoundSource()
-	if err != nil {
-		return err
-	}
-	if room.Channel != c.id || room.Source != source {
+	username := c.Account.Username
+	if room.Channel != c.id || room.Username != username {
 		return errors.New("定时任务绑定的 Room 不属于当前渠道账号")
 	}
 	snapshot, err := loadRoom(c.home, room.ID)
@@ -185,7 +182,7 @@ func (c *Channel) ReceiveScheduled(ctx context.Context, room RoomIdentity, occur
 	}
 	c.mu.Lock()
 	d := c.dispatcher
-	ready := d != nil && d.source == source && c.connectedLocked()
+	ready := d != nil && d.username == username && c.connectedLocked()
 	c.mu.Unlock()
 	if !ready {
 		return errors.New("消息渠道未连接，跳过本次定时消息")

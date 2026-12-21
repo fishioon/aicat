@@ -18,7 +18,7 @@ const roomsByID = computed(
 function skipWarning(item: View, target?: RoomSummary) {
   if (!item.schedule.enabled) return "";
   if (!target) return t("所属 Room 不存在，到点将跳过。");
-  const ext = extensionOf(target.channel);
+  const ext = extensionOf(target.accountKey);
   if (ext && !ext.enabled) return t("消息渠道未启用，到点将跳过。");
   if (!target.settings.automatic) return t("此会话未启用 Agent，到点将跳过。");
   return "";
@@ -68,7 +68,7 @@ const remove = (item: View) =>
             type="button"
             @click="emit('openRoom', item.room_id)"
           >
-            {{ room.displayName }} · {{ channelName(room.channel) }}
+            {{ room.displayName }} · {{ channelName(room.accountKey) }}
           </button>
           <span v-else class="room-schedule-room t11 ink3">{{
             item.room_id

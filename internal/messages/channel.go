@@ -10,63 +10,43 @@ import (
 	"github.com/fishioon/aicat/internal/agent"
 	"github.com/fishioon/aicat/internal/channelhost"
 	"github.com/fishioon/aicat/internal/channelplugin"
+	"github.com/fishioon/aicat/internal/config"
 )
 
 type Channel struct {
-	home, id                 string
-	managed                  bool
-	mu                       sync.Mutex
-	sendMu                   sync.Mutex
-	imageMu                  sync.Mutex
-	state                    State
-	records                  []Record
-	recordSource, recordSelf string
-	proc                     *channelhost.Process
-	httpSession              *httpSession
-	httpLoginWake            chan struct{}
-	changed, roomsChanged    func()
-	checkUnique              func(channelID, username string) error
-	dispatcher               *Dispatcher
-	rooms                    *roomStore
-	runner                   *agent.Runner
-	inbox                    *Inbox
-	manifest                 *channelplugin.Manifest
+	home, id string
+	managed  bool
+	mu       sync.Mutex
+	sendMu   sync.Mutex
+	imageMu  sync.Mutex
+	state    State
+	records  []Record
+
+	proc                  *channelhost.Process
+	httpSession           *httpSession
+	httpLoginWake         chan struct{}
+	changed, roomsChanged func()
+	Account               config.Channel
+	dispatcher            *Dispatcher
+	rooms                 *roomStore
+	runner                *agent.Runner
+	inbox                 *Inbox
+	manifest              *channelplugin.Manifest
 }
 
-func New(home string, descriptor channelplugin.Descriptor, _ string, runner *agent.Runner, changed, roomsChanged func()) *Channel {
-	id := descriptor.ID
-	rooms := newRoomStore(home, id)
-	c := &Channel{
-		home: home, id: id, managed: true, runner: runner,
-		changed: changed, roomsChanged: roomsChanged,
-		rooms: rooms, inbox: &Inbox{rooms: rooms},
-		state: State{Phase: "stopped"},
+func New(home string, account config.Channel, runner *agent.Runner, changed, roomsChanged func()) *Channel {
+	rooms := newRoomStore(home, account.ID)
+	c := &Channel{home: home, id: account.ID, Account: account, managed: account.Endpoint == "", runner: runner,
+		changed: changed, roomsChanged: roomsChanged, rooms: rooms, inbox: &Inbox{rooms: rooms}, state: State{Phase: "stopped", Username: account.Username, Endpoint: account.Endpoint}}
+	if account.Username == "" {
+		return c
 	}
-	if m, err := channelplugin.New(home).Manifest(id); err == nil {
-		c.manifest = &m
+	if db, err := openRoomDB(home); err == nil {
+		c.state.AccountID, _ = db.accountID(account)
 	}
 	raw, _ := os.ReadFile(c.httpIconPath())
 	c.state.Icon = string(raw)
 	return c
-}
-
-func NewHTTP(home, id string, runner *agent.Runner, changed, roomsChanged func()) *Channel {
-	rooms := newRoomStore(home, id)
-	c := &Channel{
-		home: home, id: id, managed: false, runner: runner,
-		changed: changed, roomsChanged: roomsChanged,
-		rooms: rooms, inbox: &Inbox{rooms: rooms},
-		state: State{Phase: "stopped"},
-	}
-	raw, _ := os.ReadFile(c.httpIconPath())
-	c.state.Icon = string(raw)
-	return c
-}
-
-func (c *Channel) SetUniqueChecker(fn func(channelID, username string) error) {
-	c.mu.Lock()
-	c.checkUnique = fn
-	c.mu.Unlock()
 }
 
 func (c *Channel) connectedLocked() bool {
@@ -127,11 +107,8 @@ func (c *Channel) Receive(ctx context.Context, msg Message) (Record, error) {
 	if err := ctx.Err(); err != nil {
 		return Record{}, err
 	}
-	source, err := c.BoundSource()
-	if err != nil {
-		return Record{}, err
-	}
-	records, err := c.receiveMessages(source, []Message{msg}, "")
+	username := c.Account.Username
+	records, err := c.receiveMessages(username, []Message{msg}, "")
 	if err != nil {
 		return Record{}, err
 	}
@@ -139,14 +116,14 @@ func (c *Channel) Receive(ctx context.Context, msg Message) (Record, error) {
 	return records[0], nil
 }
 
-func (c *Channel) receiveMessages(source string, msgs []Message, batch string) ([]Record, error) {
+func (c *Channel) receiveMessages(username string, msgs []Message, batch string) ([]Record, error) {
 	c.mu.Lock()
 	d := c.dispatcher
 	c.mu.Unlock()
-	if d != nil && d.source != source {
+	if d != nil && d.username != username {
 		return nil, errors.New("渠道账号已变化，请重新启用")
 	}
-	records, err := c.inbox.receiveAndDispatch(source, msgs, d, batch)
+	records, err := c.inbox.receiveAndDispatch(username, msgs, d, batch)
 	if err != nil {
 		return nil, err
 	}
@@ -167,7 +144,7 @@ func (c *Channel) remember(d *Dispatcher, records ...Record) {
 
 func (c *Channel) RecentMessages() []Record {
 	c.mu.Lock()
-	records, source := append([]Record{}, c.records...), c.recordSource
+	records := append([]Record{}, c.records...)
 	c.mu.Unlock()
 	inbound := make(map[string]*Record)
 	for i := range records {
@@ -175,7 +152,7 @@ func (c *Channel) RecentMessages() []Record {
 			inbound[records[i].ID] = &records[i]
 		}
 	}
-	for _, t := range c.rooms.tasks.list(source) {
+	for _, t := range c.rooms.tasks.list(c.Account.Username) {
 		if record := inbound[t.ID]; record != nil {
 			record.TaskStatus, record.Error = t.Status, t.Error
 		}
@@ -187,9 +164,6 @@ func (c *Channel) ReadRoom(ctx context.Context, room string) (map[string]any, er
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
-	source, err := c.BoundSource()
-	if err != nil {
-		return nil, err
-	}
-	return c.inbox.Room(source, room)
+	username := c.Account.Username
+	return c.inbox.Room(username, room)
 }

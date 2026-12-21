@@ -139,7 +139,10 @@ func inspectManifest(packageDir string, d Descriptor) (Manifest, string, error) 
 			}
 		}
 	}
-	if m.API != ChannelAPI || m.ID != d.ID || m.Entry == "" || len(m.Fields) > 64 {
+	if m.API != ChannelAPI {
+		return Manifest{}, "", errors.New("渠道 API 版本不支持，请升级插件至 API 4")
+	}
+	if m.ID != d.ID || m.Entry == "" || len(m.Fields) > 64 {
 		return Manifest{}, "", errors.New("渠道 API 版本、标识或入口无效")
 	}
 	if m.Room != nil {
@@ -149,13 +152,13 @@ func inspectManifest(packageDir string, d Descriptor) (Manifest, string, error) 
 	}
 	fields := make(map[string]Field, len(m.Fields))
 	for _, f := range m.Fields {
-		if f.Key == "" || strings.ContainsAny(f.Key, ". /\\\x00\r\n") || len(f.Key) > 128 || len(f.Label) > 256 || fields[f.Key].Key != "" || !slices.Contains([]string{"string", "directory", "boolean", "secret"}, f.Type) {
+		if f.Key == "password" && f.Type != "secret" || f.Key == "" || strings.ContainsAny(f.Key, ". /\\\x00\r\n") || len(f.Key) > 128 || len(f.Label) > 256 || fields[f.Key].Key != "" || !slices.Contains([]string{"string", "directory", "boolean", "secret"}, f.Type) {
 			return Manifest{}, "", errors.New("渠道配置字段无效")
 		}
 		fields[f.Key] = f
 	}
 	if m.Username != "" {
-		if len(m.Username) > 256 || strings.ContainsAny(m.Username, "\x00\r\n") || strings.TrimSpace(m.Username) != m.Username {
+		if !config.ValidUsername(m.Username) || fields["username"].Key != "" {
 			return Manifest{}, "", errors.New("渠道固定 username 无效")
 		}
 	} else {

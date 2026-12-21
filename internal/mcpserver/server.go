@@ -195,7 +195,7 @@ func currentRoomIdentity(ctx context.Context, home string) (messages.RoomIdentit
 	if err != nil {
 		return messages.RoomIdentity{}, err
 	}
-	if room.Channel != h.Channel || room.Source != h.Scope {
+	if room.Channel != h.Channel || config.ChannelKey(room.Channel, room.Username) != h.Scope {
 		return messages.RoomIdentity{}, errors.New("current Room context does not match its binding")
 	}
 	return room, nil
@@ -276,7 +276,7 @@ func New(runCtx context.Context, home string, flows *traffic.Service, rooms Agen
 		}
 	})
 
-	add(server, "schedules_set", "Create or replace a Room schedule. Reuse its ID to edit or pause it. When due, the schedule triggers the Room agent.", false, false, func(ctx context.Context, in scheduleSetInput) (scheduler.View, error) {
+	add(server, "schedules_set", "Create a schedule or reuse its ID to edit or pause it. Omit room_id in a Room session. The task runs in its bound Room, so leave the Room ID out of the prompt.", false, false, func(ctx context.Context, in scheduleSetInput) (scheduler.View, error) {
 		roomID, err := resolveTargetRoom(ctx, in.RoomID, "room_id")
 		if err != nil {
 			return scheduler.View{}, err
@@ -379,7 +379,7 @@ func New(runCtx context.Context, home string, flows *traffic.Service, rooms Agen
 		}
 		return listOutput[RoomListItem]{Items: result}, nil
 	})
-	add(server, "messages_send", "Send one text message or one original local file to the target Room once. The channel determines delivery confirmation. Report failures, errors or unknown results without retrying automatically.", false, false, func(ctx context.Context, in SendMessageInput) (messages.Receipt, error) {
+	add(server, "messages_send", "Send one text message or one original local file once. Omit target_room_id to reply in the current Room. The channel determines delivery confirmation. Report failures, errors or unknown results without retrying automatically.", false, false, func(ctx context.Context, in SendMessageInput) (messages.Receipt, error) {
 		targetRoomID, err := resolveTargetRoom(ctx, in.TargetRoomID, "target_room_id")
 		if err != nil {
 			return messages.Receipt{}, err

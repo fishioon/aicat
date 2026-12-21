@@ -1,15 +1,12 @@
 package messages
 
 import (
-	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
-	"io"
 	"maps"
 	"net/url"
-	"os"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -309,7 +306,7 @@ func ListRooms(ctx context.Context, home string) ([]RoomSummary, error) {
 		if err = ctx.Err(); err != nil {
 			return nil, err
 		}
-		binding := [2]string{row.Channel, row.Source}
+		binding := [2]string{row.Channel, row.Username}
 		base, ok := defaults[binding]
 		if !ok {
 			if base, err = row.channelSettings(home, cfg.RoomDefaults.Settings()); err != nil {
@@ -353,48 +350,14 @@ func ReadRoomMessages(ctx context.Context, home, id string, limit int) ([]Messag
 	if err != nil {
 		return nil, err
 	}
-	return newRoomStore(home, identity.Channel).readMessages(identity.Source, identity.Conversation, limit)
-}
-
-func defaultsPath(home, channel, source string) string {
-	return filepath.Join(home, "state", "channel-defaults", digest([]byte(channel+"\x00"+source))+".json")
+	return newRoomStore(home, identity.Channel).readMessages(identity.Username, identity.Conversation, limit)
 }
 
 func (r RoomIdentity) channelSettings(home string, settings config.RoomSettings) (config.RoomSettings, error) {
 	if manifest, err := channelplugin.New(home).Manifest(r.Channel); err == nil {
 		settings = config.ApplyRoomTemplate(settings, manifest.Room)
 	}
-	raw, err := os.ReadFile(defaultsPath(home, r.Channel, r.Source))
-	if os.IsNotExist(err) {
-		return settings, nil
-	}
-	if err != nil {
-		return settings, err
-	}
-	template, err := decodeChannelDefaults(raw)
-	if err != nil {
-		return settings, err
-	}
-	return config.ApplyRoomTemplate(settings, &template), nil
-}
-
-func decodeChannelDefaults(raw []byte) (config.RoomTemplate, error) {
-	var template config.RoomTemplate
-	decoder := json.NewDecoder(bytes.NewReader(raw))
-	decoder.DisallowUnknownFields()
-	var extra any
-	if len(raw) > MaxEventBytes || len(raw) == 0 || raw[0] != '{' || decoder.Decode(&template) != nil || decoder.Decode(&extra) != io.EOF {
-		return template, errors.New("无效渠道默认配置")
-	}
-	return template, template.Validate()
-}
-
-func (c *Channel) updateDefaults(source string, raw json.RawMessage) error {
-	template, err := decodeChannelDefaults(raw)
-	if err != nil {
-		return err
-	}
-	return writeJSON(defaultsPath(c.home, c.id, source), template)
+	return settings, nil
 }
 
 func validDisplayText(value string, limit int) bool {
@@ -421,7 +384,7 @@ func (v RoomPresentation) validate() error {
 	return nil
 }
 
-func (s *Inbox) updatePresentations(source string, raw json.RawMessage) error {
+func (s *Inbox) updatePresentations(username string, raw json.RawMessage) error {
 	var batch struct {
 		Rooms []RoomPresentation `json:"rooms"`
 	}
@@ -429,16 +392,16 @@ func (s *Inbox) updatePresentations(source string, raw json.RawMessage) error {
 		if len(batch.Rooms) > 64 {
 			return errors.New("无效会话资料批次")
 		}
-		return s.savePresentations(source, batch.Rooms)
+		return s.savePresentations(username, batch.Rooms)
 	}
 	var single RoomPresentation
 	if json.Unmarshal(raw, &single) != nil {
 		return errors.New("无效会话展示信息")
 	}
-	return s.savePresentations(source, []RoomPresentation{single})
+	return s.savePresentations(username, []RoomPresentation{single})
 }
 
-func (s *Inbox) savePresentations(source string, rooms []RoomPresentation) error {
+func (s *Inbox) savePresentations(username string, rooms []RoomPresentation) error {
 	seen := make(map[string]bool, len(rooms))
 	for _, room := range rooms {
 		if err := room.validate(); err != nil {
@@ -453,7 +416,7 @@ func (s *Inbox) savePresentations(source string, rooms []RoomPresentation) error
 	if err != nil {
 		return err
 	}
-	return db.upsertPresentations(s.rooms.channel, source, rooms)
+	return db.upsertPresentations(s.rooms.channel, username, rooms)
 }
 
 func readPresentation(home, id string) (RoomPresentation, error) {

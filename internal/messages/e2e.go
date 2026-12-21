@@ -6,17 +6,14 @@ import "os"
 
 func addNativeTestContext(values map[string]string) {
 	if script := os.Getenv("AICAT_E2E_WECOM_INITIALIZER"); script != "" {
-		values["initializer"] = script
+		values["AICAT_NATIVE_INITIALIZER"] = script
 	}
 	if script := os.Getenv("AICAT_E2E_WECOM_SEND_SCRIPT"); script != "" {
-		values["sendScript"] = script
+		values["AICAT_NATIVE_SEND_SCRIPT"] = script
 	}
 }
 
 func (c *Channel) RecentTasks() ([]Task, error) {
-	source, err := c.BoundSource()
-	if err != nil {
-		return nil, err
-	}
-	return c.rooms.tasks.list(source), nil
+	username := c.Account.Username
+	return c.rooms.tasks.list(username), nil
 }

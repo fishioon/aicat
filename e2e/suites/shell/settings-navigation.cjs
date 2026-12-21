@@ -13,21 +13,21 @@ module.exports = () => runE2E({
     const registry = await createRegistry(root, {
       name: "@fixture/navigation", version: "1.0.0", type: "module",
       aicat: {
-        api: 3, id: "fixture-navigation", entry: "index.mjs",
+        api: 4,username:"local", id: "fixture-navigation", entry: "index.mjs",
         fields: [
           { key: "accountId", label: "账号", type: "string", required: true },
           { key: "dataDir", label: "目录", type: "directory", required: true },
           { key: "key", label: "密钥", type: "secret", required: true },
         ],
-        capabilities: {}, room: { trigger: { chat: { enabled: true } } },
+        room: { trigger: { chat: { enabled: true } } },
       },
-    }, "export function createChannel(){return {open(){},close(){}}}");
+    }, "import {fixtureChannel} from './channel-control.cjs';fixtureChannel()",{control:true});
     try {
       await rpc("InstallChannelPackage", {
         id: "fixture-navigation", name: "验收渠道", summary: "导航协议夹具",
         package: "@fixture/navigation", version: "1.0.0", format: "aicat", registry: registry.url, publisher: "fixture",
       });
-      await rpc("ConfigureMessageChannel", "fixture-navigation", {
+      const {id:key}=await rpc("ConfigureMessageChannel", "fixture-navigation", {
         accountId: "", secret: "", values: { accountId: "navigation-fixture", dataDir: "/tmp/aicat-navigation-fixture", key: "fixture-key" },
       });
       page.setDefaultTimeout(15000);
@@ -46,11 +46,11 @@ module.exports = () => runE2E({
       assert.equal(await page.locator("#nav-settings").getAttribute("aria-current"), "page");
       assert.equal(await page.locator("#settings-extensions").count(), 0);
       await page.locator("#nav-extensions").click();
-      await page.locator("#directory-extension-wecom").click();
+      await page.locator("#directory-extension-wecom-local").click();
       await page.locator("#extension-install").waitFor();
       assert.equal(await page.locator("#extension-settings-page").count(), 0);
       await page.locator("#extension-fixture-navigation").click();
-      await page.locator('#extension-settings-page[data-extension="fixture-navigation"]').waitFor();
+      await page.locator('#extension-settings-page[data-extension="'+key+'"]').waitFor();
       await page.locator("#native-channel-settings").waitFor();
       await openNative();
       assert.equal(await page.locator("#native-channel-settings details").count(), 0);
@@ -67,7 +67,7 @@ module.exports = () => runE2E({
       check("Settings only contains General and Proxy; installed extension saves form in place");
 
       await page.locator("#extension-menu").click();
-      await page.locator('[data-action="extension-menu-uninstall"]').waitFor();
+      assert(await page.locator('[data-action="extension-menu-uninstall"]').isEnabled());
       assert.equal(await page.locator("#popup").getByRole("menuitem", { name: "诊断" }).count(), 0);
       await page.keyboard.press("Escape");
       await page.locator("#extension-codex").click();

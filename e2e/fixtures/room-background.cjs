@@ -81,23 +81,23 @@ exports.checkBackgroundTasks = async ({ roomID, seed, emit, completed, wait, sen
     const before = sent().length;
     await emit({ ...seed, msgid: task.id, text: { content: "把我给的四句话做成一个主播口播视频。" } });
     await completed(task.id);
-    assert.deepEqual(sent().slice(before).map(event => event.data.text.content), [task.plan]);
+    assert.deepEqual(sent().slice(before).map(event => event.text.content), [task.plan]);
     assert.equal(task.release, undefined);
     const start = sent().length;
     await emit({ ...seed, msgid: task.id + "-confirmed", text: { content: "确认，按这个方案开工。" } });
     await completed(task.id + "-confirmed");
     await wait(() => task.release);
     mark("口播方案和发起人的确认在同一会话中传递，确认后再委派");
-    assert.deepEqual(sent().slice(start).map(event => event.data.text.content), [task.replies[0]]);
+    assert.deepEqual(sent().slice(start).map(event => event.text.content), [task.replies[0]]);
     await emit({ ...seed, msgid: task.id + "-followup", text: { content: outcome === "success" ? "进度怎么样了？" : "你还在吗？" } });
     await completed(task.id + "-followup");
-    assert.deepEqual(sent().slice(start).map(event => event.data.text.content), task.replies.slice(0, 2));
+    assert.deepEqual(sent().slice(start).map(event => event.text.content), task.replies.slice(0, 2));
     assert.equal(task.childFinished, false);
     task.release();
     await wait(() => task.childFinished);
     const deliveries = sent().slice(start);
-    assert.deepEqual(deliveries.map(event => event.data.text.content), task.replies);
-    assert(deliveries.every(event => event.data.roomid === seed.roomid));
+    assert.deepEqual(deliveries.map(event => event.text.content), task.replies);
+    assert(deliveries.every(event => event.roomid === seed.roomid));
     mark(outcome === "failure" ? "主线程响应新消息后，子任务向原 Room 发送失败说明" :
       "主线程先回应追问，再转达给正在工作的子任务，子任务继续执行并向原 Room 发送进度和最终结果");
   }

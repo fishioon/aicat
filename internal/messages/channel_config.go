@@ -2,7 +2,6 @@ package messages
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"maps"
 	"os"
@@ -14,30 +13,13 @@ import (
 	"github.com/fishioon/aicat/internal/fileio"
 )
 
-func (c *Channel) credentialPath() string { return filepath.Join(c.home, "credentials", c.id+".json") }
-
-func AccountSource(channelID, username string) string {
-	return "aicat-channel://" + channelID + "/" + digest([]byte(username))
-}
-
 func (c *Channel) credentials() (AccountConfig, error) {
 	var account AccountConfig
-	b, err := os.ReadFile(c.credentialPath())
+	err := readRegularJSON(c.Account.CredentialPath(c.home), &account, "无效渠道凭据")
 	if os.IsNotExist(err) {
-		return AccountConfig{AccountID: "local"}, nil
-	}
-	if err == nil {
-		err = json.Unmarshal(b, &account)
+		return account, nil
 	}
 	return account, err
-}
-
-func (c *Channel) bindIdentity(source, self string) {
-	if c.recordSource == source && c.recordSelf == self {
-		return
-	}
-	c.recordSource, c.recordSelf = source, self
-	c.records = nil
 }
 
 func (c *Channel) Snapshot(pkg channelplugin.Status, cfg config.Extension) State {
@@ -45,88 +27,38 @@ func (c *Channel) Snapshot(pkg channelplugin.Status, cfg config.Extension) State
 	s := c.state
 	c.mu.Unlock()
 	if !c.managed {
-		binding, err := c.HTTPBinding()
-		s.Username, s.AccountID, s.Endpoint = binding.Username, binding.AccountID, binding.Endpoint
-		s.Configured = err == nil && binding.Endpoint != "" && binding.Username != ""
-		s.Validated = s.Configured
-		if s.ServiceName == "" && s.Configured {
+		s.Configured = true
+		s.Validated = true
+		if s.ServiceName == "" {
 			if client, err := newHTTPSourceClient(s.Endpoint, ""); err == nil {
 				s.ServiceName = client.baseURL.Host + client.baseURL.EscapedPath()
 			}
 		}
 		return s
 	}
-	binding, _ := c.HTTPBinding()
-	s.Username, s.AccountID = binding.Username, binding.AccountID
+	if c.Account.Username == "" {
+		return s
+	}
 	account, err := c.credentials()
-	settings := mergedSettings(cfg.Values, account)
-	s.Configured = pkg.Installed && err == nil && validatePluginSettings(pkg.Manifest, settings) == nil
+	s.Configured = pkg.Installed && err == nil && c.validatePluginSettings(pkg.Manifest, mergedSettings(cfg.Values, account)) == nil
 	s.Validated = s.Configured
-	for _, field := range pkg.Manifest.Fields {
-		if value, _ := account.Values[field.Key].(string); field.Type == "secret" && value != "" {
-			s.SavedSecrets = append(s.SavedSecrets, field.Key)
+	for _, f := range pkg.Manifest.Fields {
+		if v, _ := account.Values[f.Key].(string); f.Type == "secret" && v != "" {
+			s.SavedSecrets = append(s.SavedSecrets, f.Key)
 		}
 	}
 	return s
 }
 
-func (c *Channel) Configure(ctx context.Context, account AccountConfig) error {
-	if !c.managed {
-		return errors.New("请通过 HTTP 渠道设置连接")
-	}
-	plugin, err := channelplugin.New(c.home).Resolve(c.id)
-	if err != nil || plugin.Manifest == nil {
-		return errors.New("请先安装渠道插件")
-	}
-	c.mu.Lock()
-	if c.proc != nil || c.httpSession != nil || c.state.Phase == "connecting" {
-		c.mu.Unlock()
-		return errors.New("请先停用扩展再修改账号")
-	}
-	err = c.configureManaged(*plugin.Manifest, account.Values)
-	if err == nil {
-		c.state.Error = ""
-	}
-	c.mu.Unlock()
-	return err
-}
-
 func (c *Channel) Installed() bool {
-	if !c.managed {
-		return true
-	}
 	_, err := channelplugin.New(c.home).Resolve(c.id)
 	return err == nil
 }
 
-func (c *Channel) Validated() bool {
-	if !c.managed {
-		binding, err := c.HTTPBinding()
-		return err == nil && binding.Endpoint != ""
-	}
-	return c.Installed()
-}
-
-func (c *Channel) BoundSource() (string, error) {
-	c.mu.Lock()
-	if c.httpSession != nil && c.httpSession.source != "" {
-		source := c.httpSession.source
-		c.mu.Unlock()
-		return source, nil
-	}
-	c.mu.Unlock()
-	binding, err := c.HTTPBinding()
-	if err == nil && binding.Source == "" {
-		err = errors.New("消息渠道尚未绑定账号")
-	}
-	return binding.Source, err
-}
-
 func (c *Channel) CanSend() bool {
 	c.mu.Lock()
-	session := c.httpSession
-	c.mu.Unlock()
-	return session.has("send")
+	defer c.mu.Unlock()
+	return c.httpSession.has("send")
 }
 
 func mergedSettings(values map[string]any, account AccountConfig) map[string]any {
@@ -137,8 +69,8 @@ func mergedSettings(values map[string]any, account AccountConfig) map[string]any
 	return merged
 }
 
-func (c *Channel) loadManagedConfig(m *channelplugin.Manifest) (map[string]any, error) {
-	values, err := config.ReadExtension(c.home, c.id)
+func (c *Channel) settings() (map[string]any, error) {
+	values, err := config.ReadExtension(c.home, c.Account.Key())
 	if err != nil {
 		return nil, err
 	}
@@ -146,19 +78,18 @@ func (c *Channel) loadManagedConfig(m *channelplugin.Manifest) (map[string]any, 
 	if err != nil {
 		return nil, err
 	}
-	settings := mergedSettings(values, account)
-	if err := validatePluginSettings(*m, settings); err != nil {
-		return nil, err
-	}
-	c.mu.Lock()
-	c.manifest = m
-	c.mu.Unlock()
-	return settings, nil
+	return mergedSettings(values, account), nil
 }
 
-func validatePluginSettings(m channelplugin.Manifest, settings map[string]any) error {
+func (c *Channel) validatePluginSettings(m channelplugin.Manifest, settings map[string]any) error {
+	if m.Username != "" && c.Account.Username != m.Username {
+		return errors.New("渠道 username 与已保存的账号不一致")
+	}
 	known := make(map[string]bool, len(m.Fields))
 	for _, field := range m.Fields {
+		if field.Key == "username" {
+			continue
+		}
 		known[field.Key] = true
 		val, exists := settings[field.Key]
 		if !exists {
@@ -190,49 +121,101 @@ func validatePluginSettings(m channelplugin.Manifest, settings map[string]any) e
 	return nil
 }
 
-func (c *Channel) configureManaged(m channelplugin.Manifest, patch map[string]any) error {
-	values, err := config.ReadExtension(c.home, c.id)
-	if err != nil {
-		return err
+func (c *Channel) SaveManaged(ctx context.Context, m channelplugin.Manifest, patch map[string]any, switching bool) error {
+	settings := map[string]any{}
+	if !switching {
+		var err error
+		settings, err = c.settings()
+		if err != nil {
+			return err
+		}
 	}
-	account, err := c.credentials()
-	if err != nil {
-		return err
-	}
-	settings := mergedSettings(values, account)
-	patch = maps.Clone(patch)
-	for _, field := range m.Fields {
-		if val, ok := patch[field.Key].(string); field.Type == "secret" && ok && val == "" {
-			delete(patch, field.Key)
+	for _, f := range m.Fields {
+		if f.Type == "secret" && patch[f.Key] == "" {
+			delete(patch, f.Key)
 		}
 	}
 	maps.Copy(settings, patch)
-	if err := validatePluginSettings(m, settings); err != nil {
+	delete(settings, "username")
+	if err := c.validatePluginSettings(m, settings); err != nil {
 		return err
 	}
-	if err := c.saveManagedSettings(m, settings); err != nil {
+	db, err := openRoomDB(c.home)
+	if err != nil {
 		return err
 	}
-	c.manifest = &m
+	bound, err := db.accountID(c.Account)
+	if err != nil {
+		return err
+	}
+	if bound != "" {
+		proc, req, err := c.startManaged(ctx, maps.Clone(settings))
+		if err != nil {
+			return err
+		}
+		defer proc.Close()
+		client, err := newHTTPSourceClient(proc.Endpoint, proc.Token)
+		if err != nil {
+			return err
+		}
+		info, err := client.Connect(ctx, req)
+		if err != nil {
+			return err
+		}
+		if err = c.checkIdentity(info); err != nil {
+			return err
+		}
+	}
+	secrets := map[string]any{}
+	for _, field := range m.Fields {
+		if field.Type == "secret" {
+			if v, ok := settings[field.Key]; ok {
+				secrets[field.Key] = v
+				delete(settings, field.Key)
+			}
+		}
+	}
+	return saveCredentials(c.Account.CredentialPath(c.home), AccountConfig{Values: secrets}, func() error { return config.SaveChannel(c.home, c.Account, settings) })
+}
+
+func (c *Channel) checkIdentity(info httpConnectResponse) error {
+	if info.ChannelID != c.id || info.Username != c.Account.Username {
+		return errors.New("渠道返回的 channel_id 或 username 与绑定不一致")
+	}
+	db, err := openRoomDB(c.home)
+	if err != nil {
+		return err
+	}
+	if err = db.checkAccount(c.id, info.Username, info.Me.ID); err != nil {
+		return err
+	}
+	c.mu.Lock()
+	c.state.AccountID = info.Me.ID
+	c.mu.Unlock()
 	return nil
 }
 
-func (c *Channel) saveManagedSettings(m channelplugin.Manifest, settings map[string]any) error {
-	secrets := make(map[string]bool, len(m.Fields))
-	for _, field := range m.Fields {
-		secrets[field.Key] = field.Type == "secret"
+func (c *Channel) RegisterHTTP(conn HTTPHandshake, password string) error {
+	if err := c.checkIdentity(conn.httpConnectResponse); err != nil {
+		return err
 	}
-	public, private := map[string]any{}, map[string]any{}
-	for key, val := range settings {
-		if secrets[key] {
-			private[key] = val
-		} else {
-			public[key] = val
-		}
+	if err := saveCredentials(c.Account.CredentialPath(c.home), AccountConfig{Secret: password}, func() error { return config.SaveChannel(c.home, c.Account, nil) }); err != nil {
+		return err
 	}
-	return saveCredentials(c.credentialPath(), AccountConfig{AccountID: "local", Values: private}, func() error {
-		return config.UpdateExtension(c.home, c.id, map[string]any{"settings": public})
-	})
+	c.updateHTTPDisplay(conn.Name, conn.Icon)
+	return nil
+}
+
+func (c *Channel) RemoveConfig() error {
+	if err := config.RemoveChannel(c.home, c.Account.Key()); err != nil {
+		return err
+	}
+	err := os.Remove(c.Account.CredentialPath(c.home))
+	if err != nil && !os.IsNotExist(err) {
+		return err
+	}
+	_ = os.Remove(c.httpIconPath())
+	return nil
 }
 
 func saveCredentials(file string, account any, commit func() error) error {
@@ -250,77 +233,4 @@ func saveCredentials(file string, account any, commit func() error) error {
 		return errors.Join(err, fileio.WriteAtomic(file, previous))
 	}
 	return nil
-}
-
-func (c *Channel) httpBindingPath() string {
-	return filepath.Join(c.home, "credentials", "http", c.id+".json")
-}
-
-func (c *Channel) HTTPBinding() (HTTPBinding, error) {
-	var b HTTPBinding
-	err := readRegularJSON(c.httpBindingPath(), &b, "无效 HTTP 渠道配置")
-	return b, err
-}
-
-func (c *Channel) checkHTTPIdentity(b *HTTPBinding, expectedUsername string, info httpConnectResponse) error {
-	if c.managed && info.ChannelID != c.id {
-		return errors.New("渠道返回的 channel_id 与插件清单不一致")
-	}
-	if info.Username != expectedUsername {
-		return errors.New("渠道返回的 username 与请求不一致")
-	}
-	if b.ChannelID != "" {
-		if b.ChannelID != info.ChannelID || b.Username != info.Username || (b.AccountID != "" && b.AccountID != info.Me.ID) {
-			return errors.New("消息服务或账号已变化，请单独添加新账号")
-		}
-		if b.AccountID == "" {
-			b.AccountID = info.Me.ID
-			return writeJSON(c.httpBindingPath(), *b)
-		}
-		return nil
-	}
-	c.mu.Lock()
-	checkUnique := c.checkUnique
-	c.mu.Unlock()
-	if checkUnique != nil {
-		if err := checkUnique(info.ChannelID, info.Username); err != nil {
-			return err
-		}
-	}
-	next := HTTPBinding{
-		Endpoint:  b.Endpoint,
-		Password:  b.Password,
-		ChannelID: info.ChannelID,
-		Username:  info.Username,
-		AccountID: info.Me.ID,
-		Source:    AccountSource(info.ChannelID, info.Username),
-	}
-	if err := writeJSON(c.httpBindingPath(), next); err != nil {
-		return err
-	}
-	*b = next
-	return nil
-}
-
-func (c *Channel) RegisterHTTP(ch config.HTTPChannel, connection HTTPHandshake) error {
-	if connection.Source == "" {
-		connection.Source = AccountSource(connection.ChannelID, connection.Username)
-	}
-	if err := saveCredentials(c.httpBindingPath(), connection.HTTPBinding, func() error { return config.SaveHTTPChannel(c.home, ch) }); err != nil {
-		return err
-	}
-	c.updateHTTPDisplay(connection.Name, connection.Icon)
-	return nil
-}
-
-func (c *Channel) RemoveHTTPConfig() error {
-	if err := config.RemoveHTTPChannel(c.home, c.id); err != nil {
-		return err
-	}
-	_ = os.Remove(c.httpIconPath())
-	err := os.Remove(c.httpBindingPath())
-	if os.IsNotExist(err) {
-		return nil
-	}
-	return err
 }

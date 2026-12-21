@@ -16,23 +16,25 @@ import (
 )
 
 type Extension struct {
-	StatusMessages map[string]map[string]string `json:"statusMessages,omitempty"`
-	CanSend        bool                         `json:"canSend"`
-	PackageSource  string                       `json:"packageSource,omitempty"`
-	PackageOrigin  string                       `json:"packageOrigin,omitempty"`
-	PackageFormat  string                       `json:"packageFormat,omitempty"`
-	ConfigFields   []channelplugin.Field        `json:"configFields"`
-	ID             string                       `json:"id"`
-	Package        string                       `json:"package"`
-	Registry       string                       `json:"registry"`
-	Version        string                       `json:"version"`
-	Publisher      string                       `json:"publisher"`
-	Name           string                       `json:"name"`
-	Summary        string                       `json:"summary"`
-	Lede           string                       `json:"lede"`
-	Categories     []string                     `json:"categories"`
-	NeedsTrust     bool                         `json:"needsTrust"`
-	Restart        string                       `json:"restart,omitempty"`
+	ManagedAvailable bool                         `json:"managedAvailable,omitempty"`
+	ChannelID        string                       `json:"channelId,omitempty"`
+	StatusMessages   map[string]map[string]string `json:"statusMessages,omitempty"`
+	CanSend          bool                         `json:"canSend"`
+	PackageSource    string                       `json:"packageSource,omitempty"`
+	PackageOrigin    string                       `json:"packageOrigin,omitempty"`
+	PackageFormat    string                       `json:"packageFormat,omitempty"`
+	ConfigFields     []channelplugin.Field        `json:"configFields"`
+	ID               string                       `json:"id"`
+	Package          string                       `json:"package"`
+	Registry         string                       `json:"registry"`
+	Version          string                       `json:"version"`
+	Publisher        string                       `json:"publisher"`
+	Name             string                       `json:"name"`
+	Summary          string                       `json:"summary"`
+	Lede             string                       `json:"lede"`
+	Categories       []string                     `json:"categories"`
+	NeedsTrust       bool                         `json:"needsTrust"`
+	Restart          string                       `json:"restart,omitempty"`
 }
 
 type State struct {
@@ -92,16 +94,12 @@ func New(ctx context.Context, home string, runner *agent.Runner, builtins []*Ite
 		return nil, err
 	}
 
-	for _, ch := range cfg.HTTPChannels {
-		if h.find(ch.ID) != nil {
-			return nil, fmt.Errorf("扩展 ID 重复：%s", ch.ID)
+	for _, section := range cfg.Extensions {
+		if section.Channel != nil {
+			h.items = append(h.items, h.accountItem(*section.Channel))
 		}
-		h.items = append(h.items, h.newHTTPItem(ch))
 	}
 	for _, d := range descriptors {
-		if it := h.find(d.ID); it != nil && it.PackageFormat == "http" {
-			continue
-		}
 		if err := h.plugins.RefreshRuntime(d.ID); err != nil {
 			return nil, fmt.Errorf("渠道兼容层更新失败：%w", err)
 		}
@@ -134,31 +132,12 @@ func (h *Host) addChannel(d channelplugin.Descriptor) error {
 		return fmt.Errorf("扩展 ID 重复：%s", d.ID)
 	}
 	ext := Extension{PackageSource: "registry", PackageFormat: d.Format, ID: d.ID, Name: d.Name, Summary: d.Summary, Lede: d.Summary, Categories: []string{"消息渠道"}, Registry: d.Registry, Package: d.Package, Version: d.Version, Publisher: d.Publisher}
-	ch := messages.New(h.home, d, platformEndpoint(), h.runner, h.notifyChange, h.notifyRooms)
-	ch.SetUniqueChecker(func(channelID, username string) error {
-		return h.checkUniqueAccount(d.ID, channelID, username)
-	})
+	ext.ChannelID = d.ID
+	ch := messages.New(h.home, config.Channel{ID: d.ID}, h.runner, h.notifyChange, h.notifyRooms)
 	h.itemsMu.Lock()
 	h.items = append(h.items, &Item{Extension: ext, channel: ch})
 	h.itemsMu.Unlock()
 	return nil
-}
-
-func (h *Host) newHTTPItem(c config.HTTPChannel) *Item {
-	ext := Extension{
-		PackageSource: "http",
-		PackageFormat: "http",
-		ID:            c.ID,
-		Name:          c.Name,
-		Summary:       "HTTP 消息源",
-		Lede:          "通过 AICat HTTP 消息接口接入远程或本地消息服务。",
-		Categories:    []string{"消息渠道"},
-	}
-	ch := messages.NewHTTP(h.home, c.ID, h.runner, h.notifyChange, h.notifyRooms)
-	ch.SetUniqueChecker(func(channelID, username string) error {
-		return h.checkUniqueAccount(c.ID, channelID, username)
-	})
-	return &Item{Extension: ext, channel: ch}
 }
 
 func (h *Host) RemoveHTTPChannel(id string) error {
@@ -167,8 +146,8 @@ func (h *Host) RemoveHTTPChannel(id string) error {
 	}
 	defer h.packageMu.Unlock()
 	it := h.find(id)
-	if it == nil || it.PackageFormat != "http" {
-		return fmt.Errorf("没有这个 HTTP 消息渠道：%s", id)
+	if it == nil || it.channel == nil || it.channel.Account.Username == "" {
+		return fmt.Errorf("没有这个渠道账号：%s", id)
 	}
 	if !it.mu.TryLock() {
 		return errors.New("扩展正在执行其他操作")
@@ -177,10 +156,7 @@ func (h *Host) RemoveHTTPChannel(id string) error {
 	if it.on.Load() {
 		return errors.New("请先停用渠道再删除")
 	}
-	if err := config.SetExtensionEnabled(h.home, id, false); err != nil {
-		return err
-	}
-	if err := it.channel.RemoveHTTPConfig(); err != nil {
+	if err := it.channel.RemoveConfig(); err != nil {
 		return err
 	}
 	h.itemsMu.Lock()
@@ -192,11 +168,6 @@ func (h *Host) RemoveHTTPChannel(id string) error {
 	}
 	h.items = kept
 	h.itemsMu.Unlock()
-	if d, ok := h.plugins.Descriptor(id); ok {
-		if err := h.addChannel(d); err != nil {
-			return err
-		}
-	}
 	h.notifyChange()
 	return nil
 }
@@ -208,11 +179,15 @@ func (h *Host) Snapshot(cfg config.Config) ([]State, map[string]messages.State) 
 		h.itemsMu.RLock()
 		ext := it.Extension
 		h.itemsMu.RUnlock()
-		if it.Package == "" && it.channel == nil {
+		if ext.Package == "" && it.channel == nil {
 			out = append(out, State{Extension: ext, Enabled: it.on.Load(), Builtin: true, Installed: true, Ready: true, CanEnable: true})
 			continue
 		}
 		if ext.PackageFormat == "http" {
+			if d, ok := packages[ext.ChannelID]; ok && d.Installed {
+				ext.ConfigFields = d.Manifest.Fields
+				ext.ManagedAvailable = true
+			}
 			ext.CanSend = it.channel.CanSend()
 			ch := it.channel.Snapshot(channelplugin.Status{Installed: true}, cfg.Extensions[it.ID])
 			channels[it.ID] = ch
@@ -224,7 +199,18 @@ func (h *Host) Snapshot(cfg config.Config) ([]State, map[string]messages.State) 
 			})
 			continue
 		}
-		d, ok := packages[it.ID]
+		d, ok := packages[ext.ChannelID]
+		if ext.PackageSource == "managed" {
+			ch := it.channel.Snapshot(d, cfg.Extensions[it.ID])
+			channels[it.ID] = ch
+			ext.Name = cmp.Or(d.Name, ext.ChannelID) + " · " + ch.Username
+			ext.Package = d.Package
+			ext.ConfigFields = d.Manifest.Fields
+			ext.StatusMessages = d.Manifest.StatusMessages
+			ext.CanSend = it.channel.CanSend()
+			out = append(out, State{Extension: ext, Enabled: it.on.Load(), Enabling: it.opening.Load() != nil, Installed: d.Installed, Ready: ch.Validated, CanEnable: ch.Configured})
+			continue
+		}
 		if ok {
 			ext.Version, ext.Name, ext.Summary, ext.Lede, ext.PackageOrigin = d.Version, d.Name, d.Summary, d.Summary, d.Registry
 			if d.Source != "" {
@@ -241,11 +227,11 @@ func (h *Host) Snapshot(cfg config.Config) ([]State, map[string]messages.State) 
 		} else {
 			ext.CanSend = true
 		}
-		ch := it.channel.Snapshot(d, cfg.Extensions[it.ID])
+		ch := messages.State{Phase: "stopped"}
 		channels[it.ID] = ch
 		out = append(out, State{
 			Extension: ext, Enabled: it.on.Load(), Enabling: it.opening.Load() != nil, Installed: d.Installed, Ready: ch.Validated,
-			CanEnable: d.Installed && (ch.Validated || (ext.PackageFormat == "aicat" && ch.Configured)),
+			CanEnable: false,
 			Operation: h.plugins.Operation(it.ID), PackagePresent: d.Present, InstalledVersion: d.InstalledVersion,
 			UpdateAvailable: d.Installed && (d.InstalledVersion != ext.Version || ext.PackageSource != "registry"),
 		})
@@ -302,13 +288,17 @@ func (h *Host) set(id string, on, persist bool, requireTrust func() error) error
 		}
 	}
 	if on && it.channel != nil && (persist || !it.on.Load()) {
+		if it.channel.Account.Username == "" {
+			return errors.New("请先添加渠道账号")
+		}
 		if it.PackageFormat == "aicat" {
 			if !it.channel.Installed() {
 				return errors.New("请先安装渠道插件")
 			}
-		} else if !it.channel.Validated() {
-			return errors.New("请先完成消息渠道配置和验证")
 		}
+	}
+	if on && it.channel != nil && h.find(id) != it {
+		return errors.New("渠道已变化")
 	}
 	if on && persist && it.channel != nil && !it.on.Load() {
 		return h.activateChannel(it)
@@ -441,19 +431,13 @@ func (h *Host) OnChange(fn, activity func()) {
 	h.plugins.OnChange(fn)
 }
 
-func (h *Host) ConfigureMessageChannel(ctx context.Context, id string, account messages.AccountConfig) error {
-	it := h.find(id)
-	if it == nil || it.channel == nil {
-		return fmt.Errorf("没有这个消息渠道：%s", id)
+func (h *Host) packageActive(id string) bool {
+	for _, it := range h.registered() {
+		if it.ChannelID == id && it.PackageFormat == "aicat" && (it.on.Load() || it.opening.Load() != nil) {
+			return true
+		}
 	}
-	if !it.mu.TryLock() {
-		return errors.New("扩展正在执行其他操作")
-	}
-	defer it.mu.Unlock()
-	if it.on.Load() {
-		return fmt.Errorf("请先停用扩展再修改账号")
-	}
-	return it.channel.Configure(ctx, account)
+	return false
 }
 
 func (h *Host) Install(ctx context.Context, id string) error {
@@ -488,7 +472,7 @@ func (h *Host) changePackage(ctx context.Context, id string, op func(context.Con
 		return fmt.Errorf("扩展正在执行其他操作")
 	}
 	defer it.mu.Unlock()
-	if it.on.Load() {
+	if h.packageActive(id) {
 		return fmt.Errorf("请先停用渠道插件")
 	}
 	if err := ctx.Err(); err != nil {
@@ -528,7 +512,7 @@ func (h *Host) InstallSource(ctx context.Context, request channelplugin.SourceRe
 				return errors.New("扩展正在执行其他操作")
 			}
 			unlock = it.mu.Unlock
-			if it.on.Load() {
+			if h.packageActive(d.ID) {
 				return errors.New("请先停用渠道插件")
 			}
 		}
@@ -556,7 +540,7 @@ func (h *Host) DeliverScheduled(ctx context.Context, id string, occurrence sched
 	if err != nil {
 		return err
 	}
-	it := h.find(room.Channel)
+	it := h.find(config.ChannelKey(room.Channel, room.Username))
 	if it == nil || !it.on.Load() {
 		return errors.New("消息渠道未启用，跳过本次定时消息")
 	}

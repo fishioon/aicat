@@ -1,6 +1,5 @@
 import { state, navigate } from "../state/desktop";
 import type { ExtensionState } from "../generated/mygo";
-import BotSettings from "./wecom/Settings.vue";
 import ChannelSettings from "../channels/Settings.vue";
 import HTTPSettings from "../channels/HTTPSettings.vue";
 import { t, locale } from "../i18n";
@@ -55,14 +54,13 @@ export function uiOf(x?: ExtensionState): ExtensionUI {
   const messages = x.statusMessages?.[locale.value];
   return {
     iconImage:
-      uis[x.id]?.iconImage ?? channelIcons[`./${x.id}/assets/${x.id}.png`],
-    recovery: uis[x.id]?.recovery,
-    Settings:
-      x.enabled || (native && !editable.length)
-        ? undefined
-        : native
-          ? ChannelSettings
-          : BotSettings,
+      channel?.icon ||
+      uis[x.channelId || x.id]?.iconImage ||
+      channelIcons[
+        `./${x.channelId || x.id}/assets/${x.channelId || x.id}.png`
+      ],
+    recovery: uis[x.channelId || x.id]?.recovery,
+    Settings: !x.enabled && native ? ChannelSettings : undefined,
     workArea: () => {
       if (!x.enabled) return;
       return {

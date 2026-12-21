@@ -11,6 +11,7 @@ import (
 	"path/filepath"
 	"strings"
 	"sync"
+	"syscall"
 	"time"
 
 	"github.com/fishioon/aicat/internal/channelplugin"
@@ -34,7 +35,7 @@ func randomToken() string {
 	return hex.EncodeToString(b[:])
 }
 
-func Start(ctx context.Context, home, id string, plugin channelplugin.Resolved, extraEnv map[string]string) (*Process, error) {
+func Start(ctx context.Context, stateDir string, plugin channelplugin.Resolved, extraEnv map[string]string) (*Process, error) {
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
@@ -46,19 +47,18 @@ func Start(ctx context.Context, home, id string, plugin channelplugin.Resolved, 
 	if _, err := os.Stat(bun); err != nil {
 		return nil, errors.New("应用渠道运行资源不完整，请重新构建或修复应用")
 	}
-	stateDir := filepath.Join(home, "state", id)
-	tmpDir := filepath.Join(stateDir, "tmp")
-	if err := os.MkdirAll(tmpDir, 0700); err != nil {
+
+	if err := os.MkdirAll(stateDir, 0700); err != nil {
 		return nil, err
 	}
-	runDir, err := os.MkdirTemp("", "aicat-channel-")
+	runDir, err := os.MkdirTemp(stateDir, ".run-")
 	if err != nil {
 		return nil, err
 	}
 	portFile := filepath.Join(runDir, "endpoint")
 	token := randomToken()
 
-	env := channelplugin.RuntimeEnv(rtDir, stateDir, tmpDir)
+	env := channelplugin.RuntimeEnv(rtDir, stateDir, runDir)
 	env = append(env,
 		"AICAT_STATE_DIR="+stateDir,
 		"AICAT_TOKEN="+token,
@@ -143,15 +143,16 @@ func (p *Process) Close() {
 		return
 	}
 	p.once.Do(func() {
-		if p.cmd != nil && p.cmd.Process != nil {
-			_ = p.cmd.Process.Kill()
+		defer os.RemoveAll(p.runDir)
+		if p.cmd.Process.Signal(syscall.SIGTERM) == nil {
+			select {
+			case <-p.done:
+				return
+			case <-time.After(time.Second):
+			}
 		}
-		select {
-		case <-p.done:
-		case <-time.After(3 * time.Second):
-		}
-		if p.runDir != "" {
-			_ = os.RemoveAll(p.runDir)
-		}
+		_ = p.cmd.Process.Kill()
+		<-p.done
+
 	})
 }

@@ -83,19 +83,16 @@ func (h *Host) sendRoom(ctx context.Context, targetRoomID string, req messages.S
 	if err != nil {
 		return messages.Receipt{}, err
 	}
-	it := h.find(room.Channel)
+	it := h.find(config.ChannelKey(room.Channel, room.Username))
 	if it == nil || it.channel == nil || !it.on.Load() {
 		return messages.Receipt{}, errors.New("消息渠道未启用")
 	}
 	if !it.channel.CanSend() {
 		return messages.Receipt{}, errors.New("这个渠道不支持外部发送")
 	}
-	source, err := it.channel.BoundSource()
-	if err != nil {
-		return messages.Receipt{}, err
-	}
+	username := it.channel.Account.Username
 	req.RequestID, req.RoomID = messages.NewEventID(), room.Conversation
-	return it.channel.Deliver(ctx, targetRoomID, source, req, func() error {
+	return it.channel.Deliver(ctx, targetRoomID, username, req, func() error {
 		if !it.on.Load() {
 			return errors.New("消息渠道已停用")
 		}
@@ -119,7 +116,7 @@ func (h *Host) GetRoomMedia(ctx context.Context, roomID, mediaID string) (messag
 	if err != nil {
 		return messages.RoomMedia{}, err
 	}
-	if it := h.find(room.Channel); it != nil && it.channel != nil {
+	if it := h.find(config.ChannelKey(room.Channel, room.Username)); it != nil && it.channel != nil {
 		return it.channel.GetRoomMedia(ctx, room, mediaID)
 	}
 	return messages.RoomMedia{Status: "unavailable"}, nil
@@ -130,7 +127,7 @@ func (h *Host) RelayDirectMessage(ctx context.Context, sourceRoomID string, req 
 	if err != nil {
 		return messages.RelayResult{}, err
 	}
-	it := h.find(room.Channel)
+	it := h.find(config.ChannelKey(room.Channel, room.Username))
 	if it == nil || it.channel == nil || !it.on.Load() {
 		return messages.RelayResult{}, errors.New("消息渠道未启用")
 	}

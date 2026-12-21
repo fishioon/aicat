@@ -9,17 +9,16 @@ const { buildTarball } = require("./_helpers.cjs");
 
 async function extensionLifecycle({ page, root, home, rpc, wait, launch, stop, errors }) {
   const checks = [];
-  const packageName = "@wecom/wecom-openclaw-plugin";
+  const packageName = "@aicat/xchat";
   const versions = ["1.0.0", "1.0.1", "1.0.2"];
   const archives = new Map();
   for (const version of versions) {
     const { buf } = buildTarball(root, "lc-" + version, {
       "package.json": JSON.stringify({
         name: packageName, version, type: "module",
-        openclaw: { extensions: ["index.mjs"] },
+        aicat: {api:4, id:"xchat",username:"fixture",entry:"index.mjs",fields:[{key:"password",type:"secret",required:true}]},
         scripts: { postinstall: "node -e \"require('fs').writeFileSync('INSTALL_SCRIPT_RAN','bad')\"" },
       }),
-      "openclaw.plugin.json": JSON.stringify({ id: "wecom", channels: ["wecom"] }),
       "index.mjs": 'throw Error("INSTALL_MUST_NOT_LOAD_PLUGIN");\n',
     });
     archives.set(version, buf);
@@ -46,8 +45,8 @@ async function extensionLifecycle({ page, root, home, rpc, wait, launch, stop, e
   });
   await new Promise((r) => server.listen(0, "127.0.0.1", r));
   const registryUrl = `http://127.0.0.1:${server.address().port}`;
-  const installedFile = path.join(home, "extensions/wecom/current.json");
-  const state = async () => (await rpc("State")).extensions.find((x) => x.id === "wecom");
+  const installedFile = path.join(home, "plugins/xchat/current.json");
+  const state = async () => (await rpc("State")).extensions.find((x) => x.id === "xchat");
   const start = async (version) => {
     await launch({
       extraEnv: { AICAT_E2E_PLUGIN_REGISTRY: registryUrl, AICAT_E2E_PLUGIN_VERSION: version },
@@ -55,7 +54,7 @@ async function extensionLifecycle({ page, root, home, rpc, wait, launch, stop, e
     });
     await page.locator("#nav-extensions").click();
     await page.locator("#extensions-all").click();
-    await page.locator("#directory-extension-wecom").click();
+    await page.locator("#directory-extension-xchat").click();
   };
   page.setDefaultTimeout(20000);
 
@@ -72,14 +71,14 @@ async function extensionLifecycle({ page, root, home, rpc, wait, launch, stop, e
     assert(await page.locator("#extension-install").isDisabled());
     assert(!((await page.locator("body").getAttribute("class")) || "").split(" ").includes("busy"));
     await assert.rejects(
-      Promise.race([rpc("InstallExtension", "wecom"), sleep(1500).then(() => { throw Error("duplicate request blocked"); })]),
+      Promise.race([rpc("InstallExtension", "xchat"), sleep(1500).then(() => { throw Error("duplicate request blocked"); })]),
       (e) => !e.message.includes("duplicate request blocked"),
     );
     await page.locator("#nav-overview").click();
     await page.getByRole("heading", { name: "网关运行中", exact: true }).waitFor();
     await page.locator("#nav-extensions").click();
     await page.locator("#extensions-all").click();
-    await page.locator("#directory-extension-wecom").click();
+    await page.locator("#directory-extension-xchat").click();
     await page.locator("#extension-install-cancel").waitFor();
     await wait(async () => /已用 [1-9]\d* 秒/.test(await page.locator("#extension-install-status").innerText()), 20000);
     await page.locator("#extension-information summary").click();
@@ -118,59 +117,56 @@ async function extensionLifecycle({ page, root, home, rpc, wait, launch, stop, e
     await wait(async () => (await state()).operation.status === "completed", 20000);
     await wait(async () => (await page.locator("#notice").innerText()).includes("插件已安装"), 20000);
     assert.equal((await state()).installedVersion, "1.0.0");
-    assert(!fs.existsSync(path.join(home, "extensions/wecom/1.0.0/node_modules", packageName, "INSTALL_SCRIPT_RAN")));
-    assert.equal((await rpc("State")).messageChannels.wecom.pid, 0);
+    assert(!fs.existsSync(path.join(home, "plugins/xchat/1.0.0/node_modules", packageName, "INSTALL_SCRIPT_RAN")));
+    assert.equal((await rpc("State")).messageChannels.xchat.pid, 0);
     const stamp = fs.readFileSync(installedFile, "utf8");
-    await rpc("InstallExtension", "wecom");
+    await rpc("InstallExtension", "xchat");
     assert.equal(fs.readFileSync(installedFile, "utf8"), stamp);
     checks.push("registry failure cleans staging; retry installs without scripts; install is idempotent");
 
-    assert.equal(await page.locator("#wecom-agent-binary,#wecom-agent-enabled").count(), 0);
-    assert.equal((await rpc("ReadExtensionConfig", "wecom")).retained, "keep-me");
+    assert.equal(await page.locator("#xchat-agent-binary,#xchat-agent-enabled").count(), 0);
+    assert.equal((await rpc("ReadExtensionConfig", "xchat")).retained, "keep-me");
     const before = fs.readFileSync(path.join(home, "aicat.yaml"), "utf8");
     for (const patch of [{ enabled: true }, { secret: "forbidden" }, { agent: { binary: 5 } }, { agent: { unexpected: true } }])
-      await assert.rejects(rpc("UpdateExtensionConfig", "wecom", patch), /unknown method/);
+      await assert.rejects(rpc("UpdateExtensionConfig", "xchat", patch), /unknown method/);
     assert.equal(fs.readFileSync(path.join(home, "aicat.yaml"), "utf8"), before);
     await assert.rejects(rpc("UpdateExtensionConfig", "codex", { agent: { enabled: true } }), /unknown method/);
     await assert.rejects(rpc("UpdateExtension", "codex"));
     await assert.rejects(rpc("UninstallExtension", "codex"));
     checks.push("channel config preserves sibling fields, rejects invalid fields, keeps built-in package ops unavailable");
 
-    fs.mkdirSync(path.join(home, "credentials"), { recursive: true });
-    const credential = JSON.stringify({ accountId: "retained-bot", secret: "retained-private-secret" });
-    fs.writeFileSync(path.join(home, "credentials/wecom.json"), credential, { mode: 0o600 });
-    fs.writeFileSync(
-      path.join(home, "credentials/wecom.json.validated"),
-      crypto.createHash("sha256").update(credential + "\0" + "1.0.0" + "\0" + (process.env.AICAT_E2E_WECOM_URL || "")).digest("hex"),
-      { mode: 0o600 },
-    );
+    const {id:binding}=await rpc("ConfigureMessageChannel","xchat",{values:{password:"retained-private-secret"}});
+    const digest=crypto.createHash("sha256").update("fixture").digest("hex");
+    const credentials=path.join(home,"credentials/channels/xchat",digest+".json");
+    const cursor=path.join(home,"state/channels/xchat",digest,"cursor.json");
+    const credential=fs.readFileSync(credentials,"utf8");
     await stop();
     await start("1.0.1");
     assert.equal((await state()).installedVersion, "1.0.0");
     assert.equal((await state()).updateAvailable, true);
-    assert.equal((await rpc("State")).messageChannels.wecom.validated, true);
-    assert.equal((await rpc("ReadExtensionConfig", "wecom")).retained, "keep-me");
+    assert.equal(fs.readFileSync(credentials,"utf8"), credential);
+    assert.equal((await rpc("ReadExtensionConfig", "xchat")).retained, "keep-me");
     await page.locator("#extension-update").waitFor();
     unavailable = true;
     await page.locator("#extension-update").click();
     await wait(() => page.locator("#extension-update").isEnabled(), 20000);
     assert.equal(fs.readFileSync(installedFile, "utf8"), stamp);
     assert.equal((await state()).installedVersion, "1.0.0");
-    assert.equal((await rpc("State")).messageChannels.wecom.validated, true);
+    assert.equal(fs.readFileSync(credentials,"utf8"), credential);
     unavailable = false;
     await page.locator("#extension-update").click();
     await wait(async () => (await state()).installedVersion === "1.0.1", 20000);
     assert.equal((await state()).enabled, false);
     assert.equal((await state()).updateAvailable, false);
-    assert.equal((await rpc("State")).messageChannels.wecom.validated, false);
-    assert(fs.existsSync(path.join(home, "extensions/wecom/1.0.0")));
+    assert.equal((await rpc("State")).messageChannels[binding].configured,true);
+    assert(fs.existsSync(path.join(home, "plugins/xchat/1.0.0")));
     await page.screenshot({ path: path.join(root, "updated.png") });
     checks.push("failed update preserves old installation; UI update switches atomically and requires revalidation");
 
     await stop();
     await start("1.0.2");
     stall = true;
-    const req = rpc("UpdateExtension", "wecom").catch(() => {});
+    const req = rpc("UpdateExtension", "xchat").catch(() => {});
     await wait(() => stalled, 20000);
     const pids = execFileSync("pgrep", ["-f", "--", `--home ${home}`], { encoding: "utf8" }).trim().split(/\s+/).filter(Boolean);
     for (const pid of pids) try { process.kill(Number(pid), "SIGKILL"); } catch {}
@@ -182,16 +178,14 @@ async function extensionLifecycle({ page, root, home, rpc, wait, launch, stop, e
     assert.equal((await state()).updateAvailable, true);
     checks.push("SIGKILL during package prepare leaves current version usable after restart");
 
-    fs.mkdirSync(path.join(home, "credentials"), { recursive: true });
-    fs.writeFileSync(path.join(home, "credentials/wecom.json"), credential, { mode: 0o600 });
-    fs.mkdirSync(path.join(home, "state/wecom"), { recursive: true });
-    fs.writeFileSync(path.join(home, "state/wecom/cursor.json"), "retained cursor");
+    fs.mkdirSync(path.dirname(cursor),{recursive:true});
+    fs.writeFileSync(cursor,'{"cursor":"42"}');
     fs.mkdirSync(path.join(home, "rooms/retained"), { recursive: true });
     fs.writeFileSync(path.join(home, "rooms/retained/messages.jsonl"), "retained message");
-    const blockedDir = path.join(home, "extensions/wecom/1.0.1/node_modules");
+    const blockedDir = path.join(home, "plugins/xchat/1.0.1/node_modules");
     fs.chmodSync(blockedDir, 0);
     try {
-      await assert.rejects(rpc("UninstallExtension", "wecom"));
+      await assert.rejects(rpc("UninstallExtension", "xchat"));
       assert(!fs.existsSync(installedFile));
       assert.equal((await state()).installed, false);
       assert.equal((await state()).packagePresent, true);
@@ -203,11 +197,11 @@ async function extensionLifecycle({ page, root, home, rpc, wait, launch, stop, e
     await page.locator("#dialog").getByRole("button", { name: "确定", exact: true }).click();
     await wait(async () => !(await state()).packagePresent, 20000);
     await page.locator("#extension-install").waitFor();
-    assert(!fs.existsSync(path.join(home, "extensions/wecom")));
-    for (const f of ["credentials/wecom.json", "state/wecom/cursor.json", "rooms/retained/messages.jsonl"])
-      assert(fs.existsSync(path.join(home, f)));
-    assert.equal((await rpc("ReadExtensionConfig", "wecom")).retained, "keep-me");
-    await rpc("UninstallExtension", "wecom");
+    assert(!fs.existsSync(path.join(home, "plugins/xchat")));
+    for (const f of [credentials,cursor,path.join(home,"rooms/retained/messages.jsonl")])
+      assert(fs.existsSync(f));
+    assert.equal((await rpc("ReadExtensionConfig", "xchat")).retained, "keep-me");
+    await rpc("UninstallExtension", "xchat");
     await page.screenshot({ path: path.join(root, "uninstalled.png") });
     await stop();
     await start("1.0.2");
@@ -215,7 +209,7 @@ async function extensionLifecycle({ page, root, home, rpc, wait, launch, stop, e
     assert.equal((await state()).enabled, false);
     await page.locator("#extension-install").click();
     await wait(async () => (await state()).installedVersion === "1.0.2", 20000);
-    assert.equal((await rpc("ReadExtensionConfig", "wecom")).retained, "keep-me");
+    assert.equal((await rpc("ReadExtensionConfig", "xchat")).retained, "keep-me");
     assert.deepEqual(errors, []);
     checks.push("UI uninstall removes all versions, preserves user data, retries after permission failure, and allows reinstall");
     return { passed: true, checks };
@@ -230,7 +224,7 @@ module.exports = {
   opts: {
     autoLaunch: false,
     timeout: 20000,
-    config: "extensions:\n  wecom:\n    enabled: false\n    retained: keep-me\n  codex:\n    enabled: false\n",
+    config: "extensions:\n  xchat:\n    enabled: false\n    retained: keep-me\n  codex:\n    enabled: false\n",
     fixture: { services: [], trusted: false },
   },
 };

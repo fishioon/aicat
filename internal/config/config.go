@@ -1,6 +1,7 @@
 package config
 
 import (
+	"crypto/sha256"
 	"fmt"
 	"maps"
 	"net"
@@ -59,12 +60,34 @@ type PublicFiles struct {
 	Directory string `yaml:"directory"`
 }
 
-type HTTPChannel struct {
-	ID   string `yaml:"id" json:"id"`
-	Name string `yaml:"name" json:"name"`
+type Channel struct {
+	ID       string `yaml:"channel_id" json:"channel_id"`
+	Username string `yaml:"username" json:"username"`
+	Endpoint string `yaml:"endpoint,omitempty" json:"endpoint,omitempty"`
+	Name     string `yaml:"name,omitempty" json:"name,omitempty"`
+}
+
+func (c Channel) Key() string { return ChannelKey(c.ID, c.Username) }
+
+func ChannelKey(id, username string) string {
+	return fmt.Sprintf("ch-%x", sha256.Sum256([]byte(id+"\x00"+username)))
+}
+
+func (c Channel) UsernameKey() string { return fmt.Sprintf("%x", sha256.Sum256([]byte(c.Username))) }
+
+func (c Channel) StateDir(home string) string {
+	return filepath.Join(home, "state", "channels", c.ID, c.UsernameKey())
+}
+func (c Channel) CredentialPath(home string) string {
+	return filepath.Join(home, "credentials", "channels", c.ID, c.UsernameKey()+".json")
+}
+
+func ValidUsername(u string) bool {
+	return u != "" && len(u) <= 256 && strings.TrimSpace(u) == u && !strings.ContainsAny(u, "\x00\r\n")
 }
 
 type Extension struct {
+	Channel *Channel       `yaml:"channel,omitempty"`
 	Enabled bool           `yaml:"enabled"`
 	Values  map[string]any `yaml:",inline"`
 }
@@ -78,9 +101,8 @@ type Config struct {
 	SystemProxy      struct {
 		Enabled bool `yaml:"enabled"`
 	} `yaml:"systemProxy"`
-	Extensions   map[string]Extension `yaml:"extensions"`
-	HTTPChannels []HTTPChannel        `yaml:"httpChannels,omitempty"`
-	MCP          struct {
+	Extensions map[string]Extension `yaml:"extensions"`
+	MCP        struct {
 		Targets yaml.Node `yaml:"targets,omitempty"`
 	} `yaml:"mcp,omitempty"`
 	Gateway struct {
@@ -147,7 +169,7 @@ func Load(home string) (Config, error) {
 		}
 		c.Extensions["traffic"] = Extension{Enabled: true}
 	}
-	for _, err := range []error{c.UI.Validate(), c.RoomDefaults.Validate(), c.validateMessageAgents(), c.validateHTTPChannels()} {
+	for _, err := range []error{c.UI.Validate(), c.RoomDefaults.Validate(), c.validateMessageAgents(), c.validateChannels()} {
 		if err != nil {
 			return c, err
 		}
@@ -172,16 +194,14 @@ func (c Config) validateMessageAgents() error {
 }
 
 func ValidChannelID(id string) bool {
-	return id != "" && id != "." && id != ".." && strings.Trim(id, "abcdefghijklmnopqrstuvwxyz0123456789._-") == ""
+	return id != "" && len(id) <= 128 && id != "." && id != ".." && strings.Trim(id, "abcdefghijklmnopqrstuvwxyz0123456789._-") == ""
 }
 
-func (c Config) validateHTTPChannels() error {
-	seen := make(map[string]bool, len(c.HTTPChannels))
-	for _, ch := range c.HTTPChannels {
-		if !ValidChannelID(ch.ID) || seen[ch.ID] {
-			return fmt.Errorf("httpChannels.%s 配置无效", ch.ID)
+func (c Config) validateChannels() error {
+	for key, ext := range c.Extensions {
+		if ch := ext.Channel; ch != nil && (!ValidChannelID(ch.ID) || !ValidUsername(ch.Username) || key != ch.Key()) {
+			return fmt.Errorf("无效渠道账号配置 %s", key)
 		}
-		seen[ch.ID] = true
 	}
 	return nil
 }

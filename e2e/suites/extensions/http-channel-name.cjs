@@ -71,7 +71,7 @@ async function httpChannelName({ page, fixturePort, rpc, navigate, wait, check, 
   await wait(async () => (await title.innerText()) === "服务名称");
   await wait(async () => (await rpc("ListRooms")).length === 1);
   const [room] = await rpc("ListRooms");
-  assert.equal(id,"fixture");
+  assert.equal((await channel()).channelId,"fixture");
   await expectIcon(".extension-emblem");
   await expectIcon("#extension-" + id);
   assert.equal(iconRequests, 0);

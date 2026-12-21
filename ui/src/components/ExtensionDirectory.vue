@@ -1,13 +1,13 @@
 <script setup lang="ts">
 import { computed } from "vue";
 import {
-  state,
   shell,
   popup,
   busy,
   type ExtensionSourceFilter,
 } from "../state/desktop";
 import { t } from "../i18n";
+import { active, extensionList } from "../extensions/groups";
 import { extensionName } from "../extensions";
 import type { ExtensionState } from "../generated/mygo";
 import { installPackage, isInstalling } from "../state/packages";
@@ -71,7 +71,7 @@ const categories = computed(() => {
   const terms = shell.extensionQuery.toLowerCase().split(/\s+/).filter(Boolean);
   const core: ExtensionState[] = [];
   const channel: ExtensionState[] = [];
-  for (const x of state.value?.extensions ?? []) {
+  for (const x of extensionList.value) {
     if (
       shell.extensionSource !== "all" &&
       sourceOf(x) !== shell.extensionSource
@@ -206,9 +206,9 @@ function resetFilters() {
                 <span
                   v-if="x.installed"
                   class="ext-badge t11 ink3"
-                  :class="{ on: x.enabled }"
+                  :class="{ on: active(x) }"
                 >
-                  {{ t(x.enabled ? "已启用" : "未开启") }}
+                  {{ t(active(x) ? "已启用" : "未开启") }}
                 </span>
               </div>
               <p class="t12 ink2 trunc mt2">{{ t(x.summary) }}</p>

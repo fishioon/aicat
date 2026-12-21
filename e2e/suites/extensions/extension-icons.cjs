@@ -17,7 +17,7 @@ async function extensionIcons({ page, root, home, url, rpc, wait, errors }) {
   const channels = ["xchat", "wecom-local"];
   if ((await rpc("State")).extensions.some((x) => x.id === "wecom")) channels.push("wecom");
   const rooms = channels.map((channel, i) => ({
-    channel, id: channel, conversation: channel, settings: {},
+    channel, accountKey:channel, id: channel, conversation: channel, settings: {},
     presentation: { roomid: channel, members: {} },
     displayName: ["Mika", "产品讨论", "发布助手"][i],
     lastMessage: ["Thanks for the update!", "设计稿已更新。", "构建完成。"][i],

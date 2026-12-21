@@ -8,7 +8,6 @@ import (
 	"testing"
 	"time"
 
-	"github.com/fishioon/aicat/internal/channelplugin"
 	"github.com/fishioon/aicat/internal/config"
 )
 
@@ -16,18 +15,18 @@ func setupRelayFixture(t *testing.T) (*Channel, string, string, RoomIdentity, Ro
 	t.Helper()
 	home := t.TempDir()
 	const (
-		chID   = "wecom-local"
-		source = "aicat-channel://wecom-local/local"
-		selfID = "bot-1"
-		peerID = "user-alice"
-		group  = "R:group-1"
-		direct = "S:bot-1_user-alice"
+		chID     = "wecom-local"
+		username = "local"
+		selfID   = "bot-1"
+		peerID   = "user-alice"
+		group    = "R:group-1"
+		direct   = "S:bot-1_user-alice"
 	)
-	ch := New(home, channelplugin.Descriptor{ID: chID, Format: "aicat"}, "", nil, func() {}, func() {})
-	ch.dispatcher = newDispatcher(context.Background(), ch, source, selfID)
-	ch.recordSource, ch.recordSelf = source, selfID
+	ch := New(home, config.Channel{ID: chID, Username: username}, nil, func() {}, func() {})
+	ch.dispatcher = newDispatcher(context.Background(), ch, username, selfID)
+
 	ch.state.Phase = "connected"
-	ch.httpSession = &httpSession{source: source, selfID: selfID}
+	ch.httpSession = &httpSession{username: username, selfID: selfID}
 
 	now := time.Now().UTC().UnixMilli()
 	groupPres, _ := json.Marshal(RoomPresentation{
@@ -37,7 +36,7 @@ func setupRelayFixture(t *testing.T) (*Channel, string, string, RoomIdentity, Ro
 			peerID: {Name: "Alice"},
 		},
 	})
-	if err := ch.inbox.updatePresentations(source, groupPres); err != nil {
+	if err := ch.inbox.updatePresentations(username, groupPres); err != nil {
 		t.Fatal(err)
 	}
 	directPres, _ := json.Marshal(RoomPresentation{
@@ -47,7 +46,7 @@ func setupRelayFixture(t *testing.T) (*Channel, string, string, RoomIdentity, Ro
 			peerID: {Name: "Alice"},
 		},
 	})
-	if err := ch.inbox.updatePresentations(source, directPres); err != nil {
+	if err := ch.inbox.updatePresentations(username, directPres); err != nil {
 		t.Fatal(err)
 	}
 
@@ -57,7 +56,7 @@ func setupRelayFixture(t *testing.T) (*Channel, string, string, RoomIdentity, Ro
 		SenderIdentity: &SenderIdentity{Authority: "corp-1", Subject: "alice"},
 		ArchiveBody:    ArchiveBody{Text: &Text{Content: "你好"}},
 	}
-	if _, err := ch.inbox.receiveAndDispatch(source, []Message{directMsg}, nil, ""); err != nil {
+	if _, err := ch.inbox.receiveAndDispatch(username, []Message{directMsg}, nil, ""); err != nil {
 		t.Fatal(err)
 	}
 
@@ -72,11 +71,11 @@ func setupRelayFixture(t *testing.T) (*Channel, string, string, RoomIdentity, Ro
 		SenderIdentity: &SenderIdentity{Authority: "corp-1", Subject: "alice"},
 		ArchiveBody:    ArchiveBody{Text: &Text{Content: "@助手 帮我处理这个动图"}},
 	}
-	if _, err := ch.inbox.receiveAndDispatch(source, []Message{groupSeed, groupReq}, nil, ""); err != nil {
+	if _, err := ch.inbox.receiveAndDispatch(username, []Message{groupSeed, groupReq}, nil, ""); err != nil {
 		t.Fatal(err)
 	}
 
-	groupID, err := ch.rooms.resolveID(source, group)
+	groupID, err := ch.rooms.resolveID(username, group)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -84,7 +83,7 @@ func setupRelayFixture(t *testing.T) (*Channel, string, string, RoomIdentity, Ro
 	if err != nil {
 		t.Fatal(err)
 	}
-	directID, err := ch.rooms.resolveID(source, direct)
+	directID, err := ch.rooms.resolveID(username, direct)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -96,7 +95,7 @@ func setupRelayFixture(t *testing.T) (*Channel, string, string, RoomIdentity, Ro
 	if err := UpdateRoomSettings(context.Background(), home, directRoom.ID, RoomPatch{RoomTemplate: config.RoomTemplate{Automatic: &auto}}); err != nil {
 		t.Fatal(err)
 	}
-	return ch, home, source, groupRoom, directRoom
+	return ch, home, username, groupRoom, directRoom
 }
 
 func TestRelayDirectFlowAndIdempotency(t *testing.T) {
@@ -173,12 +172,12 @@ func TestRelayDirectFlowAndIdempotency(t *testing.T) {
 		t.Fatalf("expected relay media_id to be discoverable from direct room: %v", err)
 	}
 	if src.msgtype != "emotion" || src.sourceConversation != groupRoom.Conversation {
-		t.Fatalf("unexpected media source: %+v", src)
+		t.Fatalf("unexpected media username: %+v", src)
 	}
 }
 
 func TestRelayNoDirectRoomAndGuards(t *testing.T) {
-	ch, home, source, groupRoom, directRoom := setupRelayFixture(t)
+	ch, home, username, groupRoom, directRoom := setupRelayFixture(t)
 	ctx := context.Background()
 	now := time.Now().UTC().UnixMilli()
 
@@ -187,7 +186,7 @@ func TestRelayNoDirectRoomAndGuards(t *testing.T) {
 		Time: &now, Type: "text",
 		ArchiveBody: ArchiveBody{Text: &Text{Content: "@助手 帮我查一下"}},
 	}
-	if _, err := ch.inbox.receiveAndDispatch(source, []Message{strangerMsg}, nil, ""); err != nil {
+	if _, err := ch.inbox.receiveAndDispatch(username, []Message{strangerMsg}, nil, ""); err != nil {
 		t.Fatal(err)
 	}
 	beforeRooms, err := ListRooms(ctx, home)

@@ -10,12 +10,12 @@ const { buildTarball } = require("./_helpers.cjs");
 async function extensionSource({ page, root, home, rpc, wait, launch, stop, errors }) {
   const checks = [];
   const archives = new Map();
-  const makeArchive = (key, { id = "fixture.source", name = "@fixture/source-channel", version = "1.0.0", api = 3, prefix = "package", entry = "index.mjs", marker = key } = {}) => {
+  const makeArchive = (key, { id = "fixture.source", name = "@fixture/source-channel", version = "1.0.0", api = 4, prefix = "package", entry = "index.mjs", marker = key } = {}) => {
     const { buf } = buildTarball(root, key, {
       "package.json": JSON.stringify({
         name, version, description: "通用来源安装夹具", type: "module",
         scripts: { postinstall: "touch INSTALL_SCRIPT_RAN", prepare: "touch PREPARE_SCRIPT_RAN" },
-        aicat: { api, id, entry, identityFields: [], fields: [], capabilities: {}, room: { trigger: { chat: { enabled: true } } } },
+        aicat: { api, id, entry, username:"fixture", fields: [], room: { trigger: { chat: { enabled: true } } } },
       }),
       "index.mjs": 'throw Error("INSTALL_MUST_NOT_EXECUTE_EXTENSION");\n',
       "content.txt": marker,
@@ -103,10 +103,10 @@ async function extensionSource({ page, root, home, rpc, wait, launch, stop, erro
 
   const state = () => rpc("State");
   const extension = async (id) => (await state()).extensions.find((i) => i.id === id);
-  const currentFile = (id) => path.join(home, "extensions", id, "current.json");
+  const currentFile = (id) => path.join(home, "plugins", id, "current.json");
   const installedPath = (id) => {
     const rec = JSON.parse(fs.readFileSync(currentFile(id), "utf8"));
-    return path.join(home, "extensions", id, rec.directory || rec.version);
+    return path.join(home, "plugins", id, rec.directory || rec.version);
   };
   const start = async () => {
     await launch({
@@ -121,6 +121,7 @@ async function extensionSource({ page, root, home, rpc, wait, launch, stop, erro
     await page.locator("#nav-extensions").click();
     await page.locator("#extensions-all").click();
     await page.locator("#channel-package-add").click();
+    await page.getByRole("menuitem",{name:/自定义安装插件|Custom install plugin/}).click();
     await page.locator("#custom-source").fill(source);
     await wait(() => page.locator("#custom-install").isEnabled(), 25000);
   };
@@ -132,7 +133,7 @@ async function extensionSource({ page, root, home, rpc, wait, launch, stop, erro
     assert.equal((await extension(id)).enabled, false);
   };
   const rejection = (source, expected) => assert.rejects(rpc("InstallExtensionSource", { source }), expected);
-  const assertClean = () => assert(!fs.readdirSync(path.join(home, "extensions")).some((n) => n.startsWith(".source-")));
+  const assertClean = () => assert(!fs.readdirSync(path.join(home, "plugins")).some((n) => n.startsWith(".source-")));
 
   try {
     await start();
@@ -148,6 +149,7 @@ async function extensionSource({ page, root, home, rpc, wait, launch, stop, erro
     await page.keyboard.press("Tab");
     assert(await installEntry.evaluate((el) => el === document.activeElement));
     await page.keyboard.press("Enter");
+    await page.getByRole("menuitem",{name:/自定义安装插件|Custom install plugin/}).click();
     assert.equal(await page.locator("#breadcrumb .ext-crumb-cur").innerText(), "自定义安装");
     assert.equal(await page.locator("#custom-source").count(), 1);
     assert.equal(await page.locator("#channel-package-form input").count(), 1);
@@ -241,6 +243,7 @@ async function extensionSource({ page, root, home, rpc, wait, launch, stop, erro
     await page.locator("#nav-extensions").click();
     await page.locator("#extensions-all").click();
     await page.locator("#channel-package-add").click();
+    await page.getByRole("menuitem",{name:/自定义安装插件|Custom install plugin/}).click();
     await page.locator("#custom-install-cancel").waitFor();
     await page.screenshot({ path: path.join(root, "source-downloading.png") });
     await page.locator("#custom-install-cancel").click();

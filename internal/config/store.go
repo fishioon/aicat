@@ -5,7 +5,6 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
-	"strings"
 	"sync"
 
 	"github.com/fishioon/aicat/internal/fileio"
@@ -204,63 +203,18 @@ func SetExtensionEnabled(home, id string, enabled bool) error {
 	})
 }
 
-func (ch HTTPChannel) Normalized() (HTTPChannel, error) {
-	ch.ID, ch.Name = strings.TrimSpace(ch.ID), strings.TrimSpace(ch.Name)
-	if !ValidChannelID(ch.ID) {
-		return HTTPChannel{}, fmt.Errorf("无效 HTTP 渠道 ID：%q", ch.ID)
-	}
-	return ch, nil
-}
-
-func SaveHTTPChannel(home string, ch HTTPChannel) error {
-	ch, err := ch.Normalized()
-	if err != nil {
-		return err
-	}
-	return updateConfig(home, func(doc *yaml.Node) error {
-		node := value(doc, "httpChannels", yaml.SequenceNode)
-		var existing []HTTPChannel
-		if node.Kind == yaml.SequenceNode {
-			if err := node.Decode(&existing); err != nil {
-				return err
-			}
+func SaveChannel(home string, ch Channel, settings map[string]any) error {
+	return updateSection(home, "extensions", func(exts *yaml.Node) error {
+		ext := Extension{Channel: &ch}
+		if len(settings) > 0 {
+			ext.Values = map[string]any{"settings": settings}
 		}
-		updated := false
-		for i := range existing {
-			if existing[i].ID == ch.ID {
-				existing[i] = ch
-				updated = true
-				break
-			}
-		}
-		if !updated {
-			existing = append(existing, ch)
-		}
-		return node.Encode(existing)
+		return value(exts, ch.Key(), yaml.MappingNode).Encode(ext)
 	})
 }
 
-func RemoveHTTPChannel(home, id string) error {
-	id = strings.TrimSpace(id)
-	if id == "" {
-		return errors.New("HTTP 渠道 ID 不能为空")
-	}
-	return updateConfig(home, func(doc *yaml.Node) error {
-		node := value(doc, "httpChannels", yaml.SequenceNode)
-		var existing []HTTPChannel
-		if node.Kind == yaml.SequenceNode {
-			if err := node.Decode(&existing); err != nil {
-				return err
-			}
-		}
-		kept := make([]HTTPChannel, 0, len(existing))
-		for _, ch := range existing {
-			if ch.ID != id {
-				kept = append(kept, ch)
-			}
-		}
-		return node.Encode(kept)
-	})
+func RemoveChannel(home, key string) error {
+	return updateSection(home, "extensions", func(exts *yaml.Node) error { removeField(exts, key); return nil })
 }
 
 func ReadExtension(home, id string) (map[string]any, error) {

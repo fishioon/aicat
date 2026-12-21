@@ -7,7 +7,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"os"
-	"path/filepath"
+
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -114,10 +114,11 @@ func TestHostHTTPChannelLifecycle(t *testing.T) {
 	if _, err := host.RegisterHTTPChannel(ctx, "", "test", srv.URL, "", password); err == nil {
 		t.Fatal("accepted empty username")
 	}
-	if registration, err := host.RegisterHTTPChannel(ctx, "", "Linux 微信", srv.URL, "fish", password); err != nil || registration.ID != "wechat-linux" {
+	ch := config.Channel{ID: "wechat-linux", Username: "fish"}
+	if registration, err := host.RegisterHTTPChannel(ctx, "", "Linux 微信", srv.URL, "fish", password); err != nil || registration.ID != ch.Key() {
 		t.Fatalf("registration %+v, err=%v", registration, err)
 	}
-	if err := host.SetEnabled("wechat-linux", true, nil); err != nil {
+	if err := host.SetEnabled(ch.Key(), true, nil); err != nil {
 		t.Fatalf("SetEnabled failed: %v", err)
 	}
 
@@ -145,18 +146,18 @@ func TestHostHTTPChannelLifecycle(t *testing.T) {
 	}
 	mu.Unlock()
 
-	if err := host.SetEnabled("wechat-linux", false, nil); err != nil {
+	if err := host.SetEnabled(ch.Key(), false, nil); err != nil {
 		t.Fatalf("disable failed: %v", err)
 	}
-	if err := host.RemoveHTTPChannel("wechat-linux"); err != nil {
+	if err := host.RemoveHTTPChannel(ch.Key()); err != nil {
 		t.Fatalf("RemoveHTTPChannel failed: %v", err)
 	}
-	if _, err := os.Stat(filepath.Join(home, "credentials", "http", "wechat-linux.json")); !os.IsNotExist(err) {
+	if _, err := os.Stat(ch.CredentialPath(home)); !os.IsNotExist(err) {
 		t.Fatal("credentials retained after removal")
 	}
 	cfg, err := config.Load(home)
-	if err != nil || len(cfg.HTTPChannels) != 0 {
-		t.Fatalf("expected httpChannels empty after removal: %+v err=%v", cfg.HTTPChannels, err)
+	if err != nil || cfg.Extensions[ch.Key()].Channel != nil {
+		t.Fatalf("expected channel removed after removal: %+v err=%v", cfg.Extensions, err)
 	}
 }
 
@@ -202,10 +203,11 @@ func TestHTTPEndpointChangePreservesRoomAndSchedule(t *testing.T) {
 	defer host.Close()
 
 	reg, err := host.RegisterHTTPChannel(ctx, "", "", server.URL, username, "")
-	if err != nil || reg.ID != channelID {
+	key := config.ChannelKey(channelID, username)
+	if err != nil || reg.ID != key {
 		t.Fatalf("register failed: %+v %v", reg, err)
 	}
-	if err := host.SetEnabled(channelID, true, nil); err != nil {
+	if err := host.SetEnabled(key, true, nil); err != nil {
 		t.Fatal(err)
 	}
 	var roomID string
@@ -224,29 +226,29 @@ func TestHTTPEndpointChangePreservesRoomAndSchedule(t *testing.T) {
 	}
 
 	// Same (channel_id, username) with same or different URL returns Existing without overwriting.
-	if dup, err := host.RegisterHTTPChannel(ctx, "", "", server.URL, username, ""); err != nil || !dup.Existing || dup.ID != channelID {
+	if dup, err := host.RegisterHTTPChannel(ctx, "", "", server.URL, username, ""); err != nil || !dup.Existing || dup.ID != key {
 		t.Fatalf("expected Existing for same URL, got %+v %v", dup, err)
 	}
-	if movedDup, err := host.RegisterHTTPChannel(ctx, "", "", server.URL+"/moved", username, ""); err != nil || !movedDup.Existing || movedDup.ID != channelID {
+	if movedDup, err := host.RegisterHTTPChannel(ctx, "", "", server.URL+"/moved", username, ""); err != nil || !movedDup.Existing || movedDup.ID != key {
 		t.Fatalf("expected Existing for different URL, got %+v %v", movedDup, err)
 	}
 	// Different username (even returning same platform account_id) gets a separate channel.
-	if other, err := host.RegisterHTTPChannel(ctx, "", "", server.URL, "bob", ""); err != nil || other.ID == channelID || other.Existing {
+	if other, err := host.RegisterHTTPChannel(ctx, "", "", server.URL, "bob", ""); err != nil || other.ID == key || other.Existing {
 		t.Fatalf("other username reg: %+v %v", other, err)
 	}
 	// Different channel_id with same username gets a separate channel.
-	if second, err := host.RegisterHTTPChannel(ctx, "", "", server.URL, username, "second"); err != nil || second.ID != "second" || second.Existing {
+	if second, err := host.RegisterHTTPChannel(ctx, "", "", server.URL, username, "second"); err != nil || second.ID != config.ChannelKey("second", username) || second.Existing {
 		t.Fatalf("second channel reg: %+v %v", second, err)
 	}
 
 	// Edit existing channel to new URL preserves room_id and schedule.
-	if err := host.SetEnabled(channelID, false, nil); err != nil {
+	if err := host.SetEnabled(key, false, nil); err != nil {
 		t.Fatal(err)
 	}
-	if edited, err := host.RegisterHTTPChannel(ctx, channelID, "", server.URL+"/moved", username, ""); err != nil || edited.ID != channelID {
+	if edited, err := host.RegisterHTTPChannel(ctx, key, "", server.URL+"/moved", username, ""); err != nil || edited.ID != key {
 		t.Fatalf("edit endpoint failed: %+v %v", edited, err)
 	}
-	if err := host.SetEnabled(channelID, true, nil); err != nil {
+	if err := host.SetEnabled(key, true, nil); err != nil {
 		t.Fatal(err)
 	}
 	rooms, err := host.ListRooms(ctx)
@@ -256,7 +258,120 @@ func TestHTTPEndpointChangePreservesRoomAndSchedule(t *testing.T) {
 	if err := host.DeliverScheduled(ctx, roomID, scheduler.Occurrence{ScheduleID: "daily", Name: "daily"}); err != nil {
 		t.Fatal(err)
 	}
-	if records, err := host.RecentMessages(channelID); err != nil || len(records) == 0 {
+	if records, err := host.RecentMessages(key); err != nil || len(records) == 0 {
 		t.Fatalf("scheduled delivery missing: %+v %v", records, err)
+	}
+}
+
+func TestChannelIdentityContinuity(t *testing.T) {
+	for _, mode := range []string{"accountChange", "reorder", "authFailure"} {
+		t.Run(mode, func(t *testing.T) {
+			var platform atomic.Value
+			platform.Store("u1")
+			var first atomic.Bool
+			polls := make(chan string, 10)
+			var connects atomic.Int32
+			srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				switch r.URL.Path {
+				case "/v1/connect":
+					var input struct{ Username string }
+					json.NewDecoder(r.Body).Decode(&input)
+					connects.Add(1)
+					json.NewEncoder(w).Encode(map[string]any{"channel_id": "review-inbox", "username": input.Username, "token": "mock", "name": "Fixture", "me": map[string]string{"id": platform.Load().(string)}, "capabilities": []string{"send"}})
+				case "/v1/messages":
+					if r.Method == "POST" {
+						w.WriteHeader(401)
+						io.WriteString(w, `{"error":"session expired"}`)
+						return
+					}
+					if first.CompareAndSwap(false, true) {
+						io.WriteString(w, `{"cursor":"43","messages":[{"msgid":"m1","roomid":"chat-1","from":"u2","msgtype":"text","text":{"content":"hi"}}]}`)
+						return
+					}
+					polls <- r.URL.Query().Get("cursor")
+					<-r.Context().Done()
+				default:
+					w.WriteHeader(404)
+				}
+			}))
+			defer srv.Close()
+			home := t.TempDir()
+			ctx := t.Context()
+			h, err := New(ctx, home, nil, nil)
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer h.Close()
+			reg := func(u string) (HTTPRegistration, error) { return h.RegisterHTTPChannel(ctx, "", "", srv.URL, u, "") }
+			poll := func() string {
+				select {
+				case v := <-polls:
+					return v
+				case <-time.After(3 * time.Second):
+					t.Fatal("no poll")
+					return ""
+				}
+			}
+			one, e := reg("alice")
+			if e != nil {
+				t.Fatal(e)
+			}
+			if err = h.SetEnabled(one.ID, true, nil); err != nil {
+				t.Fatal(err)
+			}
+			if poll() != "43" {
+				t.Fatal("cursor not saved")
+			}
+			rooms, err := h.ListRooms(ctx)
+			if err != nil || len(rooms) != 1 {
+				t.Fatal(err, len(rooms))
+			}
+			rid := rooms[0].ID
+			schedule := config.Schedule{RoomID: rid, Spec: config.ScheduleSpec{Enabled: true, Name: "daily", Prompt: "hello", Cron: "0 9 * * *"}}
+			if err = config.SetSchedule(home, "daily", &schedule); err != nil {
+				t.Fatal(err)
+			}
+			if mode == "authFailure" {
+				before := connects.Load()
+				_, _ = h.SendRoomMessage(ctx, rid, "mock")
+				if poll() != "43" || connects.Load() == before {
+					t.Fatal("expired session was not replaced")
+				}
+				return
+			}
+			if err = h.SetEnabled(one.ID, false, nil); err != nil {
+				t.Fatal(err)
+			}
+			if err = h.RemoveHTTPChannel(one.ID); err != nil {
+				t.Fatal(err)
+			}
+			if mode == "accountChange" {
+				platform.Store("u2")
+			} else {
+				platform.Store("u-other")
+				if _, err = reg("bob"); err != nil {
+					t.Fatal(err)
+				}
+				platform.Store("u1")
+			}
+			next, err := reg("alice")
+			if err != nil {
+				if mode == "accountChange" {
+					return
+				}
+				t.Fatal(err)
+			}
+			if mode == "accountChange" || next.ID != one.ID {
+				t.Fatal("unexpected binding", next)
+			}
+			if err = h.SetEnabled(next.ID, true, nil); err != nil {
+				t.Fatal(err)
+			}
+			cur := poll()
+			err = h.DeliverScheduled(ctx, rid, scheduler.Occurrence{ScheduleID: "daily", Name: "daily"})
+			if cur != "43" || err != nil {
+				t.Fatalf("resume cursor=%q, schedule delivery: %v", cur, err)
+			}
+		})
 	}
 }

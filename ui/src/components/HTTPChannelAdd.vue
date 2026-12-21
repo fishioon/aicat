@@ -30,7 +30,7 @@ function addHTTPChannel() {
     name.value.trim(),
     rawURL.value.trim(),
     username.value.trim(),
-    token.value.trim(),
+    token.value,
     (id) => {
       shell.httpChannelAddOpen = false;
       emit("added", id);
@@ -85,7 +85,7 @@ function addHTTPChannel() {
           spellcheck="false"
           required
         />
-        <label for="http-add-token">Token</label>
+        <label for="http-add-token">Password</label>
         <input
           id="http-add-token"
           class="field"
@@ -93,7 +93,7 @@ function addHTTPChannel() {
           :disabled="busy"
           type="password"
           autocomplete="new-password"
-          :placeholder="t('Bearer Token（可选）')"
+          :placeholder="t('密码或 API Key（可选）')"
         />
         <div class="acts wide">
           <button

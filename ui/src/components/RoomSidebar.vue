@@ -28,9 +28,9 @@ const searched = computed(() => {
 });
 const channels = computed(() => {
   const counts = new Map<string, number>();
-  for (const item of props.rooms) counts.set(item.channel, 0);
+  for (const item of props.rooms) counts.set(item.accountKey, 0);
   for (const item of searched.value)
-    counts.set(item.channel, counts.get(item.channel)! + 1);
+    counts.set(item.accountKey, counts.get(item.accountKey)! + 1);
   return Array.from(counts, ([id, count]) => ({
     id,
     count,
@@ -39,7 +39,7 @@ const channels = computed(() => {
 });
 const filteredRooms = computed(() =>
   selected.value.length
-    ? searched.value.filter((item) => selected.value.includes(item.channel))
+    ? searched.value.filter((item) => selected.value.includes(item.accountKey))
     : searched.value,
 );
 
@@ -120,7 +120,7 @@ function addChannel() {
       :title="
         [
           item.displayName,
-          channelName(item.channel),
+          channelName(item.accountKey),
           tooltipTime.format(new Date(item.updatedAt)),
           roomPreview(item),
         ].join('\n')
@@ -140,7 +140,10 @@ function addChannel() {
         <time :datetime="item.updatedAt">{{ roomTime(item.updatedAt) }}</time>
       </span>
       <span class="room-line room-preview">
-        <RoomChannelIcon v-if="selected.length !== 1" :channel="item.channel" />
+        <RoomChannelIcon
+          v-if="selected.length !== 1"
+          :channel="item.accountKey"
+        />
         <span class="room-summary">{{ roomPreview(item) }}</span>
       </span>
     </button>

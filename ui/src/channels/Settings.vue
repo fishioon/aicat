@@ -1,20 +1,16 @@
 <script setup lang="ts">
 import { computed, ref, watch } from "vue";
 import { host } from "../host";
-import {
-  busy,
-  run,
-  say,
-  state,
-  currentExtension as extension,
-} from "../state/desktop";
+import { busy, run, say, state } from "../state/desktop";
 import { t } from "../i18n";
+import type { HTTPRegistration, ExtensionState } from "../generated/mygo";
 import ChannelField from "./ChannelField.vue";
 
 const emit = defineEmits<{ saved: [id: string] }>();
-const id = extension.value!.id;
+const props = defineProps<{ extension: ExtensionState }>();
+const id = props.extension.id;
 const channel = computed(() => state.value?.messageChannels[id]);
-const fields = computed(() => extension.value?.configFields ?? []);
+const fields = computed(() => props.extension.configFields ?? []);
 const required = computed(() => fields.value.filter((f) => f.required));
 const optional = computed(() => fields.value.filter((f) => !f.required));
 const saved = (key: string) => !!channel.value?.savedSecrets?.includes(key);
@@ -43,7 +39,8 @@ watch(
       const settings = config.settings as Record<string, unknown> | undefined;
       const next: Values = {};
       for (const f of fields.value) {
-        const v = settings?.[f.key];
+        const v =
+          f.key === "username" ? channel.value?.username : settings?.[f.key];
         next[f.key] =
           f.type === "boolean"
             ? !!v
@@ -71,21 +68,24 @@ async function save() {
       )
       .map((f) => [f.key, values.value[f.key]]),
   );
+  let result!: HTTPRegistration;
   if (
-    !(await run(() =>
-      host.configureMessageChannel(id, {
-        accountId: "",
-        secret: "",
+    !(await run(async () => {
+      result = await host.configureMessageChannel(id, {
         values: patch,
-      }),
-    ))
+      });
+    }))
   )
     return;
   for (const f of fields.value)
     if (f.type === "secret") values.value[f.key] = "";
   initial.value = { ...values.value };
-  emit("saved", id);
-  say(t("渠道配置已保存，可以启用"));
+  emit("saved", result.id);
+  say(
+    result.existing
+      ? t("该账号已接入，已打开原渠道")
+      : t("渠道配置已保存，可以启用"),
+  );
 }
 </script>
 <template>
@@ -98,7 +98,7 @@ async function save() {
         :field="field"
         v-model="values[field.key]"
         :saved="saved(field.key)"
-        :disabled="busy"
+        :disabled="busy || (field.key === 'username' && !!channel?.username)"
       />
       <details v-if="optional.length" class="wide">
         <summary>{{ t("高级设置") }}</summary>
@@ -109,14 +109,27 @@ async function save() {
             :field="field"
             v-model="values[field.key]"
             :saved="saved(field.key)"
-            :disabled="busy"
+            :disabled="
+              busy || (field.key === 'username' && !!channel?.username)
+            "
           />
         </div>
       </details>
-      <div v-if="required.length || dirty" class="acts wide">
+      <div
+        v-if="
+          required.length || dirty || !channel?.username || channel.endpoint
+        "
+        class="acts wide"
+      >
         <button
           class="btn primary"
-          :disabled="busy || (!dirty && !!channel?.configured)"
+          :disabled="
+            busy ||
+            (!dirty &&
+              !!channel?.username &&
+              !channel.endpoint &&
+              channel.configured)
+          "
         >
           {{ t("保存渠道配置") }}
         </button>

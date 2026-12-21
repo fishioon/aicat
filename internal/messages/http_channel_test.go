@@ -13,6 +13,8 @@ import (
 	"sync/atomic"
 	"testing"
 	"time"
+
+	"github.com/fishioon/aicat/internal/config"
 )
 
 func TestHTTPChannelEndToEnd(t *testing.T) {
@@ -196,7 +198,7 @@ func TestHTTPChannelEndToEnd(t *testing.T) {
 	})
 
 	var sawLoginURL atomic.Bool
-	ch := NewHTTP(home, "wechat-http", nil, func() {}, func() {})
+	ch := New(home, config.Channel{ID: "wechat-http", Username: "fish", Endpoint: srv.URL}, nil, func() {}, func() {})
 	ch.changed = func() {
 		ch.mu.Lock()
 		phase, p := ch.state.Phase, ch.state.Progress
@@ -209,7 +211,7 @@ func TestHTTPChannelEndToEnd(t *testing.T) {
 		}
 	}
 
-	if err := writeJSON(ch.httpBindingPath(), HTTPBinding{Endpoint: srv.URL, Password: token, ChannelID: "wechat-http", Username: "fish", AccountID: "u1", Source: AccountSource("wechat-http", "fish")}); err != nil {
+	if err := writeJSON(ch.Account.CredentialPath(home), AccountConfig{Secret: token}); err != nil {
 		t.Fatalf("Configure failed: %v", err)
 	}
 
@@ -241,17 +243,14 @@ func TestHTTPChannelEndToEnd(t *testing.T) {
 	}
 	mu.Unlock()
 
-	source, err := ch.BoundSource()
-	if err != nil {
-		t.Fatalf("BoundSource failed: %v", err)
-	}
-	internalID, err := ch.rooms.resolveID(source, extRoomID)
+	username := ch.Account.Username
+	internalID, err := ch.rooms.resolveID(username, extRoomID)
 	if err != nil || internalID == "" {
 		t.Fatalf("resolveID failed: %q %v", internalID, err)
 	}
 
 	// Verify messages stored, Self computed from me.id, and RoomPresentation refreshed.
-	msgs, err := ch.rooms.readMessages(source, extRoomID, 20)
+	msgs, err := ch.rooms.readMessages(username, extRoomID, 20)
 	if err != nil {
 		t.Fatalf("readMessages failed: %v", err)
 	}
@@ -273,7 +272,7 @@ func TestHTTPChannelEndToEnd(t *testing.T) {
 		t.Fatalf("unexpected presentation: %+v", pres)
 	}
 
-	if cursor, err := ch.loadCursor(source); err != nil || cursor != "128" {
+	if cursor, err := ch.loadCursor(); err != nil || cursor != "128" {
 		t.Fatalf("saved cursor = %q, err = %v", cursor, err)
 	}
 
@@ -292,7 +291,7 @@ func TestHTTPChannelEndToEnd(t *testing.T) {
 	}
 
 	// Verify POST /v1/messages for text (empty {} response -> sent).
-	textReceipt, err := ch.Deliver(ctx, internalID, source, SendRequest{
+	textReceipt, err := ch.Deliver(ctx, internalID, username, SendRequest{
 		RequestID:  "req-text-1",
 		RoomID:     extRoomID,
 		ReplyTo:    "m7",
@@ -309,7 +308,7 @@ func TestHTTPChannelEndToEnd(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(roomDir, "spec.pdf"), []byte("pdf-bytes"), 0600); err != nil {
 		t.Fatalf("write room file failed: %v", err)
 	}
-	fileReceipt, err := ch.Deliver(ctx, internalID, source, SendRequest{
+	fileReceipt, err := ch.Deliver(ctx, internalID, username, SendRequest{
 		RequestID: "req-file-1",
 		RoomID:    extRoomID,
 		MsgType:   "file",
@@ -332,8 +331,8 @@ func TestHTTPChannelEndToEnd(t *testing.T) {
 func TestHTTPRejectsMessagesWithoutCursorProgress(t *testing.T) {
 	for _, next := range []string{"", "previous"} {
 		t.Run("cursor="+next, func(t *testing.T) {
-			ch := NewHTTP(t.TempDir(), "test", nil, func() {}, func() {})
-			if err := ch.saveCursor("src", "previous"); err != nil {
+			ch := New(t.TempDir(), config.Channel{ID: "test", Username: "src"}, nil, func() {}, func() {})
+			if err := ch.saveCursor("previous"); err != nil {
 				t.Fatal(err)
 			}
 			srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -352,7 +351,7 @@ func TestHTTPRejectsMessagesWithoutCursorProgress(t *testing.T) {
 			}
 			ctx, cancel := context.WithTimeout(t.Context(), 2*time.Second)
 			defer cancel()
-			err = ch.pollHTTPLoop(ctx, &httpSession{client: client, source: "src"})
+			err = ch.pollHTTPLoop(ctx, &httpSession{client: client, username: "src"})
 			if err == nil || ctx.Err() != nil {
 				t.Fatalf("expected immediate cursor error, got %v", err)
 			}
@@ -441,7 +440,7 @@ func TestHTTPChannelTriggerAndEdgeCases(t *testing.T) {
 
 	var loginHint string
 	var mu sync.Mutex
-	ch := NewHTTP(home, "wechat-http", nil, func() {}, func() {})
+	ch := New(home, config.Channel{ID: "wechat-http", Username: "fish", Endpoint: srv.URL}, nil, func() {}, func() {})
 	ch.changed = func() {
 		ch.mu.Lock()
 		p := ch.state.Progress
@@ -452,7 +451,7 @@ func TestHTTPChannelTriggerAndEdgeCases(t *testing.T) {
 			mu.Unlock()
 		}
 	}
-	if err := writeJSON(ch.httpBindingPath(), HTTPBinding{Endpoint: srv.URL, Password: token, ChannelID: "wechat-http", Username: "fish", AccountID: "u1", Source: AccountSource("wechat-http", "fish")}); err != nil {
+	if err := writeJSON(ch.Account.CredentialPath(home), AccountConfig{Secret: token}); err != nil {
 		t.Fatalf("Configure failed: %v", err)
 	}
 
@@ -474,7 +473,7 @@ func TestHTTPChannelTriggerAndEdgeCases(t *testing.T) {
 		}
 		time.Sleep(10 * time.Millisecond)
 	}
-	if src, err := ch.BoundSource(); err != nil || src != AccountSource("wechat-http", "fish") {
+	if ch.Account.Username != "fish" {
 		t.Fatal("binding changed on reconnect")
 	}
 	// Verify 503 progress hint contains {url} placeholder for ExtensionHint.vue.
@@ -485,7 +484,7 @@ func TestHTTPChannelTriggerAndEdgeCases(t *testing.T) {
 		t.Fatalf("expected login hint with {url} placeholder, got %q", hint)
 	}
 
-	u1Source := AccountSource("wechat-http", "fish")
+	u1Source := "fish"
 	dmMsgs, err := ch.rooms.readMessages(u1Source, "dm_alice", 10)
 	if err != nil || len(dmMsgs) != 2 || dmMsgs[0].ID != "dm1" || dmMsgs[1].ID != "dm1" {
 		t.Fatalf("expected both deliveries of dm1 without host dedup, got %+v (err=%v)", dmMsgs, err)
@@ -514,15 +513,15 @@ func TestHTTPAcceptedReceipt(t *testing.T) {
 		io.WriteString(w, `{}`)
 	}))
 	defer srv.Close()
-	ch := NewHTTP(t.TempDir(), "inbox", nil, func() {}, func() {})
+	ch := New(t.TempDir(), config.Channel{ID: "inbox", Username: "u1"}, nil, func() {}, func() {})
 	client, err := newHTTPSourceClient(srv.URL, "")
 	if err != nil {
 		t.Fatal(err)
 	}
-	source := AccountSource("inbox", "u1")
-	ch.httpSession = &httpSession{client: client, source: source, info: httpConnectResponse{Capabilities: []string{"send"}}}
+	username := "u1"
+	ch.httpSession = &httpSession{client: client, username: username, info: httpConnectResponse{Capabilities: []string{"send"}}}
 	ch.state.Phase = "connected"
-	receipt, err := ch.sendHTTP(t.Context(), newID(), source, SendRequest{RequestID: "req-202", RoomID: "dm_alice", MsgType: "text", Text: &Text{Content: "test 202"}})
+	receipt, err := ch.sendHTTP(t.Context(), newID(), username, SendRequest{RequestID: "req-202", RoomID: "dm_alice", MsgType: "text", Text: &Text{Content: "test 202"}})
 	if err != nil || receipt.Status != "unknown" {
 		t.Fatalf("HTTP 202 receipt=%+v err=%v", receipt, err)
 	}
@@ -538,5 +537,147 @@ func TestConnectRequiresAccount(t *testing.T) {
 		if err == nil || !strings.Contains(err.Error(), "me.id") {
 			t.Fatalf("me=%s err=%v", me, err)
 		}
+	}
+}
+
+func TestReplayedPartialBatch(t *testing.T) {
+	home := t.TempDir()
+	ch := New(home, config.Channel{ID: "inbox", Username: "alice"}, nil, func() {}, func() {})
+	src := "alice"
+	ch.dispatcher = newDispatcher(t.Context(), ch, src, "alice")
+	id, err := ch.rooms.ensureID(src, "B")
+	if err != nil {
+		t.Fatal(err)
+	}
+	dir := ch.rooms.dirByID(id)
+	if err = os.MkdirAll(dir, 0700); err != nil {
+		t.Fatal(err)
+	}
+	blocker := filepath.Join(dir, "context")
+	if err = os.WriteFile(blocker, []byte("block"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	var batch []Message
+	for _, s := range []string{"A", "B"} {
+		batch = append(batch, Message{ID: "m" + s, From: "bob", RoomID: s, RoomType: "direct", Type: "text", ArchiveBody: ArchiveBody{Text: &Text{Content: "hi"}}})
+	}
+	if _, err = ch.receiveHTTPMessages(src, "alice", batch); err == nil {
+		t.Fatal("expected write error")
+	}
+	if err = os.Remove(blocker); err != nil {
+		t.Fatal(err)
+	}
+	if _, err = ch.receiveHTTPMessages(src, "alice", batch); err != nil {
+		t.Fatal(err)
+	}
+	for _, room := range []string{"A", "B"} {
+		r, e := ch.rooms.readMessages(src, room, 5)
+		if e != nil || len(r) != map[string]int{"A": 2, "B": 1}[room] {
+			t.Errorf("replayed %s: %d %v", room, len(r), e)
+		}
+	}
+	tasks := ch.rooms.tasks.list(src)
+	if len(tasks) != 2 {
+		t.Errorf("tasks got %d want 2", len(tasks))
+	}
+}
+func TestCachedRoom(t *testing.T) {
+	ch := New(t.TempDir(), config.Channel{ID: "review-inbox", Username: "alice"}, nil, func() {}, func() {})
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.WriteHeader(409)
+		io.WriteString(w, `{"error":"ACCOUNT_CHANGED"}`)
+	}))
+	defer srv.Close()
+	cl, _ := newHTTPSourceClient(srv.URL, "")
+	src := "alice"
+	if err := ch.inbox.savePresentations(src, []RoomPresentation{{RoomID: "r", Kind: "direct", Name: "Bob"}}); err != nil {
+		t.Fatal(err)
+	}
+	sess := &httpSession{client: cl, username: src, roomRefreshed: map[string]time.Time{}}
+	err := ch.refreshHTTPRooms(t.Context(), sess, []Message{{RoomID: "r", From: "bob"}})
+	if err == nil {
+		t.Error("cached Room silently ignored 409")
+	}
+}
+
+func TestHTTPTriggerWindowAndReplay(t *testing.T) {
+	ch := New(t.TempDir(), config.Channel{ID: "inbox", Username: "alice"}, nil, func() {}, func() {})
+	recent, old := time.Now().Add(-5*time.Minute).UnixMilli(), time.Now().Add(-15*time.Minute).UnixMilli()
+	var batch []Message
+	for _, id := range []string{"recent", "old", "system", "room", "anonymous", "self"} {
+		m := Message{ID: id, RoomID: "chat", RoomType: "direct", From: "peer", Time: &recent, Type: "text", ArchiveBody: ArchiveBody{Text: &Text{Content: "hi"}}}
+		switch id {
+		case "old":
+			m.Time = &old
+		case "system", "room":
+			m.SenderKind = id
+		case "anonymous":
+			m.From = ""
+		case "self":
+			m.From = "platform"
+		}
+		batch = append(batch, m)
+	}
+	for i, stage := range []string{"initial", "next", "reconnect"} {
+		if stage != "next" {
+			ch.dispatcher = newDispatcher(t.Context(), ch, "alice", "platform")
+		}
+		if _, err := ch.receiveHTTPMessages("alice", "platform", batch); err != nil {
+			t.Fatal(err)
+		}
+		rows, err := ch.rooms.readMessages("alice", "chat", 40)
+		if err != nil || len(rows) != len(batch)*(i+1) {
+			t.Fatalf("%s: archived %d messages: %v", stage, len(rows), err)
+		}
+		tasks := ch.rooms.tasks.list("alice")
+		if len(tasks) != []int{1, 2, 1}[i] {
+			t.Fatalf("%s: got %d tasks", stage, len(tasks))
+		}
+		for _, task := range tasks {
+			if task.Trigger.ID != "recent" {
+				t.Fatalf("%s: triggered %s", stage, task.Trigger.ID)
+			}
+		}
+	}
+}
+
+func TestCursorWriteRetryDoesNotRepollBatch(t *testing.T) {
+	ctx, cancel := context.WithTimeout(t.Context(), 6*time.Second)
+	defer cancel()
+	var ch *Channel
+	ch = New(t.TempDir(), config.Channel{ID: "inbox", Username: "alice"}, nil, func() {
+		if ch.state.Error != "" {
+			if err := os.Remove(ch.cursorPath()); err != nil {
+				t.Error(err)
+			}
+		}
+	}, func() {})
+	var calls atomic.Int32
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if calls.Add(1) == 1 {
+			if err := os.MkdirAll(ch.cursorPath(), 0700); err != nil {
+				t.Error(err)
+			}
+			io.WriteString(w, `{"cursor":"page+A/2","messages":[{"msgid":"a","roomid":"chat","room_type":"direct","from":"peer","msgtype":"text","text":{"content":"hi"}}]}`)
+			return
+		}
+		if got := r.URL.Query().Get("cursor"); got != "page+A/2" {
+			t.Errorf("cursor=%q", got)
+		}
+		cancel()
+	}))
+	defer srv.Close()
+	client, err := newHTTPSourceClient(srv.URL, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	ch.pollHTTPLoop(ctx, &httpSession{client: client, username: "alice", selfID: "platform"})
+	cur, err := ch.loadCursor()
+	rows, readErr := ch.rooms.readMessages("alice", "chat", 5)
+	if readErr != nil {
+		t.Fatal(readErr)
+	}
+	if err != nil || cur != "page+A/2" || calls.Load() != 2 || len(rows) != 1 {
+		t.Fatalf("cursor=%q, calls=%d, records=%d, err=%v", cur, calls.Load(), len(rows), err)
 	}
 }

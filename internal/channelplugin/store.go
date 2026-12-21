@@ -51,7 +51,7 @@ type Store struct {
 
 func New(home string) *Store { return &Store{home: home} }
 
-func (s *Store) root(id string) string { return filepath.Join(s.home, "extensions", id) }
+func (s *Store) root(id string) string { return filepath.Join(s.home, "plugins", id) }
 
 func installDir(i Installation) string {
 	if i.Directory != "" {
@@ -237,7 +237,7 @@ func (s *Store) Uninstall(ctx context.Context, id string) error {
 func (s *Store) prepare(ctx context.Context, d Descriptor, current *Installation, guard func(Descriptor) error) (Descriptor, error) {
 	op, parent, prefix := d.ID, s.root(d.ID), ".install-"
 	if d.Source != "" {
-		parent, prefix = filepath.Join(s.home, "extensions"), ".source-"
+		parent, prefix = filepath.Join(s.home, "plugins"), ".source-"
 	}
 	if guard != nil {
 		op = SourceOperationID

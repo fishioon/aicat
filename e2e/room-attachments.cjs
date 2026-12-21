@@ -1,3 +1,4 @@
+let key;
 const assert = require("node:assert/strict");
 const crypto = require("node:crypto");
 const fs = require("node:fs");
@@ -58,7 +59,7 @@ const mark = (d) => { report.checks.push(d); console.log("PASS", d); };
 
 function wrapCodex() {
   const wrapper = path.join(root, "codex-bridge.cjs"), isolated = path.join(root, "codex-home");
-  const fixtureEnv = { CODEX_HOME: isolated, OPENAI_API_KEY: "wrong-personal-key", HTTP_PROXY: "http://127.0.0.1:1", HTTPS_PROXY: "http://127.0.0.1:1", ALL_PROXY: "http://127.0.0.1:1", NO_PROXY: "127.0.0.1,localhost" };
+  const fixtureEnv = { HOME:isolated, CODEX_HOME: isolated, OPENAI_API_KEY: "wrong-personal-key", HTTP_PROXY: "http://127.0.0.1:1", HTTPS_PROXY: "http://127.0.0.1:1", ALL_PROXY: "http://127.0.0.1:1", NO_PROXY: "127.0.0.1,localhost" };
   fs.writeFileSync(wrapper, `
 const { spawn } = require("node:child_process"), { createInterface } = require("node:readline"), fs = require("node:fs");
 const child = spawn(${JSON.stringify(codex)}, process.argv.slice(2), {
@@ -172,9 +173,9 @@ function responseFixture(headers, body, res) {
   } else {
     assert.equal(images.length, 0); assert(!rendered.includes("data:image/"));
     if (!phase.result) output = text("已收到纯文本。");
-    else if (phase.pull && !rendered.includes(attachment)) {
-      assert(!body.input.some((i) => i.type === "custom_tool_call" && i.input.includes("mcp__aicat__messages_get_media")));
-      output = exec(`text(await tools.mcp__aicat__messages_get_media(${JSON.stringify({ room_id: phase.roomID, media_id: channelMediaID })}));`);
+    else if ((phase.pull || phase.id==="image-probe") && !rendered.includes(attachment)) {
+      assert(!phase.requested);phase.requested=true;
+      output = exec(`text(await tools.mcp__aicat__messages_get_media(${JSON.stringify({ room_id: phase.roomID, media_id: phase.pull?channelMediaID:"image-probe" })}));`);
     } else if (!phase.spawnCall) {
       assert(rendered.includes(attachment));
       const st = responseTool(tools, "spawn_agent");
@@ -228,9 +229,9 @@ async function serveProvider(req, res) {
   res.writeHead(404); res.end();
 }
 
-const emit = (message, bytes) => sendFixture(home, channel, { message, bytes });
+const emit = message => sendFixture(home, channel, { message: {msgtime:Date.now(), ...message} });
 const completed = (id) => wait(async () => {
-  const t = (await rpc("ChannelTasks", channel)).find((i) => i.trigger.msgid === id);
+  const t = (await rpc("ChannelTasks", key)).find((i) => i.trigger.msgid === id);
   if (t && ["failed", "unknown"].includes(t.status)) throw Error(`${t.status}: ${t.error}`);
   return t?.status === "completed" && t;
 }, realModel ? 10 * 60_000 : 35_000);
@@ -241,35 +242,20 @@ async function main() {
   report.codex = execFileSync(codex, ["--version"], { encoding: "utf8" }).trim();
   registry = await createRegistry(root, {
     name: "@fixture/room-attachments", version: "1.0.0", type: "module",
-    aicat: { api: 3, id: channel, entry: "index.mjs", identityFields: ["account"], capabilities: { send: true, sendFile: generateImage }, fields: [{ key: "account", type: "string", required: true, label: "测试账号" }] },
+    aicat: { api: 4, id: channel, entry: "index.mjs",   fields: [{ key: "username", type: "string", required: true, label: "测试账号" }] },
   }, `import { fixtureChannel } from "./channel-control.cjs"; import fs from "node:fs"; import path from "node:path"; import crypto from "node:crypto";
-export function createChannel(api) { return fixtureChannel(api, {
-  open() { return { opened: true }; }, close() {},
-  async receive(q) {
-    if (!q?.message) return {};
-    if (q.bytes) {
-      const f = path.join(api.attachmentDirectory, q.message.image.path);
-      fs.writeFileSync(f + ".next", Buffer.from(q.bytes, "base64"), { mode: 0o600 }); fs.renameSync(f + ".next", f);
-      await api.publish([q.message]); fs.unlinkSync(f);
-    } else await api.publish([q.message]);
-    return { acknowledged: true };
-  },
-  async getMedia(req) {
-    if (Object.keys(req).sort().join(",") !== "directory,media_id,msgtype" || req.msgtype !== "image") throw Error("UNEXPECTED_IMAGE_ARGUMENTS");
-    fs.appendFileSync(${JSON.stringify(imageRequests)}, JSON.stringify(req.media_id) + "\\n");
-    if (req.media_id === ${JSON.stringify(slowMediaID)}) { await Bun.sleep(7000); return null; }
-    if (req.media_id !== ${JSON.stringify(channelMediaID)} || !fs.existsSync(${JSON.stringify(cachedImageFile)})) return null;
-    const b = fs.readFileSync(${JSON.stringify(cachedImageFile)});
-    fs.writeFileSync(path.join(req.directory, ${JSON.stringify(lazyFilename)}), b, { flag: "wx", mode: 0o600 });
-    return { path: ${JSON.stringify(lazyFilename)}, md5sum: crypto.createHash("md5").update(b).digest("hex") };
-  },
-  send(ev) { fs.appendFileSync(${JSON.stringify(sentLog)}, JSON.stringify(ev) + "\\n"); return { chatId: ev.data.roomid, confirmation: "fixture_platform" }; },
-}); }`, { control: true, provider: serveProvider });
+fixtureChannel({sent:${JSON.stringify(sentLog)},async media(id){
+  if(id==="image-probe")return new Response(Bun.file(${JSON.stringify(imageFile)}),{headers:{"content-type":"image/png","content-disposition":"attachment; filename*=UTF-8''"+encodeURIComponent(${JSON.stringify(eagerFilename)})}});
+  fs.appendFileSync(${JSON.stringify(imageRequests)}, JSON.stringify(id) + "\\n");
+  if (id === ${JSON.stringify(slowMediaID)}) await Bun.sleep(7000);
+  if (id !== ${JSON.stringify(channelMediaID)} || !fs.existsSync(${JSON.stringify(cachedImageFile)})) return new Response(null,{status:404});
+  return new Response(Bun.file(${JSON.stringify(cachedImageFile)}),{headers:{"content-type":"image/png","content-disposition":"attachment; filename*=UTF-8''"+encodeURIComponent(${JSON.stringify(lazyFilename)})}})
+}});`, { control: true, provider: serveProvider });
 
   const { entry, isolated } = wrapCodex();
   if (!realModel || generateImage) {
     fs.mkdirSync(isolated, { mode: 0o700 });
-    fs.writeFileSync(path.join(isolated, "config.toml"), 'model = "gpt-6.2-sol"\nmodel_provider = "fixture"\n[model_providers.fixture]\nname = "Loopback Responses fixture"\nbase_url = "http://127.0.0.1:1/v1"\nwire_api = "responses"\n[features]\ncode_mode = true\n');
+    fs.writeFileSync(path.join(isolated, "config.toml"), 'project_doc_max_bytes = 0\nmodel = "gpt-6.2-sol"\nmodel_provider = "fixture"\n[model_providers.fixture]\nname = "Loopback Responses fixture"\nbase_url = "http://127.0.0.1:1/v1"\nwire_api = "responses"\n[features]\ncode_mode = true\n');
   }
   const port = await freePort();
   fs.writeFileSync(path.join(home, "aicat.yaml"), JSON.stringify({
@@ -286,37 +272,37 @@ export function createChannel(api) { return fixtureChannel(api, {
   });
   const modelID = providerID + "/" + upstreamModel;
   await rpc("InstallChannelPackage", { id: channel, name: "图片渠道夹具", package: "@fixture/room-attachments", version: "1.0.0", format: "aicat", registry: registry.url, publisher: "fixture", summary: "Room 图片附件验收" });
-  await rpc("ConfigureMessageChannel", channel, { accountId: "", values: { account: "synthetic-account" } });
-  await rpc("SetExtensionEnabled", channel, true);
-  await wait(async () => (await rpc("State")).messageChannels[channel].phase === "connected");
+  ({id:key}=await rpc("ConfigureMessageChannel", channel, { accountId: "", values: { username: "synthetic-account" } }));
+  await rpc("SetExtensionEnabled", key, true);
+  await wait(async () => (await rpc("State")).messageChannels[key].phase === "connected");
   const seed = { msgid: "room-seed", roomid, room_type: "direct", from: imageSender, msgtype: "text", text: { content: "seed" } };
   await emit(seed);
   const [room] = (await rpc("ListRooms")).filter((i) => i.channel === channel);
 
   if (generateImage) {
+    const uploaded=file=>path.join(home,"state","channels",channel,scopeHash("synthetic-account"),file.media_id);
     await rpc("UpdateRoomSettings", room.id, { ...room.settings, model: modelID, automatic: true });
     if (imageModels) {
       for (const fast of [false, true]) {
         phase = { id: fast ? "fast" : "default", roomID: room.id, fast };
         await emit({ ...seed, msgid: phase.id, text: { content: fast ? "请用 Flare 快速画一只橘猫" : "请画一只橘猫" } });
         await completed(phase.id);
-        const files = readJSONL(sentLog).filter((ev) => ev.data.msgtype === "file");
+        const files = readJSONL(sentLog).filter((ev) => ev.msgtype === "file");
         assert.equal(files.length, fast ? 2 : 1);
-        const { file, roomid: target } = files.at(-1).data;
+        const { file, roomid: target } = files.at(-1);
         assert.equal(target, roomid);
-        assert.equal(path.dirname(file.path), path.join(home, "rooms", room.id));
-        assert.equal(fs.readFileSync(file.path, "base64"), fixturePNG);
+        assert.deepEqual(Object.keys(file),["media_id"]);
+        assert.equal(fs.readFileSync(uploaded(file), "base64"), fixturePNG);
       }
       assert.deepEqual(imageCalls, [sunburst, flare]);
       Object.assign(report, { imageCalls, passed: true });
       mark("Room image model discovery, default Sunburst and explicit Flare PNG delivery"); return;
     }
     await emit({ ...seed, msgid: "draw", text: { content: "请画一只拿着铅笔的橘猫，把画好的图片发给我。" } });
-    const sent = await wait(() => readJSONL(sentLog).find((ev) => ev.data.msgtype === "file"), 300_000);
+    const sent = await wait(() => readJSONL(sentLog).find((ev) => ev.msgtype === "file"), 300_000);
     const task = await completed("draw");
-    const png = sent.data.file.path;
-    assert.equal(path.dirname(png), path.join(home, "rooms", room.id));
-    assert.equal(sent.data.roomid, roomid);
+    const png = uploaded(sent.file);
+    assert.equal(sent.roomid, roomid);
     assert.equal(fs.readFileSync(png).subarray(0, 8).toString("hex"), "89504e470d0a1a0a");
     fs.copyFileSync(png, path.join(root, "generated.png"));
     Object.assign(report, { task: { id: task.id, status: task.status }, roomID: room.id, imageSHA256: crypto.createHash("sha256").update(fs.readFileSync(png)).digest("hex"), passed: true });
@@ -327,7 +313,7 @@ export function createChannel(api) { return fixtureChannel(api, {
     const check = github ? require("./fixtures/room-github.cjs").checkGitHub : require("./fixtures/room-background.cjs").checkBackgroundTasks;
     await check({
       roomID: room.id, seed, emit, completed, wait, sent: () => readJSONL(sentLog), setPhase: (v) => { phase = v; }, mark,
-      restart: async () => { await stopApp(); preview = await startApp(); await wait(async () => (await rpc("State")).messageChannels[channel].phase === "connected"); },
+      restart: async () => { await stopApp(); preview = await startApp(); await wait(async () => (await rpc("State")).messageChannels[key].phase === "connected"); },
     });
     Object.assign(report, { roomID: room.id, passed: true }); return;
   }
@@ -343,57 +329,35 @@ export function createChannel(api) { return fixtureChannel(api, {
   await page.setContent(`<div id="probe" style="position:relative;width:640px;height:320px;display:grid;place-items:center;background:#fff;color:#183b60;font:bold 112px monospace">${visionCode}<span style="position:absolute;bottom:10px;right:12px;font:bold 38px monospace">${detailCode}</span></div>`);
   const image = await page.locator("#probe").screenshot({ path: imageFile });
   expectedMD5 = imageMD5(image);
-  phase = { id: "image-probe", question: "只读取中央的大号六位数字。", result: visionCode };
-  const message = { ...seed, msgid: phase.id, msgtype: "image", text: { content: phase.question }, image: { path: "incoming.png", filename: eagerFilename, md5sum: expectedMD5 } };
-  assert.equal((await emit(message, image.toString("base64"))).acknowledged, true);
+  phase = { id: "image-probe",roomID:room.id, question: "只读取中央的大号六位数字。", result: visionCode };
+  const message = { ...seed, msgid: phase.id, msgtype: "image", text: { content: phase.question }, image: { media_id: "image-probe" } };
   const roomDir = path.join(home, "rooms", room.id), attachmentID = expectedMD5 + "/" + eagerFilename;
   const filename = path.join(roomDir, "attachments", attachmentID);
   const messages = () => readJSONL(path.join(roomDir, "context", "messages.log"));
-  const entryLog = messages().find((i) => i.msgid === message.msgid);
-  assert.deepEqual([entryLog.image.attachment_id, entryLog.image.filename, entryLog.image.md5sum, entryLog.image.path, entryLog.media_status], [attachmentID, eagerFilename, expectedMD5, undefined, "available"]);
-  assert.deepEqual(fs.readFileSync(filename), image);
-  assert(!fs.existsSync(path.join(home, "state", channel, scopeHash(channel), "attachments", scopeHash(room.source), message.image.path)));
-  for (const bad of [
-    message,
-    { ...message, msgid: "invalid-attachment", image: { ...message.image, path: "../incoming.png" } },
-    { ...message, msgid: "missing-md5", image: { path: "missing-md5.png" } },
-    { ...message, msgid: "invalid-filename", image: { ...message.image, filename: "../outside.png" } },
-  ]) await assert.rejects(emit(bad));
-  assert.equal(messages().filter((i) => i.msgid === message.msgid).length, 1);
-  assert(!messages().some((i) => ["invalid-attachment", "missing-md5", "invalid-filename"].includes(i.msgid)));
-  assert(!fs.existsSync(path.join(home, "state", channel, "unconfirmed.json")));
-  mark("attachment staging, path/md5 validation");
-
-  const suppliedMD5 = "0".repeat(32), opaqueFilename = "原文件 03.dat", opaqueBytes = Buffer.from("opaque fixture contents");
-  assert.equal((await emit({ ...message, msgid: "supplied-md5", historical: true, image: { path: opaqueFilename, md5sum: suppliedMD5 } }, opaqueBytes.toString("base64"))).acknowledged, true);
-  const suppliedID = messages().find((i) => i.msgid === "supplied-md5").image.attachment_id;
-  assert.equal(suppliedID, suppliedMD5 + "/" + opaqueFilename);
-  assert.deepEqual(fs.readFileSync(path.join(roomDir, "attachments", suppliedID)), opaqueBytes);
-
-  const task = await completed(message.msgid);
+  await emit({...message,msgid:"media-seed",msgtime:Date.now()-1200000});
+  const mediaClient=createMCPClient(port,fs.readFileSync(path.join(home,"mcp-token"),"utf8").trim());
+  await mediaClient.rpc("initialize",{protocolVersion:"2025-06-18",capabilities:{},clientInfo:{name:"fixture",version:"1"}});
+  const getMedia=media_id=>mediaClient.tool("messages_get_media",{room_id:room.id,media_id});
+  assert((await getMedia("other-room")).json.result.isError);
+  assert(!(await getMedia("image-probe")).json.result.isError);
+  assert.deepEqual(fs.readFileSync(filename),image);
+  mark("Room media ownership and binary download");
+  await emit(message);
+  const task=await completed(message.msgid);
   phase = { id: "plain-text", question: "这是纯文本测试，与图片无关，请只回复 TEXT_OK。" };
   await emit({ ...seed, msgid: phase.id, text: { content: phase.question } }); await completed(phase.id);
   phase = { id: "reread-image", question: "请回看前一张原图，识别右下角的小号四位数字。", result: detailCode, childModel: providerID + "/fixture-second-model" };
   await emit({ ...seed, msgid: phase.id, text: { content: phase.question } }); await completed(phase.id);
 
-  await emit({ ...message, msgid: "same-image", historical: true }, image.toString("base64"));
-  assert.equal(messages().find((i) => i.msgid === "same-image").image.attachment_id, attachmentID);
-  const occupied = Buffer.from(image); occupied[0] ^= 1; fs.writeFileSync(filename, occupied);
-  try {
-    await assert.rejects(emit({ ...message, msgid: "occupied-attachment", historical: true }, image.toString("base64")));
-    assert.deepEqual(fs.readFileSync(filename), occupied);
-    assert(!messages().some((i) => i.msgid === "occupied-attachment"));
-  } finally { fs.writeFileSync(filename, image); }
-
   const starts = readJSONL(trace).filter((i) => i.method === "turn/start");
   assert.deepEqual(starts.map((i) => i.message), ["image-probe", "plain-text", "reread-image"]);
   assert.equal(new Set(starts.map((i) => i.threadId)).size, 1);
   assert(starts.every((i) => JSON.stringify(i.types) === '["text"]'));
-  assert(starts[0].text.some((t) => t.includes(`"path":"attachments/${attachmentID}"`) && t.includes(`"filename":"${eagerFilename}"`)));
+  assert(starts[0].text.some((t) => t.includes('"media_id":"image-probe"')));
   assert(starts[0].text.every((t) => !t.includes('"md5sum":')));
   assert(starts.slice(1).every((i) => i.text.every((t) => !t.includes(expectedMD5))));
   if (realModel) {
-    const replies = readJSONL(sentLog).map((r) => r.data.text.content);
+    const replies = readJSONL(sentLog).map((r) => r.text.content);
     assert.deepEqual(replies, [visionCode, "TEXT_OK", detailCode]);
     const views = readJSONL(itemsTrace).filter((ev) => ev.item.type === "imageView");
     assert(views.every((ev) => ev.threadId !== starts[0].threadId && ev.item.path === filename) && new Set(views.map((ev) => ev.threadId)).size === 2);
@@ -437,25 +401,26 @@ export function createChannel(api) { return fixtureChannel(api, {
     const lazyReads = providerRequests.filter((i) => i.child && i.phase.startsWith("lazy-") && i.images.length > 0);
     assert.deepEqual(lazyReads.map((i) => i.phase), ["lazy-first-read", "lazy-reread"]);
     assert.notEqual(lazyReads[0].threadId, lazyReads[1].threadId);
-    assert.deepEqual(readJSONL(sentLog).slice(-2).map((ev) => ev.data.text.content), [visionCode, detailCode]);
+    assert.deepEqual(readJSONL(sentLog).slice(-2).map((ev) => ev.text.content), [visionCode, detailCode]);
 
-    await emit({ ...bare, msgid: "slow-image", historical: true, image: { media_id: slowMediaID } });
+    await emit({ ...bare, msgid: "slow-image", msgtime: Date.now()-1200000, image: { media_id: slowMediaID } });
     const mcp = createMCPClient(port, fs.readFileSync(path.join(home, "mcp-token"), "utf8").trim());
+    await mcp.rpc("initialize",{protocolVersion:"2025-06-18",capabilities:{},clientInfo:{name:"fixture",version:"1"}});
     const to = await mcp.tool("messages_get_media", { room_id: room.id, media_id: slowMediaID });
     assert.equal(to.status, 200);
     assert.equal(to.json.result?.isError, true, JSON.stringify(to.json));
-    assert.match(to.json.result.content[0].text, /context deadline exceeded/);
+    assert.match(to.json.result.content[0].text, /HTTP 404/);
     assert.deepEqual(readJSONL(imageRequests), [channelMediaID, slowMediaID]);
 
     assert.deepEqual((await rpc("ListRoomModels", room.id)).map((m) => m.model), [modelID, providerID + "/fixture-second-model"]);
     assert(!fs.existsSync(path.join(isolated, "auth.json")));
     const beforeRestart = roomRecord(home, room.id).runtime.threadId;
     await stopApp(); preview = await startApp();
-    await wait(async () => (await rpc("State")).messageChannels[channel].phase === "connected");
+    await wait(async () => (await rpc("State")).messageChannels[key].phase === "connected");
     phase = { id: "api-after-restart", roomID: room.id, plainReply: "API_RESTART_OK" };
     await emit({ ...seed, msgid: phase.id, text: { content: "Reply API_RESTART_OK" } }); await completed(phase.id);
     assert.equal(roomRecord(home, room.id).runtime.threadId, beforeRestart);
-    assert(readJSONL(sentLog).some((ev) => ev.data.text.content === "API_RESTART_OK"));
+    assert(readJSONL(sentLog).some((ev) => ev.text.content === "API_RESTART_OK"));
 
     const secondSeed = { ...seed, roomid: "second-api-room", msgid: "second-seed" };
     await emit(secondSeed);
@@ -463,7 +428,7 @@ export function createChannel(api) { return fixtureChannel(api, {
     await rpc("UpdateRoomSettings", secondRoom.id, { ...secondRoom.settings, automatic: true, model: providerID + "/fixture-second-model" });
     phase = { id: "api-second-room", roomID: secondRoom.id, model: "fixture-second-model", plainReply: "SECOND_MODEL_OK" };
     await emit({ ...secondSeed, msgid: phase.id, text: { content: "Reply SECOND_MODEL_OK" } }); await completed(phase.id);
-    assert(readJSONL(sentLog).some((ev) => ev.data.roomid === secondSeed.roomid && ev.data.text.content === "SECOND_MODEL_OK"));
+    assert(readJSONL(sentLog).some((ev) => ev.roomid === secondSeed.roomid && ev.text.content === "SECOND_MODEL_OK"));
     phase = { id: "api-first-room-again", roomID: room.id, plainReply: "FIRST_MODEL_OK" };
     await emit({ ...seed, msgid: phase.id, text: { content: "Reply FIRST_MODEL_OK" } }); await completed(phase.id);
     assert.equal(roomRecord(home, room.id).runtime.threadId, beforeRestart);
@@ -472,11 +437,11 @@ export function createChannel(api) { return fixtureChannel(api, {
     await rpc("SetProviderModels", providerID, ["fixture-second-model"]);
     const reqCount = providerRequests.length;
     await emit({ ...seed, msgid: "disabled-model", text: { content: "must not call model" } });
-    const failed = await wait(async () => (await rpc("ChannelTasks", channel)).find((t) => t.trigger.msgid === "disabled-model" && t.status === "failed"));
+    const failed = await wait(async () => (await rpc("ChannelTasks", key)).find((t) => t.trigger.msgid === "disabled-model" && t.status === "failed"));
     assert.match(failed.error, /模型.*不可用/);
     assert.equal(providerRequests.length, reqCount);
     await rpc("SetProviderModels", providerID, [upstreamModel, "fixture-second-model"]);
-    mark("lazy get_media, timeout, restart resume, multi-room models, disabled model refusal");
+    mark("lazy get_media, missing media, restart resume, multi-room models, disabled model refusal");
   }
 
   await page.goto(preview);

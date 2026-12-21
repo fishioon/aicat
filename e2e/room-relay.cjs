@@ -1,3 +1,4 @@
+let key;
 const assert = require("node:assert/strict");
 const crypto = require("node:crypto");
 const fs = require("node:fs");
@@ -9,7 +10,7 @@ const { createRegistry } = require("./fixtures/channel-registry.cjs");
 const { roomScenario, rows } = require("./fixtures/room.cjs");
 
 const { root, home, report, check, channel, start, stop, rpc, wait, list, room, configure, tasks, completed, sent } = roomScenario("room-relay", {
-  coverage: "Real Bun NPM installation, stdio channel protocol, Room storage/dispatch, authenticated HTTP MCP messages_relay_direct, cross-room media pull, Codex thread reuse and headless UI.",
+  coverage: "Real Bun NPM installation, Channel API v1, Room storage/dispatch, authenticated HTTP MCP messages_relay_direct, cross-room media pull, Codex thread reuse and headless UI.",
 });
 
 const directConv = "S:bot-1_user-alice";
@@ -23,6 +24,7 @@ let registry, portNum, browser, page;
 async function tool(name, args = {}, headers = {}) {
   const token = fs.readFileSync(path.join(home, "mcp-token"), "utf8").trim();
   const mcp = createMCPClient(portNum, token);
+  await mcp.rpc("initialize",{protocolVersion:"2025-06-18",capabilities:{},clientInfo:{name:"fixture",version:"1"}});
   const res = await mcp.rpc("tools/call", { name, arguments: args }, { headers });
   assert.equal(res.status, 200, JSON.stringify(res));
   return res.json;
@@ -56,38 +58,19 @@ const turnInput = (frame) => JSON.parse(frame.params.input[0].text);
       const gifData = Buffer.from(${JSON.stringify(gifBytes.toString("base64"))}, 'base64');
       const gifMD5 = ${JSON.stringify(gifMD5)};
       const mediaLog = ${JSON.stringify(mediaRequestsFile)};
-      export function createChannel(api) {
-        return fixtureChannel(api, {
-          open() { return { opened: true }; },
-          close() {},
-          async receive(q) {
-            if (q?.presentation) await api.updateRoom(q.presentation);
-            if (q?.message) await api.publish([q.message]);
-            return {};
-          },
-          async getMedia(req) {
-            fs.appendFileSync(mediaLog, JSON.stringify(req) + '\\n');
-            if (req.media_id === 'emo-gif-99' && req.roomid === ${JSON.stringify(groupConv)} && req.msgtype === 'emotion') {
-              fs.writeFileSync(path.join(req.directory, 'funny.gif'), gifData);
-              return { path: 'funny.gif', md5sum: gifMD5 };
-            }
-            return null;
-          },
-          send(e) {
-            fs.appendFileSync(path.join(api.stateDirectory, 'sent.jsonl'), JSON.stringify(e) + '\\n');
-            return { confirmation: 'fixture_platform', chatId: e.data.roomid };
-          },
-        });
-      }
+      fixtureChannel({media(id) {
+        fs.appendFileSync(mediaLog,JSON.stringify({media_id:id})+'\\n');
+        if(id==='emo-gif-99')return new Response(gifData,{headers:{"content-type":"image/gif","content-disposition":"attachment; filename=funny.gif"}});
+      }});
     `;
 
     registry = await createRegistry(root, {
       name: "@fixture/room-channel", version: "1.0.0", type: "module",
       aicat: {
-        api: 3, id: channel, entry: "index.mjs",
-        identityFields: ["account"], selfField: "account",
-        fields: [{ key: "account", type: "string", required: true, label: "账号" }],
-        capabilities: { send: true, getMedia: { roomContext: true } },
+        api: 4, id: channel, entry: "index.mjs",
+
+        fields: [{ key: "username", type: "string", required: true, label: "账号" }],
+
         room: { trigger: { chat: { enabled: true } } },
       },
     }, channelScript, { control: true });
@@ -97,9 +80,9 @@ const turnInput = (frame) => JSON.parse(frame.params.input[0].text);
       id: channel, name: "接力渠道夹具", package: "@fixture/room-channel", version: "1.0.0",
       format: "aicat", registry: registry.url, publisher: "fixture", summary: "群聊私聊接力验收",
     });
-    await rpc("ConfigureMessageChannel", channel, { accountId: "", secret: "", values: { account: "bot-1" } });
-    await rpc("SetExtensionEnabled", channel, true);
-    await wait(async () => (await rpc("State")).messageChannels[channel].phase === "connected");
+    ({id:key}=await rpc("ConfigureMessageChannel", channel, { accountId: "", secret: "", values: { username: "bot-1" } }));
+    await rpc("SetExtensionEnabled", key, true);
+    await wait(async () => (await rpc("State")).messageChannels[key].phase === "connected");
 
     await sendFixture(home, channel, {
       presentation: {
@@ -168,7 +151,7 @@ const turnInput = (frame) => JSON.parse(frame.params.input[0].text);
     const groupHeaders = {
       "X-Aicat-Room": groupRoom.id,
       "X-Aicat-Channel": groupRoom.channel,
-      "X-Aicat-Scope": groupRoom.source,
+      "X-Aicat-Scope": key,
     };
     const relayRes = payload(await tool("messages_relay_direct", {
       source_message_id: "g-req-1",
@@ -192,8 +175,8 @@ const turnInput = (frame) => JSON.parse(frame.params.input[0].text);
     assert(relayTurn, "expected direct turn for relayed message");
     assert.equal(relayTurn.params.threadId, directThreadID, "relayed message must reuse the existing direct thread");
     const directStart = trace().find((f) => f.method === "thread/start" && f.params.cwd.endsWith(directRoom.id));
-    assert.equal(directStart.params.config["mcp_servers.aicat.http_headers.X-Aicat-Peer"], "user-alice");
-    assert.equal(directStart.params.config["mcp_servers.aicat.http_headers.X-Aicat-Peer-Identity"], "corp-1/alice");
+    assert.equal(directStart.params.config["mcp_servers.aicat.http_headers.X-Aicat-Room"],directRoom.id);
+    assert.match(directStart.params.config["mcp_servers.aicat.http_headers.Authorization"],/^Bearer /);
     const relayInput = turnInput(relayTurn).trigger_messages[0];
     assert.equal(relayInput.from, "aicat://relay");
     assert.equal(relayInput.sender_kind, "relay");
@@ -205,7 +188,7 @@ const turnInput = (frame) => JSON.parse(frame.params.input[0].text);
     assert(!Object.hasOwn(relayInput.relay, "source_room_name"));
     assert(!Object.hasOwn(relayInput, "text"));
     assert(!Object.hasOwn(relayInput, "summary"));
-    assert(sent().some((x) => x.data.roomid === directConv && x.data.text.content.includes(relayRes.relay_id)));
+    assert(sent().some((x) => x.roomid === directConv && x.text.content.includes(relayRes.relay_id)));
     check("direct room reuses thread with verified personal headers and receives sanitized relay context");
 
     const mediaRes = payload(await tool("messages_get_media", {
@@ -214,7 +197,7 @@ const turnInput = (frame) => JSON.parse(frame.params.input[0].text);
     }, {
       "X-Aicat-Room": directRoom.id,
       "X-Aicat-Channel": directRoom.channel,
-      "X-Aicat-Scope": directRoom.source,
+      "X-Aicat-Scope": key,
     }));
     assert.equal(mediaRes.status, "available");
     assert.equal(mediaRes.filename, "funny.gif");
@@ -222,7 +205,7 @@ const turnInput = (frame) => JSON.parse(frame.params.input[0].text);
     assert(fs.existsSync(directFile) && fs.readFileSync(directFile).equals(gifBytes));
     const mediaCalls = rows(mediaRequestsFile);
     assert.equal(mediaCalls.length, 1);
-    assert.equal(mediaCalls[0].roomid, groupConv);
+    assert.deepEqual(mediaCalls[0],{media_id:"emo-gif-99"});
     check("direct room transparently pulls relayed group GIF media into direct workspace");
 
     await sendFixture(home, channel, {
@@ -244,7 +227,7 @@ const turnInput = (frame) => JSON.parse(frame.params.input[0].text);
     }, {
       "X-Aicat-Room": directRoom.id,
       "X-Aicat-Channel": directRoom.channel,
-      "X-Aicat-Scope": directRoom.source,
+      "X-Aicat-Scope": key,
     });
     assert(fromDirectRes.result?.isError, "relay from direct room must be rejected");
     check("relay from direct room is rejected");

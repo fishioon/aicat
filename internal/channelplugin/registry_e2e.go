@@ -16,7 +16,12 @@ func init() {
 	if os.Getenv("AICAT_E2E_PLUGIN_REGISTRY") != "" {
 		for i, d := range Catalog {
 			if d.Source != "" {
-				Catalog[i].Source = d.Package
+				if v := os.Getenv("AICAT_E2E_PLUGIN_VERSION"); v != "" {
+					Catalog[i].Source = ""
+					Catalog[i].Version = v
+				} else {
+					Catalog[i].Source = d.Package
+				}
 			}
 		}
 	}

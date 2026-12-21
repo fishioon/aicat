@@ -472,8 +472,10 @@ func (d *Desktop) SetMCPServiceEnabled(ctx context.Context, name string, enabled
 func (d *Desktop) DeleteMCPService(ctx context.Context, name string) error {
 	return d.mutate(ctx, func() error { return d.app.r.mcpGateway.Delete(name) })
 }
-func (d *Desktop) ConfigureMessageChannel(ctx context.Context, id string, account messages.AccountConfig) error {
-	return d.readyNotify(func() error { return d.app.r.extensions.ConfigureMessageChannel(ctx, id, account) })
+func (d *Desktop) ConfigureMessageChannel(ctx context.Context, id string, account messages.AccountConfig) (extension.HTTPRegistration, error) {
+	return withReadyNotify(d, func() (extension.HTTPRegistration, error) {
+		return d.app.r.extensions.ConfigureMessageChannel(ctx, id, account)
+	})
 }
 func (d *Desktop) RegisterHTTPChannel(ctx context.Context, id, name, rawURL, username, password string) (extension.HTTPRegistration, error) {
 	return withReadyNotify(d, func() (extension.HTTPRegistration, error) {

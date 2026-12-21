@@ -252,7 +252,7 @@ onBeforeUnmount(() => {
             })
           }}</span>
           <template v-else-if="room">
-            <span class="mh-sub">{{ channelName(room.channel) }}</span>
+            <span class="mh-sub">{{ channelName(room.accountKey) }}</span>
             <button
               v-if="room.conversation"
               id="room-conversation-copy"
@@ -440,7 +440,7 @@ onBeforeUnmount(() => {
                 : t("共 {n} 条消息", { n: messages.length })
             }}</span>
             <span>
-              {{ channelName(room.channel)
+              {{ channelName(room.accountKey)
               }}<template v-if="memberCount">
                 · {{ t("{n} 位成员", { n: memberCount }) }}</template
               >

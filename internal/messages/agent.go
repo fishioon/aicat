@@ -18,22 +18,22 @@ import (
 )
 
 type Dispatcher struct {
-	ctx     context.Context
-	rooms   *roomStore
-	channel *Channel
-	selfID  string
-	mu      sync.Mutex
-	active  map[string]chan struct{}
-	wg      sync.WaitGroup
-	done    chan struct{}
-	wake    chan struct{}
-	source  string
+	ctx      context.Context
+	rooms    *roomStore
+	channel  *Channel
+	selfID   string
+	mu       sync.Mutex
+	active   map[string]chan struct{}
+	wg       sync.WaitGroup
+	done     chan struct{}
+	wake     chan struct{}
+	username string
 }
 
-func newDispatcher(ctx context.Context, c *Channel, source, self string) *Dispatcher {
+func newDispatcher(ctx context.Context, c *Channel, username, self string) *Dispatcher {
 	c.rooms.tasks.reset()
 	return &Dispatcher{
-		ctx: ctx, channel: c, rooms: c.rooms, selfID: self, source: source,
+		ctx: ctx, channel: c, rooms: c.rooms, selfID: self, username: username,
 		active: make(map[string]chan struct{}), done: make(chan struct{}), wake: make(chan struct{}, 1),
 	}
 }
@@ -71,11 +71,11 @@ func (d *Dispatcher) connected() bool {
 }
 
 func (d *Dispatcher) runningTrigger(conversation, msgID string) (Message, bool) {
-	id, err := d.rooms.resolveID(d.source, conversation)
+	id, err := d.rooms.resolveID(d.username, conversation)
 	if err != nil || id == "" {
 		return Message{}, false
 	}
-	for _, item := range d.rooms.tasks.selectTasks(d.source, d.rooms.dirByID(id), "running") {
+	for _, item := range d.rooms.tasks.selectTasks(d.username, d.rooms.dirByID(id), "running") {
 		if item.task.Trigger.ID == msgID {
 			return item.task.Trigger, true
 		}
@@ -116,7 +116,7 @@ func (d *Dispatcher) enqueueRoom(roomID string, records []*Record, batch string,
 			continue
 		}
 		task := Task{
-			ID: record.ID, Account: d.channel.id, Source: d.source, Room: room,
+			ID: record.ID, Account: d.channel.id, Username: d.username, Room: room,
 			Log: filepath.Join(dir, "context", "messages.log"), Status: "pending",
 			CreatedAt: record.RecordedAt, Trigger: message, Settings: settings, ConfigurationVersion: version,
 		}
@@ -135,7 +135,7 @@ func (d *Dispatcher) scan() {
 	if !d.connected() {
 		return
 	}
-	for _, item := range d.rooms.tasks.selectTasks(d.source, "", "pending") {
+	for _, item := range d.rooms.tasks.selectTasks(d.username, "", "pending") {
 		dir := item.dir
 		d.mu.Lock()
 		if ch := d.active[dir]; ch != nil {
@@ -157,7 +157,7 @@ func (d *Dispatcher) scan() {
 }
 
 func (d *Dispatcher) pending(dir string) []queuedTask {
-	tasks := d.rooms.tasks.selectTasks(d.source, dir, "pending")
+	tasks := d.rooms.tasks.selectTasks(d.username, dir, "pending")
 	for i := 1; i < len(tasks); i++ {
 		if tasks[i].batch != tasks[0].batch || caller(tasks[i].task.Trigger) != caller(tasks[0].task.Trigger) {
 			return tasks[:i]
@@ -326,7 +326,7 @@ func roomHeaders(record RoomRecord, trigger Message, presentation RoomPresentati
 		"X-Aicat-Room":          record.ID,
 		"X-Aicat-Room-Kind":     c.kind,
 		"X-Aicat-Channel":       record.Channel,
-		"X-Aicat-Scope":         record.Source,
+		"X-Aicat-Scope":         config.ChannelKey(record.Channel, record.Username),
 		"X-Aicat-Peer":          c.peer,
 		"X-Aicat-Peer-Identity": c.identity,
 		"X-Aicat-Peer-Profile":  "",

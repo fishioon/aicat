@@ -137,9 +137,8 @@ func (m Message) TextContent() string {
 }
 
 type AccountConfig struct {
-	Values    map[string]any `json:"values,omitempty"`
-	AccountID string         `json:"accountId"`
-	Secret    string         `json:"secret"`
+	Values map[string]any `json:"values,omitempty"`
+	Secret string         `json:"secret,omitempty"`
 }
 
 type Receipt struct {
@@ -211,7 +210,7 @@ type RoomPresentation struct {
 type RoomIdentity struct {
 	ID           string `json:"id"`
 	Channel      string `json:"channel"`
-	Source       string `json:"source"`
+	Username     string `json:"username"`
 	Conversation string `json:"conversation"`
 	CreatedAt    string `json:"createdAt"`
 }
@@ -224,6 +223,7 @@ type RoomRecord struct {
 }
 
 type RoomSummary struct {
+	AccountKey string `json:"accountKey"`
 	RoomIdentity
 	MessageBytes    int64               `json:"messageBytes"`
 	DisplayName     string              `json:"displayName"`
@@ -245,7 +245,7 @@ type Task struct {
 	ConfigurationVersion string              `json:"configurationVersion"`
 	ID                   string              `json:"id"`
 	Account              string              `json:"account"`
-	Source               string              `json:"source"`
+	Username             string              `json:"username"`
 	Room                 string              `json:"room"`
 	Log                  string              `json:"log"`
 	Status               string              `json:"status"`

@@ -47,8 +47,8 @@ export const roomList = useList(
 
 export const roomsNeedingModel = computed(() =>
   roomList.items.value.filter(
-    ({ channel, settings }) =>
-      enabledChannels.value.has(channel) &&
+    ({ accountKey, settings }) =>
+      enabledChannels.value.has(accountKey) &&
       settings.automatic &&
       settings.agent === "codex" &&
       !chatModels.value.has(settings.model),

@@ -2,6 +2,7 @@
 import argparse
 import base64
 import hashlib
+import secrets
 import http.client
 import http.server
 import json
@@ -144,16 +145,16 @@ def main():
             'schedules_set', 'schedules_list', 'schedules_delete', 'rooms_models_list', 'rooms_model_set',
         })
         check('rooms_list returns an empty items array without configured message channels', tool('rooms_list', {}) == {'items': []})
-        room_id = hashlib.sha256(b'image-test\0account\0room').hexdigest()
+        room_id = secrets.token_hex(16)
         room_dir = home / 'rooms' / room_id
         room_dir.mkdir(parents=True)
         import sqlite3
         with sqlite3.connect(home / 'rooms.db') as conn:
             conn.execute(
-                'INSERT INTO rooms (id, channel, source, conversation, registered) VALUES (?, ?, ?, ?, 1)',
+                'INSERT INTO rooms (room_id, channel_id, username, conversation, registered) VALUES (?, ?, ?, ?, 1)',
                 (room_id, 'image-test', 'account', 'room'),
             )
-        headers = {'X-Aicat-Room': room_id, 'X-Aicat-Channel': 'image-test', 'X-Aicat-Scope': 'account'}
+        headers = {'X-Aicat-Room': room_id, 'X-Aicat-Channel': 'image-test', 'X-Aicat-Scope': 'ch-' + hashlib.sha256(b'image-test\0account').hexdigest()}
         check('only enabled GPT Image models are advertised with Sunburst first',
               tool('images_models_list', {}) == {'items': [sunburst, flare]})
         check('the local chat API lists only chat models',

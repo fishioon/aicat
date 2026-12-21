@@ -61,7 +61,7 @@ def run_suite(args, root):
         for suite, names in (
             ('traffic', ('traffic-default', 'traffic-content', 'traffic-lifecycle', 'traffic-events', 'traffic-browse', 'follow-traffic', 'control-traffic', 'inspector-copy', 'http-origins', 'agent-traffic')),
             ('network', ('certificate', 'certificate-entries', 'proxy-settings', 'system-proxy', 'tunnel', 'ipv6-tunnel')),
-            ('extensions', ('extension-source', 'extension-lifecycle', 'extension-icons', 'extension-categories', 'extension-details', 'http-login', 'http-channel-name', 'channel-wait', 'channel-install-failure')),
+            ('extensions', ('extension-source', 'extension-lifecycle', 'extension-icons', 'extension-categories', 'extension-details', 'http-login', 'http-channel-name', 'channel-setup', 'channel-accounts', 'channel-wait', 'channel-install-failure')),
             ('shell', ('shell', 'settings-navigation', 'command-path', 'tray', 'list-selection', 'app-tree', 'overview', 'titlebar-navigation', 'sidebar-resize', 'navigation', 'desktop-shell', 'busy-state', 'branding')),
             ('mcp-ui', ('mcp-aggregate', 'connect')),
         ):
@@ -72,9 +72,8 @@ def run_suite(args, root):
             ('overview-provider', 'overview-provider'), ('provider-lifecycle', 'lifecycle'), ('provider-model-state', 'model-state'),
         ):
             stages[name] = ['node', 'e2e/provider.cjs', args.binary, str(root / name), sub]
-        for name in ('codex', 'wecom', 'rooms', 'messages', 'schedules'):
+        for name in ('codex', 'rooms', 'messages', 'schedules', 'room-relay', 'room-attachments'):
             stages[name] = ['node', f'e2e/{name}.cjs', args.binary, str(root / name)]
-        stages['wecom-agent'] = ['node', 'e2e/wecom.cjs', args.binary, str(root / 'wecom-agent'), 'agent']
         stages['room-background'] = ['node', 'e2e/room-attachments.cjs', args.binary, str(root / 'room-background'), 'background-tasks']
         stages['tray-assets'] = ['node', 'e2e/tray-assets.cjs', str(root / 'tray-assets')]
         stages['websocket'] = [str(Path(args.binary).resolve().parent / 'websocket-e2e'), str(root / 'websocket'), args.cli]
