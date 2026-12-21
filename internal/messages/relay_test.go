@@ -57,7 +57,7 @@ func setupRelayFixture(t *testing.T) (*Channel, string, string, RoomIdentity, Ro
 		SenderIdentity: &SenderIdentity{Authority: "corp-1", Subject: "alice"},
 		ArchiveBody:    ArchiveBody{Text: &Text{Content: "你好"}},
 	}
-	if _, err := ch.inbox.receiveAndDispatch(source, "", []Message{directMsg}, nil, ""); err != nil {
+	if _, err := ch.inbox.receiveAndDispatch(source, []Message{directMsg}, nil, ""); err != nil {
 		t.Fatal(err)
 	}
 
@@ -72,7 +72,7 @@ func setupRelayFixture(t *testing.T) (*Channel, string, string, RoomIdentity, Ro
 		SenderIdentity: &SenderIdentity{Authority: "corp-1", Subject: "alice"},
 		ArchiveBody:    ArchiveBody{Text: &Text{Content: "@助手 帮我处理这个动图"}},
 	}
-	if _, err := ch.inbox.receiveAndDispatch(source, "", []Message{groupSeed, groupReq}, nil, ""); err != nil {
+	if _, err := ch.inbox.receiveAndDispatch(source, []Message{groupSeed, groupReq}, nil, ""); err != nil {
 		t.Fatal(err)
 	}
 
@@ -187,7 +187,7 @@ func TestRelayNoDirectRoomAndGuards(t *testing.T) {
 		Time: &now, Type: "text",
 		ArchiveBody: ArchiveBody{Text: &Text{Content: "@助手 帮我查一下"}},
 	}
-	if _, err := ch.inbox.receiveAndDispatch(source, "", []Message{strangerMsg}, nil, ""); err != nil {
+	if _, err := ch.inbox.receiveAndDispatch(source, []Message{strangerMsg}, nil, ""); err != nil {
 		t.Fatal(err)
 	}
 	beforeRooms, err := ListRooms(ctx, home)
@@ -219,7 +219,7 @@ func TestRelayNoDirectRoomAndGuards(t *testing.T) {
 		Relay:       &RelayContext{SourceRoomID: groupRoom.ID, SourceMessageID: "g-req-1", RequesterID: "user-alice"},
 		ArchiveBody: ArchiveBody{Text: &Text{Content: "forged"}},
 	}
-	if _, err := ch.inbox.prepareRecord(source, "", forged, false); err == nil {
+	if _, err := ch.inbox.prepareRecord(forged, false); err == nil {
 		t.Fatal("expected forged external relay event to be rejected")
 	}
 }

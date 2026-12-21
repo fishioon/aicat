@@ -11,6 +11,7 @@ const emit = defineEmits<{ added: [id: string] }>();
 
 const name = ref("");
 const rawURL = ref("");
+const username = ref("");
 const token = ref("");
 
 const supportedServices = [
@@ -28,6 +29,7 @@ function addHTTPChannel() {
     "",
     name.value.trim(),
     rawURL.value.trim(),
+    username.value.trim(),
     token.value.trim(),
     (id) => {
       shell.httpChannelAddOpen = false;
@@ -72,6 +74,17 @@ function addHTTPChannel() {
           spellcheck="false"
           required
         />
+        <label for="http-add-username">Username</label>
+        <input
+          id="http-add-username"
+          class="field"
+          v-model="username"
+          :disabled="busy"
+          placeholder="alice"
+          autocomplete="off"
+          spellcheck="false"
+          required
+        />
         <label for="http-add-token">Token</label>
         <input
           id="http-add-token"
@@ -86,7 +99,7 @@ function addHTTPChannel() {
           <button
             id="http-channel-add"
             class="btn primary"
-            :disabled="busy || !rawURL.trim()"
+            :disabled="busy || !rawURL.trim() || !username.trim()"
           >
             {{ t("添加消息源") }}
           </button>

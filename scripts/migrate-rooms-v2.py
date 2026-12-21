@@ -92,11 +92,6 @@ def migrate(home: Path, dry_run: bool) -> None:
                 WHERE registered = 1 AND kind = 'direct' AND peer_id != '';
             CREATE INDEX idx_rooms_list
                 ON rooms(registered, updated_at_ms DESC, room_id ASC);
-            CREATE TABLE IF NOT EXISTS seen_messages (
-                room_id TEXT NOT NULL,
-                msgid   TEXT NOT NULL,
-                PRIMARY KEY (room_id, msgid)
-            );
         """)
         conn.executemany("""
             INSERT INTO rooms (

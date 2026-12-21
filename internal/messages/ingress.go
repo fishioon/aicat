@@ -19,14 +19,14 @@ type Inbox struct {
 	ingressMu sync.Mutex
 }
 
-func (s *Inbox) receiveAndDispatch(source, attachmentDirectory string, msgs []Message, d *Dispatcher, batch string) ([]Record, error) {
+func (s *Inbox) receiveAndDispatch(source string, msgs []Message, d *Dispatcher, batch string) ([]Record, error) {
 	s.ingressMu.Lock()
 	defer s.ingressMu.Unlock()
 	records := make([]Record, len(msgs))
 	var rooms []string
 	groups := make(map[string][]*Record)
 	for i, msg := range msgs {
-		record, err := s.prepareRecord(source, attachmentDirectory, msg, batch != "")
+		record, err := s.prepareRecord(msg, batch != "")
 		if err != nil {
 			return nil, err
 		}
@@ -37,34 +37,26 @@ func (s *Inbox) receiveAndDispatch(source, attachmentDirectory string, msgs []Me
 		}
 		groups[room] = append(groups[room], &records[i])
 	}
-	appended := make(map[string]struct {
-		id      string
-		records []*Record
-	}, len(rooms))
+	roomIDs := make(map[string]string, len(rooms))
 	for _, room := range rooms {
-		id, fresh, err := s.rooms.appendRoom(source, room, groups[room])
+		id, err := s.rooms.appendRoom(source, room, groups[room])
 		if err != nil {
 			return nil, fmt.Errorf("Room %s, message %s: %w", room, groups[room][0].Message.ID, err)
 		}
-		if len(fresh) > 0 {
-			appended[room] = struct {
-				id      string
-				records []*Record
-			}{id: id, records: fresh}
-		}
+		roomIDs[room] = id
 	}
 	for _, room := range rooms {
-		entry, ok := appended[room]
-		if !ok || d == nil {
+		if d == nil {
 			continue
 		}
-		snapshot, err := loadRoom(s.rooms.home, entry.id)
-		d.enqueueRoom(entry.id, entry.records, batch, &snapshot, err)
+		id := roomIDs[room]
+		snapshot, err := loadRoom(s.rooms.home, id)
+		d.enqueueRoom(id, groups[room], batch, &snapshot, err)
 	}
 	return records, nil
 }
 
-func (s *Inbox) prepareRecord(source, attachmentDirectory string, incoming Message, direct bool) (Record, error) {
+func (s *Inbox) prepareRecord(incoming Message, direct bool) (Record, error) {
 	if incoming.RoomID == "" || len(incoming.RoomID) > 256 || incoming.Type == "" || incoming.Schedule != nil || incoming.Relay != nil ||
 		len(incoming.ReplyTo) > 256 || (incoming.ReplyTo != "" && incoming.ReplyTo == incoming.ID) {
 		return Record{}, errors.New("无效入站消息")
@@ -81,22 +73,9 @@ func (s *Inbox) prepareRecord(source, attachmentDirectory string, incoming Messa
 			return Record{}, errors.New("无效消息时间")
 		}
 	}
-	attachment, err := normalizeImageAttachment(&incoming, attachmentDirectory)
-	if err != nil {
-		return Record{}, err
-	}
 	if incoming.Time == nil {
 		val := time.Now().UTC().UnixMilli()
 		incoming.Time = &val
-	}
-	if attachment != nil {
-		roomDir, err := s.rooms.directory(source, incoming.RoomID)
-		if err != nil {
-			return Record{}, err
-		}
-		if err = attachment.store(attachmentDirectory, roomDir); err != nil {
-			return Record{}, err
-		}
 	}
 	return Record{ID: newID(), RecordedAt: time.Now().UTC().Format(time.RFC3339Nano), Message: incoming}, nil
 }

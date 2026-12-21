@@ -153,8 +153,6 @@ export interface Group {
 export interface HTTPRegistration {
   id: string;
   existing?: boolean;
-  confirmation?: string;
-  previous?: string;
   accountId?: string;
   login?: Progress;
 }
@@ -279,6 +277,7 @@ export interface MessagesRecord {
 
 export interface MessagesState {
   endpoint?: string;
+  username?: string;
   icon?: string;
   savedSecrets?: string[];
   accountId: string;
@@ -609,7 +608,7 @@ export const Desktop = {
   recentMessages: bind<[string], MessagesRecord[]>("Desktop.RecentMessages", (id: string) => [id]),
   recheckCertificate: bind<[], void>("Desktop.RecheckCertificate", () => []),
   record: bind<[ID], TrafficRecord>("Desktop.Record", (id: ID) => [id]),
-  registerHTTPChannel: bind<[string, string, string, string, string], HTTPRegistration>("Desktop.RegisterHTTPChannel", (id: string, name: string, rawURL: string, token: string, confirmation: string) => [id, name, rawURL, token, confirmation]),
+  registerHTTPChannel: bind<[string, string, string, string, string], HTTPRegistration>("Desktop.RegisterHTTPChannel", (id: string, name: string, rawURL: string, username: string, password: string) => [id, name, rawURL, username, password]),
   removeHTTPChannel: bind<[string], void>("Desktop.RemoveHTTPChannel", (id: string) => [id]),
   requestCURL: bind<[ID], string>("Desktop.RequestCURL", (id: ID) => [id]),
   restart: bind<[], void>("Desktop.Restart", () => []),

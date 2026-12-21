@@ -16,8 +16,8 @@ import (
 
 func (c *Channel) credentialPath() string { return filepath.Join(c.home, "credentials", c.id+".json") }
 
-func AccountSource(service, identity string) string {
-	return "aicat-channel://" + service + "/" + digest([]byte(identity))
+func AccountSource(channelID, username string) string {
+	return "aicat-channel://" + channelID + "/" + digest([]byte(username))
 }
 
 func (c *Channel) credentials() (AccountConfig, error) {
@@ -46,8 +46,8 @@ func (c *Channel) Snapshot(pkg channelplugin.Status, cfg config.Extension) State
 	c.mu.Unlock()
 	if !c.managed {
 		binding, err := c.HTTPBinding()
-		s.AccountID, s.Endpoint = binding.AccountID, binding.Endpoint
-		s.Configured = err == nil && binding.Endpoint != ""
+		s.Username, s.AccountID, s.Endpoint = binding.Username, binding.AccountID, binding.Endpoint
+		s.Configured = err == nil && binding.Endpoint != "" && binding.Username != ""
 		s.Validated = s.Configured
 		if s.ServiceName == "" && s.Configured {
 			if client, err := newHTTPSourceClient(s.Endpoint, ""); err == nil {
@@ -57,7 +57,7 @@ func (c *Channel) Snapshot(pkg channelplugin.Status, cfg config.Extension) State
 		return s
 	}
 	binding, _ := c.HTTPBinding()
-	s.AccountID = binding.AccountID
+	s.Username, s.AccountID = binding.Username, binding.AccountID
 	account, err := c.credentials()
 	settings := mergedSettings(cfg.Values, account)
 	s.Configured = pkg.Installed && err == nil && validatePluginSettings(pkg.Manifest, settings) == nil
@@ -262,19 +262,38 @@ func (c *Channel) HTTPBinding() (HTTPBinding, error) {
 	return b, err
 }
 
-func (c *Channel) checkHTTPIdentity(b *HTTPBinding, info httpConnectResponse) error {
-	if b.Service != "" {
-		if b.Service != info.ID || b.AccountID != info.Me.ID {
+func (c *Channel) checkHTTPIdentity(b *HTTPBinding, expectedUsername string, info httpConnectResponse) error {
+	if c.managed && info.ChannelID != c.id {
+		return errors.New("渠道返回的 channel_id 与插件清单不一致")
+	}
+	if info.Username != expectedUsername {
+		return errors.New("渠道返回的 username 与请求不一致")
+	}
+	if b.ChannelID != "" {
+		if b.ChannelID != info.ChannelID || b.Username != info.Username || (b.AccountID != "" && b.AccountID != info.Me.ID) {
 			return errors.New("消息服务或账号已变化，请单独添加新账号")
+		}
+		if b.AccountID == "" {
+			b.AccountID = info.Me.ID
+			return writeJSON(c.httpBindingPath(), *b)
 		}
 		return nil
 	}
+	c.mu.Lock()
+	checkUnique := c.checkUnique
+	c.mu.Unlock()
+	if checkUnique != nil {
+		if err := checkUnique(info.ChannelID, info.Username); err != nil {
+			return err
+		}
+	}
 	next := HTTPBinding{
 		Endpoint:  b.Endpoint,
-		Token:     b.Token,
-		Service:   info.ID,
+		Password:  b.Password,
+		ChannelID: info.ChannelID,
+		Username:  info.Username,
 		AccountID: info.Me.ID,
-		Source:    AccountSource(info.ID, info.Me.ID),
+		Source:    AccountSource(info.ChannelID, info.Username),
 	}
 	if err := writeJSON(c.httpBindingPath(), next); err != nil {
 		return err
@@ -285,7 +304,7 @@ func (c *Channel) checkHTTPIdentity(b *HTTPBinding, info httpConnectResponse) er
 
 func (c *Channel) RegisterHTTP(ch config.HTTPChannel, connection HTTPHandshake) error {
 	if connection.Source == "" {
-		connection.Source = AccountSource(connection.Service, connection.AccountID)
+		connection.Source = AccountSource(connection.ChannelID, connection.Username)
 	}
 	if err := saveCredentials(c.httpBindingPath(), connection.HTTPBinding, func() error { return config.SaveHTTPChannel(c.home, ch) }); err != nil {
 		return err

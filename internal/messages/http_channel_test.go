@@ -32,15 +32,15 @@ func TestHTTPChannelEndToEnd(t *testing.T) {
 
 	now := time.Now().UnixMilli()
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if r.Header.Get("Authorization") != "Bearer "+token {
-			w.WriteHeader(http.StatusUnauthorized)
-			_ = json.NewEncoder(w).Encode(map[string]string{"error": "unauthorized"})
-			return
-		}
-		switch r.URL.Path {
-		case "/v1/connect":
+		if r.URL.Path == "/v1/connect" {
 			if r.Method != http.MethodPost {
 				t.Errorf("expected POST, got %s", r.Method)
+			}
+			var req httpConnectRequest
+			if err := json.NewDecoder(r.Body).Decode(&req); err != nil || req.Password != token || req.Username != "fish" {
+				w.WriteHeader(http.StatusUnauthorized)
+				_ = json.NewEncoder(w).Encode(map[string]string{"error": "unauthorized"})
+				return
 			}
 			n := connectCalls.Add(1)
 			if n == 1 {
@@ -52,11 +52,21 @@ func TestHTTPChannelEndToEnd(t *testing.T) {
 				return
 			}
 			_ = json.NewEncoder(w).Encode(httpConnectResponse{
-				ID:           "wechat-http",
+				ChannelID:    "wechat-http",
+				Username:     req.Username,
 				Name:         "微信 HTTP",
+				Token:        "sess-" + token,
 				Capabilities: []string{"rooms", "send", "media"},
 				Me:           httpUser{ID: "u1", Name: "Fish"},
 			})
+			return
+		}
+		if r.Header.Get("Authorization") != "Bearer sess-"+token {
+			w.WriteHeader(http.StatusUnauthorized)
+			_ = json.NewEncoder(w).Encode(map[string]string{"error": "unauthorized"})
+			return
+		}
+		switch r.URL.Path {
 		case "/v1/messages":
 			cursor := r.URL.Query().Get("cursor")
 			mu.Lock()
@@ -154,7 +164,7 @@ func TestHTTPChannelEndToEnd(t *testing.T) {
 	origHandler := srv.Config.Handler
 	srv.Config.Handler = http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.URL.Path == "/v1/messages" && r.Method == http.MethodPost {
-			if r.Header.Get("Authorization") != "Bearer "+token {
+			if r.Header.Get("Authorization") != "Bearer sess-"+token {
 				w.WriteHeader(http.StatusUnauthorized)
 				return
 			}
@@ -199,7 +209,7 @@ func TestHTTPChannelEndToEnd(t *testing.T) {
 		}
 	}
 
-	if err := writeJSON(ch.httpBindingPath(), HTTPBinding{Endpoint: srv.URL, Token: token, Service: "wechat-http", AccountID: "u1", Source: AccountSource("wechat-http", "u1")}); err != nil {
+	if err := writeJSON(ch.httpBindingPath(), HTTPBinding{Endpoint: srv.URL, Password: token, ChannelID: "wechat-http", Username: "fish", AccountID: "u1", Source: AccountSource("wechat-http", "fish")}); err != nil {
 		t.Fatalf("Configure failed: %v", err)
 	}
 
@@ -364,24 +374,31 @@ func TestHTTPChannelTriggerAndEdgeCases(t *testing.T) {
 		polled2      atomic.Bool
 	)
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if r.Header.Get("Authorization") != "Bearer "+token {
-			w.WriteHeader(http.StatusUnauthorized)
-			return
-		}
-		switch {
-		case r.Method == http.MethodPost && r.URL.Path == "/v1/connect":
+		if r.Method == http.MethodPost && r.URL.Path == "/v1/connect" {
+			var req httpConnectRequest
+			if err := json.NewDecoder(r.Body).Decode(&req); err != nil || req.Password != token || req.Username != "fish" {
+				w.WriteHeader(http.StatusUnauthorized)
+				return
+			}
 			p := accountPhase.Load()
 			if p == 0 {
 				_ = json.NewEncoder(w).Encode(httpConnectResponse{
-					ID: "wechat-http", Name: "微信", Capabilities: []string{"rooms", "send"},
+					ChannelID: "wechat-http", Username: req.Username, Name: "微信", Token: "sess-" + token, Capabilities: []string{"rooms", "send"},
 					Me: httpUser{ID: "u1", Name: "Fish"},
 				})
 				return
 			}
 			_ = json.NewEncoder(w).Encode(httpConnectResponse{
-				ID: "wechat-http", Name: "微信", Capabilities: []string{"rooms", "send"},
+				ChannelID: "wechat-http", Username: req.Username, Name: "微信", Token: "sess-" + token, Capabilities: []string{"rooms", "send"},
 				Me: httpUser{ID: "u2", Name: "Other"},
 			})
+			return
+		}
+		if r.Header.Get("Authorization") != "Bearer sess-"+token {
+			w.WriteHeader(http.StatusUnauthorized)
+			return
+		}
+		switch {
 		case r.Method == http.MethodGet && r.URL.Path == "/v1/room":
 			rid := r.URL.Query().Get("roomid")
 			if rid == "dm_alice" {
@@ -435,7 +452,7 @@ func TestHTTPChannelTriggerAndEdgeCases(t *testing.T) {
 			mu.Unlock()
 		}
 	}
-	if err := writeJSON(ch.httpBindingPath(), HTTPBinding{Endpoint: srv.URL, Token: token, Service: "wechat-http", AccountID: "u1", Source: AccountSource("wechat-http", "u1")}); err != nil {
+	if err := writeJSON(ch.httpBindingPath(), HTTPBinding{Endpoint: srv.URL, Password: token, ChannelID: "wechat-http", Username: "fish", AccountID: "u1", Source: AccountSource("wechat-http", "fish")}); err != nil {
 		t.Fatalf("Configure failed: %v", err)
 	}
 
@@ -457,7 +474,7 @@ func TestHTTPChannelTriggerAndEdgeCases(t *testing.T) {
 		}
 		time.Sleep(10 * time.Millisecond)
 	}
-	if src, err := ch.BoundSource(); err != nil || src != AccountSource("wechat-http", "u1") {
+	if src, err := ch.BoundSource(); err != nil || src != AccountSource("wechat-http", "fish") {
 		t.Fatal("binding changed on reconnect")
 	}
 	// Verify 503 progress hint contains {url} placeholder for ExtensionHint.vue.
@@ -468,10 +485,10 @@ func TestHTTPChannelTriggerAndEdgeCases(t *testing.T) {
 		t.Fatalf("expected login hint with {url} placeholder, got %q", hint)
 	}
 
-	u1Source := AccountSource("wechat-http", "u1")
+	u1Source := AccountSource("wechat-http", "fish")
 	dmMsgs, err := ch.rooms.readMessages(u1Source, "dm_alice", 10)
-	if err != nil || len(dmMsgs) != 1 || dmMsgs[0].ID != "dm1" {
-		t.Fatalf("expected deduplicated dm1, got %+v (err=%v)", dmMsgs, err)
+	if err != nil || len(dmMsgs) != 2 || dmMsgs[0].ID != "dm1" || dmMsgs[1].ID != "dm1" {
+		t.Fatalf("expected both deliveries of dm1 without host dedup, got %+v (err=%v)", dmMsgs, err)
 	}
 	if dmMsgs[0].RoomType != "direct" || !chatAddressed(dmMsgs[0], "u1") {
 		t.Fatalf("expected DM message to trigger chatAddressed: %+v", dmMsgs[0])
@@ -514,9 +531,9 @@ func TestHTTPAcceptedReceipt(t *testing.T) {
 func TestConnectRequiresAccount(t *testing.T) {
 	for _, me := range []string{`null`, `{}`, `{"id":" "}`} {
 		srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-			io.WriteString(w, `{"id":"inbox","name":"Inbox","capabilities":[],"me":`+me+`}`)
+			io.WriteString(w, `{"channel_id":"inbox","username":"alice","name":"Inbox","token":"sess-1","capabilities":[],"me":`+me+`}`)
 		}))
-		_, err := ConnectHTTP(t.Context(), srv.URL, "")
+		_, err := ConnectHTTP(t.Context(), srv.URL, "alice", "")
 		srv.Close()
 		if err == nil || !strings.Contains(err.Error(), "me.id") {
 			t.Fatalf("me=%s err=%v", me, err)

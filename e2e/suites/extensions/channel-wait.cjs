@@ -11,7 +11,7 @@ async function channelWait({ page, root, rpc, wait, check }) {
     "package.json": JSON.stringify({
       name: "@fixture/wait", version: "1.0.0", type: "module",
       aicat: {
-        id, api: 4, entry: "index.mjs",
+        id, api: 4, username: "local", entry: "index.mjs",
         fields: [],
         statusMessages: { "zh-Hans": { SETUP: "模拟登录", CONNECTED: "接入完成" } },
       },
@@ -28,7 +28,7 @@ async function channelWait({ page, root, rpc, wait, check }) {
                 url: ${JSON.stringify(link)},
               }, { status: 503 });
             }
-            return Response.json({ id: ${JSON.stringify(id)}, name: "WaitFixture", me: { id: "fixture-user" }, capabilities: [] });
+            return Response.json({ channel_id: ${JSON.stringify(id)}, username: "local", name: "WaitFixture", token: "sess-wait", me: { id: "fixture-user" }, capabilities: [] });
           }
           if (req.method === "GET" && url.pathname === "/v1/messages") {
             const cursor = url.searchParams.get("cursor") || "1";

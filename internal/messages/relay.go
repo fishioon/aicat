@@ -161,7 +161,7 @@ func (c *Channel) ReceiveRelay(ctx context.Context, sourceRoom RoomIdentity, req
 	}
 	record := Record{ID: id, RecordedAt: now.Format(time.RFC3339Nano), Message: msg}
 	c.inbox.ingressMu.Lock()
-	_, _, err = c.rooms.appendRoom(source, targetRoom.Conversation, []*Record{&record})
+	_, err = c.rooms.appendRoom(source, targetRoom.Conversation, []*Record{&record})
 	c.inbox.ingressMu.Unlock()
 	if err != nil {
 		return RelayResult{}, err

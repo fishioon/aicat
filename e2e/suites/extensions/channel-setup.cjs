@@ -7,7 +7,7 @@ async function channelSetup({ page, root, rpc, wait }) {
     "package.json": JSON.stringify({
       name: "@fixture/setup", version: "1.0.0", type: "module",
       aicat: {
-        id, api: 4, entry: "index.mjs",
+        id, api: 4, username: "local", entry: "index.mjs",
         fields: [
           { key: "token", label: "Token", type: "secret", required: true, hint: { "zh-Hans": "测试凭据" } },
           { key: "port", label: "端口", type: "string", input: "port", placeholder: "6080" },
@@ -21,7 +21,7 @@ async function channelSetup({ page, root, rpc, wait }) {
         async fetch(req) {
           const url = new URL(req.url);
           if (req.method === "POST" && url.pathname === "/v1/connect") {
-            return Response.json({ id: ${JSON.stringify(id)}, name: "Fixture", me: { id: "fixture-user" }, capabilities: [] });
+            return Response.json({ channel_id: ${JSON.stringify(id)}, username: "local", name: "Fixture", token: "sess-setup", me: { id: "fixture-user" }, capabilities: [] });
           }
           if (req.method === "GET" && url.pathname === "/v1/messages") {
             const cursor = url.searchParams.get("cursor") || "1";

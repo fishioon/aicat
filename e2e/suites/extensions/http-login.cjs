@@ -7,14 +7,20 @@ let poll;
 function upstream(req, res) {
   if (req.url === "/v1/connect") {
     assert.equal(req.method,"POST");
-    connectCalls++;
-    if (!loggedIn) {
-      return res.writeHead(503).end(JSON.stringify({
-        error: "请先登录。帮助 https://example.org/help",
-        url: "/login#fixture",
-      }));
-    }
-    return res.end(JSON.stringify({ id: "http-login", me: {id:"alice"}, name: "模拟服务", capabilities: [] }));
+    let raw = "";
+    req.on("data", (chunk) => (raw += chunk));
+    req.on("end", () => {
+      const body = JSON.parse(raw || "{}");
+      connectCalls++;
+      if (!loggedIn) {
+        return res.writeHead(503).end(JSON.stringify({
+          error: "请先登录。帮助 https://example.org/help",
+          url: "/login#fixture",
+        }));
+      }
+      return res.end(JSON.stringify({ channel_id: "http-login", username: body.username, token: "sess-login", me: { id: "alice" }, name: "模拟服务", capabilities: [] }));
+    });
+    return;
   }
   if (req.url === "/v1/messages") {
     poll = res;
@@ -41,6 +47,7 @@ async function httpLogin({ page, fixturePort, rpc, navigate, wait, check }) {
   await page.locator("#channel-package-add").click();
   await page.getByText("接入 HTTP 消息源", { exact: true }).click();
   await page.locator("#http-add-url").fill(address);
+  await page.locator("#http-add-username").fill("alice");
   await page.locator("#http-channel-add").click();
   const toggle = page.locator("#feature-" + id);
   const login = page.locator("#channel-initialization a").filter({ hasText: "打开登录页面" });

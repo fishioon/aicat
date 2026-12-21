@@ -18,6 +18,7 @@ type Manifest struct {
 	StatusMessages map[string]map[string]string `json:"statusMessages,omitempty"`
 	API            int                          `json:"api"`
 	ID             string                       `json:"id"`
+	Username       string                       `json:"username,omitempty"`
 	Entry          string                       `json:"entry"`
 	Room           *config.RoomTemplate         `json:"room,omitempty"`
 	Fields         []Field                      `json:"fields"`
@@ -152,6 +153,16 @@ func inspectManifest(packageDir string, d Descriptor) (Manifest, string, error) 
 			return Manifest{}, "", errors.New("渠道配置字段无效")
 		}
 		fields[f.Key] = f
+	}
+	if m.Username != "" {
+		if len(m.Username) > 256 || strings.ContainsAny(m.Username, "\x00\r\n") || strings.TrimSpace(m.Username) != m.Username {
+			return Manifest{}, "", errors.New("渠道固定 username 无效")
+		}
+	} else {
+		uf, ok := fields["username"]
+		if !ok || !uf.Required || uf.Type != "string" {
+			return Manifest{}, "", errors.New("未声明固定 username 的渠道插件必须提供必填文本字段 username")
+		}
 	}
 	entry, err := safeEntry(packageDir, m.Entry)
 	return m, entry, err

@@ -17,7 +17,7 @@ func TestRoomPreviewFollowsLatestMessage(t *testing.T) {
 			msg.Text = &Text{Content: content}
 		}
 		var err error
-		if id, _, err = store.appendRoom(source, conv, []*Record{{Message: msg}}); err != nil {
+		if id, err = store.appendRoom(source, conv, []*Record{{Message: msg}}); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -78,7 +78,7 @@ func TestReadRoomMessages(t *testing.T) {
 		{"m2", "u2", "second"},
 		{"m3", "u3", "third"},
 	} {
-		_, _, err := store.appendRoom(source, conv, []*Record{{
+		_, err := store.appendRoom(source, conv, []*Record{{
 			ID:         item.id,
 			RecordedAt: "2026-12-03T10:00:00Z",
 			Message: Message{

@@ -33,7 +33,7 @@ func TestHTTPLoginBackoff(t *testing.T) {
 		client.client.Transport = requests
 		done := make(chan error, 1)
 		go func() {
-			_, err := ch.awaitHTTPConnect(ctx, client, nil)
+			_, err := ch.awaitHTTPConnect(ctx, client, httpConnectRequest{Username: "alice"})
 			done <- err
 		}()
 

@@ -135,6 +135,9 @@ func (h *Host) addChannel(d channelplugin.Descriptor) error {
 	}
 	ext := Extension{PackageSource: "registry", PackageFormat: d.Format, ID: d.ID, Name: d.Name, Summary: d.Summary, Lede: d.Summary, Categories: []string{"消息渠道"}, Registry: d.Registry, Package: d.Package, Version: d.Version, Publisher: d.Publisher}
 	ch := messages.New(h.home, d, platformEndpoint(), h.runner, h.notifyChange, h.notifyRooms)
+	ch.SetUniqueChecker(func(channelID, username string) error {
+		return h.checkUniqueAccount(d.ID, channelID, username)
+	})
 	h.itemsMu.Lock()
 	h.items = append(h.items, &Item{Extension: ext, channel: ch})
 	h.itemsMu.Unlock()
@@ -152,6 +155,9 @@ func (h *Host) newHTTPItem(c config.HTTPChannel) *Item {
 		Categories:    []string{"消息渠道"},
 	}
 	ch := messages.NewHTTP(h.home, c.ID, h.runner, h.notifyChange, h.notifyRooms)
+	ch.SetUniqueChecker(func(channelID, username string) error {
+		return h.checkUniqueAccount(c.ID, channelID, username)
+	})
 	return &Item{Extension: ext, channel: ch}
 }
 

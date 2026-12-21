@@ -56,6 +56,7 @@ function save() {
     id,
     name.value.trim(),
     url.value.trim(),
+    channel.value?.username ?? "",
     token.value.trim(),
     () => {
       token.value = "";

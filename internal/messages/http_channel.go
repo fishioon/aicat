@@ -35,9 +35,17 @@ type httpUser struct {
 	Avatar string `json:"avatar,omitempty"`
 }
 
+type httpConnectRequest struct {
+	Username string         `json:"username"`
+	Password string         `json:"password,omitempty"`
+	Config   map[string]any `json:"config,omitempty"`
+}
+
 type httpConnectResponse struct {
-	ID           string   `json:"id"`
+	ChannelID    string   `json:"channel_id"`
+	Username     string   `json:"username"`
 	Name         string   `json:"name"`
+	Token        string   `json:"token"`
 	Capabilities []string `json:"capabilities"`
 	Me           httpUser `json:"me"`
 	Icon         string   `json:"icon,omitempty"`
@@ -85,20 +93,20 @@ func (s *httpSession) has(cap string) bool {
 }
 
 type httpSourceClient struct {
-	baseURL *url.URL
-	token   string
-	account string
-	client  *http.Client
+	baseURL      *url.URL
+	connectToken string
+	sessionToken string
+	client       *http.Client
 }
 
-func newHTTPSourceClient(rawURL, token string) (*httpSourceClient, error) {
+func newHTTPSourceClient(rawURL, connectToken string) (*httpSourceClient, error) {
 	parsed, err := url.Parse(strings.TrimSpace(rawURL))
 	if err != nil || (parsed.Scheme != "http" && parsed.Scheme != "https") || parsed.Host == "" || parsed.User != nil {
 		return nil, errors.New("请填写有效的 HTTP 或 HTTPS 服务地址")
 	}
 	parsed.Path = strings.TrimRight(parsed.Path, "/")
 	parsed.RawQuery, parsed.Fragment = "", ""
-	return &httpSourceClient{baseURL: parsed, token: strings.TrimSpace(token), client: &http.Client{}}, nil
+	return &httpSourceClient{baseURL: parsed, connectToken: strings.TrimSpace(connectToken), client: &http.Client{}}, nil
 }
 
 func (c *httpSourceClient) endpoint(path string, query url.Values) string {
@@ -148,8 +156,12 @@ func (c *httpSourceClient) do(ctx context.Context, timeout time.Duration, method
 		cancel()
 		return nil, err
 	}
-	if c.token != "" {
-		req.Header.Set("Authorization", "Bearer "+c.token)
+	authToken := c.sessionToken
+	if apiPath == "/v1/connect" {
+		authToken = c.connectToken
+	}
+	if authToken != "" {
+		req.Header.Set("Authorization", "Bearer "+authToken)
 	}
 	if reqBody != nil {
 		req.Header.Set("Content-Type", reqBody.contentType)
@@ -157,9 +169,6 @@ func (c *httpSourceClient) do(ctx context.Context, timeout time.Duration, method
 		if reqBody.filename != "" {
 			req.Header.Set("Content-Disposition", mime.FormatMediaType("attachment", map[string]string{"filename": reqBody.filename}))
 		}
-	}
-	if c.account != "" && apiPath != "/v1/connect" {
-		req.Header.Set("X-Aicat-Account", url.PathEscape(c.account))
 	}
 	req.Header.Set("Accept", accept)
 	resp, err := c.client.Do(req)
@@ -220,25 +229,31 @@ func (c *httpSourceClient) doJSON(ctx context.Context, timeout time.Duration, me
 	return resp.StatusCode, nil
 }
 
-func (c *httpSourceClient) Connect(ctx context.Context, cfg map[string]any) (httpConnectResponse, error) {
-	var payload *httpPayload
-	if len(cfg) > 0 {
-		var err error
-		if payload, err = jsonPayload(map[string]any{"config": cfg}); err != nil {
-			return httpConnectResponse{}, err
-		}
+func (c *httpSourceClient) Connect(ctx context.Context, req httpConnectRequest) (httpConnectResponse, error) {
+	req.Username = strings.TrimSpace(req.Username)
+	if req.Username == "" || len(req.Username) > 256 || strings.ContainsAny(req.Username, "\x00\r\n") {
+		return httpConnectResponse{}, errors.New("请填写有效的渠道 username")
+	}
+	payload, err := jsonPayload(req)
+	if err != nil {
+		return httpConnectResponse{}, err
 	}
 	var out httpConnectResponse
-	_, err := c.doJSON(ctx, 15*time.Second, http.MethodPost, "/v1/connect", nil, payload, &out)
+	_, err = c.doJSON(ctx, 15*time.Second, http.MethodPost, "/v1/connect", nil, payload, &out)
 	if err != nil {
 		return out, err
 	}
-	out.Me.ID = strings.TrimSpace(out.Me.ID)
+	out.ChannelID = strings.TrimSpace(out.ChannelID)
+	out.Username = strings.TrimSpace(out.Username)
 	out.Name = strings.TrimSpace(out.Name)
-	if !config.ValidChannelID(out.ID) || out.Me.ID == "" || strings.ContainsRune(out.Me.ID, 0) || out.Name == "" || out.Capabilities == nil {
-		return out, errors.New("消息服务必须提供有效的 id、name、me.id 和 capabilities")
+	out.Token = strings.TrimSpace(out.Token)
+	out.Me.ID = strings.TrimSpace(out.Me.ID)
+	if !config.ValidChannelID(out.ChannelID) || out.Username == "" || out.Username != req.Username ||
+		out.Token == "" || out.Me.ID == "" || strings.ContainsRune(out.Me.ID, 0) || out.Name == "" || out.Capabilities == nil {
+		return out, errors.New("消息服务必须提供有效的 channel_id、username、name、token、me.id 和 capabilities")
 	}
 	out.Icon = channelIcon(out.Icon)
+	c.sessionToken = out.Token
 	return out, nil
 }
 
@@ -380,11 +395,12 @@ func (c *Channel) saveCursor(source, cursor string) error {
 }
 
 type HTTPBinding struct {
-	Service   string `json:"service"`
+	ChannelID string `json:"channelId"`
+	Username  string `json:"username"`
 	AccountID string `json:"accountId"`
 	Source    string `json:"source"`
 	Endpoint  string `json:"endpoint"`
-	Token     string `json:"token"`
+	Password  string `json:"password,omitempty"`
 }
 
 type HTTPHandshake struct {
@@ -393,12 +409,16 @@ type HTTPHandshake struct {
 	Login      *Progress
 }
 
-func ConnectHTTP(ctx context.Context, endpoint, token string) (HTTPHandshake, error) {
-	client, err := newHTTPSourceClient(endpoint, token)
+func ConnectHTTP(ctx context.Context, endpoint, username, password string) (HTTPHandshake, error) {
+	username = strings.TrimSpace(username)
+	if username == "" {
+		return HTTPHandshake{}, errors.New("请填写渠道 username")
+	}
+	client, err := newHTTPSourceClient(endpoint, "")
 	if err != nil {
 		return HTTPHandshake{}, err
 	}
-	info, err := client.Connect(ctx, nil)
+	info, err := client.Connect(ctx, httpConnectRequest{Username: username, Password: strings.TrimSpace(password)})
 	var failure *httpAPIError
 	if errors.As(err, &failure) && failure.Status == http.StatusServiceUnavailable {
 		return HTTPHandshake{Login: httpLoginProgress(failure.Message, client.resolveURL(failure.URL))}, nil
@@ -408,11 +428,12 @@ func ConnectHTTP(ctx context.Context, endpoint, token string) (HTTPHandshake, er
 	}
 	return HTTPHandshake{
 		HTTPBinding: HTTPBinding{
-			Service:   info.ID,
+			ChannelID: info.ChannelID,
+			Username:  info.Username,
 			AccountID: info.Me.ID,
-			Source:    AccountSource(info.ID, info.Me.ID),
+			Source:    AccountSource(info.ChannelID, info.Username),
 			Endpoint:  client.baseURL.String(),
-			Token:     client.token,
+			Password:  strings.TrimSpace(password),
 		},
 		Name: info.Name,
 		Icon: info.Icon,
@@ -446,7 +467,7 @@ func (c *Channel) ResumeHTTPLogin() {
 	}
 }
 
-func (c *Channel) awaitHTTPConnect(ctx context.Context, client *httpSourceClient, cfg map[string]any) (httpConnectResponse, error) {
+func (c *Channel) awaitHTTPConnect(ctx context.Context, client *httpSourceClient, req httpConnectRequest) (httpConnectResponse, error) {
 	wake := make(chan struct{}, 1)
 	c.mu.Lock()
 	c.httpLoginWake = wake
@@ -459,7 +480,7 @@ func (c *Channel) awaitHTTPConnect(ctx context.Context, client *httpSourceClient
 
 	started := time.Now()
 	for {
-		info, err := client.Connect(ctx, cfg)
+		info, err := client.Connect(ctx, req)
 		var apiErr *httpAPIError
 		if !errors.As(err, &apiErr) || apiErr.Status != http.StatusServiceUnavailable {
 			return info, err
@@ -475,22 +496,30 @@ func (c *Channel) awaitHTTPConnect(ctx context.Context, client *httpSourceClient
 	}
 }
 
-func (c *Channel) startManaged(ctx context.Context) (*channelhost.Process, map[string]any, error) {
+func (c *Channel) startManaged(ctx context.Context) (*channelhost.Process, httpConnectRequest, error) {
 	plugin, err := channelplugin.New(c.home).Resolve(c.id)
 	if err != nil || plugin.Manifest == nil {
-		return nil, nil, errors.New("请先安装渠道插件")
+		return nil, httpConnectRequest{}, errors.New("请先安装渠道插件")
 	}
 	cfg, err := c.loadManagedConfig(plugin.Manifest)
 	if err != nil {
-		return nil, nil, err
+		return nil, httpConnectRequest{}, err
+	}
+	username := plugin.Manifest.Username
+	if username == "" {
+		username, _ = cfg["username"].(string)
+	}
+	username = strings.TrimSpace(username)
+	if username == "" {
+		return nil, httpConnectRequest{}, errors.New("请先填写渠道 username")
 	}
 	extra := map[string]string{}
 	addNativeTestContext(extra)
 	proc, err := channelhost.Start(ctx, c.home, c.id, plugin, extra)
 	if err != nil {
-		return nil, nil, err
+		return nil, httpConnectRequest{}, err
 	}
-	return proc, cfg, nil
+	return proc, httpConnectRequest{Username: username, Config: cfg}, nil
 }
 
 func (c *Channel) runHTTP(ctx context.Context, first func(activate func() error) error) error {
@@ -527,14 +556,14 @@ func (c *Channel) runHTTP(ctx context.Context, first func(activate func() error)
 		c.httpConnecting(nil)
 
 		var (
-			client   *httpSourceClient
-			cfg      map[string]any
-			proc     *channelhost.Process
-			procDone <-chan struct{}
-			err      error
+			client     *httpSourceClient
+			connectReq httpConnectRequest
+			proc       *channelhost.Process
+			procDone   <-chan struct{}
+			err        error
 		)
 		if c.managed {
-			proc, cfg, err = c.startManaged(ctx)
+			proc, connectReq, err = c.startManaged(ctx)
 			if err == nil {
 				client, err = newHTTPSourceClient(proc.Endpoint, proc.Token)
 				if err != nil {
@@ -549,15 +578,16 @@ func (c *Channel) runHTTP(ctx context.Context, first func(activate func() error)
 				c.mu.Unlock()
 			}
 		} else {
-			client, err = newHTTPSourceClient(binding.Endpoint, binding.Token)
+			client, err = newHTTPSourceClient(binding.Endpoint, "")
+			connectReq = httpConnectRequest{Username: binding.Username, Password: binding.Password}
 		}
 
 		var info httpConnectResponse
 		if err == nil {
-			info, err = c.awaitHTTPConnect(ctx, client, cfg)
+			info, err = c.awaitHTTPConnect(ctx, client, connectReq)
 		}
 		if err == nil {
-			err = c.checkHTTPIdentity(&binding, info)
+			err = c.checkHTTPIdentity(&binding, connectReq.Username, info)
 		}
 		if err != nil {
 			if proc != nil {
@@ -580,7 +610,6 @@ func (c *Channel) runHTTP(ctx context.Context, first func(activate func() error)
 		}
 
 		source, selfID := binding.Source, binding.AccountID
-		client.account = selfID
 		session := &httpSession{
 			client:        client,
 			source:        source,
@@ -641,6 +670,10 @@ func (c *Channel) runHTTP(ctx context.Context, first func(activate func() error)
 				return ctx.Err()
 			}
 			var apiErr *httpAPIError
+			if errors.As(err, &apiErr) && apiErr.Status == http.StatusUnauthorized {
+				client.sessionToken = ""
+				continue
+			}
 			if errors.As(err, &apiErr) && apiErr.Status == http.StatusServiceUnavailable {
 				c.httpConnecting(httpLoginProgress(apiErr.Message, client.resolveURL(apiErr.URL)))
 				continue
@@ -744,7 +777,7 @@ func (c *Channel) receiveHTTPMessages(source, selfID string, msgs []Message) ([]
 		}
 		prepared[i] = m
 	}
-	return c.receiveMessages(source, "", prepared, "")
+	return c.receiveMessages(source, prepared, "")
 }
 
 func (c *Channel) refreshHTTPRooms(ctx context.Context, session *httpSession, msgs []Message) error {

@@ -11,17 +11,34 @@ import (
 )
 
 type HTTPRegistration struct {
-	ID           string             `json:"id"`
-	Existing     bool               `json:"existing,omitempty"`
-	Confirmation string             `json:"confirmation,omitempty"`
-	Previous     string             `json:"previous,omitempty"`
-	AccountID    string             `json:"accountId,omitempty"`
-	Login        *messages.Progress `json:"login,omitempty"`
+	ID        string             `json:"id"`
+	Existing  bool               `json:"existing,omitempty"`
+	AccountID string             `json:"accountId,omitempty"`
+	Login     *messages.Progress `json:"login,omitempty"`
 }
 
-func (h *Host) RegisterHTTPChannel(ctx context.Context, id, name, endpoint, token, _ string) (HTTPRegistration, error) {
+func (h *Host) checkUniqueAccount(selfID, channelID, username string) error {
+	for _, it := range h.registered() {
+		if it.channel == nil || it.ID == selfID {
+			continue
+		}
+		b, err := it.channel.HTTPBinding()
+		if err != nil || b.ChannelID == "" {
+			continue
+		}
+		if b.ChannelID == channelID && b.Username == username {
+			return fmt.Errorf("该账号已绑定渠道 %s，请勿重复接入", it.ID)
+		}
+	}
+	return nil
+}
+
+func (h *Host) RegisterHTTPChannel(ctx context.Context, id, name, endpoint, username, password string) (HTTPRegistration, error) {
 	var result HTTPRegistration
-	name, endpoint, token = strings.TrimSpace(name), strings.TrimSpace(endpoint), strings.TrimSpace(token)
+	name = strings.TrimSpace(name)
+	endpoint = strings.TrimSpace(endpoint)
+	username = strings.TrimSpace(username)
+	password = strings.TrimSpace(password)
 	if id != "" {
 		it := h.find(id)
 		if it == nil || it.PackageFormat != "http" {
@@ -31,7 +48,13 @@ func (h *Host) RegisterHTTPChannel(ctx context.Context, id, name, endpoint, toke
 		if err != nil {
 			return result, err
 		}
-		if endpoint == old.Endpoint && token == "" {
+		if username == "" {
+			username = old.Username
+		}
+		if username != old.Username {
+			return result, errors.New("不能修改已有渠道的 username，切换账号请单独添加")
+		}
+		if endpoint == old.Endpoint && password == "" {
 			if !it.mu.TryLock() {
 				return result, errors.New("扩展正在执行其他操作")
 			}
@@ -48,8 +71,14 @@ func (h *Host) RegisterHTTPChannel(ctx context.Context, id, name, endpoint, toke
 		if it.on.Load() {
 			return result, errors.New("请先停用扩展再修改账号")
 		}
+		if password == "" {
+			password = old.Password
+		}
 	}
-	conn, err := messages.ConnectHTTP(ctx, endpoint, token)
+	if username == "" {
+		return result, errors.New("请填写渠道 username")
+	}
+	conn, err := messages.ConnectHTTP(ctx, endpoint, username, password)
 	if err != nil || conn.Login != nil {
 		return HTTPRegistration{Login: conn.Login}, err
 	}
@@ -62,11 +91,15 @@ func (h *Host) RegisterHTTPChannel(ctx context.Context, id, name, endpoint, toke
 	if err != nil {
 		return result, err
 	}
-	target, err := h.httpTarget(cfg, &conn, id)
+	target, existing, err := h.httpTarget(cfg, &conn, id)
 	if err != nil {
 		return result, err
 	}
 	result.ID = target
+	if existing {
+		result.Existing = true
+		return result, nil
+	}
 	old := h.find(target)
 	if old != nil {
 		if !old.mu.TryLock() {
@@ -78,12 +111,8 @@ func (h *Host) RegisterHTTPChannel(ctx context.Context, id, name, endpoint, toke
 			if err != nil {
 				return result, err
 			}
-			if id == "" && b.Endpoint == conn.Endpoint {
-				result.Existing = true
-				return result, nil
-			}
-			if id == "" && name == "" {
-				name = old.Name
+			if b.AccountID != "" && b.AccountID != conn.AccountID {
+				return result, errors.New("消息服务或账号已变化，请单独添加新账号")
 			}
 		}
 	}
@@ -127,37 +156,36 @@ func (h *Host) startChannel(it *Item) {
 	it.start(h.ctx, func(ctx context.Context) { it.channel.Run(ctx, nil) })
 }
 
-func (h *Host) httpTarget(cfg config.Config, conn *messages.HTTPHandshake, edit string) (string, error) {
-	for _, ch := range cfg.HTTPChannels {
-		it := h.find(ch.ID)
-		if it == nil {
+func (h *Host) httpTarget(cfg config.Config, conn *messages.HTTPHandshake, edit string) (string, bool, error) {
+	for _, it := range h.registered() {
+		if it.channel == nil {
 			continue
 		}
 		b, err := it.channel.HTTPBinding()
-		if err != nil {
-			return "", err
+		if err != nil || b.ChannelID == "" {
+			continue
 		}
-		if b.Service == conn.Service && b.AccountID == conn.AccountID {
-			if edit != "" && edit != ch.ID {
-				return "", errors.New("账号已绑定其他渠道")
-			}
-			if edit == "" && b.Endpoint != conn.Endpoint {
-				return "", errors.New("该账号已存在，请在已有渠道中修改连接地址")
+		if b.ChannelID == conn.ChannelID && b.Username == conn.Username {
+			if edit != "" && edit != it.ID {
+				return "", false, errors.New("账号已绑定其他渠道")
 			}
 			conn.Source = b.Source
-			return ch.ID, nil
+			if edit == "" {
+				return it.ID, true, nil
+			}
+			return it.ID, false, nil
 		}
 	}
 	if edit != "" {
-		return "", errors.New("消息服务或账号已变化，请单独添加新账号")
+		return "", false, errors.New("消息服务或账号已变化，请单独添加新账号")
 	}
 	for n := 1; ; n++ {
-		id := conn.Service
+		id := conn.ChannelID
 		if n > 1 {
-			id = fmt.Sprintf("%s-%d", conn.Service, n)
+			id = fmt.Sprintf("%s-%d", conn.ChannelID, n)
 		}
 		if h.find(id) == nil && !cfg.Extensions[id].Enabled {
-			return id, nil
+			return id, false, nil
 		}
 	}
 }

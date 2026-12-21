@@ -175,6 +175,7 @@ type Record struct {
 
 type State struct {
 	Endpoint     string    `json:"endpoint,omitempty"`
+	Username     string    `json:"username,omitempty"`
 	Icon         string    `json:"icon,omitempty"`
 	ServiceName  string    `json:"-"`
 	SavedSecrets []string  `json:"savedSecrets,omitempty"`

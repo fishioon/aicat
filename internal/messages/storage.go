@@ -170,32 +170,25 @@ func (s *roomStore) directory(source, room string) (string, error) {
 	return s.dirByID(id), nil
 }
 
-func (s *roomStore) appendRoom(source, room string, records []*Record) (string, []*Record, error) {
+func (s *roomStore) appendRoom(source, room string, records []*Record) (string, error) {
 	s.logMu.Lock()
 	defer s.logMu.Unlock()
 	db, err := openRoomDB(s.home)
 	if err != nil {
-		return "", nil, err
+		return "", err
 	}
 	id, err := db.ensureRoomID(s.channel, source, room)
 	if err != nil {
-		return "", nil, err
+		return "", err
 	}
-	fresh, err := db.filterUnseen(id, records)
+	size, err := appendJSONL(filepath.Join(s.dirByID(id), "context", "messages.log"), records)
 	if err != nil {
-		return "", nil, err
+		return "", err
 	}
-	if len(fresh) == 0 {
-		return id, nil, nil
+	if err := db.recordMessages(id, s.channel, source, room, records[0].RecordedAt, records, size); err != nil {
+		return "", err
 	}
-	size, err := appendJSONL(filepath.Join(s.dirByID(id), "context", "messages.log"), fresh)
-	if err != nil {
-		return "", nil, err
-	}
-	if err := db.recordMessages(id, s.channel, source, room, fresh[0].RecordedAt, fresh, size); err != nil {
-		return "", nil, err
-	}
-	return id, fresh, nil
+	return id, nil
 }
 
 func (s *roomStore) readMessages(source, room string, limit int) ([]Message, error) {

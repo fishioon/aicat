@@ -25,6 +25,7 @@ type Channel struct {
 	httpSession              *httpSession
 	httpLoginWake            chan struct{}
 	changed, roomsChanged    func()
+	checkUnique              func(channelID, username string) error
 	dispatcher               *Dispatcher
 	rooms                    *roomStore
 	runner                   *agent.Runner
@@ -60,6 +61,12 @@ func NewHTTP(home, id string, runner *agent.Runner, changed, roomsChanged func()
 	raw, _ := os.ReadFile(c.httpIconPath())
 	c.state.Icon = string(raw)
 	return c
+}
+
+func (c *Channel) SetUniqueChecker(fn func(channelID, username string) error) {
+	c.mu.Lock()
+	c.checkUnique = fn
+	c.mu.Unlock()
 }
 
 func (c *Channel) connectedLocked() bool {
@@ -124,7 +131,7 @@ func (c *Channel) Receive(ctx context.Context, msg Message) (Record, error) {
 	if err != nil {
 		return Record{}, err
 	}
-	records, err := c.receiveMessages(source, "", []Message{msg}, "")
+	records, err := c.receiveMessages(source, []Message{msg}, "")
 	if err != nil {
 		return Record{}, err
 	}
@@ -132,14 +139,14 @@ func (c *Channel) Receive(ctx context.Context, msg Message) (Record, error) {
 	return records[0], nil
 }
 
-func (c *Channel) receiveMessages(source, attachmentDirectory string, msgs []Message, batch string) ([]Record, error) {
+func (c *Channel) receiveMessages(source string, msgs []Message, batch string) ([]Record, error) {
 	c.mu.Lock()
 	d := c.dispatcher
 	c.mu.Unlock()
 	if d != nil && d.source != source {
 		return nil, errors.New("渠道账号已变化，请重新启用")
 	}
-	records, err := c.inbox.receiveAndDispatch(source, attachmentDirectory, msgs, d, batch)
+	records, err := c.inbox.receiveAndDispatch(source, msgs, d, batch)
 	if err != nil {
 		return nil, err
 	}

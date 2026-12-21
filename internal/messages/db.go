@@ -121,11 +121,6 @@ CREATE INDEX IF NOT EXISTS idx_rooms_direct_peer
 	WHERE registered = 1 AND kind = 'direct' AND peer_id != '';
 CREATE INDEX IF NOT EXISTS idx_rooms_list
 	ON rooms(registered, updated_at_ms DESC, room_id ASC);
-CREATE TABLE IF NOT EXISTS seen_messages (
-	room_id TEXT NOT NULL,
-	msgid   TEXT NOT NULL,
-	PRIMARY KEY (room_id, msgid)
-);
 `
 	if _, err := db.Exec(ddl); err != nil {
 		return err
@@ -183,45 +178,17 @@ func (d *roomDB) ensureRoomID(channel, source, conversation string) (string, err
 	err := d.sql.QueryRow(`
 INSERT INTO rooms (room_id, channel, source, conversation, registered)
 VALUES (?, ?, ?, ?, 0)
-ON CONFLICT(source, conversation) DO UPDATE SET
-	channel = excluded.channel
+ON CONFLICT(source, conversation) DO NOTHING
 RETURNING room_id
 `, candidate, channel, source, conversation).Scan(&id)
+	if errors.Is(err, sql.ErrNoRows) {
+		err = d.sql.QueryRow(`SELECT room_id FROM rooms WHERE source = ? AND conversation = ?`, source, conversation).Scan(&id)
+	}
 	if err != nil {
 		return "", err
 	}
 	d.idCache[k] = id
 	return id, nil
-}
-
-func (d *roomDB) filterUnseen(roomID string, records []*Record) ([]*Record, error) {
-	if len(records) == 0 {
-		return nil, nil
-	}
-	d.mu.Lock()
-	defer d.mu.Unlock()
-	seenInBatch := make(map[string]bool, len(records))
-	out := make([]*Record, 0, len(records))
-	for _, r := range records {
-		msgID := r.Message.ID
-		if msgID == "" {
-			out = append(out, r)
-			continue
-		}
-		if seenInBatch[msgID] {
-			continue
-		}
-		var exists bool
-		if err := d.sql.QueryRow(`SELECT EXISTS(SELECT 1 FROM seen_messages WHERE room_id = ? AND msgid = ?)`, roomID, msgID).Scan(&exists); err != nil {
-			return nil, err
-		}
-		if exists {
-			continue
-		}
-		seenInBatch[msgID] = true
-		out = append(out, r)
-	}
-	return out, nil
 }
 
 func scanRoomRow(scanner interface{ Scan(...any) error }) (roomRow, error) {
@@ -332,7 +299,6 @@ func (d *roomDB) upsertPresentations(channel, source string, rooms []RoomPresent
 INSERT INTO rooms (room_id, channel, source, conversation, registered, kind, name, avatar, members_json)
 VALUES (?, ?, ?, ?, 0, ?, ?, ?, ?)
 ON CONFLICT(source, conversation) DO UPDATE SET
-	channel = excluded.channel,
 	kind = CASE WHEN excluded.kind != '' THEN excluded.kind ELSE rooms.kind END,
 	name = excluded.name,
 	avatar = excluded.avatar,
@@ -408,7 +374,6 @@ INSERT INTO rooms (
 	last_message, last_message_type, message_bytes, created_at, updated_at_ms
 ) VALUES (?, ?, ?, ?, 1, ?, ?, ?, ?, ?, ?, ?)
 ON CONFLICT(source, conversation) DO UPDATE SET
-	channel = excluded.channel,
 	registered = 1,
 	kind = CASE WHEN excluded.peer_id != '' THEN 'direct' ELSE rooms.kind END,
 	peer_id = CASE WHEN excluded.peer_id != '' THEN excluded.peer_id ELSE rooms.peer_id END,
@@ -424,14 +389,6 @@ RETURNING room_id
 `, roomID, channel, source, conversation, kind, directPeerID, latestMsg, latestType, fileBytes, recordedAt, latestMs).Scan(&savedID)
 	if err != nil {
 		return err
-	}
-	for _, r := range records {
-		if r.Message.ID == "" {
-			continue
-		}
-		if _, err := tx.Exec(`INSERT OR IGNORE INTO seen_messages (room_id, msgid) VALUES (?, ?)`, savedID, r.Message.ID); err != nil {
-			return err
-		}
 	}
 	if err := tx.Commit(); err != nil {
 		return err

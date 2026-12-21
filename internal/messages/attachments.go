@@ -64,38 +64,6 @@ func openRegularRootFile(root *os.Root, name string, maxBytes int64) (*os.File, 
 	return file, info, nil
 }
 
-func normalizeImageAttachment(message *Message, directory string) (*imageAttachment, error) {
-	var fields map[string]json.RawMessage
-	if json.Unmarshal(message.Image, &fields) != nil {
-		return nil, nil
-	}
-	if _, exists := fields["attachment_id"]; exists {
-		return nil, ErrInvalidAttachment
-	}
-	rawName, exists := fields["path"]
-	if !exists {
-		return nil, nil
-	}
-	var name, md5sum string
-	if directory == "" || message.Type != "image" || json.Unmarshal(rawName, &name) != nil || json.Unmarshal(fields["md5sum"], &md5sum) != nil {
-		return nil, ErrInvalidAttachment
-	}
-	filename := name
-	if raw, ok := fields["filename"]; ok && json.Unmarshal(raw, &filename) != nil {
-		return nil, ErrInvalidAttachment
-	}
-	attachment, err := newImageAttachment(name, filename, md5sum)
-	if err != nil {
-		return nil, err
-	}
-	delete(fields, "path")
-	fields["filename"], _ = json.Marshal(filename)
-	fields["attachment_id"], _ = json.Marshal(attachment.id)
-	message.Image, _ = json.Marshal(fields)
-	message.MediaStatus = "available"
-	return attachment, nil
-}
-
 func newImageAttachment(name, filename, md5sum string) (*imageAttachment, error) {
 	if !validAttachmentName(name) || !validAttachmentName(filename) || !attachmentMD5.MatchString(md5sum) {
 		return nil, ErrInvalidAttachment
@@ -363,34 +331,4 @@ func openRoomFile(roomDir string, raw json.RawMessage, maxBytes int64) (*os.File
 		return nil, nil, errors.New("无法读取 Room 文件")
 	}
 	return input, info, nil
-}
-
-func roomFilePath(roomDir string, raw json.RawMessage) (string, error) {
-	var fileRequest outboundFile
-	if err := json.Unmarshal(raw, &fileRequest); err != nil {
-		return "", err
-	}
-	input, info, err := openRoomFile(roomDir, raw, 0)
-	if err != nil {
-		return "", err
-	}
-	defer input.Close()
-	roomPath, err := filepath.Abs(roomDir)
-	if err == nil {
-		roomPath, err = filepath.EvalSymlinks(roomPath)
-	}
-	if err != nil {
-		return "", errors.New("无法解析 Room 目录")
-	}
-	file, err := filepath.EvalSymlinks(filepath.Join(roomPath, filepath.FromSlash(fileRequest.Path)))
-	if err != nil {
-		return "", errors.New("无法解析 Room 文件路径")
-	}
-	if rel, err := filepath.Rel(roomPath, file); err != nil || !filepath.IsLocal(rel) {
-		return "", errors.New("文件路径超出了目标 Room")
-	}
-	if resolved, err := os.Stat(file); err != nil || !os.SameFile(info, resolved) {
-		return "", errors.New("Room 文件在校验时发生变化")
-	}
-	return file, nil
 }
