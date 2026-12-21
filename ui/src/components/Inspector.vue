@@ -79,9 +79,9 @@ const pending = computed(
 );
 
 function decode(snapshot: BodySnapshot): string {
-  const bytes = Uint8Array.from(atob(snapshot.data ?? ""), (char) =>
-    char.charCodeAt(0),
-  );
+  const data = atob(snapshot.data ?? "");
+  const bytes = new Uint8Array(data.length);
+  for (let i = 0; i < data.length; i++) bytes[i] = data.charCodeAt(i);
   try {
     if (bytes.includes(0)) throw new Error("binary");
     return new TextDecoder("utf-8", { fatal: true }).decode(bytes);
@@ -225,21 +225,32 @@ const copyKey = computed(
 );
 async function copySide() {
   if (!canCopy.value) return;
-  const text = {
-    headers: headerText.value,
-    query: query.value.map(([k, v]) => `${k}=${v}`).join("\n"),
-    body: content.value ?? "",
-    events: events.value
-      .map(
-        (e) =>
-          `event: ${e.name}\n${e.data
-            .split("\n")
-            .map((line) => `data: ${line}\n`)
-            .join("")}\n`,
-      )
-      .join(""),
-    raw: rawText.value,
-  }[view.value];
+  let text: string;
+  switch (view.value) {
+    case "headers":
+      text = headerText.value;
+      break;
+    case "query":
+      text = query.value.map(([k, v]) => `${k}=${v}`).join("\n");
+      break;
+    case "body":
+      text = content.value ?? "";
+      break;
+    case "events":
+      text = events.value
+        .map(
+          (e) =>
+            `event: ${e.name}\n${e.data
+              .split("\n")
+              .map((line) => `data: ${line}\n`)
+              .join("")}\n`,
+        )
+        .join("");
+      break;
+    case "raw":
+      text = rawText.value;
+      break;
+  }
   await copy(copyKey.value, text);
 }
 function key(event: KeyboardEvent, index: number) {

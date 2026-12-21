@@ -19,7 +19,8 @@ import {
 } from "../state/desktop";
 import {
   records,
-  filtered,
+  filteredIds,
+  recordCount,
   detail,
   detailError,
   loadDetail,
@@ -60,6 +61,9 @@ const recordingAction = computed(() =>
 );
 const viewport = ref<HTMLElement>();
 const viewportHeight = ref(340);
+const filtered = computed(() =>
+  shell.route === "traffic" ? filteredIds.value : [],
+);
 const follow = useFollowLatest(viewport, filtered, () => {
   traffic.scrollTop = viewport.value?.scrollTop ?? 0;
   viewportHeight.value = viewport.value?.clientHeight ?? 0;
@@ -75,12 +79,15 @@ const visible = computed(() =>
       first.value,
       Math.ceil((traffic.scrollTop + viewportHeight.value) / ROW) + 6,
     )
-    .map((row) => ({
-      row,
-      url: urlParts(row.url, rowURL(row)),
-      indicator: dot(row),
-      response: status(row),
-    })),
+    .map((id) => {
+      const row = records.get(id)!;
+      return {
+        row,
+        url: urlParts(row.url, rowURL(row)),
+        indicator: dot(row),
+        response: status(row),
+      };
+    }),
 );
 watch(
   () => [shell.route, shell.query, shell.trafficFilter],
@@ -138,7 +145,7 @@ const summaryMeta = computed(() => {
 async function key(event: KeyboardEvent) {
   const rows = filtered.value;
   if (!rows.length) return;
-  const i = rows.findIndex((row) => row.id === shell.selected);
+  const i = rows.indexOf(shell.selected);
   const target = {
     ArrowDown: i < 0 ? 0 : Math.min(i + 1, rows.length - 1),
     ArrowUp: i < 0 ? 0 : Math.max(i - 1, 0),
@@ -147,8 +154,8 @@ async function key(event: KeyboardEvent) {
   }[event.key];
   if (target === undefined) return;
   event.preventDefault();
-  if (i < 0) choose(rows[target].id);
-  else shell.selected = rows[target].id;
+  if (i < 0) choose(rows[target]);
+  else shell.selected = rows[target];
   await nextTick();
   const box = viewport.value!,
     top = target * ROW,
@@ -186,7 +193,7 @@ async function key(event: KeyboardEvent) {
           <button
             id="clear"
             class="btn"
-            :disabled="clearing || (!records.size && !filteredOut)"
+            :disabled="clearing || (!recordCount && !filteredOut)"
             :aria-busy="clearing"
             @click="clearTraffic"
           >
@@ -197,7 +204,7 @@ async function key(event: KeyboardEvent) {
             :disabled="busy || !filtered.length"
             icon="down"
             :label="t('导出为 JSON')"
-            @click="run(() => host.exportTraffic(filtered.map((r) => r.id)))"
+            @click="run(() => host.exportTraffic(filtered))"
           />
         </template>
       </MainHeader>
@@ -272,13 +279,13 @@ async function key(event: KeyboardEvent) {
               </div>
             </div>
             <div id="list-empty" class="empty" v-if="!filtered.length">
-              <BrandMark v-if="!records.size" />
-              <template v-if="records.size"
+              <BrandMark v-if="!recordCount" />
+              <template v-if="recordCount"
                 ><h2>{{ t("没有符合条件的请求") }}</h2>
                 <p>
                   {{
                     t("共 {n} 个请求，都被当前的搜索或筛选排除了。", {
-                      n: records.size,
+                      n: recordCount,
                     })
                   }}
                 </p>
@@ -406,8 +413,8 @@ async function key(event: KeyboardEvent) {
           }}</span
         >
         <span id="count"
-          ><span class="num">{{ records.size }}</span> {{ t("个请求")
-          }}<template v-if="filtered.length !== records.size"
+          ><span class="num">{{ recordCount }}</span> {{ t("个请求")
+          }}<template v-if="filtered.length !== recordCount"
             >{{ t("，显示") }} <span class="num">{{ filtered.length }}</span>
             {{ t("个") }}</template
           ></span

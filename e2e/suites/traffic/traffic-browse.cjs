@@ -42,9 +42,24 @@ async function trafficBrowse(ctx) {
   await page.locator("#clear").click();
   await wait(async () => (await domainHeading.locator(".count").innerText()) === "0");
 
+  await page.locator("#nav-overview").click();
+  await page.locator("#overview").waitFor();
+  // Let the resize observer finish reacting to the hidden viewport.
+  const renders = await page.evaluate(async () => {
+    await new Promise(requestAnimationFrame);
+    await new Promise(requestAnimationFrame);
+    return window.trafficView.metrics.rowsRendered;
+  });
+  await send("/while-away");
+  await page.waitForFunction(() => window.trafficView.state().total === 1);
+  assert.equal(await page.evaluate(() => window.trafficView.metrics.rowsRendered), renders);
+  await page.locator("#nav-traffic").click();
+  await page.locator(".traffic-row", { hasText: "/while-away" }).waitFor();
+  assert.equal(await domainHeading.locator(".count").innerText(), "1");
+
   return {
     passed: true,
-    checks: ["空分组保持位置并隐藏箭头，收到请求后对齐不变，清空再收到请求时恢复收起状态"],
+    checks: ["空分组保持位置并隐藏箭头，收到请求后对齐不变，清空再收到请求时恢复收起状态", "在主页收到请求时不重绘流量表，切回后列表和域名同步更新"],
   };
 }
 

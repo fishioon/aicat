@@ -1,6 +1,6 @@
 import { computed } from "vue";
-import { records, appKey, failed, rowURL } from "./traffic";
-import { state, type TrafficFilter } from "./desktop";
+import { sidebarRows, appKey, failed, rowURL } from "./traffic";
+import { shell, state, type TrafficFilter } from "./desktop";
 import { t } from "../i18n";
 
 interface FilterItem {
@@ -29,10 +29,11 @@ function tally(
 const sorted = (items: Map<string, FilterItem>) =>
   [...items.values()].sort((a, b) => a.label.localeCompare(b.label));
 
-export const groups = computed<FilterGroup[]>(() => {
+export const groups = computed<FilterGroup[]>((previous) => {
+  if (shell.route !== "traffic") return previous ?? [];
   const hosts = new Map<string, FilterItem>();
   const apps = new Map<string, FilterItem>();
-  for (const row of records.value.values()) {
+  for (const row of sidebarRows.value.values()) {
     const host = rowURL(row)?.host;
     const error = failed(row);
     if (host) tally(hosts, host, host, error);

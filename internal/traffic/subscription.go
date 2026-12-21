@@ -1,66 +1,104 @@
 package traffic
 
-import "context"
+import (
+	"cmp"
+	"context"
+	"fmt"
+	"slices"
+)
 
+// Subscription follows the latest limit records. Changes is a wake-up signal,
+// not an event log. A blocked reader only retains IDs from its last window.
 type Subscription struct {
-	Changes <-chan Change
-	ch      chan Change
-	done    chan struct{}
+	Changes <-chan struct{}
+	signal  chan struct{}
 	s       *Service
-	err     error
+	limit   int
+	ids     []ID
+	updated map[ID]struct{}
 	closed  bool
 }
 
-func (s *Service) Watch(ctx context.Context, q Query) (Page, *Subscription, error) {
+func (s *Service) Subscribe(limit int) (*Subscription, error) {
+	if limit < 1 {
+		return nil, fmt.Errorf("traffic: subscription limit must be positive")
+	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if err := ctx.Err(); err != nil {
-		return Page{}, nil, err
-	}
 	if s.closed {
-		return Page{}, nil, ErrClosed
+		return nil, ErrClosed
 	}
-	ch := make(chan Change, s.opts.SubscriberBuffer)
-	sub := &Subscription{Changes: ch, ch: ch, done: make(chan struct{}), s: s}
+	ch := make(chan struct{}, 1)
+	sub := &Subscription{Changes: ch, signal: ch, s: s, limit: limit, updated: make(map[ID]struct{})}
 	s.subs[sub] = struct{}{}
-	page := s.list(q)
-	go func() {
-		select {
-		case <-ctx.Done():
-			s.mu.Lock()
-			s.closeSub(sub, ctx.Err())
-			s.mu.Unlock()
-		case <-sub.done:
-		}
-	}()
-	return page, sub, nil
+	return sub, nil
 }
 
-func (s *Subscription) Err() error { s.s.mu.Lock(); defer s.s.mu.Unlock(); return s.err }
-
-func (s *Subscription) Close() error {
-	s.s.mu.Lock()
-	defer s.s.mu.Unlock()
-	s.s.closeSub(s, nil)
+func (sub *Subscription) Close() error {
+	sub.s.mu.Lock()
+	defer sub.s.mu.Unlock()
+	sub.s.closeSub(sub)
 	return nil
 }
 
-func (s *Service) closeSub(sub *Subscription, err error) {
+func (s *Service) closeSub(sub *Subscription) {
 	if sub.closed {
 		return
 	}
-	sub.closed, sub.err = true, err
+	sub.closed = true
 	delete(s.subs, sub)
-	close(sub.ch)
-	close(sub.done)
+	close(sub.signal)
 }
 
-func (s *Service) notify(c Change) {
+func (s *Service) notify(id ID) {
 	for sub := range s.subs {
+		if len(sub.ids) > 0 && id >= sub.ids[0] && id <= sub.ids[len(sub.ids)-1] {
+			sub.updated[id] = struct{}{}
+		}
 		select {
-		case sub.ch <- c:
+		case sub.signal <- struct{}{}:
 		default:
-			s.closeSub(sub, ErrSlowSubscriber)
 		}
 	}
+}
+
+// Read returns the full window on first use and only changes thereafter.
+// Begin appends increasing IDs. Eviction and Clear only remove a prefix.
+func (sub *Subscription) Read(ctx context.Context) (items []Summary, removed []ID, err error) {
+	if err := ctx.Err(); err != nil {
+		return nil, nil, err
+	}
+	s := sub.s
+	s.mu.Lock()
+	if sub.closed {
+		s.mu.Unlock()
+		return nil, nil, ErrClosed
+	}
+	select {
+	case <-sub.signal:
+	default:
+	}
+	order := s.order[max(0, len(s.order)-sub.limit):]
+	cut := 0
+	for cut < len(sub.ids) && (len(order) == 0 || sub.ids[cut] < order[0]) {
+		cut++
+	}
+	removed = append([]ID{}, sub.ids[:cut]...)
+	kept := sub.ids[cut:]
+	added := order[len(kept):]
+	items = make([]Summary, 0, len(added)+len(sub.updated))
+	for id := range sub.updated {
+		if len(kept) > 0 && id >= kept[0] {
+			items = append(items, s.records[id].Summary)
+		}
+	}
+	clear(sub.updated)
+	n := len(items)
+	for _, id := range added {
+		items = append(items, s.records[id].Summary)
+	}
+	sub.ids = append(kept, added...)
+	s.mu.Unlock()
+	slices.SortFunc(items[:n], func(a, b Summary) int { return cmp.Compare(a.ID, b.ID) })
+	return items, removed, nil
 }

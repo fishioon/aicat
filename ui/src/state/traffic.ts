@@ -1,10 +1,25 @@
-import { computed, reactive, shallowRef, watch } from "vue";
+import {
+  computed,
+  reactive,
+  shallowReactive,
+  shallowRef,
+  triggerRef,
+  watch,
+  watchEffect,
+} from "vue";
 import type { Summary, TrafficRecord, BodySnapshot } from "../generated/mygo";
 import { host } from "../host";
 import { shell, state, navigate, popup, problem, run, say } from "./desktop";
 import { t } from "../i18n";
 
-export const records = shallowRef(new Map<number, Summary>());
+// IDs arrive in increasing order. Replacing a summary preserves its position
+// and only invalidates consumers of that ID, not the list of keys.
+const rows = new Map<number, Summary>();
+export const records = shallowReactive(rows);
+export const sidebarRows = shallowRef<ReadonlyMap<number, Summary>>(rows);
+export const recordCount = computed(() =>
+  shell.route === "traffic" ? records.size : 0,
+);
 export const detail = shallowRef<TrafficRecord | null>(null);
 export const detailError = shallowRef("");
 export const traffic = reactive({ connected: false, scrollTop: 0 });
@@ -73,20 +88,22 @@ export function rowURL(row: Summary) {
   }
   return urls.get(row);
 }
-const ordered = computed(() =>
-  [...records.value.values()].sort((a, b) => a.id - b.id),
-);
-export const filtered = computed(() => {
-  const started = metrics ? performance.now() : 0;
+function included(row: Summary) {
   const filter = shell.trafficFilter;
-  const result = ordered.value.filter((row) => {
-    if (
-      filter &&
-      (filter.group === "apps" ? appKey(row) : rowURL(row)?.host) !== filter.key
-    )
-      return false;
-    return matches(row);
-  });
+  if (
+    filter &&
+    (filter.group === "apps" ? appKey(row) : rowURL(row)?.host) !== filter.key
+  )
+    return false;
+  return matches(row);
+}
+export const filteredIds = computed(() => {
+  const started = metrics ? performance.now() : 0;
+  const ids = [...records.keys()];
+  const result =
+    shell.trafficFilter || terms.value.length
+      ? ids.filter((id) => included(records.get(id)!))
+      : ids;
   if (metrics) remember(metrics.filterMs, performance.now() - started);
   return result;
 });
@@ -131,7 +148,7 @@ export async function loadDetail() {
   if (!id) return;
   try {
     const record = await host.record(id);
-    if (generation === selectionGeneration && records.value.has(id))
+    if (generation === selectionGeneration && records.has(id))
       detail.value = record;
   } catch (error) {
     if (generation === selectionGeneration)
@@ -145,9 +162,10 @@ watch(
     void loadDetail();
   },
 );
-watch(filtered, (rows) => {
-  if (shell.selected && !rows.some((row) => row.id === shell.selected))
-    clearSelection();
+watchEffect(() => {
+  if (!shell.selected) return;
+  const row = records.get(shell.selected);
+  if (!row || !included(row)) clearSelection();
 });
 watch(
   () => state.value?.trafficEnabled,
@@ -257,12 +275,22 @@ function connect() {
       if (signal.aborted) return;
       traffic.connected = true;
       if (metrics) metrics.batches++;
-      const next = batch.reset
-        ? new Map<number, Summary>()
-        : new Map(records.value);
-      for (const id of batch.removed ?? []) next.delete(id);
-      for (const row of batch.items ?? []) next.set(row.id, row);
-      records.value = next;
+      let regroup = batch.reset || !!batch.removed?.length;
+      if (batch.reset) records.clear();
+      for (const id of batch.removed ?? []) records.delete(id);
+      for (const row of batch.items ?? []) {
+        const old = records.get(row.id);
+        if (
+          !old ||
+          old.url !== row.url ||
+          old.clientApp?.name !== row.clientApp?.name ||
+          old.clientApp?.bundleId !== row.clientApp?.bundleId ||
+          failed(old) !== failed(row)
+        )
+          regroup = true;
+        records.set(row.id, row);
+      }
+      if (regroup) triggerRef(sidebarRows);
       if (
         shell.selected &&
         batch.items?.some(
@@ -327,10 +355,10 @@ if (metrics) {
   window.trafficView = {
     metrics,
     state: () => ({
-      total: records.value.size,
-      visible: filtered.value.length,
+      total: records.size,
+      visible: filteredIds.value.length,
       selected: shell.selected,
-      ids: filtered.value.map((row) => row.id),
+      ids: filteredIds.value.slice(),
       domRows: document.querySelector("#rows")?.childElementCount ?? 0,
       focused: document.activeElement?.id,
       scrollTop: traffic.scrollTop,

@@ -29,15 +29,13 @@ const (
 )
 
 var (
-	ErrNotFound       = errors.New("traffic: not found or expired")
-	ErrClosed         = errors.New("traffic: service closed")
-	ErrSlowSubscriber = errors.New("traffic: subscriber overflow; watch again")
+	ErrNotFound = errors.New("traffic: not found or expired")
+	ErrClosed   = errors.New("traffic: service closed")
 )
 
 type Options struct {
 	MaxRecords                      int
 	MaxBodyBytes, MaxTotalBodyBytes int64
-	SubscriberBuffer                int
 }
 
 type ClientApp struct {
@@ -139,11 +137,6 @@ type Completion struct {
 	At    time.Time
 	State State
 	Error string
-}
-
-type Change struct {
-	Kind string
-	ID   ID
 }
 
 type storedBody struct {

@@ -35,10 +35,7 @@ func New(o Options) (*Service, error) {
 	if o.MaxTotalBodyBytes == 0 {
 		o.MaxTotalBodyBytes = 64 << 20
 	}
-	if o.SubscriberBuffer == 0 {
-		o.SubscriberBuffer = 256
-	}
-	if o.MaxRecords < 1 || o.MaxBodyBytes < 1 || o.MaxTotalBodyBytes < 1 || o.SubscriberBuffer < 1 {
+	if o.MaxRecords < 1 || o.MaxBodyBytes < 1 || o.MaxTotalBodyBytes < 1 {
 		return nil, fmt.Errorf("traffic: all limits must be positive")
 	}
 	s := &Service{opts: o, records: map[ID]*Record{}, bodies: map[BodyID]*storedBody{}, subs: map[*Subscription]struct{}{}}
@@ -67,7 +64,12 @@ func (s *Service) list(q Query) Page {
 	} else if limit > 2000 {
 		limit = 2000
 	}
-	p := Page{Items: []Summary{}}
+	capacity := 0
+	if q.Before == 0 && q.Host == "" && q.Method == "" && q.State == "" && q.Text == "" {
+		capacity = min(limit, len(s.order))
+	}
+	p := Page{Items: make([]Summary, 0, capacity)}
+	text := strings.ToLower(q.Text)
 	host := strings.TrimSpace(q.Host)
 	hostname := strings.TrimSuffix(strings.TrimPrefix(host, "["), "]")
 	if !strings.HasPrefix(host, "[") || !strings.HasSuffix(host, "]") {
@@ -84,7 +86,7 @@ func (s *Service) list(q Query) Page {
 				continue
 			}
 		}
-		if q.Text != "" && !strings.Contains(strings.ToLower(r.Method+" "+r.URL+" "+r.Error), strings.ToLower(q.Text)) {
+		if text != "" && !strings.Contains(strings.ToLower(r.Method+" "+r.URL+" "+r.Error), text) {
 			continue
 		}
 		if len(p.Items) == limit {
@@ -142,7 +144,7 @@ func (s *Service) Clear() error {
 		return ErrClosed
 	}
 	s.records, s.order, s.bodies, s.bodyBytes = map[ID]*Record{}, nil, map[BodyID]*storedBody{}, 0
-	s.notify(Change{Kind: "reset"})
+	s.notify(0)
 	return nil
 }
 
@@ -154,7 +156,7 @@ func (s *Service) Close() error {
 	}
 	s.closed = true
 	for sub := range s.subs {
-		s.closeSub(sub, ErrClosed)
+		s.closeSub(sub)
 	}
 	s.records, s.order, s.bodies, s.bodyBytes = nil, nil, nil, 0
 	return nil
@@ -166,5 +168,4 @@ func (s *Service) evict(id ID) {
 		delete(s.bodies, key)
 	}
 	delete(s.records, id)
-	s.notify(Change{Kind: "removed", ID: id})
 }

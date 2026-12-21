@@ -27,7 +27,7 @@ func (r *Recorder) Begin(start Start) (ID, error) {
 		s.order = s.order[1:]
 		s.evict(old)
 	}
-	s.notify(Change{Kind: "added", ID: id})
+	s.notify(id)
 	return id, nil
 }
 
@@ -44,7 +44,7 @@ func (r *Recorder) ResolveClientApps(apps map[string]ClientApp) {
 		if app.Name != "" {
 			rec.ClientApp = app
 			rec.Revision++
-			s.notify(Change{Kind: "updated", ID: rec.ID})
+			s.notify(rec.ID)
 		}
 	}
 }
@@ -91,7 +91,7 @@ func (r *Recorder) Update(id ID, o Observation) error {
 		return fmt.Errorf("traffic: unknown observation point")
 	}
 	rec.Revision++
-	s.notify(Change{Kind: "updated", ID: id})
+	s.notify(id)
 	return nil
 }
 
@@ -117,7 +117,7 @@ func (r *Recorder) Finish(id ID, c Completion) error {
 	}
 	rec.State, rec.Error, rec.Duration = c.State, c.Error, c.At.Sub(rec.StartedAt)
 	rec.Revision++
-	s.notify(Change{Kind: "updated", ID: id})
+	s.notify(id)
 	return nil
 }
 

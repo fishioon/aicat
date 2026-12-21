@@ -16,7 +16,6 @@ func TestServiceStateMachineAndBoundsProperties(t *testing.T) {
 		MaxRecords:        15,
 		MaxBodyBytes:      128,
 		MaxTotalBodyBytes: 512,
-		SubscriberBuffer:  32,
 	}
 	svc, err := New(opts)
 	if err != nil {

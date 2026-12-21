@@ -8,7 +8,7 @@ import {
   type TrafficFilter,
 } from "../state/desktop";
 import { groups } from "../state/sidebar";
-import { records, pinDomain } from "../state/traffic";
+import { recordCount, pinDomain } from "../state/traffic";
 import { t } from "../i18n";
 import Icon from "./Icon.vue";
 import SidebarPanel from "./SidebarPanel.vue";
@@ -52,7 +52,7 @@ function domainMenu(event: MouseEvent, domain: string) {
       @click="choose(null)"
     >
       <template #icon><Icon name="requests" /></template>
-      <span class="count num">{{ records.size }}</span>
+      <span class="count num">{{ recordCount }}</span>
     </SidebarItem>
     <div id="domains">
       <SidebarGroup
