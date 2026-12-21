@@ -18,10 +18,7 @@ def main():
     parser = argparse.ArgumentParser()
     parser.add_argument('--binary', default='bin/aicat-listener-e2e')
     parser.add_argument('--output')
-    parser.add_argument('--transport-only', action='store_true')
     opts = parser.parse_args()
-    if not opts.transport_only:
-        parser.error('UI listener scenarios moved to desktop.cjs; use --transport-only for CLI transport')
     root, home = make_home(opts.output, 'listener-e2e-')
     binary = Path(opts.binary).resolve()
     report = {
@@ -29,7 +26,7 @@ def main():
         'checks': [],
         'binary': str(binary),
         'binarySHA256': hashlib.sha256(binary.read_bytes()).hexdigest(),
-        'replay': f'python3 e2e/listener.py --binary {binary} --transport-only',
+        'replay': f'python3 e2e/listener.py --binary {binary}',
         'buildCommand': 'go build -race -tags e2e -o bin/aicat-listener-e2e ./cmd/aicat',
         'artifacts': str(root),
         'renderMode': 'transport-only',

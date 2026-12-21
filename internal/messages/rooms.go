@@ -2,7 +2,6 @@ package messages
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"maps"
@@ -41,16 +40,23 @@ type roomPatternOverrides struct {
 
 type roomSnapshot struct {
 	record             RoomRecord
+	meta               Room
 	cfg                config.Config
 	defaults, settings config.RoomSettings
 }
 
 func loadRoom(home, id string) (roomSnapshot, error) {
-	record, err := readRoomRecord(home, id)
+	db, err := openRoomDB(home)
 	if err != nil {
 		return roomSnapshot{}, err
 	}
-	return record.resolve(home)
+	row, err := db.getRegistered(id)
+	if err != nil {
+		return roomSnapshot{}, err
+	}
+	s, err := row.RoomRecord.resolve(home)
+	s.meta = row.Room
+	return s, err
 }
 
 func (r RoomRecord) resolve(home string) (roomSnapshot, error) {
@@ -372,57 +378,40 @@ func validAvatar(value string) bool {
 	return err == nil && len(value) <= 4096 && parsed.Scheme == "https" && parsed.Hostname() != "" && parsed.User == nil
 }
 
-func (v RoomPresentation) validate() error {
-	if v.RoomID == "" || !validDisplayText(v.RoomID, 256) || !validDisplayText(v.Name, 1024) || !validAvatar(v.Avatar) || !slices.Contains([]string{"", "direct", "group", "system"}, v.Kind) {
+func (r Room) validate() error {
+	if r.ID == "" || !validDisplayText(r.ID, 256) || !validDisplayText(r.Name, 1024) || !validAvatar(r.Avatar) || !slices.Contains([]string{"direct", "group", "system"}, r.Type) {
 		return errors.New("无效会话展示信息")
 	}
-	for id, person := range v.Members {
-		if id == "" || !validDisplayText(id, 256) || !validDisplayText(person.Name, 1024) || !validDisplayText(person.Username, 256) || !validAvatar(person.Avatar) {
+	for _, member := range r.Members {
+		if member.ID == "" || !validDisplayText(member.ID, 256) || !validDisplayText(member.Name, 1024) || !validDisplayText(member.Remark, 1024) || !validAvatar(member.Avatar) {
 			return errors.New("无效会话成员信息")
 		}
 	}
 	return nil
 }
 
-func (s *Inbox) updatePresentations(username string, raw json.RawMessage) error {
-	var batch struct {
-		Rooms []RoomPresentation `json:"rooms"`
-	}
-	if json.Unmarshal(raw, &batch) == nil && len(batch.Rooms) > 0 {
-		if len(batch.Rooms) > 64 {
-			return errors.New("无效会话资料批次")
-		}
-		return s.savePresentations(username, batch.Rooms)
-	}
-	var single RoomPresentation
-	if json.Unmarshal(raw, &single) != nil {
-		return errors.New("无效会话展示信息")
-	}
-	return s.savePresentations(username, []RoomPresentation{single})
-}
-
-func (s *Inbox) savePresentations(username string, rooms []RoomPresentation) error {
+func (s *Channel) saveRooms(username string, rooms []Room) error {
 	seen := make(map[string]bool, len(rooms))
 	for _, room := range rooms {
 		if err := room.validate(); err != nil {
 			return err
 		}
-		if seen[room.RoomID] {
+		if seen[room.ID] {
 			return errors.New("批次中会话资料重复")
 		}
-		seen[room.RoomID] = true
+		seen[room.ID] = true
 	}
-	db, err := openRoomDB(s.rooms.home)
+	db, err := openRoomDB(s.home)
 	if err != nil {
 		return err
 	}
-	return db.upsertPresentations(s.rooms.channel, username, rooms)
+	return db.upsertRooms(s.id, username, rooms)
 }
 
-func readPresentation(home, id string) (RoomPresentation, error) {
+func readRoomMeta(home, id string) (Room, error) {
 	db, err := openRoomDB(home)
 	if err != nil {
-		return RoomPresentation{}, err
+		return Room{}, err
 	}
-	return db.getPresentation(id)
+	return db.getRoom(id)
 }

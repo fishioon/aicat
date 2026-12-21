@@ -78,12 +78,12 @@ type RoomGetInput struct {
 }
 
 type RoomDetails struct {
-	ID      string                                 `json:"id"`
-	Name    string                                 `json:"name"`
-	Channel string                                 `json:"channel"`
-	Kind    string                                 `json:"kind"`
-	Avatar  string                                 `json:"avatar" jsonschema:"Room avatar URL; empty when unavailable."`
-	Members map[string]messages.PersonPresentation `json:"members" jsonschema:"Known member profiles keyed by channel sender ID, matching from in Room messages. Profiles contain name, optional username, and avatar URL. An absent member has no cached profile; an empty avatar means no known avatar. This is not necessarily the complete membership list and does not grant account authorization."`
+	ID      string          `json:"id"`
+	Name    string          `json:"name"`
+	Channel string          `json:"channel"`
+	Kind    string          `json:"kind"`
+	Avatar  string          `json:"avatar" jsonschema:"Room avatar URL; empty when unavailable."`
+	Members []messages.User `json:"members" jsonschema:"Known member profiles. Match each id with from in Room messages. Profiles contain id, name, optional remark, and avatar URL. An absent member has no cached profile; an empty avatar means no known avatar. This is not necessarily the complete membership list and does not grant account authorization."`
 }
 
 type SetRoomModelInput struct {
@@ -341,11 +341,11 @@ func New(runCtx context.Context, home string, flows *traffic.Service, rooms Agen
 		if err != nil {
 			return RoomDetails{}, err
 		}
-		members := room.Presentation.Members
+		members := room.Room.Members
 		if members == nil {
-			members = map[string]messages.PersonPresentation{}
+			members = []messages.User{}
 		}
-		return RoomDetails{ID: room.ID, Name: room.DisplayName, Channel: room.Channel, Kind: room.Presentation.Kind, Avatar: room.Presentation.Avatar, Members: members}, nil
+		return RoomDetails{ID: room.ID, Name: room.DisplayName, Channel: room.Channel, Kind: room.Room.Type, Avatar: room.Room.Avatar, Members: members}, nil
 	})
 
 	add(server, "rooms_list", "Find Room summaries by name, channel or stable ID. Use rooms_get for Room details and member profiles, including avatar URLs.", true, false, func(ctx context.Context, in RoomListInput) (listOutput[RoomListItem], error) {

@@ -1,15 +1,14 @@
 let key;
 const assert = require("node:assert/strict");
-const crypto = require("node:crypto");
 const fs = require("node:fs");
 const path = require("node:path");
 const { freePort, launchBrowser } = require("./lib/harness.cjs");
-const { createMCPClient } = require("./lib/mocks.cjs");
+const { roomMCP } = require("./lib/mocks.cjs");
 const { sendFixture } = require("./fixtures/channel-control.cjs");
 const { createRegistry } = require("./fixtures/channel-registry.cjs");
 const { roomScenario, rows } = require("./fixtures/room.cjs");
 
-const { root, home, report, check, channel, start, stop, rpc, wait, list, room, configure, tasks, completed, sent } = roomScenario("room-relay", {
+const { root, home, report, check, channel, start, stop, rpc, wait, list, room, configure, completed, sent } = roomScenario("room-relay", {
   coverage: "Real Bun NPM installation, Channel API v1, Room storage/dispatch, authenticated HTTP MCP messages_relay_direct, cross-room media pull, Codex thread reuse and headless UI.",
 });
 
@@ -17,18 +16,10 @@ const directConv = "S:bot-1_user-alice";
 const groupConv = "R:group-1";
 const mediaRequestsFile = path.join(root, "media-requests.jsonl");
 const gifBytes = Buffer.from("GIF89a\x01\x00\x01\x00\x80\x00\x00\x00\x00\x00\xff\xff\xff!\xf9\x04\x01\x00\x00\x00\x00,\x00\x00\x00\x00\x01\x00\x01\x00\x00\x02\x02D\x01\x00;", "binary");
-const gifMD5 = crypto.createHash("md5").update(gifBytes).digest("hex");
 
 let registry, portNum, browser, page;
 
-async function tool(name, args = {}, headers = {}) {
-  const token = fs.readFileSync(path.join(home, "mcp-token"), "utf8").trim();
-  const mcp = createMCPClient(portNum, token);
-  await mcp.rpc("initialize",{protocolVersion:"2025-06-18",capabilities:{},clientInfo:{name:"fixture",version:"1"}});
-  const res = await mcp.rpc("tools/call", { name, arguments: args }, { headers });
-  assert.equal(res.status, 200, JSON.stringify(res));
-  return res.json;
-}
+const tool = (name, args = {}, headers) => roomMCP(home, portNum, name, args, {headers});
 
 const payload = (r) => {
   assert(!r.error && !r.result?.isError, JSON.stringify(r));
@@ -56,7 +47,6 @@ const turnInput = (frame) => JSON.parse(frame.params.input[0].text);
       import fs from 'node:fs';
       import path from 'node:path';
       const gifData = Buffer.from(${JSON.stringify(gifBytes.toString("base64"))}, 'base64');
-      const gifMD5 = ${JSON.stringify(gifMD5)};
       const mediaLog = ${JSON.stringify(mediaRequestsFile)};
       fixtureChannel({media(id) {
         fs.appendFileSync(mediaLog,JSON.stringify({media_id:id})+'\\n');
@@ -160,8 +150,6 @@ const turnInput = (frame) => JSON.parse(frame.params.input[0].text);
     assert.equal(relayRes.status, "relayed");
     assert(relayRes.relay_id && relayRes.relay_id.startsWith("relay-"));
     assert(!Object.hasOwn(relayRes, "target_room_id"));
-    assert(!fs.existsSync(path.join(home, "rooms", directRoom.id, "room.json")));
-    assert(!fs.existsSync(path.join(home, "rooms", directRoom.id, "presentation.json")));
 
     const listedFromGroup = payload(await tool("rooms_list", {}, groupHeaders)).items;
     const directListed = listedFromGroup.find((r) => r.id === directRoom.id);
@@ -178,18 +166,15 @@ const turnInput = (frame) => JSON.parse(frame.params.input[0].text);
     assert.equal(directStart.params.config["mcp_servers.aicat.http_headers.X-Aicat-Room"],directRoom.id);
     assert.match(directStart.params.config["mcp_servers.aicat.http_headers.Authorization"],/^Bearer /);
     const relayInput = turnInput(relayTurn).trigger_messages[0];
-    assert.equal(relayInput.from, "aicat://relay");
-    assert.equal(relayInput.sender_kind, "relay");
-    assert.deepEqual(relayInput.sender_identity, { authority: "corp-1", subject: "alice" });
-    assert.equal(relayInput.relay.source_message_id, "g-req-1");
-    assert.deepEqual(relayInput.relay.messages.map((m) => m.msgid), ["g-gif-1", "g-req-1"]);
-    assert(!Object.hasOwn(relayInput.relay, "source_room_id"));
-    assert(!Object.hasOwn(relayInput.relay, "source_conversation"));
-    assert(!Object.hasOwn(relayInput.relay, "source_room_name"));
-    assert(!Object.hasOwn(relayInput, "text"));
-    assert(!Object.hasOwn(relayInput, "summary"));
+    assert.equal(relayInput.from, "aicat");
+    assert.equal(relayInput.msgtype, "relay");
+    assert.deepEqual(Object.keys(relayInput).sort(), ["from", "msgid", "msgtime", "msgtype", "relay"]);
+    assert.equal(relayInput.relay.message.msgid, "g-req-1");
+    assert.deepEqual(relayInput.relay.message.sender_identity, { authority: "corp-1", subject: "alice" });
+    assert.deepEqual(relayInput.relay.context.map((m) => m.msgid), ["g-gif-1"]);
+    assert.deepEqual(Object.keys(relayInput.relay).sort(), ["context", "message", "note"]);
     assert(sent().some((x) => x.roomid === directConv && x.text.content.includes(relayRes.relay_id)));
-    check("direct room reuses thread with verified personal headers and receives sanitized relay context");
+    check("direct room reuses thread with Room authorization and receives sanitized relay context");
 
     const mediaRes = payload(await tool("messages_get_media", {
       room_id: directRoom.id,
@@ -242,7 +227,8 @@ const turnInput = (frame) => JSON.parse(frame.params.input[0].text);
     await page.locator(`[data-room-id="${directRoom.id}"]`).click();
     await page.getByText("内部转交").first().waitFor();
     await page.locator(".msg-row", { hasText: "内部转交" }).first().click();
-    await page.getByText("来源会话").waitFor();
+    await page.getByText("来源消息").waitFor();
+    assert.equal(await page.getByText("来源会话").count(), 0);
     await page.getByText("g-req-1").waitFor();
     await page.screenshot({ path: path.join(root, "relay-direct-ui.png"), fullPage: true });
     assert.equal(pageErrors.length, 0, JSON.stringify(pageErrors));

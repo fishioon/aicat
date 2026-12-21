@@ -1,7 +1,13 @@
 <script setup lang="ts">
 import { computed, nextTick, onBeforeUnmount, ref, watch } from "vue";
 import { host } from "../host";
-import { activity, channelName, navigate, shell } from "../state/desktop";
+import {
+  activity,
+  channelName,
+  navigate,
+  shell,
+  state,
+} from "../state/desktop";
 import { copy } from "../state/traffic";
 import {
   messageTypeLabel,
@@ -18,7 +24,7 @@ import {
   roomsNeedingModel,
   suggestDefaultModel,
 } from "../state/room-models";
-import type { Message } from "../generated/mygo";
+import type { Message, MessageType } from "../generated/mygo";
 import BrandMark from "./BrandMark.vue";
 import SearchField from "./SearchField.vue";
 import MainHeader from "./MainHeader.vue";
@@ -91,34 +97,103 @@ const roomSchedules = computed(() =>
 const enabledScheduleCount = computed(
   () => schedules.value.filter((i) => i.schedule.enabled).length,
 );
-const members = computed(() => room.value?.presentation.members ?? {});
+const members = computed(() => {
+  const map: Record<
+    string,
+    { id: string; name?: string; avatar?: string; remark?: string }
+  > = {};
+  for (const m of room.value?.room.members ?? []) {
+    if (m.id) map[m.id] = m;
+  }
+  return map;
+});
 const memberCount = computed(() => Object.keys(members.value).length);
-const selfID = computed(
-  () => messages.value.find((i) => i.self && i.from)?.from ?? "",
+const selfID = computed(() =>
+  room.value
+    ? (state.value?.messageChannels?.[room.value.accountKey]?.accountId ?? "")
+    : "",
 );
+const isSelf = (msg: Message) =>
+  Boolean(selfID.value && msg.from === selfID.value);
 
 const messageKey = (msg: Message, index: number) =>
-  msg.msgid || msg.local_id || `${msg.msgtime ?? 0}-${index}`;
+  msg.msgid || `${msg.msgtime ?? 0}-${index}`;
 
 const senderDisplayName = (msg: Message) => {
-  if (msg.sender_kind === "room") return room.value?.displayName || "—";
-  if (msg.relay)
-    return msg.relay.requester_name || msg.relay.requester_id || t("内部转交");
+  if (msg.relay) {
+    const reqId = msg.relay.message.from ?? "";
+    return members.value[reqId]?.name || reqId || t("内部转交");
+  }
   const from = msg.from ?? "";
-  return members.value[from]?.name || msg.sender_remark || from || "—";
+  if (!from) return room.value?.displayName || "—";
+  return (
+    members.value[from]?.name || members.value[from]?.remark || from || "—"
+  );
 };
 
-const messageText = (msg: Message) => {
-  if (msg.text?.content?.trim()) return msg.text.content;
-  const link = msg.link as { link_url?: string; title?: string } | undefined;
-  if (link?.link_url)
-    return link.title ? `${link.title} ${link.link_url}` : link.link_url;
-  if (msg.summary?.trim()) return msg.summary;
-  return messageTypeLabel(msg.msgtype);
-};
+type DisplayMessage = Pick<Message, "msgtype" | MessageType>;
+type TypedContent = {
+  [K in MessageType]: { msgtype: K } & Required<Pick<Message, K>>;
+}[MessageType];
 
-const messageSummary = (msg: Message) =>
-  messageText(msg).replace(/\s+/g, " ").trim();
+function hasContent(msg: DisplayMessage): msg is TypedContent {
+  return msg[msg.msgtype] != null;
+}
+
+function messageText(msg: DisplayMessage, preview = false): string {
+  const label = preview ? "" : messageTypeLabel(msg.msgtype);
+  if (!hasContent(msg)) return label;
+  switch (msg.msgtype) {
+    case "relay":
+      return messageText(msg.relay.message, preview);
+    case "mixed":
+      return msg.mixed.item
+        .map((item) => messageText(item, preview))
+        .join("\n");
+    case "chatrecord":
+      return [
+        msg.chatrecord.title,
+        ...msg.chatrecord.item.map((item) => messageText(item, preview)),
+      ]
+        .filter(Boolean)
+        .join("\n");
+    case "text":
+      return msg.text.content || label;
+    case "link":
+      return (
+        [msg.link.title, msg.link.link_url].filter(Boolean).join(" ") || label
+      );
+    case "file":
+      return msg.file.filename || label;
+    case "news":
+      return msg.news.item?.[0]?.title || msg.news.item?.[0]?.url || label;
+    case "location":
+      return msg.location.title || msg.location.address || label;
+    case "weapp":
+      return msg.weapp.title || msg.weapp.displayname || label;
+    case "card":
+      return msg.card.corpname || msg.card.userid || label;
+    case "sphfeed":
+      return msg.sphfeed.feed_desc || msg.sphfeed.sph_name || label;
+    case "voip":
+      return msg.voip.description || label;
+    case "unknown":
+      return msg.unknown.description || label;
+    case "system":
+      return msg.system.title || msg.system.description || label;
+    case "event":
+      return msg.event.description || msg.event.event || label;
+    default:
+      return label;
+  }
+}
+
+function messageSummary(msg: Message) {
+  const text = messageText(msg, true).replace(/\s+/g, " ").trim();
+  if (!text) return messageTypeLabel(msg.msgtype);
+  const chars = Array.from(text);
+  return chars.length > 160 ? chars.slice(0, 160).join("") + "…" : text;
+}
 
 const filteredMessages = computed(() => {
   const ordered = [...messages.value].reverse();
@@ -128,7 +203,7 @@ const filteredMessages = computed(() => {
     [
       senderDisplayName(msg),
       msg.from ?? "",
-      msg.sender_remark ?? "",
+      members.value[msg.from ?? ""]?.remark ?? "",
       msg.sender_identity?.authority ?? "",
       msg.sender_identity?.subject ?? "",
       messageText(msg),
@@ -162,18 +237,15 @@ function messageDetails(msg: Message) {
   const code = (label: string, value: string, copyKey?: string) =>
     fields.push({ label, value, style: "code", copyKey });
   code("from", msg.from ?? "", "message-from");
-  if (msg.sender_remark?.trim())
-    fields.push({ label: t("备注"), value: msg.sender_remark });
+  const remark = members.value[msg.from ?? ""]?.remark;
+  if (remark?.trim()) fields.push({ label: t("备注"), value: remark });
   if (msg.sender_identity?.subject)
     code(
       t("已验证身份"),
       msg.sender_identity.authority + "/" + msg.sender_identity.subject,
     );
-  code(
-    t("类型"),
-    msg.msgtype + (msg.media_status ? " (" + msg.media_status + ")" : ""),
-  );
-  code(t("消息 ID"), msg.msgid || msg.local_id || "", "message-id");
+  code(t("类型"), msg.msgtype);
+  code(t("消息 ID"), msg.msgid || "", "message-id");
   if (msg.mention_ids?.length)
     fields.push({
       label: t("提及"),
@@ -183,11 +255,7 @@ function messageDetails(msg: Message) {
     });
   if (msg.reply_to?.trim()) code(t("回复对象"), msg.reply_to, "message-reply");
   if (msg.relay) {
-    fields.push({
-      label: t("来源会话"),
-      value: msg.relay.source_room_name || msg.relay.source_room_id || "",
-    });
-    code(t("来源消息"), msg.relay.source_message_id, "message-relay-source");
+    code(t("来源消息"), msg.relay.message.msgid, "message-relay-source");
   }
   return fields;
 }
@@ -358,7 +426,7 @@ onBeforeUnmount(() => {
                     >
                     <span class="msg-sub fx g6"
                       ><span class="sender">{{ senderDisplayName(msg) }}</span
-                      ><span v-if="msg.self" class="room-pill primary">{{
+                      ><span v-if="isSelf(msg)" class="room-pill primary">{{
                         t("自己")
                       }}</span
                       ><span v-if="msg.relay" class="room-pill">{{
@@ -371,10 +439,7 @@ onBeforeUnmount(() => {
                         >✓ {{ msg.sender_identity.subject }}</span
                       ><span>· {{ msg.msgtype }}</span
                       ><span class="code"
-                        >·
-                        {{
-                          (msg.msgid || msg.local_id || "").slice(0, 10)
-                        }}</span
+                        >· {{ (msg.msgid || "").slice(0, 10) }}</span
                       ></span
                     >
                   </span>

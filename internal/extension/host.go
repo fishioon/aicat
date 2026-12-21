@@ -392,13 +392,6 @@ func (h *Host) ReadConfig(id string) (map[string]any, error) {
 	return config.ReadExtension(h.home, id)
 }
 
-func (h *Host) RecentMessages(id string) ([]messages.Record, error) {
-	if it := h.find(id); it != nil && it.channel != nil {
-		return it.channel.RecentMessages(), nil
-	}
-	return nil, errors.New("没有这个消息渠道")
-}
-
 func (h *Host) notifyChange() {
 	h.itemsMu.RLock()
 	fn := h.changed

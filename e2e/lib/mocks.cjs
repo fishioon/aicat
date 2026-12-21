@@ -42,6 +42,19 @@ function createMCPClient(port, token, { host = "127.0.0.1" } = {}) {
   };
 }
 
+async function roomMCP(home, port, name, args, { auth = true, headers, method = "tools/call" } = {}) {
+  const token = auth ? fs.readFileSync(path.join(home, "mcp-token"), "utf8").trim() : "";
+  const client = createMCPClient(port, token);
+  if (auth) {
+    const init = await client.rpc("initialize", {
+      protocolVersion: "2025-06-18", capabilities: {}, clientInfo: { name: "rooms-e2e", version: "1" },
+    });
+    assert.equal(init.status, 200, init.text);
+  }
+  const res = await client.rpc(method, method === "tools/call" ? { name, arguments: args } : {}, { auth, headers });
+  return res.status === 200 ? res.json : { httpStatus: res.status };
+}
+
 function packTarball(dir, files, outFile) {
   const pkgDir = path.join(dir, "package");
   fs.rmSync(pkgDir, { recursive: true, force: true });
@@ -169,4 +182,4 @@ function tlsConnectProbe(proxyPort, targetHost, targetPort, { ca, proxyHost = "1
   });
 }
 
-module.exports = { createMCPClient, packTarball, createRegistryMock, createSelfSignedCert, tlsConnectProbe };
+module.exports = { createMCPClient, roomMCP, packTarball, createRegistryMock, createSelfSignedCert, tlsConnectProbe };

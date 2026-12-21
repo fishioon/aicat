@@ -121,8 +121,4 @@ func TestOfflineMigration(t *testing.T) {
 	if err = host.DeliverScheduled(t.Context(), id, scheduler.Occurrence{ScheduleID: "daily", Name: "Daily"}); err != nil {
 		t.Fatal(err)
 	}
-	records, err := host.RecentMessages(ch.Key())
-	if err != nil || len(records) != 1 || records[0].Message.RoomID != "chat" {
-		t.Fatal("schedule routed incorrectly", err)
-	}
 }

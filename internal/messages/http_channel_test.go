@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"io"
+	"log/slog"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -16,6 +17,11 @@ import (
 
 	"github.com/fishioon/aicat/internal/config"
 )
+
+type httpMessagesResponse struct {
+	Cursor   string    `json:"cursor"`
+	Messages []Message `json:"messages"`
+}
 
 func TestHTTPChannelEndToEnd(t *testing.T) {
 	home := t.TempDir()
@@ -59,7 +65,7 @@ func TestHTTPChannelEndToEnd(t *testing.T) {
 				Name:         "微信 HTTP",
 				Token:        "sess-" + token,
 				Capabilities: []string{"rooms", "send", "media"},
-				Me:           httpUser{ID: "u1", Name: "Fish"},
+				Me:           User{ID: "u1", Name: "Fish"},
 			})
 			return
 		}
@@ -78,36 +84,30 @@ func TestHTTPChannelEndToEnd(t *testing.T) {
 				_ = json.NewEncoder(w).Encode(httpMessagesResponse{
 					Cursor: "128",
 					Messages: []Message{
-						{
-							ID:         "m7",
-							RoomID:     extRoomID,
+						{MessageHeader: MessageHeader{MsgID: "m7",
+
 							From:       "u2",
-							Time:       &now,
+							MsgTime:    now,
 							MentionIDs: []string{"u1"},
-							Type:       "text",
-							ArchiveBody: ArchiveBody{
-								Text: &Text{Content: "收到设计稿了吗？"},
-							},
+							MsgType:    TypeText}, RoomID: extRoomID,
+
+							Content: Content{Payload: Payload{Text: &Text{Content: "收到设计稿了吗？"}}},
 						},
-						{
-							ID:     "m8",
-							RoomID: extRoomID,
-							From:   "u1",
-							Time:   &now,
-							Type:   "image",
-							ArchiveBody: ArchiveBody{
-								Image: json.RawMessage(`{"media_id":"img3","width":100,"height":80}`),
-							},
+						{MessageHeader: MessageHeader{MsgID: "m8",
+
+							From:    "u1",
+							MsgTime: now,
+							MsgType: TypeImage}, RoomID: extRoomID,
+
+							Content: Content{Payload: Payload{Image: &Image{MediaID: "img3", Width: 100, Height: 80}}},
 						},
-						{
-							ID:     "m9",
-							RoomID: extRoomID,
-							From:   "u2",
-							Time:   &now,
-							Type:   "unknown",
-							ArchiveBody: ArchiveBody{
-								Unknown: json.RawMessage(`{"msgtype":"custom_card","description":"未知卡片"}`),
-							},
+						{MessageHeader: MessageHeader{MsgID: "m9",
+
+							From:    "u2",
+							MsgTime: now,
+							MsgType: TypeUnknown}, RoomID: extRoomID,
+
+							Content: Content{Payload: Payload{Unknown: &Unknown{MsgType: "custom_card", Description: "未知卡片"}}},
 						},
 					},
 				})
@@ -126,14 +126,14 @@ func TestHTTPChannelEndToEnd(t *testing.T) {
 				w.WriteHeader(http.StatusNotFound)
 				return
 			}
-			_ = json.NewEncoder(w).Encode(httpRoomResponse{
-				ID:   extRoomID,
-				Type: "group",
-				Name: "设计讨论",
-				Members: []httpUser{
-					{ID: "u1", Name: "Fish"},
-					{ID: "u2", Name: "Alice"},
-				},
+			_ = json.NewEncoder(w).Encode(Room{
+				ID: extRoomID, RoomProfile: RoomProfile{
+					Type: "group",
+					Name: "设计讨论",
+					Members: []User{
+						{ID: "u1", Name: "Fish"},
+						{ID: "u2", Name: "Alice", Remark: "设计师"},
+					}},
 			})
 		case "/v1/media":
 			if r.Method == http.MethodPost {
@@ -162,7 +162,6 @@ func TestHTTPChannelEndToEnd(t *testing.T) {
 	}))
 	defer srv.Close()
 
-	// Wrap handler to also support POST /v1/messages.
 	origHandler := srv.Config.Handler
 	srv.Config.Handler = http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.URL.Path == "/v1/messages" && r.Method == http.MethodPost {
@@ -175,19 +174,15 @@ func TestHTTPChannelEndToEnd(t *testing.T) {
 				w.WriteHeader(http.StatusBadRequest)
 				return
 			}
-			if req.MsgType == "file" {
-				var ref struct {
-					MediaID string `json:"media_id"`
-				}
-				if json.Unmarshal(req.File, &ref) != nil || ref.MediaID != "up-spec-pdf" || req.RoomID != extRoomID || req.RequestID != "req-file-1" {
+			if req.MsgType == TypeFile {
+				if req.File == nil || req.File.MediaID != "up-spec-pdf" || req.RoomID != extRoomID || req.RequestID == "" {
 					t.Errorf("invalid file send json %+v", req)
 				}
 			}
 			mu.Lock()
 			sentReqs = append(sentReqs, req)
 			mu.Unlock()
-			if req.MsgType == "text" {
-				// Test HTTP 200 with omitted msgid.
+			if req.MsgType == TypeText {
 				_, _ = w.Write([]byte(`{}`))
 				return
 			}
@@ -222,7 +217,6 @@ func TestHTTPChannelEndToEnd(t *testing.T) {
 		done <- ch.Run(ctx, nil)
 	}()
 
-	// Wait until connected and cursor "128" has been sent on the follow-up poll.
 	deadline := time.Now().Add(8 * time.Second)
 	for time.Now().Before(deadline) {
 		mu.Lock()
@@ -249,7 +243,6 @@ func TestHTTPChannelEndToEnd(t *testing.T) {
 		t.Fatalf("resolveID failed: %q %v", internalID, err)
 	}
 
-	// Verify messages stored, Self computed from me.id, and RoomPresentation refreshed.
 	msgs, err := ch.rooms.readMessages(username, extRoomID, 20)
 	if err != nil {
 		t.Fatalf("readMessages failed: %v", err)
@@ -257,26 +250,23 @@ func TestHTTPChannelEndToEnd(t *testing.T) {
 	if len(msgs) != 3 {
 		t.Fatalf("expected 3 messages, got %d", len(msgs))
 	}
-	if msgs[0].Self || !msgs[1].Self {
-		t.Fatalf("expected msgs[0].Self=false and msgs[1].Self=true, got %v, %v", msgs[0].Self, msgs[1].Self)
-	}
-	if msgs[2].Type != "unknown" || len(msgs[2].Unknown) == 0 {
-		t.Fatalf("expected unknown message preserved, got type=%q unknown=%s", msgs[2].Type, string(msgs[2].Unknown))
+	if msgs[2].MsgType != TypeUnknown || msgs[2].Unknown == nil || msgs[2].Unknown.MsgType != "custom_card" {
+		t.Fatalf("expected unknown message preserved, got %+v", msgs[2])
 	}
 
-	pres, err := readPresentation(home, internalID)
+	meta, err := readRoomMeta(home, internalID)
 	if err != nil {
-		t.Fatalf("readPresentation failed: %v", err)
+		t.Fatalf("readRoomMeta failed: %v", err)
 	}
-	if pres.Name != "设计讨论" || pres.Kind != "group" || pres.Members["u2"].Name != "Alice" {
-		t.Fatalf("unexpected presentation: %+v", pres)
+	alice, ok := meta.Member("u2")
+	if meta.Name != "设计讨论" || meta.Type != "group" || !ok || alice.Name != "Alice" || alice.Remark != "设计师" {
+		t.Fatalf("unexpected room meta: %+v", meta)
 	}
 
 	if cursor, err := ch.loadCursor(); err != nil || cursor != "128" {
 		t.Fatalf("saved cursor = %q, err = %v", cursor, err)
 	}
 
-	// Verify media download and caching.
 	roomIdent, err := RoomIdentityByID(home, internalID)
 	if err != nil {
 		t.Fatalf("RoomIdentityByID failed: %v", err)
@@ -290,36 +280,22 @@ func TestHTTPChannelEndToEnd(t *testing.T) {
 		t.Fatalf("expected cached media without extra HTTP call: media=%+v calls=%d err=%v", media2, mediaCalls.Load(), err)
 	}
 
-	// Verify POST /v1/messages for text (empty {} response -> sent).
-	textReceipt, err := ch.Deliver(ctx, internalID, username, SendRequest{
-		RequestID:  "req-text-1",
-		RoomID:     extRoomID,
-		ReplyTo:    "m7",
-		MentionIDs: []string{"u2"},
-		MsgType:    "text",
-		Text:       &Text{Content: "收到了。"},
-	}, func() error { return nil })
+	textReceipt, err := ch.Deliver(ctx, roomIdent, "收到了。", "", func() bool { return true })
 	if err != nil || textReceipt.Status != "sent" {
 		t.Fatalf("text Deliver failed: receipt=%+v err=%v", textReceipt, err)
 	}
 
-	// Verify POST /v1/messages for local file inside Room dir.
 	roomDir := ch.rooms.dirByID(internalID)
 	if err := os.WriteFile(filepath.Join(roomDir, "spec.pdf"), []byte("pdf-bytes"), 0600); err != nil {
 		t.Fatalf("write room file failed: %v", err)
 	}
-	fileReceipt, err := ch.Deliver(ctx, internalID, username, SendRequest{
-		RequestID: "req-file-1",
-		RoomID:    extRoomID,
-		MsgType:   "file",
-		File:      json.RawMessage(`{"path":"spec.pdf"}`),
-	}, func() error { return nil })
-	if err != nil || fileReceipt.Status != "sent" || fileReceipt.Result == nil || fileReceipt.Result.MessageID != "m10" {
+	fileReceipt, err := ch.Deliver(ctx, roomIdent, "", "spec.pdf", func() bool { return true })
+	if err != nil || fileReceipt.Status != "sent" || fileReceipt.MsgID != "m10" {
 		t.Fatalf("file Deliver failed: receipt=%+v err=%v", fileReceipt, err)
 	}
 
 	mu.Lock()
-	if len(sentReqs) != 2 || sentReqs[0].RequestID != "req-text-1" || sentReqs[0].RoomID != extRoomID || sentReqs[1].MsgType != "file" {
+	if len(sentReqs) != 2 || sentReqs[0].RequestID != textReceipt.ID || textReceipt.ID == fileReceipt.ID || sentReqs[1].RequestID != fileReceipt.ID || sentReqs[0].RoomID != extRoomID || sentReqs[1].MsgType != TypeFile {
 		t.Fatalf("unexpected sent requests: %+v", sentReqs)
 	}
 	mu.Unlock()
@@ -341,7 +317,7 @@ func TestHTTPRejectsMessagesWithoutCursorProgress(t *testing.T) {
 				}
 				_ = json.NewEncoder(w).Encode(httpMessagesResponse{
 					Cursor:   next,
-					Messages: []Message{{ID: "m", RoomID: "room", Type: "text", ArchiveBody: ArchiveBody{Text: &Text{Content: "hi"}}}},
+					Messages: []Message{{MessageHeader: MessageHeader{MsgID: "m", MsgTime: time.Now().UnixMilli(), MsgType: TypeText}, RoomID: "room", Content: Content{Payload: Payload{Text: &Text{Content: "hi"}}}}},
 				})
 			}))
 			defer srv.Close()
@@ -362,14 +338,12 @@ func TestHTTPRejectsMessagesWithoutCursorProgress(t *testing.T) {
 	}
 }
 
-func TestHTTPChannelTriggerAndEdgeCases(t *testing.T) {
+func TestHTTPReconnectRejectsChangedAccount(t *testing.T) {
 	home := t.TempDir()
 	const token = "edge-token-123"
-	now := time.Now().UnixMilli()
 
 	var (
 		accountPhase atomic.Int32
-		polled1      atomic.Bool
 		polled2      atomic.Bool
 	)
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -379,17 +353,12 @@ func TestHTTPChannelTriggerAndEdgeCases(t *testing.T) {
 				w.WriteHeader(http.StatusUnauthorized)
 				return
 			}
-			p := accountPhase.Load()
-			if p == 0 {
-				_ = json.NewEncoder(w).Encode(httpConnectResponse{
-					ChannelID: "wechat-http", Username: req.Username, Name: "微信", Token: "sess-" + token, Capabilities: []string{"rooms", "send"},
-					Me: httpUser{ID: "u1", Name: "Fish"},
-				})
-				return
+			me := "u1"
+			if accountPhase.Load() != 0 {
+				me = "u2"
 			}
 			_ = json.NewEncoder(w).Encode(httpConnectResponse{
-				ChannelID: "wechat-http", Username: req.Username, Name: "微信", Token: "sess-" + token, Capabilities: []string{"rooms", "send"},
-				Me: httpUser{ID: "u2", Name: "Other"},
+				ChannelID: "wechat-http", Username: req.Username, Name: "微信", Token: "sess-" + token, Capabilities: []string{}, Me: User{ID: me},
 			})
 			return
 		}
@@ -397,44 +366,11 @@ func TestHTTPChannelTriggerAndEdgeCases(t *testing.T) {
 			w.WriteHeader(http.StatusUnauthorized)
 			return
 		}
-		switch {
-		case r.Method == http.MethodGet && r.URL.Path == "/v1/room":
-			rid := r.URL.Query().Get("roomid")
-			if rid == "dm_alice" {
-				_ = json.NewEncoder(w).Encode(httpRoomResponse{ID: rid, Type: "direct", Name: "Alice"})
-				return
-			}
-			_ = json.NewEncoder(w).Encode(httpRoomResponse{ID: rid, Type: "group", Name: "设计群"})
-		case r.Method == http.MethodGet && r.URL.Path == "/v1/messages":
-			if accountPhase.Load() == 0 {
-				if polled1.CompareAndSwap(false, true) {
-					_ = json.NewEncoder(w).Encode(httpMessagesResponse{
-						Cursor: "10",
-						Messages: []Message{
-							{ID: "dm1", RoomID: "dm_alice", From: "alice", Time: &now, Type: "text", ArchiveBody: ArchiveBody{Text: &Text{Content: "私聊你好"}}},
-							{ID: "dm1", RoomID: "dm_alice", From: "alice", Time: &now, Type: "text", ArchiveBody: ArchiveBody{Text: &Text{Content: "私聊你好"}}},
-							{ID: "gp1", RoomID: "grp_1", From: "bob", Time: &now, MentionIDs: []string{"u1"}, Type: "text", ArchiveBody: ArchiveBody{Text: &Text{Content: "@Fish 看一下"}}},
-							{ID: "gp2", RoomID: "grp_1", From: "bob", Time: &now, Type: "text", ArchiveBody: ArchiveBody{Text: &Text{Content: "普通群聊"}}},
-						},
-					})
-					return
-				}
-				// Trigger account switch via 503 relogin.
-				accountPhase.Store(1)
-				w.WriteHeader(http.StatusServiceUnavailable)
-				_ = json.NewEncoder(w).Encode(map[string]string{"error": "请先登录微信", "url": "/login"})
-				return
-			}
-			if polled2.CompareAndSwap(false, true) {
-				_ = json.NewEncoder(w).Encode(httpMessagesResponse{Cursor: "20", Messages: []Message{}})
-				return
-			}
-			select {
-			case <-r.Context().Done():
-			case <-time.After(100 * time.Millisecond):
-				_ = json.NewEncoder(w).Encode(httpMessagesResponse{Cursor: "20", Messages: []Message{}})
-			}
+		if accountPhase.Swap(1) != 0 {
+			polled2.Store(true)
 		}
+		w.WriteHeader(http.StatusServiceUnavailable)
+		io.WriteString(w, `{"error":"请先登录微信","url":"/login"}`)
 	}))
 	defer srv.Close()
 
@@ -476,31 +412,11 @@ func TestHTTPChannelTriggerAndEdgeCases(t *testing.T) {
 	if ch.Account.Username != "fish" {
 		t.Fatal("binding changed on reconnect")
 	}
-	// Verify 503 progress hint contains {url} placeholder for ExtensionHint.vue.
 	mu.Lock()
 	hint := loginHint
 	mu.Unlock()
 	if hint == "" || hint == "请先登录微信" {
 		t.Fatalf("expected login hint with {url} placeholder, got %q", hint)
-	}
-
-	u1Source := "fish"
-	dmMsgs, err := ch.rooms.readMessages(u1Source, "dm_alice", 10)
-	if err != nil || len(dmMsgs) != 2 || dmMsgs[0].ID != "dm1" || dmMsgs[1].ID != "dm1" {
-		t.Fatalf("expected both deliveries of dm1 without host dedup, got %+v (err=%v)", dmMsgs, err)
-	}
-	if dmMsgs[0].RoomType != "direct" || !chatAddressed(dmMsgs[0], "u1") {
-		t.Fatalf("expected DM message to trigger chatAddressed: %+v", dmMsgs[0])
-	}
-	grpMsgs, err := ch.rooms.readMessages(u1Source, "grp_1", 10)
-	if err != nil || len(grpMsgs) != 2 {
-		t.Fatalf("expected 2 group messages, got %d (err=%v)", len(grpMsgs), err)
-	}
-	if grpMsgs[0].RoomType != "group" || grpMsgs[0].MentionStatus != "parsed" || !chatAddressed(grpMsgs[0], "u1") {
-		t.Fatalf("expected mentioned group message to trigger chatAddressed: %+v", grpMsgs[0])
-	}
-	if chatAddressed(grpMsgs[1], "u1") {
-		t.Fatalf("expected non-mentioned group message NOT to trigger chatAddressed: %+v", grpMsgs[1])
 	}
 
 	cancel()
@@ -513,17 +429,13 @@ func TestHTTPAcceptedReceipt(t *testing.T) {
 		io.WriteString(w, `{}`)
 	}))
 	defer srv.Close()
-	ch := New(t.TempDir(), config.Channel{ID: "inbox", Username: "u1"}, nil, func() {}, func() {})
 	client, err := newHTTPSourceClient(srv.URL, "")
 	if err != nil {
 		t.Fatal(err)
 	}
-	username := "u1"
-	ch.httpSession = &httpSession{client: client, username: username, info: httpConnectResponse{Capabilities: []string{"send"}}}
-	ch.state.Phase = "connected"
-	receipt, err := ch.sendHTTP(t.Context(), newID(), username, SendRequest{RequestID: "req-202", RoomID: "dm_alice", MsgType: "text", Text: &Text{Content: "test 202"}})
-	if err != nil || receipt.Status != "unknown" {
-		t.Fatalf("HTTP 202 receipt=%+v err=%v", receipt, err)
+	receipt := client.SendMessage(t.Context(), SendRequest{RequestID: "req-202", RoomID: "dm_alice", MsgType: TypeText, Text: &Text{Content: "test 202"}})
+	if receipt.Status != "unknown" || receipt.ID != "req-202" {
+		t.Fatalf("HTTP 202 receipt=%+v", receipt)
 	}
 }
 
@@ -540,11 +452,18 @@ func TestConnectRequiresAccount(t *testing.T) {
 	}
 }
 
-func TestReplayedPartialBatch(t *testing.T) {
+func TestPartialBatchRetriesOnlyFailedRoom(t *testing.T) {
 	home := t.TempDir()
 	ch := New(home, config.Channel{ID: "inbox", Username: "alice"}, nil, func() {}, func() {})
 	src := "alice"
 	ch.dispatcher = newDispatcher(t.Context(), ch, src, "alice")
+	if err := ch.saveRooms(src, []Room{
+		{ID: "A", RoomProfile: RoomProfile{Type: "direct", Name: "A"}},
+		{ID: "B", RoomProfile: RoomProfile{Type: "direct", Name: "B"}},
+		{ID: "C", RoomProfile: RoomProfile{Type: "direct", Name: "C"}},
+	}); err != nil {
+		t.Fatal(err)
+	}
 	id, err := ch.rooms.ensureID(src, "B")
 	if err != nil {
 		t.Fatal(err)
@@ -557,31 +476,46 @@ func TestReplayedPartialBatch(t *testing.T) {
 	if err = os.WriteFile(blocker, []byte("block"), 0600); err != nil {
 		t.Fatal(err)
 	}
+	now := time.Now().UnixMilli()
 	var batch []Message
-	for _, s := range []string{"A", "B"} {
-		batch = append(batch, Message{ID: "m" + s, From: "bob", RoomID: s, RoomType: "direct", Type: "text", ArchiveBody: ArchiveBody{Text: &Text{Content: "hi"}}})
+	for _, s := range []string{"A", "B", "C"} {
+		batch = append(batch, Message{MessageHeader: MessageHeader{MsgID: "m" + s, From: "bob", MsgTime: now, MsgType: TypeText}, RoomID: s, Content: Content{Payload: Payload{Text: &Text{Content: "hi"}}}})
 	}
-	if _, err = ch.receiveHTTPMessages(src, "alice", batch); err == nil {
-		t.Fatal("expected write error")
-	}
-	if err = os.Remove(blocker); err != nil {
-		t.Fatal(err)
-	}
-	if _, err = ch.receiveHTTPMessages(src, "alice", batch); err != nil {
-		t.Fatal(err)
-	}
-	for _, room := range []string{"A", "B"} {
-		r, e := ch.rooms.readMessages(src, room, 5)
-		if e != nil || len(r) != map[string]int{"A": 2, "B": 1}[room] {
-			t.Errorf("replayed %s: %d %v", room, len(r), e)
+	blocked := false
+	ch.changed = func() {
+		if ch.state.Error == "" {
+			return
+		}
+		blocked = true
+		if rows, err := ch.rooms.readMessages(src, "C", 5); err != nil || len(rows) != 1 {
+			t.Fatalf("healthy room behind failure blocked: %v %v", rows, err)
+		}
+		if err := os.Remove(blocker); err != nil {
+			t.Fatal(err)
 		}
 	}
-	tasks := ch.rooms.tasks.list(src)
-	if len(tasks) != 2 {
-		t.Errorf("tasks got %d want 2", len(tasks))
+	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+	defer cancel()
+	if err = ch.receiveMessages(ctx, src, "alice", batch); err != nil || !blocked {
+		t.Fatalf("storage retry: blocked=%t, err=%v", blocked, err)
+	}
+	for _, msg := range batch {
+		rows, err := ch.rooms.readMessages(src, msg.RoomID, 5)
+		if err != nil || len(rows) != 1 || rows[0].MsgID != msg.MsgID {
+			t.Errorf("history for %s: %v %v", msg.RoomID, rows, err)
+		}
+		id, err := ch.rooms.resolveID(src, msg.RoomID)
+		if err != nil {
+			t.Fatal(err)
+		}
+		q := ch.dispatcher.queues[id]
+		if q == nil || len(q.pending) != 1 || q.pending[0].message.MsgID != msg.MsgID {
+			t.Errorf("expected one dispatch for %s", msg.MsgID)
+		}
 	}
 }
-func TestCachedRoom(t *testing.T) {
+
+func TestCachedRoomRejectsAccountConflict(t *testing.T) {
 	ch := New(t.TempDir(), config.Channel{ID: "review-inbox", Username: "alice"}, nil, func() {}, func() {})
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.WriteHeader(409)
@@ -590,11 +524,11 @@ func TestCachedRoom(t *testing.T) {
 	defer srv.Close()
 	cl, _ := newHTTPSourceClient(srv.URL, "")
 	src := "alice"
-	if err := ch.inbox.savePresentations(src, []RoomPresentation{{RoomID: "r", Kind: "direct", Name: "Bob"}}); err != nil {
+	if err := ch.saveRooms(src, []Room{{ID: "r", RoomProfile: RoomProfile{Type: "direct", Name: "Bob"}}}); err != nil {
 		t.Fatal(err)
 	}
 	sess := &httpSession{client: cl, username: src, roomRefreshed: map[string]time.Time{}}
-	err := ch.refreshHTTPRooms(t.Context(), sess, []Message{{RoomID: "r", From: "bob"}})
+	err := ch.refreshHTTPRooms(t.Context(), sess, []Message{{MessageHeader: MessageHeader{From: "bob"}, RoomID: "r"}})
 	if err == nil {
 		t.Error("cached Room silently ignored 409")
 	}
@@ -602,15 +536,16 @@ func TestCachedRoom(t *testing.T) {
 
 func TestHTTPTriggerWindowAndReplay(t *testing.T) {
 	ch := New(t.TempDir(), config.Channel{ID: "inbox", Username: "alice"}, nil, func() {}, func() {})
+	if err := ch.saveRooms("alice", []Room{{ID: "chat", RoomProfile: RoomProfile{Type: "direct", Name: "Chat"}}}); err != nil {
+		t.Fatal(err)
+	}
 	recent, old := time.Now().Add(-5*time.Minute).UnixMilli(), time.Now().Add(-15*time.Minute).UnixMilli()
 	var batch []Message
-	for _, id := range []string{"recent", "old", "system", "room", "anonymous", "self"} {
-		m := Message{ID: id, RoomID: "chat", RoomType: "direct", From: "peer", Time: &recent, Type: "text", ArchiveBody: ArchiveBody{Text: &Text{Content: "hi"}}}
+	for _, id := range []string{"recent", "old", "anonymous", "self"} {
+		m := Message{MessageHeader: MessageHeader{MsgID: id, From: "peer", MsgTime: recent, MsgType: TypeText}, RoomID: "chat", Content: Content{Payload: Payload{Text: &Text{Content: "hi"}}}}
 		switch id {
 		case "old":
-			m.Time = &old
-		case "system", "room":
-			m.SenderKind = id
+			m.MsgTime = old
 		case "anonymous":
 			m.From = ""
 		case "self":
@@ -618,24 +553,30 @@ func TestHTTPTriggerWindowAndReplay(t *testing.T) {
 		}
 		batch = append(batch, m)
 	}
+	rowsRoomID, err := ch.rooms.resolveID("alice", "chat")
+	if err != nil {
+		t.Fatal(err)
+	}
 	for i, stage := range []string{"initial", "next", "reconnect"} {
 		if stage != "next" {
 			ch.dispatcher = newDispatcher(t.Context(), ch, "alice", "platform")
 		}
-		if _, err := ch.receiveHTTPMessages("alice", "platform", batch); err != nil {
+		if err := ch.receiveMessages(t.Context(), "alice", "platform", batch); err != nil {
 			t.Fatal(err)
 		}
 		rows, err := ch.rooms.readMessages("alice", "chat", 40)
 		if err != nil || len(rows) != len(batch)*(i+1) {
 			t.Fatalf("%s: archived %d messages: %v", stage, len(rows), err)
 		}
-		tasks := ch.rooms.tasks.list("alice")
-		if len(tasks) != []int{1, 2, 1}[i] {
-			t.Fatalf("%s: got %d tasks", stage, len(tasks))
+		ch.dispatcher.mu.Lock()
+		q := ch.dispatcher.queues[rowsRoomID]
+		ch.dispatcher.mu.Unlock()
+		if q == nil || len(q.pending) != []int{1, 2, 1}[i] {
+			t.Fatalf("%s: unexpected dispatch count", stage)
 		}
-		for _, task := range tasks {
-			if task.Trigger.ID != "recent" {
-				t.Fatalf("%s: triggered %s", stage, task.Trigger.ID)
+		for _, item := range q.pending {
+			if item.message.MsgID != "recent" {
+				t.Fatalf("%s: triggered %s", stage, item.message.MsgID)
 			}
 		}
 	}
@@ -654,11 +595,21 @@ func TestCursorWriteRetryDoesNotRepollBatch(t *testing.T) {
 	}, func() {})
 	var calls atomic.Int32
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/v1/room" {
+			io.WriteString(w, `{"id":"chat","type":"direct","name":"Chat"}`)
+			return
+		}
 		if calls.Add(1) == 1 {
 			if err := os.MkdirAll(ch.cursorPath(), 0700); err != nil {
 				t.Error(err)
 			}
-			io.WriteString(w, `{"cursor":"page+A/2","messages":[{"msgid":"a","roomid":"chat","room_type":"direct","from":"peer","msgtype":"text","text":{"content":"hi"}}]}`)
+			_ = json.NewEncoder(w).Encode(map[string]any{
+				"cursor": "page+A/2",
+				"messages": []map[string]any{{
+					"msgid": "a", "roomid": "chat", "from": "peer", "msgtime": time.Now().UnixMilli(),
+					"msgtype": "text", "text": map[string]string{"content": "hi"},
+				}},
+			})
 			return
 		}
 		if got := r.URL.Query().Get("cursor"); got != "page+A/2" {
@@ -671,7 +622,7 @@ func TestCursorWriteRetryDoesNotRepollBatch(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	ch.pollHTTPLoop(ctx, &httpSession{client: client, username: "alice", selfID: "platform"})
+	ch.pollHTTPLoop(ctx, &httpSession{client: client, username: "alice", selfID: "platform", roomRefreshed: map[string]time.Time{}})
 	cur, err := ch.loadCursor()
 	rows, readErr := ch.rooms.readMessages("alice", "chat", 5)
 	if readErr != nil {
@@ -679,5 +630,130 @@ func TestCursorWriteRetryDoesNotRepollBatch(t *testing.T) {
 	}
 	if err != nil || cur != "page+A/2" || calls.Load() != 2 || len(rows) != 1 {
 		t.Fatalf("cursor=%q, calls=%d, records=%d, err=%v", cur, calls.Load(), len(rows), err)
+	}
+}
+
+func TestPollSkipsInvalidMessagesWithoutRooms(t *testing.T) {
+	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+	defer cancel()
+	ch := New(t.TempDir(), config.Channel{ID: "inbox", Username: "alice"}, nil, func() {}, func() {})
+	var logs strings.Builder
+	prev := slog.Default()
+	slog.SetDefault(slog.New(slog.NewTextHandler(&logs, nil)))
+	defer slog.SetDefault(prev)
+
+	var polls atomic.Int32
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != "/v1/messages" {
+			t.Errorf("unexpected request: %s", r.URL)
+			http.NotFound(w, r)
+			return
+		}
+		switch polls.Add(1) {
+		case 2:
+			if r.URL.Query().Get("cursor") != "page/1" {
+				t.Error("mixed page did not advance cursor")
+			}
+			io.WriteString(w, `{"cursor":"page/2","messages":[null]}`)
+			return
+		case 3:
+			if r.URL.Query().Get("cursor") != "page/2" {
+				t.Error("invalid-only page did not advance cursor")
+			}
+			io.WriteString(w, `{"cursor":"page/3","messages":[`)
+			return
+		}
+		io.WriteString(w, `{"cursor":"page/1","messages":[
+			{"msgid":"a","roomid":"r","msgtime":1,"msgtype":"text","text":{"content":"first"}},
+			{"msgid":"b","roomid":"r","msgtime":"invalid","msgtype":"text","text":{"content":"private-body"}},
+			{"msgid":"c","roomid":"r","msgtime":1,"msgtype":"text","image":{}},
+			{"msgid":"d","roomid":"r","msgtime":1,"from":"aicat","msgtype":"schedule","schedule":{}},
+			{"msgid":"e","roomid":"r","msgtime":1,"msgtype":"unknown","unknown":{"msgtype":"unparsed","description":"`+strings.Repeat("A", MaxMessageBytes)+`"}},
+			{"msgid":"f","roomid":"r","msgtime":2,"msgtype":"unknown","unknown":{"msgtype":"other","description":"unrecognized","raw":"private-body"}},
+			{"msgid":"g","roomid":"r","msgtime":3,"msgtype":"text","text":{"content":"last"}}
+		]}`)
+	}))
+	defer srv.Close()
+	client, err := newHTTPSourceClient(srv.URL, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	err = ch.pollHTTPLoop(ctx, &httpSession{client: client, username: "alice", selfID: "me"})
+	if err == nil || ctx.Err() != nil || polls.Load() != 3 {
+		t.Fatalf("expected invalid page error, got %v after %d polls", err, polls.Load())
+	}
+	if cur, err := ch.loadCursor(); err != nil || cur != "page/2" {
+		t.Fatalf("cursor after malformed page: %q, %v", cur, err)
+	}
+	rows, err := ch.rooms.readMessages("alice", "r", 10)
+	if err != nil || len(rows) != 3 || rows[0].MsgID != "a" || rows[1].MsgType != TypeUnknown || rows[2].MsgID != "g" {
+		t.Fatalf("history: %v %v", rows, err)
+	}
+	id, err := ch.rooms.resolveID("alice", "r")
+	if err != nil {
+		t.Fatal(err)
+	}
+	data, err := os.ReadFile(filepath.Join(ch.rooms.dirByID(id), "context", "messages.log"))
+	if err != nil || strings.Contains(string(data), "private-body") {
+		t.Fatalf("invalid message body or unknown.raw persisted: %v", err)
+	}
+	if strings.Count(logs.String(), "level=WARN") != 5 || !strings.Contains(logs.String(), "channel=inbox index=1 error=") || strings.Contains(logs.String(), "private-body") {
+		t.Error("expected one warning per skipped message without message content")
+	}
+}
+
+func TestInvalidExternalMessage(t *testing.T) {
+	for _, body := range []string{
+		`"msgtype":"text","image":{}`, `"msgtype":"text","text":{},"image":{}`,
+		`"msgtype":"text","text":{},"relay":{}`,
+		`"from":"aicat","msgtype":"text","text":{}`,
+		`"from":"peer","msgtype":"schedule","schedule":{}`,
+		`"from":"peer","msgtype":"relay","relay":{}`,
+		`"msgtype":"mixed","mixed":{"item":[{"msgtype":"text","file":{}}]}`,
+		`"msgtype":"chatrecord","chatrecord":{"item":[{"msgtype":"schedule","schedule":{}}]}`,
+		`"msgtype":"mixed","mixed":{"item":[]}`,
+		`"msgtype":"unknown","unknown":{}`, `"msgtype":"meeting","meeting":{}`,
+	} {
+		var m Message
+		if err := json.Unmarshal([]byte(`{"msgid":"a","roomid":"r","msgtime":1,`+body+"}"), &m); err != nil {
+			t.Fatal(err)
+		}
+		if m.validateExternal() == nil {
+			t.Errorf("accepted %s", body)
+		}
+	}
+}
+
+func TestFileDeliveryStopsWhenSessionChanges(t *testing.T) {
+	ch := New(t.TempDir(), config.Channel{ID: "inbox", Username: "alice"}, nil, func() {}, func() {})
+	room := RoomIdentity{ID: newID(), Channel: ch.id, Username: "alice", Conversation: "chat"}
+	dir := ch.rooms.dirByID(room.ID)
+	if err := os.MkdirAll(dir, 0700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "test.txt"), []byte("test"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	var uploads atomic.Int32
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != "/v1/media" {
+			t.Errorf("unexpected send to %s", r.URL)
+			return
+		}
+		uploads.Add(1)
+		ch.mu.Lock()
+		ch.httpSession = &httpSession{username: "bob"}
+		ch.mu.Unlock()
+		io.WriteString(w, `{"media_id":"media"}`)
+	}))
+	defer srv.Close()
+	client, err := newHTTPSourceClient(srv.URL, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	ch.state.Phase = "connected"
+	ch.httpSession = &httpSession{username: "alice", client: client, info: httpConnectResponse{Capabilities: []string{"send", "media"}}}
+	if _, err := ch.Deliver(t.Context(), room, "", "test.txt", func() bool { return true }); err == nil || uploads.Load() != 1 {
+		t.Fatalf("session change during upload: %v, uploads=%d", err, uploads.Load())
 	}
 }

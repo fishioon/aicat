@@ -10,14 +10,11 @@ func TestRoomPreviewFollowsLatestMessage(t *testing.T) {
 	store := newRoomStore(home, "wecom-local")
 	const source, conv = "local", "group"
 	var id string
-	appendMessage := func(ms int64, kind, summary, content string) {
+	appendMessage := func(msg Message) {
 		t.Helper()
-		msg := Message{Time: &ms, Type: kind, Summary: summary, RoomID: conv}
-		if content != "" {
-			msg.Text = &Text{Content: content}
-		}
+		msg.RoomID = conv
 		var err error
-		if id, err = store.appendRoom(source, conv, []*Record{{Message: msg}}); err != nil {
+		if id, err = store.appendRoom(source, conv, "self", []Message{msg}); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -31,18 +28,18 @@ func TestRoomPreviewFollowsLatestMessage(t *testing.T) {
 			t.Fatalf("preview = (%q, %q), want (%q, %q)", room.LastMessageType, room.LastMessage, kind, preview)
 		}
 	}
-	appendMessage(1, "image", "", "")
+	appendMessage(Message{MessageHeader: MessageHeader{MsgID: "m1", MsgTime: 1, MsgType: TypeImage}, Content: Content{Payload: Payload{Image: &Image{MediaID: "img1"}}}})
 	check("image", "")
-	appendMessage(2, "text", "", "上一条")
+	appendMessage(Message{MessageHeader: MessageHeader{MsgID: "m2", MsgTime: 2, MsgType: TypeText}, Content: Content{Payload: Payload{Text: &Text{Content: "上一条"}}}})
 	check("text", "上一条")
-	appendMessage(3, "image", "  ", "")
-	appendMessage(1, "text", "", "后到的历史消息")
+	appendMessage(Message{MessageHeader: MessageHeader{MsgID: "m3", MsgTime: 3, MsgType: TypeImage}, Content: Content{Payload: Payload{Image: &Image{MediaID: "img2"}}}})
+	appendMessage(Message{MessageHeader: MessageHeader{MsgID: "m4", MsgTime: 1, MsgType: TypeText}, Content: Content{Payload: Payload{Text: &Text{Content: "后到的历史消息"}}}})
 	check("image", "")
 
-	appendMessage(4, "file", "报价单.pdf", "")
+	appendMessage(Message{MessageHeader: MessageHeader{MsgID: "m5", MsgTime: 4, MsgType: TypeFile}, Content: Content{Payload: Payload{File: &File{Filename: "报价单.pdf"}}}})
 	check("file", "报价单.pdf")
-	appendMessage(5, "image", "", "图片说明")
-	check("image", "图片说明")
+	appendMessage(Message{MessageHeader: MessageHeader{MsgID: "m6", MsgTime: 5, MsgType: TypeLink}, Content: Content{Payload: Payload{Link: &Link{Title: "设计稿", LinkURL: "https://example.com"}}}})
+	check("link", "设计稿 https://example.com")
 }
 
 func TestReadRoomMessages(t *testing.T) {
@@ -58,7 +55,7 @@ func TestReadRoomMessages(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := db.recordMessages(id, store.channel, source, conv, "2026-12-03T10:00:00Z", nil, 0); err != nil {
+	if err := db.recordMessages(id, store.channel, source, conv, "self", "2026-12-03T10:00:00Z", nil, 0); err != nil {
 		t.Fatalf("register room: %v", err)
 	}
 	empty, err := ReadRoomMessages(context.Background(), home, id, 50)
@@ -78,24 +75,18 @@ func TestReadRoomMessages(t *testing.T) {
 		{"m2", "u2", "second"},
 		{"m3", "u3", "third"},
 	} {
-		_, err := store.appendRoom(source, conv, []*Record{{
-			ID:         item.id,
-			RecordedAt: "2026-12-03T10:00:00Z",
-			Message: Message{
-				ID:     item.id,
-				Action: "send",
-				From:   item.from,
-				RoomID: conv,
-				Time:   &ts,
-				Type:   "text",
-				ArchiveBody: ArchiveBody{
-					Text: &Text{Content: item.text},
-				},
-				SenderIdentity: &SenderIdentity{
-					Authority: "wecom.verified",
-					Subject:   item.from,
-				},
-			},
+		_, err := store.appendRoom(source, conv, "self", []Message{{MessageHeader: MessageHeader{MsgID: item.id,
+			From: item.from,
+
+			MsgTime: ts,
+			MsgType: TypeText,
+
+			SenderIdentity: &SenderIdentity{
+				Authority: "wecom.verified",
+				Subject:   item.from,
+			}}, RoomID: conv,
+
+			Content: Content{Payload: Payload{Text: &Text{Content: item.text}}},
 		}})
 		if err != nil {
 			t.Fatalf("append %s: %v", item.id, err)
@@ -105,7 +96,7 @@ func TestReadRoomMessages(t *testing.T) {
 	if err != nil {
 		t.Fatalf("read room messages: %v", err)
 	}
-	if len(rows) != 2 || rows[0].ID != "m2" || rows[1].ID != "m3" {
+	if len(rows) != 2 || rows[0].MsgID != "m2" || rows[1].MsgID != "m3" {
 		t.Fatalf("got %+v, want m2, m3", rows)
 	}
 	if rows[1].SenderIdentity == nil || rows[1].SenderIdentity.Subject != "u3" {

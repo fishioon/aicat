@@ -248,8 +248,9 @@ async function checkChannelFilter() {
     const orderMembers = async (route) => {
       if (route.request().postDataJSON()?.method !== "Desktop.ListRooms") return route.continue();
       const res = await route.fetch(), rooms = await res.json();
-      const m = rooms.find((r) => r.id === orders.id).presentation;
-      m.members = Object.fromEntries(memberOrder.map((id) => [id, m.members[id]]));
+      const m = rooms.find((r) => r.id === orders.id).room;
+      const byID = new Map((m.members || []).map((u) => [u.id, u]));
+      m.members = memberOrder.map((id) => byID.get(id)).filter(Boolean);
       await route.fulfill({ response: res, json: rooms });
     };
     await page.route("**/rpc", orderMembers);
@@ -273,7 +274,7 @@ async function checkChannelFilter() {
     await model.locator('option[value="fixture/room-b"]').waitFor({ state: "attached" });
     assert(await model.isEnabled());
     assert.equal(await page.locator("#messages-page").getByRole("heading", { level: 1 }).innerText(), "订单协作群");
-    assert.equal(await page.locator("#room-messages, .room-message, #room-tasks, #room-filter-issues").count(), 0);
+    assert.equal(await page.locator("#room-messages, .room-message, #room-filter-issues").count(), 0);
 
     const memberTiles = page.locator("#room-settings .room-member-tile"), memberNames = () => memberTiles.locator(".room-member-name").allTextContents();
     await memberTiles.getByText("成员乙", { exact: true }).click();
@@ -340,7 +341,17 @@ async function checkChannelFilter() {
     await item.locator(".side-dot.proactive").waitFor();
     await screenshot("rooms-dark");
 
-    await emit("orders", "order-image", "", { msgtype: "image", text: undefined, msgtime: Date.now()-1200000, msgtime: Date.now() - 2 * 86400000 });
+    await emit("orders", "order-record", "", {
+      msgtype: "chatrecord", text: undefined, msgtime: Date.now() - 2 * 86400000,
+      chatrecord: { title: "报价记录", item: [{ msgtype: "mixed", mixed: { item: [
+        { msgtype: "text", text: { content: "订单明细" } },
+        { msgtype: "link", link: { title: "报价单", link_url: "https://example.invalid/order" } },
+      ] } }] },
+    });
+    await wait(async () => (await page.locator(".msg-summary").first().innerText()) === "报价记录 订单明细 报价单 https://example.invalid/order");
+    await wait(async () => await item.locator(".room-summary").innerText() === "报价记录 订单明细 报价单 https://example.invalid/order");
+    check("forwarded mixed content has the same ordered summary in the Room list and history");
+    await emit("orders", "order-image", "", { msgtype: "image", image: { media_id:"preview" }, text: undefined, msgtime: Date.now() - 2 * 86400000 });
     await wait(async () => await page.locator(".msg-summary").first().innerText() === "[图片]");
     assert.equal(await item.locator(".room-summary").innerText(), "[图片]");
     assert((await item.getAttribute("title")).endsWith("[图片]"));

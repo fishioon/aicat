@@ -5,20 +5,9 @@ package extension
 import (
 	"context"
 	"errors"
-	"os"
 
 	"github.com/fishioon/aicat/internal/channelplugin"
-	"github.com/fishioon/aicat/internal/messages"
 )
-
-func platformEndpoint() string { return os.Getenv("AICAT_E2E_WECOM_URL") }
-
-func (h *Host) ChannelTasks(id string) ([]messages.Task, error) {
-	if it := h.find(id); it != nil && it.channel != nil {
-		return it.channel.RecentTasks()
-	}
-	return nil, errors.New("没有这个消息渠道")
-}
 
 func (h *Host) InstallChannelPackage(ctx context.Context, d channelplugin.Descriptor) error {
 	if d.Format != "aicat" {

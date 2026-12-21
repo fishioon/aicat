@@ -1,11 +1,11 @@
 let key;
 const { sendFixture } = require("./fixtures/channel-control.cjs");
-const { sleep: pause, freePort: port, launchBrowser } = require("./preview.cjs");
+const { sleep: pause, freePort: port, launchBrowser } = require("./lib/harness.cjs");
 const fs=require('node:fs'),path=require('node:path'),http=require('node:http'),crypto=require('node:crypto');
 const {execFileSync}=require('node:child_process'),assert=require('node:assert/strict');
 const { roomScenario, rows, roomRecord } = require("./fixtures/room.cjs");
 const { binary, root, home, report, check, channel, start, stop, rpc, wait,
-  emit, list, room, configure, tasks, completed, sent: channelSends } = roomScenario("rooms", {
+  emit, list, room, configure, executions, completed, sent: channelSends } = roomScenario("rooms", {
   coverage: 'Real Bun NPM installation, Channel API v1, Room storage/dispatch, authenticated HTTP MCP and headless UI. Channel, Codex and ACP agents are protocol fixtures; no native UI or live delivery.',
 });
 const hash=s=>crypto.createHash('sha256').update(s).digest('hex');
@@ -13,24 +13,8 @@ let cliFixture;
 let browser,server,preview,base,registry,page;
 const groupRoom='S:account-a_group';
 async function messages(conversation){return rows(path.join(home,'rooms',(await room(conversation)).id,'context/messages.log'));}
-let mcpSessionId = '';
-async function mcpPost(body, auth=true, headers={}){
-  return fetch(base+'/mcp',{method:'POST',headers:{'Content-Type':'application/json','Accept':'application/json, text/event-stream',...headers,...(auth?{Authorization:'Bearer '+fs.readFileSync(path.join(home,'mcp-token'),'utf8').trim()}:{})},body:JSON.stringify(body)});
-}
-async function ensureMcpSession(){
-  if(mcpSessionId) return mcpSessionId;
-  const r = await mcpPost({jsonrpc:'2.0',id:'init',method:'initialize',params:{protocolVersion:'2025-06-18',capabilities:{},clientInfo:{name:'rooms-e2e',version:'1'}}});
-  if(r.status===200) mcpSessionId = r.headers.get('mcp-session-id') || '';
-  return mcpSessionId;
-}
-async function tool(name,args,auth=true,headers={}){
-  const call = async (sid) => mcpPost({jsonrpc:'2.0',id:'fixture',method:'tools/call',params:{name,arguments:args}}, auth, {...headers, ...(sid ? {'Mcp-Session-Id': sid} : {})});
-  if(!auth){const r=await call('');if(r.status!==200)return {httpStatus:r.status};return r.json();}
-  let r = await call(await ensureMcpSession());
-  if(r.status===404){mcpSessionId='';r=await call(await ensureMcpSession());}
-  if(r.status!==200)return {httpStatus:r.status};
-  return r.json();
-}
+const { roomMCP } = require("./lib/mocks.cjs");
+const tool = (name, args, auth, headers) => roomMCP(home, new URL(base).port, name, args, {auth, headers});
 const sendArgs=(target,text)=>({target_room_id:target,text});
 const receipt=r=>r.result?.structuredContent||JSON.parse(r.result.content[0].text);
 async function checkRoomAgents() {
@@ -77,10 +61,11 @@ async function checkRoomAgents() {
    await wait(()=>frames().some(f=>f.msg===first));
    await emit(name,next);
    if(agent==='load') {
-     await wait(()=>completed(name,next,'pending'));
+     assert((await messages(name)).some(m => m.msgid === next));
+     assert(!frames().some(f=>f.msg===next));
      fs.writeFileSync(path.join(root,'acp-release'),'');
    }
-   await wait(async()=>await completed(name,first)&&await completed(name,next));
+   await wait(()=>[first,next].every(msg=>channelSends().some(x=>x.roomid===name&&x.text.content==='ACP reply '+msg)));
    const sessions=frames().filter(f=>f.agent===agent&&f.room===id);
    assert.deepEqual(sessions.map(f=>f.method),['session/new','session/'+agent]);
    assert.equal(sessions[0].sessionId,sessions[1].sessionId);
@@ -106,8 +91,7 @@ async function checkRealRoomAgents() {
     for (const turn of ['one','two']) {
       const msg = name + '-' + turn;
       await emit(name,msg);
-      const task = await wait(async () => (await tasks(name)).find(t=>t.trigger.msgid===msg&&['completed','failed','unknown'].includes(t.status)),100000);
-      assert.equal(task.status,'completed',task.error);
+      await wait(()=>channelSends().some(x=>x.roomid===name&&x.text.content==='Real CLI '+msg),100000);
       const record = roomRecord(home, id);
       assert.equal(record.runtime.agent,agent);
       assert(record.runtime.threadId);
@@ -176,30 +160,28 @@ async function checkInboundStorage(a, storedTrigger) {
 
 async function checkDispatchRules(a) {
  check('MCP messages_send invokes the channel sender without writing Agent output into messages.log',sent().some(x=>x.text.content==='MCP reply reply-a')&&!(await messages('chat-a')).some(x=>x.self||x.from==='codex'));
- const sentToA = () => sent().filter(event => event.roomid === 'chat-a');
- async function expectSilent(id, extra = {}) {
-   const before = sentToA().length;
-   await emit('chat-a', id, 'ordinary-only', extra);
-   await wait(() => completed('chat-a', id));
-   assert.equal(sentToA().length, before, id + ' should not send any message');
-   const record = (await rpc('RecentMessages', key)).find(r => r.message.msgid === id);
-   assert.equal(record.taskStatus, 'completed');
+ const sentToGroup = () => sent().filter(event => event.roomid === groupRoom);
+ async function expectSilent(id, extra = {}, conv = 'chat-a') {
+   const before = sent().length;
+   await emit(conv, id, 'ordinary-only', extra);
+   await wait(() => completed(conv, id));
+   assert.equal(sent().length, before, id + ' should not send any message');
  }
  await expectSilent('ordinary');
  check('ordinary Agent output completes the task without a channel send');
- const c=(await tasks('chat-a')).length;await emit('chat-a','old','old',{msgtime:Date.now()-1200000});await emit('chat-a','self','self',{from:'account-a'});await emit('chat-a','historical','historical',{msgtime:Date.now()-1200000});await pause(250);check('records older than the configured trigger window, historical and self records are stored without starting tasks while the self trigger is off',(await tasks('chat-a')).length===c&&(await messages('chat-a')).some(x=>x.msgid==='old')&&(await messages('chat-a')).some(x=>x.msgid==='self'&&x.self));await emit('chat-a','older-in-window','older-in-window',{msgtime:Date.now()-720000});await wait(()=>completed('chat-a','older-in-window'));check('messageExecution.triggerMaxAge widens the window beyond the 10m default',true);
+ const c=(await executions('chat-a')).length;await emit('chat-a','old','old',{msgtime:Date.now()-1200000});await emit('chat-a','self','self',{from:'account-a'});await emit('chat-a','historical','historical',{msgtime:Date.now()-1200000});await pause(250);check('records older than the configured trigger window, historical and self records are stored without starting tasks while the self trigger is off',(await executions('chat-a')).length===c&&(await messages('chat-a')).some(x=>x.msgid==='old')&&(await messages('chat-a')).some(x=>x.msgid==='self'&&x.from==='account-a'&&!('self' in x)));await emit('chat-a','older-in-window','older-in-window',{msgtime:Date.now()-720000});await wait(()=>completed('chat-a','older-in-window'));check('messageExecution.triggerMaxAge widens the window beyond the 10m default',true);
  await configure('chat-a',{trigger:{chat:{enabled:false},regex:{enabled:true,pattern:'.*'},self:{enabled:true,pattern:'^self-run'}}});await emit('chat-a','self-skip','self-skip',{from:'account-a'});await emit('chat-a','self-run','self-run',{from:'account-a'});await wait(()=>completed('chat-a','self-run'));
- check('self trigger only dispatches matching self messages',!(await tasks('chat-a')).some(t=>t.trigger.msgid==='self-skip')&&sent().some(x=>x.text.content==='MCP reply self-run'));
+ check('self trigger only dispatches matching self messages',!(await executions('chat-a')).some(t=>t.message==='self-skip')&&sent().some(x=>x.text.content==='MCP reply self-run'));
  await emit('chat-a','regex-peer','a matching message',{room_type:'group'});
  await wait(()=>completed('chat-a','regex-peer'));
  await configure('chat-a',{trigger:{chat:{enabled:true},regex:{enabled:false,pattern:''},self:{enabled:false,pattern:''}}});
- const group = { room_type: 'group', mention_status: 'parsed' };
- await emit('chat-a','group-plain','plain',group);
- await emit('chat-a','group-all','@all',{...group,mention_all:true});
- await emit('chat-a','group-me','@account-a',{...group,mention_ids:['account-a']});
- await wait(()=>completed('chat-a','group-me'));
- await emit('chat-a','image-direct','',{room_type:'direct',msgtype:'image',text:undefined,image:{url:'https://example.invalid/a.png'}});
- await wait(()=>completed('chat-a','image-direct'));
+ const group = {};
+ await configure(groupRoom,{trigger:{chat:{enabled:true},regex:{enabled:false,pattern:''},self:{enabled:false,pattern:''}}});
+ await emit(groupRoom,'group-plain','plain',group);
+ await emit(groupRoom,'group-all','@all',{...group,mention_all:true});
+ await emit(groupRoom,'group-me','@account-a',{...group,mention_ids:['account-a']});
+ await wait(()=>completed(groupRoom,'group-me'));
+ await emit('chat-a','image-direct','',{msgtype:'image',text:undefined,image:{width:300}});
  const archiveLink = { title: '归档链接标题', description: '归档摘要', link_url: 'https://example.invalid/doc', image_url: 'https://example.invalid/cover.png' };
  const archiveCard = { corpname: '示例企业', userid: 'zhangsan' };
  const archiveNews = { item: [{ title: '图文一', description: '图文摘要', url: 'https://example.invalid/news/1', picurl: 'https://example.invalid/news/1.png' }] };
@@ -207,61 +189,59 @@ async function checkDispatchRules(a) {
  await wait(()=>completed('chat-a','archive-link'));
  await emit('chat-a','archive-card','',{room_type:'direct',action:'send',msgtype:'card',text:undefined,card:archiveCard});
  await wait(()=>completed('chat-a','archive-card'));
- await emit('chat-a','archive-news','',{room_type:'direct',action:'send',msgtype:'news',text:undefined,info:archiveNews});
+ await emit('chat-a','archive-news','',{room_type:'direct',action:'send',msgtype:'news',text:undefined,news:archiveNews});
  await wait(()=>completed('chat-a','archive-news'));
  const turnMessages = trace().filter(frame => ['turn/start', 'turn/steer'].includes(frame.method)).flatMap(frame => turnInput(frame).trigger_messages);
- const roomTasks = await tasks('chat-a');
+ const groupTurns = await executions(groupRoom);
  const ignoredGroup = new Set(['group-all', 'group-plain']);
  const history = await messages('chat-a');
- assert(history.some(message => message.msgid === 'group-all' && !Object.hasOwn(message, 'mention_all')));
- assert(!roomTasks.some(task => ignoredGroup.has(task.trigger.msgid)));
+ assert((await messages(groupRoom)).some(message => message.msgid === 'group-all' && !Object.hasOwn(message, 'mention_all')));
+ assert(!groupTurns.some(task => ignoredGroup.has(task.message)));
  assert(!turnMessages.some(message => ignoredGroup.has(message.msgid)));
  assert.deepEqual(turnMessages.find(message => message.msgid === 'group-me').mention_ids, ['account-a']);
- assert.equal(turnMessages.find(message => message.msgid === 'image-direct').image.url, 'https://example.invalid/a.png');
- assert(!Object.hasOwn(turnMessages.find(message => message.msgid === 'image-direct'), 'text'));
+ assert.equal(history.find(message => message.msgid === 'image-direct').image.width, 300);
+ assert(!turnMessages.some(message => message.msgid === 'image-direct'));
  for (const [id, msgtype, field, expected] of [
    ['archive-link', 'link', 'link', archiveLink],
    ['archive-card', 'card', 'card', archiveCard],
-   ['archive-news', 'news', 'info', archiveNews],
+   ['archive-news', 'news', 'news', archiveNews],
  ]) {
    const stored = history.find(message => message.msgid === id);
    const delivered = turnMessages.find(message => message.msgid === id);
    assert.equal(stored.msgtype, msgtype);
-   assert.equal(stored.action, 'send');
+   assert(!('action' in stored));
    assert.deepEqual(stored[field], expected);
    assert(!Object.hasOwn(stored, 'text'));
    assert.equal(delivered.msgtype, msgtype);
-   assert.equal(delivered.action, 'send');
+   assert(!('action' in delivered));
    assert.deepEqual(delivered[field], expected);
    assert(!Object.hasOwn(delivered, 'text'));
  }
- assert(roomTasks.every(task => !Object.hasOwn(task, 'triggerReason')));
  assert(turnMessages.every(message => !Object.hasOwn(message, 'trigger_reason') && !Object.hasOwn(message, 'mention_all')));
- const taskLog = fs.readFileSync(path.join(home,'logs','aicat.log'),'utf8').split('\n').filter(line => /msg="message task (updated|failed)"/.test(line));
- assert(taskLog.some(line => line.includes('message=group-me')));
- assert(taskLog.every(line => !line.includes(' reason=')));
- check('chat dispatches explicit mentions and direct images, ignores legacy @all, and omits trigger reasons from tasks, logs and model input');
- assert.equal((await room('chat-a')).settings.trigger.proactive.enabled, false);
- await configure('chat-a', { trigger: { chat: { enabled: true }, proactive: { enabled: true }, regex: { enabled: false, pattern: '' }, self: { enabled: false, pattern: '' } } });
- await expectSilent('proactive-quiet', group);
- const beforeReply = sentToA().length;
- await emit('chat-a', 'proactive-reply', 'anyone know this?', group);
- await wait(() => completed('chat-a', 'proactive-reply'));
- assert.deepEqual(sentToA().slice(beforeReply).map(x => x.text.content), ['MCP reply proactive-reply']);
- await emit('chat-a', 'proactive-mention', '@account-a please check', { ...group, mention_ids: ['account-a'] });
- await wait(() => completed('chat-a', 'proactive-mention'));
- await emit('chat-a', 'proactive-hold', 'hold-agent', group);
- await wait(() => completed('chat-a', 'proactive-hold', 'running'));
+ assert(groupTurns.some(e => e.message === 'group-me' && e.status === 'completed'));
+ check('chat dispatches explicit mentions, archives standalone images and ignores legacy @all');
+ assert.equal((await room(groupRoom)).settings.trigger.proactive.enabled, false);
+ await configure(groupRoom, { trigger: { chat: { enabled: true }, proactive: { enabled: true }, regex: { enabled: false, pattern: '' }, self: { enabled: false, pattern: '' } } });
+ await expectSilent('proactive-quiet', group, groupRoom);
+ const beforeReply = sentToGroup().length;
+ await emit(groupRoom, 'proactive-reply', 'anyone know this?', group);
+ await wait(() => completed(groupRoom, 'proactive-reply'));
+ assert.deepEqual(sentToGroup().slice(beforeReply).map(x => x.text.content), ['MCP reply proactive-reply']);
+ await emit(groupRoom, 'proactive-mention', '@account-a please check', { ...group, mention_ids: ['account-a'] });
+ await wait(() => completed(groupRoom, 'proactive-mention'));
+ await emit(groupRoom, 'proactive-hold', 'hold-agent', group);
+ await wait(() => completed(groupRoom, 'proactive-hold', 'running'));
  await sendFixture(home, channel, { input: [
-  { msgid: 'proactive-steer-plain', from: 'alice', roomid: 'chat-a', msgtype: 'text', text: { content: 'side chatter' }, ...group },
-  { msgid: 'proactive-steer-mention', from: 'bob', roomid: 'chat-a', msgtype: 'text', text: { content: 'release-agent' }, ...group, mention_ids: ['account-a'] },
+  { msgtime: Date.now(), msgid: 'proactive-steer-plain', from: 'alice', roomid: groupRoom, msgtype: 'text', text: { content: 'side chatter' }, ...group },
+  { msgtime: Date.now(), msgid: 'proactive-steer-mention', from: 'bob', roomid: groupRoom, msgtype: 'text', text: { content: 'release-agent' }, ...group, mention_ids: ['account-a'] },
  ] });
- await wait(async () => await completed('chat-a', 'proactive-hold') && await completed('chat-a', 'proactive-steer-plain') && await completed('chat-a', 'proactive-steer-mention'));
+ await wait(async () => await completed(groupRoom, 'proactive-hold') && await completed(groupRoom, 'proactive-steer-plain') && await completed(groupRoom, 'proactive-steer-mention'));
  const proactiveFrames = trace();
  const proactiveTurn = proactiveFrames.find(frame => frame.method === 'turn/start' && frame.params.clientUserMessageId === 'proactive-quiet');
  const proactiveDev = proactiveFrames.filter(frame => frame.method === 'thread/inject_items' && frame.params.threadId === proactiveTurn.params.threadId)
   .flatMap(frame => frame.params.items).filter(item => item.role === 'developer');
- const initialPolicy = proactiveFrames.find(frame => frame.method === 'thread/start' && frame.params.cwd.endsWith(a.id) &&
+ const groupID = (await room(groupRoom)).id;
+ const initialPolicy = proactiveFrames.find(frame => frame.method === 'thread/start' && frame.params.cwd.endsWith(groupID) &&
    frame.params.developerInstructions.includes('proactive: true'));
  assert(initialPolicy || proactiveDev.at(-1)?.content[0].text.includes('proactive: true'));
  const proactiveTurnMsgs = proactiveFrames.filter(frame => ['turn/start', 'turn/steer'].includes(frame.method)).flatMap(frame => turnInput(frame).trigger_messages);
@@ -270,17 +250,17 @@ async function checkDispatchRules(a) {
  assert(!Object.hasOwn(proactiveTurnMsgs.find(m => m.msgid === 'proactive-mention'), 'proactive'));
  const proactiveSteer = turnInput(proactiveFrames.find(frame => frame.method === 'turn/steer' && frame.params.input[0].text.includes('proactive-steer-mention')));
  assert.deepEqual(proactiveSteer.trigger_messages.map(m => [m.msgid, Boolean(m.proactive)]), [['proactive-steer-plain', true], ['proactive-steer-mention', false]]);
- const beforeProactiveFilter = (await tasks('chat-a')).length;
- await emit('chat-a', 'proactive-self', 'my own message', { ...group, from:'account-a' });
- await emit('chat-a', 'proactive-historical', 'old group message', { ...group, msgtime:Date.now()-1200000 });
+ const beforeProactiveFilter = (await executions(groupRoom)).length;
+ await emit(groupRoom, 'proactive-self', 'my own message', { ...group, from:'account-a' });
+ await emit(groupRoom, 'proactive-historical', 'old group message', { ...group, msgtime:Date.now()-1200000 });
  await pause(200);
- assert.equal((await tasks('chat-a')).length, beforeProactiveFilter);
- await configure('chat-a', { trigger: { chat: { enabled: true }, proactive: { enabled: false }, regex: { enabled: false, pattern: '' }, self: { enabled: false, pattern: '' } } });
- await emit('chat-a', 'proactive-off', 'should not trigger', group);
+ assert.equal((await executions(groupRoom)).length, beforeProactiveFilter);
+ await configure(groupRoom, { trigger: { chat: { enabled: true }, proactive: { enabled: false }, regex: { enabled: false, pattern: '' }, self: { enabled: false, pattern: '' } } });
+ await emit(groupRoom, 'proactive-off', 'should not trigger', group);
  await pause(200);
- assert.equal((await tasks('chat-a')).length, beforeProactiveFilter);
+ assert.equal((await executions(groupRoom)).length, beforeProactiveFilter);
  check('proactive mode injects instructions, marks unaddressed group turns and steers as proactive, preserves @ mentions and filters, and stops after disabling');
- await configure('chat-a',{trigger:{chat:{enabled:true},regex:{enabled:true,pattern:'.*'},self:{enabled:false,pattern:''}}});
+ await configure(groupRoom,{trigger:{chat:{enabled:true},regex:{enabled:true,pattern:'.*'},self:{enabled:false,pattern:''}}});
 }
 
 async function checkDelivery(a) {
@@ -296,19 +276,16 @@ async function checkDelivery(a) {
  assert.equal(result.status, 'unknown');
  assert.equal(sent().length, count + 1);
  assert(!(await messages('chat-a')).some(x => x.text?.content === 'uncertain platform'));
- const records = await rpc('RecentMessages', key);
- const delivery = records.find(r => r.id === direct.id);
- assert.equal(delivery.status, 'sent');
- assert.equal(delivery.confirmation, 'http_200');
- assert.equal(delivery.taskStatus, undefined);
- assert.equal(records.find(r => r.id === result.id).status, 'unknown');
+ assert(!('source' in direct) && !('result' in direct) && !('confirmation' in direct));
+ assert.equal(direct.id,sent().find(r=>r.text?.content==='direct reply').request_id);
+ assert.equal(result.id,sent().at(-1).request_id);
  const activityLog = fs.readFileSync(path.join(home, 'logs', 'aicat.log'), 'utf8').split('\n');
  check('uncertain delivery is logged once without a retry or Room history entry',
    activityLog.filter(l => l.includes('room message not confirmed') && l.includes('request=' + result.id)).length === 1);
  const binding = 'room_id=' + a.id + ' conversation=chat-a';
- assert(activityLog.some(l => l.includes(binding) && l.includes('message=send-linked')));
+ assert(!activityLog.some(l => l.includes('message=send-linked')));
  assert(activityLog.some(l => l.includes(binding) && l.includes('request=' + direct.id)));
- check('Agent tasks and delivery receipts use the same Room and conversation identifiers');
+ check('only delivery receipts log the Room and conversation for successful turns');
  assert.equal((await tool('messages_send',sendArgs(a.id,'no'),false)).httpStatus,401);
  assert((await tool('messages_send',{text:'missing target'})).result.isError);check('MCP authentication and required target are enforced');
 }
@@ -328,7 +305,7 @@ async function checkRestart(a, b, p, before) {
  preview = await start(cliFixture?.env);
  await wait(async()=> (await rpc('State')).messageChannels[key].phase === 'connected');
  check('restart restores account defaults without triggering or replacing explicit Room settings',(await room('profile-room')).settings.prompt==='PERSISTED_ACCOUNT_PROFILE');
- check('restart retains Room settings and history, discards tasks, and never resends', (await messages('chat-a')).length === before && (await tasks('chat-a')).length === 0 && (await room(groupRoom)).settings.prompt === 'UPDATED_ROOM_PROMPT' && sent().length === sentBeforeRestart);
+ check('restart retains Room settings and history, discards tasks, and never resends', (await messages('chat-a')).length === before && (await executions('chat-a')).length === 0 && (await room(groupRoom)).settings.prompt === 'UPDATED_ROOM_PROMPT' && sent().length === sentBeforeRestart);
  check('MCP-selected model survives restart', (await room('model-room')).settings.model==='fixture/room-b');
  assert.equal((await rpc('State')).gateway.addr, nextAddress);
  base = 'http://' + nextAddress;
@@ -362,7 +339,6 @@ async function checkRestart(a, b, p, before) {
  assert(secondResume.some(frame => frame.method === 'thread/resume' && frame.params.threadId === threadId));
  assert.deepEqual(contexts(threadId, secondResume), []);
  check('a resumed thread keeps its saved context without a duplicate user item');
- check('no outbound ledger is written for Room sends',!fs.existsSync(path.join(home,'rooms',a.id,'outbound'))&&!fs.existsSync(path.join(home,'rooms',a.id,'deliveries')));
 }
 
 (async()=>{try{
@@ -371,11 +347,11 @@ async function checkRestart(a, b, p, before) {
  await installRoomChannel(p);
  await sendFixture(home,channel,{presentations:[{roomid:'chat-a',name:'Room A'},{roomid:groupRoom,name:'Room B',kind:'group'},{roomid:'presentation-only',name:'unused'}]});
  await emit('chat-a','seed-a');await emit(groupRoom,'seed-b');const a=await room('chat-a'),b=await room(groupRoom);assert.notEqual(a.id,b.id);
- assert.equal(a.presentation.name,'Room A');
- assert.equal(b.presentation.name,'Room B');
+ assert.equal(a.room.name,'Room A');
+ assert.equal(b.room.name,'Room B');
  assert(!(await list()).some(item=>item.conversation==='presentation-only'));
  check('Room profiles are fetched only for conversations with messages');
- check('channels submit through installed package and Room acknowledgement while automatic processing is off',(await messages('chat-a')).length===1&&(await tasks('chat-a')).length===0&&(await tasks(groupRoom)).length===0);
+ check('channels submit through installed package and Room acknowledgement while automatic processing is off',(await messages('chat-a')).length===1&&(await executions('chat-a')).length===0&&(await executions(groupRoom)).length===0);
  if(cliFixture) {await checkRealRoomAgents();report.passed=true;return;}
 
  const profiles = {
@@ -386,19 +362,23 @@ async function checkRestart(a, b, p, before) {
  await sendFixture(home, channel,{presentation:{roomid:groupRoom,name:'Room B',kind:'group',members:profiles}});
  await emit(groupRoom,'profile-load','load',{from:'new-member'});
  const details = receipt(await tool('rooms_get',{room_id:b.id}));
- assert.deepEqual(details,{id:b.id,name:'Room B',channel,kind:'group',avatar:'',members:profiles});
+ assert.deepEqual(details,{id:b.id,name:'Room B',channel,kind:'group',avatar:'',members:[
+   {id:'member-a',...profiles['member-a']},
+   {id:'member-b',...profiles['member-b']},
+   {id:'member-no-avatar',name:'暂无头像'},
+ ]});
  for (const sender of ['member-a','member-b']) {
    await emit(groupRoom,'profile-'+sender,'我的头像链接是什么？',{from:sender});
    const latest = (await messages(groupRoom)).at(-1);
-   assert.equal(receipt(await tool('rooms_get',{room_id:b.id})).members[latest.from].avatar,profiles[sender].avatar);
+   assert.equal(receipt(await tool('rooms_get',{room_id:b.id})).members.find(m=>m.id===latest.from).avatar,profiles[sender].avatar);
  }
- assert.equal(details.members['member-no-avatar'].avatar,'');
- assert.equal(details.members['missing-member'],undefined);
- assert.deepEqual(receipt(await tool('rooms_get',{room_id:a.id})).members,{});
+ assert.equal(details.members.find(m=>m.id==='member-no-avatar').avatar,undefined);
+ assert.equal(details.members.find(m=>m.id==='missing-member'),undefined);
+ assert.deepEqual(receipt(await tool('rooms_get',{room_id:a.id})).members,[]);
  check('Room details expose member profiles by message sender ID, distinguish missing avatars and profiles, and omit internal settings');
  await sendFixture(home, channel,{presentation:{roomid:groupRoom,name:'Room B',kind:'group',members:{...profiles,'member-a':{...profiles['member-a'],avatar:'https://example.com/alice-new.jpg'}}}});
  await emit(groupRoom,'profile-refresh','refresh',{from:'new-member'});
- assert.equal(receipt(await tool('rooms_get',{room_id:b.id})).members['member-a'].avatar,'https://example.com/alice-new.jpg');
+ assert.equal(receipt(await tool('rooms_get',{room_id:b.id})).members.find(m=>m.id==='member-a').avatar,'https://example.com/alice-new.jpg');
  for (const id of ['f'.repeat(64),'../outside','']) {
    const result = await tool('rooms_get',{room_id:id});
    assert(result.error || result.result?.isError,JSON.stringify(result));
@@ -425,13 +405,13 @@ async function checkRestart(a, b, p, before) {
  const historyTail = await rpc('ListRoomMessages',(await room(historyRoom)).id,2);
  assert.deepEqual(historyTail.map(item => [item.msgid,item.text.content]),
    historyBatch.slice(-2).map(item => [item.msgid,item.text.content]));
- assert.equal((await tasks(historyRoom)).length,0);
+ assert.equal((await executions(historyRoom)).length,0);
  check('large historical messages read back in order across storage blocks and never dispatch an Agent');
  await configure('chat-a',{automatic:true,model:'fixture/room-a',prompt:'ROOM_PROMPT_A',context:{seat:'3'}});await configure(groupRoom,{automatic:true,model:'fixture/room-b',prompt:'ROOM_PROMPT_B'});
  assert.deepEqual((await rpc('ListRoomModels',a.id)).map(x=>x.model),['fixture/room-a','fixture/room-b','fixture/bad-model','fixture/rerouted']);
  check('listing Room models reads aicat providers without starting Codex',trace().length===0);
  const channelMetadata={room_type:'direct',local_id:'db-local',server_id:'db-server',sequence:'42',content_type:9,flag:2,tolist:['account-a'],mention_status:'parsed'};
- const messageData={summary:'business summary',context_key:'business-42',mention_ids:['account-a'],sender_remark:'ai.fixture',sender_identity:{authority:'1970325000000000',subject:'fixture'}};
+ const messageData={mention_ids:['account-a'],sender_identity:{authority:'1970325000000000',subject:'fixture'}};
  await emit('chat-a','reply-a','reply-a',{...channelMetadata,...messageData});await emit(groupRoom,'reply-b','reply-b',{room_type:'group'});await wait(async()=> await completed('chat-a','reply-a')&&await completed(groupRoom,'reply-b'));
  let turnA=trace().find(x=>x.method==='turn/start'&&x.params.clientUserMessageId==='reply-a'),turnB=trace().find(x=>x.method==='turn/start'&&x.params.clientUserMessageId==='reply-b');
  const inputA = turnInput(turnA), inputB = turnInput(turnB);
@@ -458,14 +438,17 @@ async function checkRestart(a, b, p, before) {
    !('dynamicTools' in turnA.params) && trace().some(x => x.method === 'mcp_tool_call' && x.name === 'messages_send'));
  const firstTrigger=inputA.trigger_messages[0],storedTrigger=(await messages('chat-a')).find(m=>m.msgid==='reply-a');
  assert.equal(storedTrigger.roomid, 'chat-a');
- for(const [key,value] of Object.entries(channelMetadata)){assert.deepEqual(storedTrigger[key],value);assert(!Object.hasOwn(firstTrigger,key),key);}
+ for(const key of Object.keys(channelMetadata)){assert(!Object.hasOwn(storedTrigger,key),key);assert(!Object.hasOwn(firstTrigger,key),key);}
  for(const [key,value] of Object.entries(messageData))assert.deepEqual(firstTrigger[key],value);
  assert.deepEqual(storedTrigger.sender_identity,firstTrigger.sender_identity);
  assert(!Object.hasOwn(inputB.trigger_messages[0],'sender_identity'));
  check('channel sender identity reaches model input and history unchanged; absent identity stays absent');
  assert.deepEqual(firstTrigger.text,{content:'reply-a'});
- check('turn/start receives normalized message content while platform metadata is available in Room history');
- const storedA=roomRecord(home,a.id);check('Room binding, settings and thread state live in rooms.db outside the Room workspace',storedA.id===a.id&&storedA.settings.automatic===true&&storedA.runtime.threadId&&!fs.existsSync(path.join(home,'rooms',a.id,'room.json'))&&!fs.existsSync(path.join(home,'rooms',a.id,'presentation.json'))&&!fs.existsSync(path.join(home,'rooms',a.id,'settings.json'))&&!fs.existsSync(path.join(home,'rooms',a.id,'agent.json')));
+ check('turn/start receives normalized message content and history excludes platform-private metadata');
+ const storedA = roomRecord(home, a.id);
+ check('Room settings and thread survive in the catalog without exposing the thread in message history',
+   storedA.id === a.id && storedA.settings.automatic && storedA.runtime.threadId &&
+   !JSON.stringify(await messages('chat-a')).includes(storedA.runtime.threadId));
  const configFile=path.join(home,'aicat.yaml'),globalConfig=JSON.parse(execFileSync(path.join(path.dirname(binary),'channel-host/bun'),['-e','console.log(JSON.stringify(Bun.YAML.parse(await Bun.file(process.argv.at(-1)).text())))',configFile],{encoding:'utf8'}));
  globalConfig.roomDefaults={automatic:false,model:'fixture/room-a',prompt:'GLOBAL_PROFILE',context:{global:'profile'}};fs.writeFileSync(configFile,JSON.stringify(globalConfig));
  await emit('profile-room','profile-seed');const profileRoom=await room('profile-room');
@@ -531,8 +514,8 @@ async function checkRestart(a, b, p, before) {
  await emit('chat-a','steer-held','hold-agent');
  await wait(()=>completed('chat-a','steer-held','running'));
  await sendFixture(home, channel, { input: [
-   { msgid: 'steer-peer', from: 'peer', roomid: 'chat-a', msgtype: 'text', text: { content: 'first in batch' } },
-   { msgid: 'steer-follow', from: 'peer', roomid: 'chat-a', msgtype: 'text', text: { content: 'release-agent' }, ...channelMetadata, room_type: undefined },
+   { msgtime: Date.now(), msgid: 'steer-peer', from: 'peer', roomid: 'chat-a', msgtype: 'text', text: { content: 'first in batch' } },
+   { msgtime: Date.now(), msgid: 'steer-follow', from: 'peer', roomid: 'chat-a', msgtype: 'text', text: { content: 'release-agent' }, ...channelMetadata, room_type: undefined },
  ] });
  await wait(async()=> await completed('chat-a','steer-held')&&await completed('chat-a','steer-peer')&&await completed('chat-a','steer-follow'));
  const steer = turnInput(trace().find(frame => frame.method === 'turn/steer' && frame.params.input[0].text.includes('steer-follow')));
@@ -548,7 +531,7 @@ async function checkRestart(a, b, p, before) {
  }
  const follow = steer.trigger_messages[1];
  check('a batch from the same caller steers the Room once with normalized messages',follow.text.content==='release-agent'&&Object.keys(channelMetadata).every(key=>!Object.hasOwn(follow,key)));
- const fromCaller = (msgid, subject) => ({ msgid, roomid: 'profile-room', room_type: 'direct', from: 'peer',
+ const fromCaller = (msgid, subject) => ({ msgid, msgtime: Date.now(), roomid: 'profile-room', room_type: 'direct', from: 'peer',
    sender_identity: {authority: '12345', subject}, msgtype: 'text', text: {content: msgid} });
  fs.writeFileSync(path.join(root,'codex-gates.json'), JSON.stringify(['caller-held']));
  await sendFixture(home, channel, {input: [fromCaller('caller-held','alice')]});

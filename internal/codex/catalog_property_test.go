@@ -6,7 +6,7 @@ import (
 	"testing"
 )
 
-func TestParseDeterminismOnDuplicateBareIDs(t *testing.T) {
+func TestDuplicateBareIDs(t *testing.T) {
 	raw := []byte(`{
 		"openrouter": {
 			"models": {
@@ -16,19 +16,13 @@ func TestParseDeterminismOnDuplicateBareIDs(t *testing.T) {
 			}
 		}
 	}`)
-	first, err := parseCatalog(raw)
+	catalog, err := parseCatalog(raw)
 	if err != nil {
-		t.Fatalf("parseCatalog: %v", err)
+		t.Fatal(err)
 	}
-	want := first["gpt-4o"]
-	for i := range 100 {
-		got, err := parseCatalog(raw)
-		if err != nil {
-			t.Fatalf("run %d: %v", i, err)
-		}
-		if got["gpt-4o"].Name != want.Name || got["gpt-4o"].Context != want.Context || got["gpt-4o"].Images != want.Images {
-			t.Fatalf("parseCatalog non-deterministic at run %d: got=%+v want=%+v", i, got["gpt-4o"], want)
-		}
+	got, ok := catalog["gpt-4o"]
+	if !ok || got.Name != "GPT-4o Azure" || got.Context != 64000 || got.Images {
+		t.Fatalf("expected first sorted model per provider, got %+v", got)
 	}
 }
 

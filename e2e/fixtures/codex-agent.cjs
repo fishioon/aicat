@@ -72,7 +72,7 @@ async function processRoom(thread) {
     turn.timer = setTimeout(() => processRoom(thread), 50);
     return;
   }
-  const text = msg.text?.content ?? "";
+  const text = msg.text?.content ?? msg.schedule?.prompt ?? "";
   if (text.startsWith("switch-model:")) {
     const model = text.slice("switch-model:".length);
     if (!turn.modelSwitchDone) {
@@ -133,7 +133,7 @@ function schedulePlain(thread) {
 readline.createInterface({ input: process.stdin }).on("line", async (line) => {
   const message = JSON.parse(line),
     params = message.params;
-  trace(message);
+  if (!["turn/start", "turn/steer"].includes(message.method)) trace(message);
   if (!message.method || message.method === "initialized") return;
   if (message.method === "initialize") return emit({ id: message.id, result: { userAgent: "fixture" } });
   if (["thread/start", "thread/resume"].includes(message.method)) {
@@ -177,6 +177,7 @@ readline.createInterface({ input: process.stdin }).on("line", async (line) => {
     for (const item of messages) assert.equal(history.some((row) => row.msgid === item.msgid), !item.schedule);
     const id = "turn-" + ++seq;
     active.set(params.threadId, { id, messages, roomID });
+    trace({ ...message, roomID, turnId: id });
     emit({ id: message.id, result: { turn: { id } } });
     if (roomMode) {
       if (params.model === "fixture/rerouted") {
@@ -204,6 +205,7 @@ readline.createInterface({ input: process.stdin }).on("line", async (line) => {
     const turn = active.get(params.threadId);
     assert(turn && turn.id === params.expectedTurnId);
     turn.messages.push(...parseInput(params));
+    trace({ ...message, roomID: turn.roomID, turnId: turn.id });
     emit({ id: message.id, result: {} });
     return roomMode ? setTimeout(() => processRoom(params.threadId), 80) : schedulePlain(params.threadId);
   }

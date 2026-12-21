@@ -12,8 +12,3 @@ func addNativeTestContext(values map[string]string) {
 		values["AICAT_NATIVE_SEND_SCRIPT"] = script
 	}
 }
-
-func (c *Channel) RecentTasks() ([]Task, error) {
-	username := c.Account.Username
-	return c.rooms.tasks.list(username), nil
-}

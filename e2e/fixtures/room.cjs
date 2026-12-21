@@ -2,11 +2,23 @@ const fs = require("node:fs");
 const path = require("node:path");
 const assert = require("node:assert/strict");
 const { DatabaseSync } = require("node:sqlite");
-const { sendFixture, accountKey } = require("./channel-control.cjs");
-const { roomDesktop, sha256 } = require("../preview.cjs");
+const { sendFixture } = require("./channel-control.cjs");
+const { roomDesktop, sha256 } = require("../lib/harness.cjs");
 
 function rows(file) {
   return fs.existsSync(file) ? fs.readFileSync(file, "utf8").split("\n").filter(Boolean).map(JSON.parse) : [];
+}
+
+function failures(home) {
+  const file = path.join(home, "logs", "aicat.log");
+  if (!fs.existsSync(file)) return [];
+  const events = fs.readFileSync(file, "utf8").split('msg="aicat ready at"').at(-1).split("\n");
+  return events.filter(line => line.includes('msg="room agent turn failed"')).map(line => {
+    const fields = {};
+    for (const [, key, value] of line.matchAll(/(\w+)=("(?:[^"\\]|\\.)*"|\S+)/g))
+      fields[key] = value.startsWith('"') ? JSON.parse(value) : value;
+    return fields;
+  });
 }
 
 function roomRecord(home, id) {
@@ -60,19 +72,28 @@ function roomScenario(name, { channel = "fixture.room-channel", sender = "peer",
     await rpc("UpdateRoomSettings", r.id, patch);
     return r.id;
   }
-  async function tasks(conversation) {
-    const r = await room(conversation);
-    return (await rpc("ChannelTasks", accountKey(channel,r.username))).filter(t => t.room === conversation && t.username === r.username);
+  const trace = () => rows(path.join(root, "codex-trace.jsonl"));
+  let offset = 0;
+  async function executions(conversation) {
+    const { id } = await room(conversation);
+    const events = trace().slice(offset);
+    const results = new Map(events.filter(e => e.method === "turn/completed")
+      .map(e => [e.pid + "/" + e.params.turn.id, e.params.turn.status]));
+    const inputs = events.filter(e => e.roomID === id && e.turnId).flatMap(e => {
+      const status = results.get(e.pid + "/" + e.turnId) ?? "running";
+      return JSON.parse(e.params.input[0].text).trigger_messages.map(m => ({ message: m.msgid, status }));
+    });
+    return inputs.concat(failures(home).filter(e => e.room_id === id));
   }
   async function completed(conversation, id, status = "completed") {
-    return (await tasks(conversation)).some(t => t.trigger.msgid === id && t.status === status);
+    return (await executions(conversation)).findLast(event => event.message === id)?.status === status;
   }
   function sent() {
     const dir = path.join(home, "state", "channels", channel);
     return fs.existsSync(dir) ? fs.readdirSync(dir).filter(x => /^[a-f0-9]{64}$/.test(x))
       .flatMap(x => rows(path.join(dir, x, "sent.jsonl"))) : [];
   }
-  return { ...desktop, binary, root, home, channel, report, check, emit, list, room, configure, tasks, completed, sent };
+  return { ...desktop, start(...args) { offset = trace().length; return desktop.start(...args); }, binary, root, home, channel, report, check, emit, list, room, configure, executions, completed, sent };
 }
 
-module.exports = { roomScenario, rows, roomRecord };
+module.exports = { failures, roomScenario, rows, roomRecord };

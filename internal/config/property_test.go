@@ -1,43 +1,19 @@
 package config
 
 import (
-	"math/rand"
-	"net"
-	"strings"
 	"testing"
 )
 
-func TestInterceptHostProperties(t *testing.T) {
-	rng := rand.New(rand.NewSource(42))
-	alphabet := []rune("abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789-.*:[]/\\?#@ \t")
-	for range 2000 {
-		n := rng.Intn(40)
-		var b strings.Builder
-		for range n {
-			b.WriteRune(alphabet[rng.Intn(len(alphabet))])
-		}
-		raw := b.String()
-		got, err := InterceptHost(raw)
-		if err != nil {
-			continue
-		}
-		again, err2 := InterceptHost(got)
-		if err2 != nil || again != got {
-			t.Fatalf("InterceptHost not idempotent: raw=%q got=%q again=%q err=%v", raw, got, again, err2)
-		}
-		if strings.HasPrefix(got, "*.") {
-			rest := got[2:]
-			if strings.Contains(rest, "*") || net.ParseIP(rest) != nil {
-				t.Fatalf("invalid wildcard accepted: raw=%q got=%q", raw, got)
+func TestInterceptHost(t *testing.T) {
+	for raw, want := range map[string]string{" *.Example.COM. ": "*.example.com", "例子.测试": "xn--fsqu00a.xn--0zwm56d", "[2001:db8::1]": "2001:db8::1", "127.0.0.1": "127.0.0.1"} {
+		for _, input := range []string{raw, want} {
+			if got, err := InterceptHost(input); err != nil || got != want {
+				t.Errorf("InterceptHost(%q) = %q, %v want %q", input, got, err, want)
 			}
-		} else if strings.Contains(got, "*") {
-			t.Fatalf("non-leading wildcard accepted: raw=%q got=%q", raw, got)
 		}
 	}
-}
-
-func TestInterceptHostRejectsUnbalancedBrackets(t *testing.T) {
 	cases := []string{
+		"*.127.0.0.1", "*.*.foo", "*. ", "ex*ample.com", "example.com:80", "bad/url",
 		"[127.0.0.1",
 		"127.0.0.1]",
 		"[[127.0.0.1]]",

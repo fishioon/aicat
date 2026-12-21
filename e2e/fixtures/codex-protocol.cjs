@@ -7,7 +7,10 @@ const trace = (value) =>
     path.join(root, "codex-trace.jsonl"),
     JSON.stringify({ ...value, pid: process.pid }) + "\n",
   );
-const emit = (value) => process.stdout.write(JSON.stringify(value) + "\n");
+function emit(value) {
+  if (value.method === "turn/completed") trace(value);
+  process.stdout.write(JSON.stringify(value) + "\n");
+}
 function roomIDFromInstructions(text) {
   const header = /^roomid: ([0-9a-f]{32})(?:\n|$)/.exec(text);
   assert(header, "missing thread Room ID");
@@ -64,7 +67,7 @@ async function callTool(id, name, args, headers) {
       params: { name, arguments: args },
     }),
   });
-  const payload = await response.json();
+  const payload = response.ok ? await response.json() : { error: await response.text() };
   trace({ method: "mcp_tool_result", name, status: response.status, payload });
   return { status: response.status, payload };
 }

@@ -32,9 +32,6 @@ import (
 func (d *Desktop) ReadRoomByID(ctx context.Context, id string) (messages.RoomSummary, error) {
 	return withReady(d, func() (messages.RoomSummary, error) { return d.app.r.extensions.ReadRoomByID(ctx, id) })
 }
-func (d *Desktop) ChannelTasks(ctx context.Context, id string) ([]messages.Task, error) {
-	return withReady(d, func() ([]messages.Task, error) { return d.app.r.extensions.ChannelTasks(id) })
-}
 func (d *Desktop) InstallChannelPackage(ctx context.Context, descriptor channelplugin.Descriptor) error {
 	return d.readyNotify(func() error { return d.app.r.extensions.InstallChannelPackage(ctx, descriptor) })
 }

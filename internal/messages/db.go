@@ -1,7 +1,6 @@
 package messages
 
 import (
-	"cmp"
 	"context"
 	"database/sql"
 	"encoding/json"
@@ -9,7 +8,6 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
-	"strings"
 	"sync"
 	"time"
 
@@ -40,7 +38,7 @@ type roomDB struct {
 
 type roomRow struct {
 	RoomRecord
-	Presentation    RoomPresentation
+	Room            Room
 	LastMessage     string
 	LastMessageType string
 	MessageBytes    int64
@@ -124,7 +122,7 @@ CREATE TABLE IF NOT EXISTS rooms (
 	message_bytes     INTEGER NOT NULL DEFAULT 0,
 	created_at        TEXT NOT NULL DEFAULT '',
 	updated_at_ms     INTEGER NOT NULL DEFAULT 0,
-	members_json      TEXT NOT NULL DEFAULT '{}',
+	members_json      TEXT NOT NULL DEFAULT '[]',
 	settings_json     TEXT NOT NULL DEFAULT '',
 	runtime_json      TEXT NOT NULL DEFAULT '',
 	UNIQUE(channel_id, username, conversation)
@@ -146,12 +144,15 @@ CREATE INDEX IF NOT EXISTS idx_rooms_list
 	return nil
 }
 
-func previewOfMessage(m Message) string {
-	preview := cmp.Or(strings.TrimSpace(m.Summary), strings.TrimSpace(m.TextContent()))
-	if runes := []rune(preview); len(runes) > 160 {
-		preview = string(runes[:160]) + "…"
+func decodeMembersJSON(raw string) []User {
+	if raw == "" || raw == "[]" || raw == "{}" {
+		return nil
 	}
-	return preview
+	var list []User
+	if json.Unmarshal([]byte(raw), &list) == nil {
+		return list
+	}
+	return nil
 }
 
 func (d *roomDB) resolveRoomID(channel, username, conversation string) (string, error) {
@@ -213,18 +214,15 @@ func scanRoomRow(scanner interface{ Scan(...any) error }) (roomRow, error) {
 	)
 	err := scanner.Scan(
 		&row.ID, &row.Channel, &row.Username, &row.Conversation,
-		&row.Presentation.Kind, &row.Presentation.Name, &row.Presentation.Avatar,
+		&row.Room.Type, &row.Room.Name, &row.Room.Avatar,
 		&row.LastMessage, &row.LastMessageType, &row.MessageBytes, &row.CreatedAt, &row.UpdatedAtMs,
 		&membersJSON, &settingsJSON, &runtimeJSON,
 	)
 	if err != nil {
 		return roomRow{}, err
 	}
-	row.Version = roomRecordVersion
-	row.Presentation.RoomID = row.Conversation
-	if membersJSON != "" && membersJSON != "{}" {
-		_ = json.Unmarshal([]byte(membersJSON), &row.Presentation.Members)
-	}
+	row.Room.ID = row.Conversation
+	row.Room.Members = decodeMembersJSON(membersJSON)
 	if settingsJSON != "" {
 		var s roomOverrides
 		if err := json.Unmarshal([]byte(settingsJSON), &s); err != nil {
@@ -276,31 +274,29 @@ func (d *roomDB) listRegistered(ctx context.Context) ([]roomRow, error) {
 	return result, rows.Err()
 }
 
-func (d *roomDB) getPresentation(id string) (RoomPresentation, error) {
+func (d *roomDB) getRoom(id string) (Room, error) {
 	if !config.ValidRoomID(id) {
-		return RoomPresentation{}, errors.New("无效 Room ID")
+		return Room{}, errors.New("无效 Room ID")
 	}
 	d.mu.Lock()
 	defer d.mu.Unlock()
 	var (
-		p           RoomPresentation
+		r           Room
 		membersJSON string
 	)
 	err := d.sql.QueryRow(`SELECT conversation, kind, name, avatar, members_json FROM rooms WHERE room_id = ?`, id).
-		Scan(&p.RoomID, &p.Kind, &p.Name, &p.Avatar, &membersJSON)
+		Scan(&r.ID, &r.Type, &r.Name, &r.Avatar, &membersJSON)
 	if errors.Is(err, sql.ErrNoRows) {
-		return RoomPresentation{}, nil
+		return Room{}, nil
 	}
 	if err != nil {
-		return RoomPresentation{}, err
+		return Room{}, err
 	}
-	if membersJSON != "" && membersJSON != "{}" {
-		_ = json.Unmarshal([]byte(membersJSON), &p.Members)
-	}
-	return p, nil
+	r.Members = decodeMembersJSON(membersJSON)
+	return r, nil
 }
 
-func (d *roomDB) upsertPresentations(channel, username string, rooms []RoomPresentation) error {
+func (d *roomDB) upsertRooms(channel, username string, rooms []Room) error {
 	d.mu.Lock()
 	defer d.mu.Unlock()
 	tx, err := d.sql.Begin()
@@ -322,47 +318,46 @@ RETURNING room_id
 		return err
 	}
 	defer stmt.Close()
-	for _, p := range rooms {
-		membersJSON := "{}"
-		if len(p.Members) > 0 {
-			raw, err := json.Marshal(p.Members)
+	for _, r := range rooms {
+		membersJSON := "[]"
+		if len(r.Members) > 0 {
+			raw, err := json.Marshal(r.Members)
 			if err != nil {
 				return err
 			}
 			membersJSON = string(raw)
 		}
 		var id string
-		if err := stmt.QueryRow(newID(), channel, username, p.RoomID, p.Kind, p.Name, p.Avatar, membersJSON).Scan(&id); err != nil {
+		if err := stmt.QueryRow(newID(), channel, username, r.ID, r.Type, r.Name, r.Avatar, membersJSON).Scan(&id); err != nil {
 			return err
 		}
-		d.idCache[roomKey{channel: channel, username: username, conversation: p.RoomID}] = id
+		d.idCache[roomKey{channel: channel, username: username, conversation: r.ID}] = id
 	}
 	return tx.Commit()
 }
 
-func (d *roomDB) recordMessages(roomID, channel, username, conversation, recordedAt string, records []*Record, fileBytes int64) error {
+func (d *roomDB) recordMessages(roomID, channel, username, conversation, selfID, recordedAt string, msgs []Message, fileBytes int64) error {
 	nowMs := time.Now().UTC().UnixMilli()
 	var (
-		latestMs     int64
-		latestMsg    string
-		latestType   string
-		hasPreview   bool
-		directPeerID string
+		latestMs      int64
+		latestMsg     string
+		latestType    string
+		hasPreview    bool
+		candidatePeer string
 	)
-	for _, r := range records {
-		m := r.Message
-		ts := nowMs
-		if m.Time != nil {
-			ts = *m.Time
+	for _, m := range msgs {
+		ts := m.MsgTime
+		if ts <= 0 {
+			ts = nowMs
 		}
 		if !hasPreview || ts >= latestMs {
 			latestMs = ts
-			latestMsg = previewOfMessage(m)
-			latestType = m.Type
+			latestMsg = m.Preview()
+			latestType = string(m.MsgType)
 			hasPreview = true
 		}
-		if m.RoomType == "direct" && !m.Self && m.From != "" && m.Relay == nil && m.Schedule == nil {
-			directPeerID = m.From
+		if m.From != "" && m.From != selfID && !m.isInternal() {
+			candidatePeer = m.From
 		}
 	}
 	if !hasPreview {
@@ -376,9 +371,11 @@ func (d *roomDB) recordMessages(roomID, channel, username, conversation, recorde
 		return err
 	}
 	defer tx.Rollback()
-	kind := ""
-	if directPeerID != "" {
-		kind = "direct"
+	var kind string
+	_ = tx.QueryRow(`SELECT kind FROM rooms WHERE channel_id = ? AND username = ? AND conversation = ?`, channel, username, conversation).Scan(&kind)
+	directPeerID := ""
+	if kind == "direct" && candidatePeer != "" {
+		directPeerID = candidatePeer
 	}
 	var savedID string
 	err = tx.QueryRow(`
@@ -388,8 +385,7 @@ INSERT INTO rooms (
 ) VALUES (?, ?, ?, ?, 1, ?, ?, ?, ?, ?, ?, ?)
 ON CONFLICT(channel_id, username, conversation) DO UPDATE SET
 	registered = 1,
-	kind = CASE WHEN excluded.peer_id != '' THEN 'direct' ELSE rooms.kind END,
-	peer_id = CASE WHEN excluded.peer_id != '' THEN excluded.peer_id ELSE rooms.peer_id END,
+	peer_id = CASE WHEN rooms.kind = 'direct' AND excluded.peer_id != '' THEN excluded.peer_id ELSE rooms.peer_id END,
 	created_at = CASE WHEN rooms.created_at != '' THEN rooms.created_at ELSE excluded.created_at END,
 	message_bytes = CASE WHEN excluded.message_bytes > 0 THEN excluded.message_bytes ELSE rooms.message_bytes END,
 	last_message = CASE WHEN excluded.updated_at_ms >= rooms.updated_at_ms OR rooms.message_bytes = 0 THEN excluded.last_message ELSE rooms.last_message END,

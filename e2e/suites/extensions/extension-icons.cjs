@@ -15,12 +15,11 @@ async function extensionIcons({ page, root, home, url, rpc, wait, errors }) {
     shapes: svg.innerHTML,
   }));
   const channels = ["xchat", "wecom-local"];
-  if ((await rpc("State")).extensions.some((x) => x.id === "wecom")) channels.push("wecom");
   const rooms = channels.map((channel, i) => ({
     channel, accountKey:channel, id: channel, conversation: channel, settings: {},
-    presentation: { roomid: channel, members: {} },
-    displayName: ["Mika", "产品讨论", "发布助手"][i],
-    lastMessage: ["Thanks for the update!", "设计稿已更新。", "构建完成。"][i],
+    room: { type: "direct", name: channel, members: [] },
+    displayName: ["Mika", "产品讨论"][i],
+    lastMessage: ["Thanks for the update!", "设计稿已更新。"][i],
     updatedAt: new Date(Date.now() - i * 60000).toISOString(),
   }));
   await page.route("**/rpc", (route) => {
@@ -53,7 +52,6 @@ async function extensionIcons({ page, root, home, url, rpc, wait, errors }) {
       assert(source.startsWith("/assets/"));
       const asset = id === "wecom-local" ? "wecom" : id;
       const expectedIcon = path.resolve(__dirname, "../../../ui/src/extensions", asset, "assets", asset + ".png");
-      assert.equal(await detail.locator(".bot-badge").isVisible(), id === "wecom");
       const imageResponse = await page.request.get(new URL(source, page.url()).href);
       assert(imageResponse.ok());
       assert.deepEqual(await imageResponse.body(), fs.readFileSync(expectedIcon));
@@ -61,21 +59,6 @@ async function extensionIcons({ page, root, home, url, rpc, wait, errors }) {
       assert(await detail.isVisible());
       await page.screenshot({ path: path.join(root, `${id}-${theme}.png`) });
       checks.push(`${id} ${theme}: official bundled image loads in directory and detail`);
-      if (id === "wecom") {
-        if (!(await rpc("State")).extensions.find((x) => x.id === id).installed) await rpc("InstallExtension", id);
-        await page.locator("#wecom-settings").waitFor();
-        await page.locator("#nav-settings").click();
-        await page.locator("#preference-theme-" + theme).waitFor();
-        await page.locator("#settings-proxy").click();
-        await page.locator("#listener-address").waitFor();
-        await page.locator("#nav-extensions").click();
-        await page.locator("#extension-wecom").click();
-        await page.locator("#wecom-settings").waitFor();
-        assert.equal(await page.locator("#listener-address").count(), 0);
-        await page.screenshot({ path: path.join(root, `wecom-settings-${theme}.png`) });
-        assert.equal(await page.locator("#wecom-config").count(), 1);
-        checks.push(`settings ${theme}: general/proxy preserved; extension config stays in details`);
-      }
     }
     await page.locator("#extension-traffic").click();
     assert.deepEqual(await glyph('.extension-detail[data-extension="traffic"] .extension-emblem'), traffic);
@@ -93,7 +76,6 @@ async function extensionIcons({ page, root, home, url, rpc, wait, errors }) {
         const parent = view === "filter" ? "data-channel" : "data-room-id";
         const icon = page.locator(`[${parent}="${id}"] .channel-icon`);
         assert.equal(await icon.locator("img").getAttribute("src"), sources[id]);
-        assert.equal(await icon.locator(".bot-badge").isVisible(), id === "wecom");
         const box = await icon.locator("img").boundingBox();
         assert.equal(box.width, view === "filter" ? 16 : 14);
         assert.equal(box.height, box.width);

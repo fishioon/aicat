@@ -58,27 +58,15 @@ func (h *Host) UpdateRoomSettings(ctx context.Context, id string, patch messages
 	return nil
 }
 
-func (h *Host) ReceiveMessage(ctx context.Context, id string, msg messages.Message) (messages.Record, error) {
-	it := h.find(id)
-	if it == nil || !it.on.Load() {
-		return messages.Record{}, errors.New("消息扩展未启用")
-	}
-	if it.channel == nil {
-		return messages.Record{}, errors.New("扩展没有入站能力")
-	}
-	return it.channel.Receive(ctx, msg)
-}
-
 func (h *Host) SendRoomMessage(ctx context.Context, targetRoomID, text string) (messages.Receipt, error) {
-	return h.sendRoom(ctx, targetRoomID, messages.SendRequest{MsgType: "text", Text: &messages.Text{Content: text}})
+	return h.sendRoom(ctx, targetRoomID, text, "")
 }
 
 func (h *Host) SendRoomFile(ctx context.Context, targetRoomID, path string) (messages.Receipt, error) {
-	file, _ := json.Marshal(map[string]string{"path": path})
-	return h.sendRoom(ctx, targetRoomID, messages.SendRequest{MsgType: "file", File: file})
+	return h.sendRoom(ctx, targetRoomID, "", path)
 }
 
-func (h *Host) sendRoom(ctx context.Context, targetRoomID string, req messages.SendRequest) (messages.Receipt, error) {
+func (h *Host) sendRoom(ctx context.Context, targetRoomID, text, path string) (messages.Receipt, error) {
 	room, err := messages.RoomIdentityByID(h.home, targetRoomID)
 	if err != nil {
 		return messages.Receipt{}, err
@@ -87,28 +75,7 @@ func (h *Host) sendRoom(ctx context.Context, targetRoomID string, req messages.S
 	if it == nil || it.channel == nil || !it.on.Load() {
 		return messages.Receipt{}, errors.New("消息渠道未启用")
 	}
-	if !it.channel.CanSend() {
-		return messages.Receipt{}, errors.New("这个渠道不支持外部发送")
-	}
-	username := it.channel.Account.Username
-	req.RequestID, req.RoomID = messages.NewEventID(), room.Conversation
-	return it.channel.Deliver(ctx, targetRoomID, username, req, func() error {
-		if !it.on.Load() {
-			return errors.New("消息渠道已停用")
-		}
-		return nil
-	})
-}
-
-func (h *Host) ReadRoom(ctx context.Context, id, room string) (map[string]any, error) {
-	it := h.find(id)
-	if it == nil {
-		return nil, errors.New("没有这个扩展")
-	}
-	if it.channel == nil {
-		return nil, errors.New("扩展没有 Room 读取能力")
-	}
-	return it.channel.ReadRoom(ctx, room)
+	return it.channel.Deliver(ctx, room, text, path, it.on.Load)
 }
 
 func (h *Host) GetRoomMedia(ctx context.Context, roomID, mediaID string) (messages.RoomMedia, error) {
@@ -167,18 +134,5 @@ func (h *Host) MountRooms(mux *http.ServeMux) {
 			return
 		}
 		w.WriteHeader(http.StatusNoContent)
-	})
-	mux.HandleFunc("POST /api/messages/receive/{channel}", func(w http.ResponseWriter, r *http.Request) {
-		var msg messages.Message
-		if json.NewDecoder(http.MaxBytesReader(w, r.Body, messages.MaxEventBytes)).Decode(&msg) != nil {
-			kit.WriteError(w, http.StatusBadRequest, "无效入站消息")
-			return
-		}
-		record, err := h.ReceiveMessage(r.Context(), r.PathValue("channel"), msg)
-		writeRoomResponse(w, record, err, http.StatusBadRequest)
-	})
-	mux.HandleFunc("GET /api/rooms/{channel}/{room}", func(w http.ResponseWriter, r *http.Request) {
-		data, err := h.ReadRoom(r.Context(), r.PathValue("channel"), r.PathValue("room"))
-		writeRoomResponse(w, data, err, http.StatusBadRequest)
 	})
 }

@@ -55,14 +55,12 @@ async function extensionCategories({ page, root, home, url, rpc, wait, errors })
       assert.equal(await info.getAttribute("open"), null);
       assert.equal(await info.locator("dl").isVisible(), false);
       await info.locator("summary").click();
-      assert.equal(await info.locator("dd").nth(2).innerText(), id === "wecom" ? "OpenClaw" : "GitHub");
-      if (id !== "wecom") {
-        const ext = all.find((x) => x.id === id);
-        assert.equal(ext.packageOrigin, "https://github.com/fishioon/aicat-" + id);
-        assert.equal(ext.version, "");
-        assert.equal(await info.locator("dd").nth(3).innerText(), language === "en" ? "Default branch" : "默认分支");
-        assert.equal(await page.locator("#extension-package-source code").innerText(), ext.package);
-      }
+      assert.equal(await info.locator("dd").nth(2).innerText(), "GitHub");
+      const ext = all.find((x) => x.id === id);
+      assert.equal(ext.packageOrigin, "https://github.com/fishioon/aicat-" + id);
+      assert.equal(ext.version, "");
+      assert.equal(await info.locator("dd").nth(3).innerText(), language === "en" ? "Default branch" : "默认分支");
+      assert.equal(await page.locator("#extension-package-source code").innerText(), ext.package);
       await page.screenshot({ path: path.join(root, `${id}-${language}-${theme}.png`), fullPage: true });
       await directory();
       await expectDirectory(channels);

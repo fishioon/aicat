@@ -4,7 +4,6 @@ import http.server
 import json
 from pathlib import Path
 import shlex
-import tempfile
 import threading
 
 from support import free_port, http_req, start_cli, stop_proc, wait_for
@@ -25,8 +24,8 @@ def main():
     parser.add_argument('--output', required=True, type=Path)
     options = parser.parse_args()
     binary = options.binary.resolve()
-    options.output.mkdir(parents=True, exist_ok=True)
-    run = Path(tempfile.mkdtemp(prefix='run-', dir=options.output.resolve()))
+    run = options.output.resolve()
+    run.mkdir(parents=True)
     home = run / 'home'
     home.mkdir()
     public = run / 'public'

@@ -1,13 +1,8 @@
 const { textRequest } = require("./fixtures/http.cjs");
-const { freePort, launchBrowser, wait: poll } = require("./preview.cjs");
-if (process.argv[4] === "traffic-default") {
-  require("./traffic-default.cjs").run().catch((e) => { console.error(e); process.exitCode = 1; });
-  return;
-}
-if (process.argv[4] === "tunnel") {
-  console.error("Use: node e2e/network.cjs <binary> <fresh-output-directory> tunnel (headless/background)");
-  process.exit(1);
-}
+const { freePort, launchBrowser, wait: poll } = require("./lib/harness.cjs");
+const { verifyListSelection, verifyIcons, verifyAppTree } = require("./suites/shell/_helpers.cjs");
+const verify = { "list-selection": verifyListSelection, icons: verifyIcons, "app-tree": verifyAppTree }[process.argv[4]];
+if (process.argv[4] && !verify) throw Error("Unknown native scenario " + process.argv[4]);
 const fs = require("node:fs"),
   path = require("node:path"),
   http = require("node:http"),
@@ -176,9 +171,8 @@ async function launch() {
     check("real MyGo WebView, portable browser frontend, authenticated preview and cross-origin denial");
 
     const ctx = { page, root, send, request, api, fixturePort, proxyPort, navigate, settled, evaluate, wait, auto, click };
-    const sub = { "list-selection": "./list-selection.cjs", icons: "./icons.cjs", "app-tree": "./app-tree.cjs" }[process.argv[4]];
-    if (sub) {
-      report[process.argv[4]] = await require(sub)(ctx);
+    if (verify) {
+      report[process.argv[4]] = await verify(ctx);
       assert.deepEqual(errors, []);
       report.scenario = process.argv[4];
       report.passed = true;

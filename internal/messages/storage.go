@@ -12,7 +12,6 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
-	"sort"
 	"sync"
 	"time"
 
@@ -29,8 +28,6 @@ func newID() string {
 	}
 	return hex.EncodeToString(b[:])
 }
-
-func NewEventID() string { return "agent-" + newID() }
 
 func digest(b []byte) string { sum := sha256.Sum256(b); return hex.EncodeToString(sum[:]) }
 
@@ -77,29 +74,29 @@ func readRegularJSON(file string, dst any, invalidMsg string) error {
 	return nil
 }
 
-func appendJSONL(file string, records []*Record) (int64, error) {
+func appendJSONL(file string, msgs []Message, commit func(int64) error) (err error) {
 	dir := filepath.Dir(file)
 	if err := prepareDir(dir); err != nil {
-		return 0, err
+		return err
 	}
 	if info, err := os.Lstat(file); err == nil && !info.Mode().IsRegular() {
-		return 0, errors.New("Room 日志必须是普通文件")
+		return errors.New("Room 日志必须是普通文件")
 	}
 	f, err := os.OpenFile(file, os.O_CREATE|os.O_RDWR, 0600)
 	if err != nil {
-		return 0, err
+		return err
 	}
 	defer f.Close()
 	end, err := f.Seek(0, io.SeekEnd)
 	if err != nil {
-		return 0, err
+		return err
 	}
 	buf := make([]byte, 4096)
 	for end > 0 {
 		start := max(int64(0), end-int64(len(buf)))
 		block := buf[:end-start]
 		if _, err = f.ReadAt(block, start); err != nil {
-			return 0, err
+			return err
 		}
 		if i := bytes.LastIndexByte(block, '\n'); i >= 0 {
 			end = start + int64(i) + 1
@@ -108,38 +105,45 @@ func appendJSONL(file string, records []*Record) (int64, error) {
 		end = start
 	}
 	if err = f.Truncate(end); err != nil {
-		return 0, err
+		return err
 	}
 	if _, err = f.Seek(end, io.SeekStart); err != nil {
-		return 0, err
+		return err
 	}
-	for _, record := range records {
-		line, err := json.Marshal(record.Message)
+	start := end
+	defer func() {
 		if err != nil {
-			return 0, err
+			err = errors.Join(err, f.Truncate(start), f.Sync())
 		}
-		record.Offset = end
+	}()
+	for _, msg := range msgs {
+		line, err := json.Marshal(msg)
+		if err != nil {
+			return err
+		}
 		n, err := f.Write(append(line, '\n'))
 		if err != nil {
-			return 0, err
+			return err
 		}
 		end += int64(n)
 	}
 	if err = f.Sync(); err != nil {
-		return 0, err
+		return err
 	}
-	return end, fileio.SyncDir(dir)
+	if err := fileio.SyncDir(dir); err != nil {
+		return err
+	}
+	return commit(end)
 }
 
 type roomStore struct {
 	home, channel string
 	logMu         *sync.Mutex
-	tasks         *taskStore
 }
 
 func newRoomStore(home, channel string) *roomStore {
 	lock, _ := roomLogLocks.LoadOrStore(filepath.Clean(home), &sync.Mutex{})
-	return &roomStore{home: home, channel: channel, logMu: lock.(*sync.Mutex), tasks: newTaskStore()}
+	return &roomStore{home: home, channel: channel, logMu: lock.(*sync.Mutex)}
 }
 
 func (s *roomStore) dirByID(id string) string {
@@ -162,15 +166,7 @@ func (s *roomStore) ensureID(username, room string) (string, error) {
 	return db.ensureRoomID(s.channel, username, room)
 }
 
-func (s *roomStore) directory(username, room string) (string, error) {
-	id, err := s.ensureID(username, room)
-	if err != nil {
-		return "", err
-	}
-	return s.dirByID(id), nil
-}
-
-func (s *roomStore) appendRoom(username, room string, records []*Record) (string, error) {
+func (s *roomStore) appendRoom(username, room, selfID string, msgs []Message) (string, error) {
 	s.logMu.Lock()
 	defer s.logMu.Unlock()
 	db, err := openRoomDB(s.home)
@@ -181,11 +177,10 @@ func (s *roomStore) appendRoom(username, room string, records []*Record) (string
 	if err != nil {
 		return "", err
 	}
-	size, err := appendJSONL(filepath.Join(s.dirByID(id), "context", "messages.log"), records)
+	err = appendJSONL(filepath.Join(s.dirByID(id), "context", "messages.log"), msgs, func(size int64) error {
+		return db.recordMessages(id, s.channel, username, room, selfID, time.Now().UTC().Format(time.RFC3339Nano), msgs, size)
+	})
 	if err != nil {
-		return "", err
-	}
-	if err := db.recordMessages(id, s.channel, username, room, records[0].RecordedAt, records, size); err != nil {
 		return "", err
 	}
 	return id, nil
@@ -204,10 +199,10 @@ func (s *roomStore) readMessages(username, room string, limit int) ([]Message, e
 	if err != nil || id == "" {
 		return []Message{}, err
 	}
-	return readMessageLog(filepath.Join(s.dirByID(id), "context", "messages.log"), limit, nil)
+	return readMessageLog(filepath.Join(s.dirByID(id), "context", "messages.log"), limit)
 }
 
-func readMessageLog(path string, limit int, atMs *int64) ([]Message, error) {
+func readMessageLog(path string, limit int) ([]Message, error) {
 	f, err := os.Open(path)
 	if os.IsNotExist(err) {
 		return []Message{}, nil
@@ -228,7 +223,7 @@ func readMessageLog(path string, limit int, atMs *int64) ([]Message, error) {
 	skipTail := true
 	decode := func(line []byte) {
 		var m Message
-		if json.Unmarshal(line, &m) == nil && (atMs == nil || (m.Time != nil && *m.Time == *atMs)) {
+		if json.Unmarshal(line, &m) == nil {
 			result = append(result, m)
 		}
 	}
@@ -270,10 +265,11 @@ func summaryFromRow(row roomRow, settings config.RoomSettings) RoomSummary {
 		}
 	}
 	return RoomSummary{
-		RoomIdentity: row.RoomIdentity, AccountKey: config.ChannelKey(row.Channel, row.Username),
+		RoomIdentity:    row.RoomIdentity,
+		AccountKey:      config.ChannelKey(row.Channel, row.Username),
 		MessageBytes:    row.MessageBytes,
-		DisplayName:     cmp.Or(row.Presentation.Name, row.Conversation),
-		Presentation:    row.Presentation,
+		DisplayName:     cmp.Or(row.Room.Name, row.Conversation),
+		Room:            row.Room.RoomProfile,
 		LastMessage:     row.LastMessage,
 		LastMessageType: row.LastMessageType,
 		UpdatedAt:       updatedAt,
@@ -304,77 +300,4 @@ func updateRoomRecord(home, id string, edit func(*RoomRecord) error) error {
 func RoomIdentityByID(home, id string) (RoomIdentity, error) {
 	record, err := readRoomRecord(home, id)
 	return record.RoomIdentity, err
-}
-
-type queuedTask struct {
-	batch string
-	order uint64
-	task  Task
-	dir   string
-}
-
-type taskStore struct {
-	sequence uint64
-	mu       sync.RWMutex
-	active   map[string]queuedTask
-	recent   map[string][]Task
-}
-
-func newTaskStore() *taskStore {
-	return &taskStore{active: map[string]queuedTask{}, recent: map[string][]Task{}}
-}
-
-func (s *taskStore) reset() {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	s.active = map[string]queuedTask{}
-	s.recent = map[string][]Task{}
-}
-
-func (s *taskStore) save(items ...queuedTask) {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	for _, item := range items {
-		if item.order == 0 {
-			s.sequence++
-			item.order = s.sequence
-		}
-		task := item.task
-		if task.Status == "pending" || task.Status == "running" {
-			s.active[task.ID] = item
-		} else {
-			delete(s.active, task.ID)
-		}
-		recent := slices.DeleteFunc(s.recent[task.Username], func(t Task) bool { return t.ID == task.ID })
-		recent = append(recent, task)
-		sort.Slice(recent, func(i, j int) bool {
-			if recent[i].CreatedAt == recent[j].CreatedAt {
-				return recent[i].ID < recent[j].ID
-			}
-			return recent[i].CreatedAt < recent[j].CreatedAt
-		})
-		if len(recent) > 50 {
-			recent = recent[len(recent)-50:]
-		}
-		s.recent[task.Username] = recent
-	}
-}
-
-func (s *taskStore) list(username string) []Task {
-	s.mu.RLock()
-	defer s.mu.RUnlock()
-	return append([]Task{}, s.recent[username]...)
-}
-
-func (s *taskStore) selectTasks(username, dir, status string) []queuedTask {
-	s.mu.RLock()
-	defer s.mu.RUnlock()
-	result := []queuedTask{}
-	for _, item := range s.active {
-		if item.task.Username == username && item.task.Status == status && (dir == "" || item.dir == dir) {
-			result = append(result, item)
-		}
-	}
-	sort.Slice(result, func(i, j int) bool { return result[i].order < result[j].order })
-	return result
 }

@@ -1,7 +1,6 @@
 #!/usr/bin/env python3
 """Unified acceptance: real WebView + browser UI, CLI HTTP/TLS, traffic/MCP.
 Each stage uses an isolated Home, local fixtures, fake OS adapters and artifacts.
-Run only after the migration is complete; --only scopes later focused work.
 """
 import argparse
 from concurrent.futures import ThreadPoolExecutor, as_completed
@@ -51,22 +50,21 @@ def run_suite(args, root):
     report = {'passed': False, 'stages': {}, 'arguments': vars(args), 'startedAt': time.strftime('%Y-%m-%dT%H:%M:%S%z'), 'scope': 'complete WebView desktop, HTTP/TLS transport, traffic/MCP'}
     stages = {
         'desktop': ['node', 'e2e/desktop.cjs', args.binary, str(root / 'desktop')],
-        'transport': ['python3', 'e2e/listener.py', '--binary', args.cli, '--transport-only', '--output', str(root / 'transport')],
+        'transport': ['python3', 'e2e/listener.py', '--binary', args.cli, '--output', str(root / 'transport')],
         'mcp': ['python3', 'e2e/mcp.py', '--binary', args.cli, '--output', str(root / 'mcp')],
     }
     if args.background:
         report['scope'] = 'headless Chromium with hidden desktop app, HTTP/TLS, MCP, extensions and message fixtures'
         report['excluded'] = ['native window and WKWebView interaction', 'real Keychain and system proxy authorization', 'live accounts and real message delivery']
         stages.pop('desktop')
-        for suite, names in (
-            ('traffic', ('traffic-default', 'traffic-content', 'traffic-lifecycle', 'traffic-events', 'traffic-browse', 'follow-traffic', 'control-traffic', 'inspector-copy', 'http-origins', 'agent-traffic')),
-            ('network', ('certificate', 'certificate-entries', 'proxy-settings', 'system-proxy', 'tunnel', 'ipv6-tunnel')),
-            ('extensions', ('extension-source', 'extension-lifecycle', 'extension-icons', 'extension-categories', 'extension-details', 'http-login', 'http-channel-name', 'channel-setup', 'channel-accounts', 'channel-wait', 'channel-install-failure')),
-            ('shell', ('shell', 'settings-navigation', 'command-path', 'tray', 'list-selection', 'app-tree', 'overview', 'titlebar-navigation', 'sidebar-resize', 'navigation', 'desktop-shell', 'busy-state', 'branding')),
-            ('mcp-ui', ('mcp-aggregate', 'connect')),
-        ):
-            for name in names:
-                stages[name] = ['node', f'e2e/{suite}.cjs', args.binary, str(root / name), name]
+        stages['public-files'] = ['python3', 'e2e/public-files.py', '--binary', args.cli, '--output', str(root / 'public-files')]
+        for path in sorted(Path('e2e/suites').glob('*/[a-z]*.cjs')):
+            name = path.stem
+            if name in stages:
+                raise ValueError('Duplicate scenario: ' + name)
+            stages[name] = ['node', 'e2e/suite.cjs', args.binary, str(root / name), path.parent.name, name]
+        for name in ('mcp-aggregate', 'connect'):
+            stages[name] = ['node', 'e2e/mcp-ui.cjs', args.binary, str(root / name), name]
         for name, sub in (
             ('provider', 'default'), ('provider-appearance', 'appearance'), ('provider-model-path', 'model-path'),
             ('overview-provider', 'overview-provider'), ('provider-lifecycle', 'lifecycle'), ('provider-model-state', 'model-state'),

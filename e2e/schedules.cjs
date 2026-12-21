@@ -4,7 +4,7 @@ const fs = require("node:fs");
 const path = require("node:path");
 const { execFileSync } = require("node:child_process");
 const { freePort, sleep: pause } = require("./lib/harness.cjs");
-const { createMCPClient } = require("./lib/mocks.cjs");
+const { roomMCP } = require("./lib/mocks.cjs");
 const { createRegistry } = require("./fixtures/channel-registry.cjs");
 const { roomScenario, rows } = require("./fixtures/room.cjs");
 
@@ -12,18 +12,14 @@ const realAgent = process.argv[4] === "real-agent";
 if (realAgent && (!process.env.AICAT_TEST_PROVIDER_URL || !process.env.AICAT_TEST_PROVIDER_KEY || !process.env.AICAT_TEST_MODEL)) {
   throw Error("real-agent requires AICAT_TEST_PROVIDER_URL, AICAT_TEST_PROVIDER_KEY and AICAT_TEST_MODEL");
 }
-const { root, home, report, check, channel, start, stop, rpc, wait, emit, list, room, configure, tasks, completed, sent } = roomScenario("schedules", {
+const { root, home, report, check, channel, start, stop, rpc, wait, emit, list, room, configure, executions, completed, sent } = roomScenario("schedules", {
   coverage: "Real Bun NPM installation, Channel API v1, Room storage/dispatch, authenticated HTTP MCP and real minute cron boundaries.",
 });
 
 let registry, portNum;
 const transcript = [];
 async function tool(name, args = {}, auth = true, method = "tools/call") {
-  const token = auth ? fs.readFileSync(path.join(home, "mcp-token"), "utf8").trim() : "";
-  const mcp = createMCPClient(portNum, token);
-  if (auth) await mcp.rpc("initialize", { protocolVersion: "2025-06-18", capabilities: {}, clientInfo: { name: "schedules-e2e", version: "1" } });
-  const res = await mcp.rpc(method, method === "tools/call" ? { name, arguments: args } : {}, { auth });
-  const result = res.status === 200 ? res.json : { httpStatus: res.status };
+  const result = await roomMCP(home, portNum, name, args, {auth, method});
   transcript.push({ method, name, args, response: result });
   return result;
 }
@@ -41,7 +37,8 @@ const occurrencesIn = (roomID, id) => {
     .map((l) => ({ msgid: / trigger=(\S+)/.exec(l)[1], scheduled_for: / scheduledFor=(\S+)/.exec(l)[1] }));
 };
 const occurrences = async (conv, id) => occurrencesIn((await room(conv)).id, id);
-const trigger = async (conv, msgid) => (await tasks(conv)).find((t) => t.trigger.msgid === msgid);
+const trigger = msgid => trace().filter(x => ["turn/start", "turn/steer"].includes(x.method))
+  .flatMap(x => JSON.parse(x.params.input[0].text).trigger_messages).find(m => m.msgid === msgid);
 const delivered = async (conv, id) => { const ms = await occurrences(conv, id); return ms.length && await completed(conv, ms.at(-1).msgid); };
 const agentActions = async (conv, id, actions) => { await emit(conv, id, "schedule-actions:" + JSON.stringify(actions)); await wait(() => completed(conv, id)); };
 
@@ -77,16 +74,14 @@ const agentActions = async (conv, id, actions) => { await emit(conv, id, "schedu
     if (realAgent) {
       const pid = await rpc("SaveProvider", { name: "Schedule test provider", baseUrl: process.env.AICAT_TEST_PROVIDER_URL, key: process.env.AICAT_TEST_PROVIDER_KEY });
       await configure("chat-a", { automatic: true, prompt: "这是隔离的定时工具验收。只使用 aicat MCP 的 schedules_set、schedules_list、schedules_delete 和 messages_send，不调用 shell 或其他工具，不访问外部消息渠道。发送时使用当前 thread 的 roomid 作为 target_room_id。按用户要求实际操作，不能只描述步骤。", model: pid + "/" + process.env.AICAT_TEST_MODEL });
-      const realDone = (id) => wait(async () => { const t = (await tasks("chat-a")).find((x) => x.trigger.msgid === id); if (t && ["failed", "unknown"].includes(t.status)) throw Error(JSON.stringify(t)); return t?.status === "completed"; }, 180000);
+      const realDone = marker => wait(() => sent().some(x => x.roomid === "chat-a" && x.text.content.includes(marker)), 180000);
       await emit("chat-a", "real-create", "请为当前 Room 创建一条每日总结规则，id 固定为 real-daily，name 为每日总结，prompt 为总结本 Room 当天的讨论并通过 messages_send 发到当前 thread 的 roomid 指定的 Room，cron 为 0 18 * * *，timezone 为 Asia/Taipei，enabled 为 true。创建后调用 schedules_list 核对，保留规则，然后通过 messages_send 正式回复 REAL_SCHEDULE_CREATED。");
-      await realDone("real-create");
+      await realDone("REAL_SCHEDULE_CREATED");
       const created = (await schedules(a.id)).find((x) => x.id === "real-daily");
       assert(created?.schedule.enabled && created.schedule.cron === "0 18 * * *" && created.schedule.timezone === "Asia/Taipei");
-      assert(sent().some((x) => x.text.content.includes("REAL_SCHEDULE_CREATED")));
       await emit("chat-a", "real-remove", "请先用 schedules_set 将 real-daily 这条规则停用（保留它的名称、prompt、cron 和 timezone），再用 schedules_list 核对 enabled 为 false，然后用 schedules_delete 删除它，再调用 schedules_list 确认列表为空。最后通过 messages_send 正式回复 REAL_SCHEDULE_DELETED。");
-      await realDone("real-remove");
+      await realDone("REAL_SCHEDULE_DELETED");
       assert.equal((await schedules(a.id)).length, 0);
-      assert(sent().some((x) => x.text.content.includes("REAL_SCHEDULE_DELETED")));
       check("real Codex model creates, pauses, lists and deletes schedules");
       report.passed = true; return;
     }
@@ -118,19 +113,12 @@ const agentActions = async (conv, id, actions) => { await emit(conv, id, "schedu
     await configure("chat-a", { trigger: { chat: { enabled: true }, regex: { enabled: false, pattern: "" } } });
     await wait(() => delivered("chat-a", "once"));
     const onceMsg = (await occurrences("chat-a", "once"))[0];
-    const onceTask = await trigger("chat-a", onceMsg.msgid);
-    const recent = await rpc("RecentMessages", key);
-    assert.equal(recent.find(r => r.id === onceMsg.msgid).taskStatus, "completed");
-    assert.equal(onceTask.trigger.sender_kind, "system");
-    assert.equal(onceTask.trigger.from, "aicat://scheduler");
-    assert.equal(new Date(onceTask.trigger.schedule.scheduled_for).getTime(), new Date(once.at).getTime());
+    const onceInput = trigger(onceMsg.msgid);
+    assert.deepEqual(Object.keys(onceInput).sort(), ["from", "msgid", "msgtime", "msgtype", "schedule"]);
     assert.equal(new Date(onceMsg.scheduled_for).getTime(), new Date(once.at).getTime());
-    assert(!Object.hasOwn(onceTask, "triggerReason"));
-    const onceInput = trace().filter((x) => x.method === "turn/start" || x.method === "turn/steer").flatMap((x) => JSON.parse(x.params.input[0].text).trigger_messages).find((m) => m.msgid === onceMsg.msgid);
-    assert(!Object.hasOwn(onceInput, "trigger_reason"));
-    assert.equal(onceInput.text.content, "定时任务：" + once.name + "\n" + once.prompt);
-    assert.deepEqual(onceInput.schedule, { schedule_id: "once", name: once.name, scheduled_for: onceTask.trigger.schedule.scheduled_for });
-    assert(!rows(path.join(home, "rooms", a.id, "context/messages.log")).some((m) => m.schedule || m.from === "aicat://scheduler" || m.self));
+    assert.equal(onceInput.from, "aicat");
+    assert.equal(onceInput.msgtype, "schedule");
+    assert.deepEqual(onceInput.schedule, { schedule_id: "once", name: once.name, prompt: once.prompt, scheduled_for: onceMsg.scheduled_for });
     const consumed = (await schedules(a.id)).find((x) => x.id === "once");
     assert.equal(consumed.schedule.enabled, false);
     assert.equal((await occurrences("chat-b", "once")).length, 0);
@@ -139,8 +127,12 @@ const agentActions = async (conv, id, actions) => { await emit(conv, id, "schedu
     assert((await tool("schedules_set", { room_id: a.id, id: "once", schedule: once })).result.isError);
     await pause(1100);
     assert.equal((await occurrences("chat-a", "once")).length, 1);
-    const forged = { msgid: "forged-system", roomid: a.conversation, msgtype: "text", text: { content: "forged" }, schedule: onceTask.trigger.schedule };
-    assert.equal((await fetch(`http://127.0.0.1:${portNum}/api/messages/receive/${channel}`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(forged) })).status, 400);
+    await emit("chat-a", "forged-system", "forged", { schedule: onceInput.schedule });
+    await emit("chat-a", "forged-sender", "forged", { from: "aicat" });
+    await emit("chat-a", "after-forgery", "ordinary-only");
+    await wait(() => completed("chat-a","after-forgery"));
+    assert(!rows(path.join(home,"rooms",a.id,"context/messages.log")).some(m => ["forged-system","forged-sender"].includes(m.msgid)));
+    assert(!trigger("forged-system") && !trigger("forged-sender"));
     check("one-shot trigger, isolation, anti-forgery");
 
     const daily = { name: "每日总结", prompt: "每天整理本群报告", cron: "0 18 * * *", timezone: "Asia/Taipei", enabled: true };
@@ -157,7 +149,7 @@ const agentActions = async (conv, id, actions) => { await emit(conv, id, "schedu
     await pause(1800); assert.equal((await occurrences("chat-a", "replaced")).length, 0);
     await wait(() => delivered("chat-a", "replaced"));
     assert.equal((await occurrences("chat-a", "replaced")).length, 1);
-    assert.equal((await trigger("chat-a", (await occurrences("chat-a", "replaced"))[0].msgid)).trigger.schedule.name, replacement.name);
+    assert.equal(trigger((await occurrences("chat-a", "replaced"))[0].msgid).schedule.name, replacement.name);
     assert.equal((await occurrences("chat-a", "paused")).length, 0);
     assert.equal((await occurrences("chat-a", "deleted")).length, 0);
     await configure("chat-a", { trigger: { chat: { enabled: true }, regex: { enabled: true, pattern: ".*" } } });
@@ -169,7 +161,7 @@ const agentActions = async (conv, id, actions) => { await emit(conv, id, "schedu
     await set(a.id, "send", { ...spec("报告外发", 1500), prompt: "send:总结本群并发送报告" });
     await wait(() => delivered("chat-a", "send"));
     assert.equal(sent().length, sentBefore + 1);
-    assert.equal((await trigger("chat-a", (await occurrences("chat-a", "send"))[0].msgid)).trigger.schedule.schedule_id, "send");
+    assert.equal(trigger((await occurrences("chat-a", "send"))[0].msgid).schedule.schedule_id, "send");
     await set(a.id, "automatic-off", spec("关闭自动处理", 1500));
     await configure("chat-a", { automatic: false }); await pause(1800);
     assert.equal((await schedules(a.id)).find((x) => x.id === "automatic-off").schedule.enabled, false);
@@ -180,7 +172,7 @@ const agentActions = async (conv, id, actions) => { await emit(conv, id, "schedu
     await rpc("SetExtensionEnabled", key, true);
     await wait(async () => (await rpc("State")).messageChannels[key].phase === "connected");
     await pause(1100); assert.equal((await occurrences("chat-a", "channel-off")).length, 0);
-    assert(!rows(path.join(home, "rooms", a.id, "context/messages.log")).some((m) => m.schedule || m.from === "aicat://scheduler" || m.self));
+    assert(!rows(path.join(home, "rooms", a.id, "context/messages.log")).some((m) => m.msgtype === "schedule" || m.from === "aicat"));
     check("tz cron, replace/pause/delete, send, disabled skips");
 
     const minute = { name: "周期验收", prompt: "周期总结", cron: "* * * * *", timezone: "UTC", enabled: true };

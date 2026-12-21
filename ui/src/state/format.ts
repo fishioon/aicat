@@ -13,6 +13,8 @@ const messageLabels: Record<string, string> = {
   weapp: "[小程序]",
   mixed: "[混合消息]",
   revoke: "[撤回消息]",
+  schedule: "[定时任务]",
+  relay: "[内部转交]",
 };
 
 export function messageTypeLabel(type: string) {
@@ -21,8 +23,7 @@ export function messageTypeLabel(type: string) {
     : "[" + (type || "message") + "]";
 }
 
-export const isDirectRoom = (item: RoomSummary) =>
-  ["direct", "private"].includes(item.presentation.kind);
+export const isDirectRoom = (item: RoomSummary) => item.room.type === "direct";
 
 export const roomMode = (
   item: RoomSummary,

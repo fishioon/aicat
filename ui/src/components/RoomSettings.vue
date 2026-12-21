@@ -67,16 +67,17 @@ const triggers = computed(() => {
   ];
 });
 const memberEntries = computed(() =>
-  Object.entries(props.room.presentation.members ?? {}).sort(([a], [b]) =>
-    a < b ? -1 : a > b ? 1 : 0,
-  ),
+  (props.room.room.members ?? [])
+    .filter((m) => m.id)
+    .map((m) => [m.id, m] as const)
+    .sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0)),
 );
 const visibleMembers = computed(() =>
   membersExpanded.value ? memberEntries.value : memberEntries.value.slice(0, 8),
 );
 const selectedMemberPerson = computed(() =>
   selectedMember.value
-    ? props.room.presentation.members?.[selectedMember.value]
+    ? (props.room.room.members ?? []).find((m) => m.id === selectedMember.value)
     : undefined,
 );
 const {

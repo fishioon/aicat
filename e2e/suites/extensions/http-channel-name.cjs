@@ -29,7 +29,7 @@ function upstream(req, res) {
   if (req.headers.authorization !== "Bearer sess-fixture") return res.writeHead(401).end();
   if (endpoint === "/v1/messages") return res.end(JSON.stringify({
     cursor: "1",
-    messages: [{ roomid: "示例会话", msgid: "1", from: "peer", msgtype: "image" }],
+    messages: [{ roomid: "示例会话", msgid: "1", from: "peer", msgtime: Date.now(), msgtype: "image", image: { width: 1 } }],
   }));
   if (endpoint === "/v1/messages?cursor=1")
     return setTimeout(() => res.end(JSON.stringify({ cursor: "1", messages: [] })), 100);

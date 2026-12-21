@@ -34,6 +34,11 @@ export interface Bucket {
   tokens: Record<string, number>;
 }
 
+export interface Card {
+  corpname?: string;
+  userid?: string;
+}
+
 export interface CertificateStatus {
   name: string;
   fingerprint: string;
@@ -44,6 +49,37 @@ export interface CertificateStatus {
   supported: boolean;
   exists: boolean;
   pendingDeletion: boolean;
+}
+
+export interface ChatRecord {
+  title?: string;
+  item: ChatRecordItem[];
+}
+
+export interface ChatRecordItem {
+  msgtype: MessageType;
+  msgtime?: number;
+  text?: Text;
+  image?: Image;
+  voice?: Voice;
+  video?: Video;
+  file?: File;
+  link?: Link;
+  card?: Card;
+  location?: Location;
+  emotion?: Emotion;
+  weapp?: Weapp;
+  revoke?: Revoke;
+  redpacket?: RedPacket;
+  transfer?: Transfer;
+  sphfeed?: SphFeed;
+  news?: News;
+  system?: System;
+  event?: Event;
+  voip?: Voip;
+  mixed?: Mixed;
+  chatrecord?: ChatRecord;
+  unknown?: Unknown;
 }
 
 export interface ClientApp {
@@ -94,6 +130,26 @@ export interface DesktopState {
   production: boolean;
 }
 
+export interface Emotion {
+  media_id?: string;
+  type?: number;
+  width?: number;
+  height?: number;
+  imagesize?: number;
+}
+
+export interface Event {
+  event?: string;
+  description?: string;
+  item?: EventItem[];
+}
+
+export interface EventItem {
+  user_id?: string;
+  title?: string;
+  description?: string;
+}
+
 export interface ExtensionState {
   managedAvailable?: boolean;
   channelId?: string;
@@ -137,6 +193,13 @@ export interface Field {
   required: boolean;
 }
 
+export interface File {
+  media_id?: string;
+  filename?: string;
+  fileext?: string;
+  filesize?: number;
+}
+
 export interface Group {
   key: string;
   name: string;
@@ -161,11 +224,33 @@ export type Header = Record<string, string[]>;
 
 export type ID = number;
 
+export interface Image {
+  media_id?: string;
+  width?: number;
+  height?: number;
+  filesize?: number;
+}
+
 export interface Input {
   id: string;
   name: string;
   baseUrl: string;
   key: string;
+}
+
+export interface Link {
+  title?: string;
+  description?: string;
+  link_url?: string;
+  image_url?: string;
+}
+
+export interface Location {
+  longitude?: number;
+  latitude?: number;
+  address?: string;
+  title?: string;
+  zoom?: number;
 }
 
 export interface MCPServiceInput {
@@ -198,64 +283,37 @@ export interface MCPServiceState {
 }
 
 export interface Message {
-  sender_identity?: SenderIdentity;
-  schedule?: Occurrence;
-  relay?: RelayContext;
-  summary?: string;
-  context_key?: string;
-  local_id?: string;
-  server_id?: string;
-  sequence?: string;
-  content_type?: number;
-  flag?: number;
-  self?: boolean;
-  room_type?: string;
-  mention_ids?: string[];
-  mention_status?: string;
-  sender_kind?: string;
-  sender_remark?: string;
-  media_status?: string;
-  msgid?: string;
-  reply_to?: string;
-  action: string;
+  msgid: string;
   from?: string;
-  tolist?: string[];
+  msgtime: number;
+  msgtype: MessageType;
+  reply_to?: string;
+  mention_ids?: string[];
+  sender_identity?: SenderIdentity;
   roomid: string;
-  msgtime?: number;
-  msgtype: string;
   text?: Text;
-  image?: unknown;
-  voice?: unknown;
-  video?: unknown;
-  file?: unknown;
-  link?: unknown;
-  card?: unknown;
-  location?: unknown;
-  emotion?: unknown;
-  weapp?: unknown;
-  chatrecord?: unknown;
-  revoke?: unknown;
-  agree?: unknown;
-  disagree?: unknown;
-  todo?: unknown;
-  vote?: unknown;
-  collect?: unknown;
-  redpacket?: unknown;
-  transfer?: unknown;
-  meeting?: unknown;
-  docmsg?: unknown;
-  markdown?: unknown;
-  info?: unknown;
-  calendar?: unknown;
-  mixed?: unknown;
-  meeting_voice_call?: unknown;
-  voip_doc_share?: unknown;
-  external_redpacket?: unknown;
-  sphfeed?: unknown;
-  voiptext?: unknown;
-  qydiskfile?: unknown;
-  meeting_notification?: unknown;
-  unknown?: unknown;
+  image?: Image;
+  voice?: Voice;
+  video?: Video;
+  file?: File;
+  link?: Link;
+  card?: Card;
+  location?: Location;
+  emotion?: Emotion;
+  weapp?: Weapp;
+  revoke?: Revoke;
+  redpacket?: RedPacket;
+  transfer?: Transfer;
+  sphfeed?: SphFeed;
+  news?: News;
+  system?: System;
+  event?: Event;
+  voip?: Voip;
+  mixed?: Mixed;
+  chatrecord?: ChatRecord;
+  unknown?: Unknown;
+  schedule?: Occurrence;
+  relay?: Relay;
 }
 
 export interface MessageAgent {
@@ -263,17 +321,7 @@ export interface MessageAgent {
   name: string;
 }
 
-export interface MessagesRecord {
-  id: string;
-  recordedAt: string;
-  offset: number;
-  outbound?: boolean;
-  message: Message;
-  status?: string;
-  taskStatus?: string;
-  error?: string;
-  confirmation?: string;
-}
+export type MessageType = "text" | "image" | "voice" | "video" | "file" | "link" | "card" | "location" | "emotion" | "weapp" | "revoke" | "redpacket" | "transfer" | "sphfeed" | "news" | "system" | "event" | "voip" | "mixed" | "chatrecord" | "schedule" | "relay" | "unknown";
 
 export interface MessagesState {
   endpoint?: string;
@@ -289,6 +337,35 @@ export interface MessagesState {
   pid: number;
 }
 
+export interface Mixed {
+  item: MixedItem[];
+}
+
+export interface MixedItem {
+  msgtype: MessageType;
+  text?: Text;
+  image?: Image;
+  voice?: Voice;
+  video?: Video;
+  file?: File;
+  link?: Link;
+  card?: Card;
+  location?: Location;
+  emotion?: Emotion;
+  weapp?: Weapp;
+  revoke?: Revoke;
+  redpacket?: RedPacket;
+  transfer?: Transfer;
+  sphfeed?: SphFeed;
+  news?: News;
+  system?: System;
+  event?: Event;
+  voip?: Voip;
+  mixed?: Mixed;
+  chatrecord?: ChatRecord;
+  unknown?: Unknown;
+}
+
 export interface Model {
   model: string;
   displayName: string;
@@ -301,6 +378,17 @@ export interface ModelList {
   source?: string;
   error?: string;
   errorKind?: string;
+}
+
+export interface News {
+  item?: NewsItem[];
+}
+
+export interface NewsItem {
+  title?: string;
+  description?: string;
+  url?: string;
+  picurl?: string;
 }
 
 export interface Occurrence {
@@ -319,12 +407,6 @@ export interface Operation {
   finishedAt: string;
   error: string;
   cancellable: boolean;
-}
-
-export interface PersonPresentation {
-  name: string;
-  username?: string;
-  avatar: string;
 }
 
 export interface Preferences {
@@ -360,15 +442,48 @@ export interface ProviderModel {
   images?: boolean;
 }
 
-export interface RelayContext {
-  source_room_id?: string;
-  source_conversation?: string;
-  source_room_name?: string;
-  source_message_id: string;
-  requester_id: string;
-  requester_name?: string;
+export interface RedPacket {
+  type?: number;
+  wish?: string;
+  totalcnt?: number;
+  totalamount?: number;
+}
+
+export interface Relay {
+  message: RelayMessage;
+  context?: RelayMessage[];
   note?: string;
-  messages?: Message[];
+}
+
+export interface RelayMessage {
+  msgid: string;
+  from?: string;
+  msgtime: number;
+  msgtype: MessageType;
+  reply_to?: string;
+  mention_ids?: string[];
+  sender_identity?: SenderIdentity;
+  text?: Text;
+  image?: Image;
+  voice?: Voice;
+  video?: Video;
+  file?: File;
+  link?: Link;
+  card?: Card;
+  location?: Location;
+  emotion?: Emotion;
+  weapp?: Weapp;
+  revoke?: Revoke;
+  redpacket?: RedPacket;
+  transfer?: Transfer;
+  sphfeed?: SphFeed;
+  news?: News;
+  system?: System;
+  event?: Event;
+  voip?: Voip;
+  mixed?: Mixed;
+  chatrecord?: ChatRecord;
+  unknown?: Unknown;
 }
 
 export interface Report {
@@ -395,6 +510,10 @@ export interface Response {
   body: BodyInfo;
 }
 
+export interface Revoke {
+  pre_msgid?: string;
+}
+
 export interface RoomChatTrigger {
   enabled: boolean;
 }
@@ -414,16 +533,15 @@ export interface RoomPatternTrigger {
   pattern: string;
 }
 
-export interface RoomPresentation {
-  roomid: string;
-  name: string;
-  avatar: string;
-  kind: string;
-  members: Record<string, PersonPresentation>;
-}
-
 export interface RoomProactiveTrigger {
   enabled: boolean;
+}
+
+export interface RoomProfile {
+  type: string;
+  name: string;
+  avatar?: string;
+  members?: User[];
 }
 
 export interface RoomSettings {
@@ -445,7 +563,7 @@ export interface RoomSummary {
   createdAt: string;
   messageBytes: number;
   displayName: string;
-  presentation: RoomPresentation;
+  room: RoomProfile;
   lastMessage: string;
   lastMessageType?: string;
   updatedAt: string;
@@ -484,6 +602,12 @@ export interface SourceRequest {
   source: string;
 }
 
+export interface SphFeed {
+  feed_type?: number;
+  sph_name?: string;
+  feed_desc?: string;
+}
+
 export type State = "request" | "response" | "completed" | "failed" | "canceled";
 
 export interface StateChange {
@@ -512,6 +636,24 @@ export interface Summary {
   tunnel?: boolean;
   clientApp?: ClientApp;
   contentType?: string;
+}
+
+export interface System {
+  title?: string;
+  description?: string;
+  filename?: string;
+  size_description?: string;
+  amount_fen?: number;
+  source?: string;
+  from?: string;
+  to?: string;
+  url?: string;
+  item?: SystemItem[];
+}
+
+export interface SystemItem {
+  title?: string;
+  value?: string;
 }
 
 export interface SystemproxyStatus {
@@ -554,13 +696,53 @@ export interface TrafficRecord {
   responseSent?: Response;
 }
 
+export interface Transfer {
+  amount_fen?: number;
+  status?: string;
+}
+
 export type TrayRoute = "connect" | "extensions" | "general" | "proxy" | "toggle-proxy";
+
+export interface Unknown {
+  msgtype: string;
+  description?: string;
+}
+
+export interface User {
+  id: string;
+  name?: string;
+  avatar?: string;
+  remark?: string;
+}
+
+export interface Video {
+  media_id?: string;
+  filesize?: number;
+  play_length?: number;
+}
 
 export interface View {
   room_id: string;
   id: string;
   schedule: ScheduleSpec;
   next_run?: string;
+}
+
+export interface Voice {
+  media_id?: string;
+  voice_size?: number;
+  play_length?: number;
+}
+
+export interface Voip {
+  description?: string;
+}
+
+export interface Weapp {
+  title?: string;
+  description?: string;
+  username?: string;
+  displayname?: string;
 }
 
 export interface WorkScreen {
@@ -606,7 +788,6 @@ export const Desktop = {
   openKeychain: bind<[], void>("Desktop.OpenKeychain", () => []),
   openLink: bind<[string], void>("Desktop.OpenLink", (link: string) => [link]),
   readExtensionConfig: bind<[string], Record<string, unknown>>("Desktop.ReadExtensionConfig", (id: string) => [id]),
-  recentMessages: bind<[string], MessagesRecord[]>("Desktop.RecentMessages", (id: string) => [id]),
   recheckCertificate: bind<[], void>("Desktop.RecheckCertificate", () => []),
   record: bind<[ID], TrafficRecord>("Desktop.Record", (id: ID) => [id]),
   registerHTTPChannel: bind<[string, string, string, string, string], HTTPRegistration>("Desktop.RegisterHTTPChannel", (id: string, name: string, rawURL: string, username: string, password: string) => [id, name, rawURL, username, password]),

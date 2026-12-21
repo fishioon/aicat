@@ -14,11 +14,11 @@ import (
 func main() {
 	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Minute)
 	defer cancel()
-	store := channelplugin.New(os.Args[1])
-	id := "wecom"
-	if len(os.Args) > 2 {
-		id = os.Args[2]
+	if len(os.Args) != 3 {
+		panic("usage: install-plugin-e2e HOME PLUGIN_ID")
 	}
+	store := channelplugin.New(os.Args[1])
+	id := os.Args[2]
 	if err := store.Install(ctx, id); err != nil {
 		panic(err)
 	}

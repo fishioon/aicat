@@ -1,15 +1,12 @@
 package messages
 
 import (
-	"bytes"
 	"context"
-	"encoding/json"
 	"errors"
 	"io"
 	"io/fs"
 	"os"
 	"path/filepath"
-	"regexp"
 	"strings"
 	"unicode"
 
@@ -17,19 +14,12 @@ import (
 	"github.com/fishioon/aicat/internal/fileio"
 )
 
-var ErrInvalidAttachment = errors.New("无效图片附件")
+var ErrInvalidAttachment = errors.New("无效附件")
 
 const (
 	maxImageBytes = 10 << 20
 	maxFileBytes  = 50 << 20
 )
-
-var attachmentMD5 = regexp.MustCompile(`^[a-f0-9]{32}$`)
-
-type imageAttachment struct{ name, id string }
-type outboundFile struct {
-	Path string `json:"path"`
-}
 
 func SaveGeneratedImage(home string, room RoomIdentity, data []byte) (string, error) {
 	name := "image-" + newID() + ".png"
@@ -38,11 +28,6 @@ func SaveGeneratedImage(home string, room RoomIdentity, data []byte) (string, er
 
 func validAttachmentName(name string) bool {
 	return name != "" && name != "." && name != ".." && !strings.ContainsAny(name, "/\\") && !strings.ContainsFunc(name, unicode.IsControl)
-}
-
-func validAttachmentID(id string) bool {
-	md5sum, filename, nested := strings.Cut(id, "/")
-	return nested && attachmentMD5.MatchString(md5sum) && validAttachmentName(filename)
 }
 
 func openRegularRootFile(root *os.Root, name string, maxBytes int64) (*os.File, os.FileInfo, error) {
@@ -64,144 +49,66 @@ func openRegularRootFile(root *os.Root, name string, maxBytes int64) (*os.File, 
 	return file, info, nil
 }
 
-func newImageAttachment(name, filename, md5sum string) (*imageAttachment, error) {
-	if !validAttachmentName(name) || !validAttachmentName(filename) || !attachmentMD5.MatchString(md5sum) {
-		return nil, ErrInvalidAttachment
-	}
-	return &imageAttachment{name: name, id: md5sum + "/" + filename}, nil
-}
-
-func (a imageAttachment) store(directory, room string) error {
-	return a.storeWithLimit(directory, room, maxImageBytes)
-}
-
-func (a imageAttachment) storeWithLimit(directory, room string, maxBytes int64) error {
-	root, err := os.OpenRoot(directory)
-	if err != nil {
-		return err
-	}
-	defer root.Close()
-	input, _, err := openRegularRootFile(root, a.name, maxBytes)
-	if err != nil {
-		return err
-	}
-	defer input.Close()
-	if err = prepareDir(room); err != nil {
-		return err
-	}
-	dest, err := os.OpenRoot(room)
-	if err != nil {
-		return err
-	}
-	defer dest.Close()
-	target := "attachments/" + a.id
-	parent := filepath.Dir(target)
-	if err = dest.MkdirAll(parent, 0700); err != nil {
-		return err
-	}
-	temp := "attachments/.image-" + newID()
-	output, err := dest.OpenFile(temp, os.O_RDWR|os.O_CREATE|os.O_EXCL, 0600)
-	if err != nil {
-		return err
-	}
-	defer dest.Remove(temp)
-	defer output.Close()
-	n, err := io.Copy(output, io.LimitReader(input, maxBytes+1))
-	if err != nil {
-		return err
-	}
-	if n > maxBytes {
-		return ErrInvalidAttachment
-	}
-	if err = output.Sync(); err != nil {
-		return err
-	}
-	if err = dest.Link(temp, target); errors.Is(err, os.ErrExist) {
-		err = compareStoredImage(dest, target, output, n)
-	}
-	if err != nil {
-		return err
-	}
-	return errors.Join(fileio.SyncDir(filepath.Join(room, parent)), fileio.SyncDir(filepath.Join(room, "attachments")), fileio.SyncDir(room))
-}
-
-func compareStoredImage(root *os.Root, target string, source *os.File, size int64) error {
-	file, info, err := openRegularRootFile(root, target, 0)
-	if err != nil {
-		return err
-	}
-	defer file.Close()
-	if info.Size() != size {
-		return ErrInvalidAttachment
-	}
-	stored, err := io.ReadAll(io.LimitReader(file, size+1))
-	if err != nil {
-		return err
-	}
-	data, err := io.ReadAll(io.NewSectionReader(source, 0, size))
-	if err != nil {
-		return err
-	}
-	if !bytes.Equal(stored, data) {
-		return ErrInvalidAttachment
-	}
-	return nil
-}
-
-func roomImageForAgent(message Message) json.RawMessage {
-	if message.Type != "image" {
-		return message.Image
-	}
-	var fields map[string]json.RawMessage
-	if json.Unmarshal(message.Image, &fields) != nil || fields == nil {
-		return message.Image
-	}
-	delete(fields, "md5sum")
-	var id string
-	if message.MediaStatus == "available" && json.Unmarshal(fields["attachment_id"], &id) == nil && validAttachmentID(id) {
-		fields["path"], _ = json.Marshal("attachments/" + id)
-		if len(fields["filename"]) == 0 {
-			fields["filename"], _ = json.Marshal(filepath.Base(id))
+func cachedRoomMedia(root *os.Root, dir string, limit int64) (RoomMedia, error) {
+	for _, path := range []string{"attachments", dir} {
+		info, err := root.Lstat(path)
+		if os.IsNotExist(err) {
+			return RoomMedia{}, nil
+		}
+		if err != nil {
+			return RoomMedia{}, err
+		}
+		if !info.IsDir() {
+			return RoomMedia{}, ErrInvalidAttachment
 		}
 	}
-	if len(fields) == 0 {
-		return nil
+	f, err := root.Open(dir)
+	if err != nil {
+		return RoomMedia{}, err
 	}
-	result, _ := json.Marshal(fields)
-	return result
-}
-
-func availableRoomMedia(id string) RoomMedia {
-	return RoomMedia{Status: "available", Path: "attachments/" + id, Filename: filepath.Base(id)}
-}
-
-func cachedRoomMedia(roomDir, refFile string) (RoomMedia, error) {
-	raw, err := os.ReadFile(refFile)
-	if os.IsNotExist(err) {
+	defer f.Close()
+	names, err := f.Readdirnames(2)
+	if errors.Is(err, io.EOF) {
 		return RoomMedia{}, nil
 	}
 	if err != nil {
 		return RoomMedia{}, err
 	}
-	var ref map[string]string
-	if json.Unmarshal(raw, &ref) != nil || !validAttachmentID(ref["attachment_id"]) {
-		return RoomMedia{}, nil
+	if len(names) != 1 || !validAttachmentName(names[0]) {
+		return RoomMedia{}, ErrInvalidAttachment
 	}
-	root, err := os.OpenRoot(roomDir)
+	path := dir + "/" + names[0]
+	file, _, err := openRegularRootFile(root, path, limit)
 	if err != nil {
-		return RoomMedia{}, nil
+		return RoomMedia{}, err
 	}
-	defer root.Close()
-	media := availableRoomMedia(ref["attachment_id"])
-	if info, err := root.Lstat(media.Path); err == nil && info.Mode().IsRegular() {
-		return media, nil
-	}
-	return RoomMedia{}, nil
+	defer file.Close()
+	return RoomMedia{Status: "available", Path: path, Filename: names[0]}, nil
 }
 
-type roomMediaSource struct {
-	msgtype            string
-	sourceConversation string
+func storeRoomMedia(root *os.Root, dir, filename string, data []byte) (RoomMedia, error) {
+	if !validAttachmentName(filename) {
+		return RoomMedia{}, ErrInvalidAttachment
+	}
+	if err := root.MkdirAll(dir, 0700); err != nil {
+		return RoomMedia{}, err
+	}
+	temp := "attachments/.download-" + newID()
+	f, err := root.OpenFile(temp, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0600)
+	if err != nil {
+		return RoomMedia{}, err
+	}
+	_, writeErr := f.Write(data)
+	if err := errors.Join(writeErr, f.Close()); err != nil {
+		root.Remove(temp)
+		return RoomMedia{}, err
+	}
+	target := dir + "/" + filename
+	if err := root.Rename(temp, target); err != nil {
+		root.Remove(temp)
+		return RoomMedia{}, err
+	}
+	return RoomMedia{Status: "available", Path: target, Filename: filename}, nil
 }
 
 func (c *Channel) GetRoomMedia(ctx context.Context, room RoomIdentity, mediaID string) (RoomMedia, error) {
@@ -212,29 +119,59 @@ func (c *Channel) GetRoomMedia(ctx context.Context, room RoomIdentity, mediaID s
 	if err := ctx.Err(); err != nil {
 		return RoomMedia{}, err
 	}
-	src, err := findRoomMediaSource(ctx, roomDir, mediaID)
+	msgtype, err := findRoomMediaType(ctx, roomDir, mediaID)
 	if err != nil {
 		return RoomMedia{}, err
 	}
-	msgtype := src.msgtype
-	refFile := filepath.Join(roomDir, "attachments", ".media-"+digest([]byte(msgtype+"\x00"+mediaID))+".json")
-	if media, err := cachedRoomMedia(roomDir, refFile); err != nil || media.Status == "available" {
+	root, err := os.OpenRoot(roomDir)
+	if err != nil {
+		return RoomMedia{}, err
+	}
+	defer root.Close()
+	dir := "attachments/" + digest([]byte(string(msgtype)+"\x00"+mediaID))
+	limit := int64(maxFileBytes)
+	if msgtype == TypeImage {
+		limit = maxImageBytes
+	}
+	if media, err := cachedRoomMedia(root, dir, limit); err != nil || media.Status == "available" {
 		return media, err
 	}
-	return c.getHTTPMedia(ctx, room, msgtype, mediaID, roomDir, refFile)
+	c.mu.Lock()
+	session := c.httpSession
+	c.mu.Unlock()
+	if session == nil || session.username != room.Username || !session.has("media") {
+		return RoomMedia{Status: "unavailable"}, nil
+	}
+	data, filename, err := session.client.GetMedia(ctx, mediaID, limit)
+	if err != nil {
+		return RoomMedia{}, err
+	}
+	c.mediaMu.Lock()
+	defer c.mediaMu.Unlock()
+	if err := ctx.Err(); err != nil {
+		return RoomMedia{}, err
+	}
+	if media, err := cachedRoomMedia(root, dir, limit); err != nil || media.Status == "available" {
+		return media, err
+	}
+	return storeRoomMedia(root, dir, filename, data)
 }
 
-func findRoomMediaSource(ctx context.Context, roomDir, mediaID string) (roomMediaSource, error) {
-	var found roomMediaSource
+func findRoomMediaType(ctx context.Context, roomDir, mediaID string) (MessageType, error) {
+	var found MessageType
 	err := scanRoomLog(ctx, roomDir, func(message Message) bool {
-		if kind := messageMediaType(message, mediaID, 0); kind != "" {
-			found = roomMediaSource{msgtype: kind}
+		if kind := message.Payload.findMediaType(message.MsgType, mediaID, 0); kind != "" {
+			found = kind
 			return false
 		}
 		if r := message.Relay; r != nil {
-			for _, m := range r.Messages {
-				if kind := messageMediaType(m, mediaID, 0); kind != "" {
-					found = roomMediaSource{msgtype: kind, sourceConversation: r.SourceConversation}
+			if kind := r.Message.Payload.findMediaType(r.Message.MsgType, mediaID, 0); kind != "" {
+				found = kind
+				return false
+			}
+			for _, m := range r.Context {
+				if kind := m.Payload.findMediaType(m.MsgType, mediaID, 0); kind != "" {
+					found = kind
 					return false
 				}
 			}
@@ -242,83 +179,17 @@ func findRoomMediaSource(ctx context.Context, roomDir, mediaID string) (roomMedi
 		return true
 	})
 	if err != nil {
-		return roomMediaSource{}, err
+		return "", err
 	}
-	if found.msgtype == "" {
-		return roomMediaSource{}, errors.New("Room 中没有这个媒体文件")
+	if found == "" {
+		return "", errors.New("Room 中没有这个媒体文件")
 	}
 	return found, nil
 }
 
-func mediaIDOf(message Message) string {
-	rawByType := map[string]json.RawMessage{"image": message.Image, "file": message.File, "voice": message.Voice, "video": message.Video, "emotion": message.Emotion}
-	raw := rawByType[message.Type]
-	if len(raw) == 0 {
-		return ""
-	}
-	var body struct {
-		MediaID string `json:"media_id"`
-	}
-	if json.Unmarshal(raw, &body) != nil {
-		return ""
-	}
-	return body.MediaID
-}
-
-func imageMediaID(message Message) string {
-	if message.Type != "image" {
-		return ""
-	}
-	return mediaIDOf(message)
-}
-
-func messageMediaType(message Message, mediaID string, depth int) string {
-	if depth > 32 {
-		return ""
-	}
-	if mediaIDOf(message) == mediaID {
-		return message.Type
-	}
-	for _, raw := range []json.RawMessage{message.ChatRecord, message.Mixed} {
-		var container struct {
-			Item []struct {
-				Type    string          `json:"type"`
-				Content json.RawMessage `json:"content"`
-			} `json:"item"`
-		}
-		if json.Unmarshal(raw, &container) != nil {
-			continue
-		}
-		for _, item := range container.Item {
-			kind := strings.ToLower(strings.TrimPrefix(item.Type, "ChatRecord"))
-			content := item.Content
-			var asString string
-			if json.Unmarshal(item.Content, &asString) == nil {
-				content = json.RawMessage(asString)
-			}
-			if !json.Valid(content) {
-				continue
-			}
-			encoded, err := json.Marshal(map[string]any{"msgtype": kind, kind: content})
-			if err != nil {
-				continue
-			}
-			var nested Message
-			if json.Unmarshal(encoded, &nested) != nil {
-				continue
-			}
-			if found := messageMediaType(nested, mediaID, depth+1); found != "" {
-				return found
-			}
-		}
-	}
-	return ""
-}
-
-func openRoomFile(roomDir string, raw json.RawMessage, maxBytes int64) (*os.File, os.FileInfo, error) {
-	var fileRequest outboundFile
-	if json.Unmarshal(raw, &fileRequest) != nil || !fs.ValidPath(fileRequest.Path) || fileRequest.Path == "." ||
-		strings.ContainsRune(fileRequest.Path, '\\') || strings.ContainsFunc(fileRequest.Path, unicode.IsControl) {
+func openRoomFile(roomDir, relPath string, maxBytes int64) (*os.File, os.FileInfo, error) {
+	if !fs.ValidPath(relPath) || relPath == "." ||
+		strings.ContainsRune(relPath, '\\') || strings.ContainsFunc(relPath, unicode.IsControl) {
 		return nil, nil, errors.New("文件路径必须是目标 Room 内的相对路径")
 	}
 	root, err := os.OpenRoot(roomDir)
@@ -326,7 +197,7 @@ func openRoomFile(roomDir string, raw json.RawMessage, maxBytes int64) (*os.File
 		return nil, nil, errors.New("无法打开目标 Room")
 	}
 	defer root.Close()
-	input, info, err := openRegularRootFile(root, fileRequest.Path, maxBytes)
+	input, info, err := openRegularRootFile(root, relPath, maxBytes)
 	if err != nil {
 		return nil, nil, errors.New("无法读取 Room 文件")
 	}

@@ -485,9 +485,6 @@ func (d *Desktop) RegisterHTTPChannel(ctx context.Context, id, name, rawURL, use
 func (d *Desktop) RemoveHTTPChannel(ctx context.Context, id string) error {
 	return d.readyNotify(func() error { return d.app.r.extensions.RemoveHTTPChannel(id) })
 }
-func (d *Desktop) RecentMessages(ctx context.Context, id string) ([]messages.Record, error) {
-	return withReady(d, func() ([]messages.Record, error) { return d.app.r.extensions.RecentMessages(id) })
-}
 func (d *Desktop) ReadExtensionConfig(ctx context.Context, id string) (map[string]any, error) {
 	return withReadyCtx(d, ctx, func() (map[string]any, error) { return d.app.r.extensions.ReadConfig(id) })
 }

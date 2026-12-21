@@ -18,6 +18,8 @@ def main():
             manifest = json.loads(bundle.read('aicat/build-manifest.json'))
             arch = manifest['target'].split('/')[1]
             machine = {'amd64': 0x8664, 'arm64': 0xaa64}[arch]
+            expected = ['aicat/' + name for name in manifest['files']] + ['aicat/build-manifest.json']
+            assert sorted(bundle.namelist()) == sorted(expected)
             for name, digest in manifest['files'].items():
                 assert hashlib.sha256(bundle.read('aicat/' + name)).hexdigest() == digest, name
             report['checks'].append('all packaged files match the build manifest')
@@ -33,9 +35,9 @@ def main():
             assert runtime['platform'] == 'win32'
             assert runtime['arch'] == {'amd64': 'x64', 'arm64': 'arm64'}[arch]
             assert not any(name.endswith(('.dylib', '.tgz', '/bun')) for name in bundle.namelist())
-            for name in ['host.mjs', 'native.mjs', 'state.mjs', 'validate.mjs', 'shim/package.json', 'shim/sdk.mjs', 'shim/text.mjs']:
+            for name in ['shim/package.json', 'shim/sdk.mjs', 'shim/text.mjs']:
                 assert bundle.read('aicat/channel-host/' + name), name
-            report['checks'].append('Windows runtime manifest and both channel hosts are present; no macOS Bun or plugin binaries')
+            report['checks'].append('Windows runtime and channel SDK shim are present, with no macOS Bun or plugin archives')
             report.update(passed=True, target=manifest['target'], version=manifest['version'], runtime=runtime,
                           archiveSHA256=hashlib.sha256(args.archive.read_bytes()).hexdigest())
     finally:

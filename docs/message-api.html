@@ -177,7 +177,7 @@ footer{padding:17px 0 28px;border-top:1px solid var(--line)}
     <details>
       <summary><b>GET</b><code>/v1/messages</code><span>拉取消息</span><em>必需</em></summary>
       <div class="example">
-        <p>首次省略 <code>cursor</code>，由消息源确定初始范围（不想回补历史时可返回空数组和当前最新游标）。之后原样传回已保存的游标，服务端自行解释并返回该游标之后的可用消息。宿主按 <code>TriggerMaxAge</code>（默认 10 分钟）决定是否触发 Agent。首次、连续拉取和重连规则一致。超过窗口、缺少发送者或外部 <code>sender_kind</code> 为 <code>room</code> 或 <code>system</code> 时只归档。有消息时须返回变化后的非空游标，无消息时等待后返回空数组。</p>
+        <p>首次省略 <code>cursor</code>，由消息源确定初始范围（不想回补历史时可返回空数组和当前最新游标）。之后原样传回已保存的游标，服务端自行解释并返回该游标之后的可用消息。宿主按 <code>TriggerMaxAge</code>（默认 10 分钟）决定是否触发 Agent。首次、连续拉取和重连规则一致。超过窗口或缺少发送者（<code>from</code> 为空）时只归档。<code>from</code> 为 <code>aicat</code> 以及 <code>msgtype</code> 为 <code>schedule</code>、<code>relay</code> 属于宿主保留值，外部渠道禁止发送。有消息时须返回变化后的非空游标，无消息时等待后返回空数组。</p>
         <div class="pair">
           <div><span class="caption">首次请求与响应</span><pre>GET /v1/messages</pre><pre data-json>{
   "cursor": "128",
@@ -195,7 +195,7 @@ footer{padding:17px 0 28px;border-top:1px solid var(--line)}
   "cursor": "128",
   "messages": []
 }</pre>
-          <p>有消息立即返回，无消息最多等待 30 秒。服务端决定批次大小，有消息时必须返回新的非空游标，分页时不能重复投递或跳过同一位置的消息。</p>
+          <p>每页响应不超过 16 MiB，单条消息不超过 256 KiB。单条消息不合法时，宿主只记录渠道、批内索引和错误原因，跳过该条并继续处理同页其他消息。即使整页消息均被跳过，游标也会推进。整页无法解码或 Room 日志写入失败时保留原游标。有消息立即返回，无消息最多等待 30 秒。服务端决定批次大小，有消息时必须返回新的非空游标，分页时不能重复投递或跳过同一位置的消息。</p>
           <p><code>cursor</code> 是不透明字符串。客户端只保存和回传，不解析或递增。</p></div>
         </div>
       </div>
@@ -203,13 +203,11 @@ footer{padding:17px 0 28px;border-top:1px solid var(--line)}
     <details>
       <summary><b class="post">POST</b><code>/v1/messages</code><span>向一个 Room 发送消息</span><em>send</em></summary>
       <div class="example">
-        <p>每次指定一个原始 <code>roomid</code>，始终使用 <code>application/json</code>。客户端生成唯一的 <code>request_id</code>，服务端据此去重。发送文件或图片前先调用 <code>POST /v1/media</code> 上传换取不透明 <code>media_id</code>，再填入纯 JSON 消息体。引用、@ 或内容类型不受支持时返回明确错误。</p>
+        <p>每次指定一个原始 <code>roomid</code>，始终使用 <code>application/json</code>。客户端生成唯一的 <code>request_id</code>，服务端据此去重。发送文件前先调用 <code>POST /v1/media</code> 上传换取不透明 <code>media_id</code>，再填入纯 JSON 消息体。当前仅支持文本和文件。</p>
         <div class="pair">
           <div><span class="caption">请求体 · 文本消息（application/json）</span><pre data-json>{
   "request_id": "req9",
   "roomid": "123456@chatroom",
-  "reply_to": "m7",
-  "mention_ids": ["u2"],
   "msgtype": "text",
   "text": { "content": "收到了。" }
 }</pre>
@@ -283,59 +281,59 @@ Content-Type: image/jpeg
 </section>
 <section id="model">
   <h2>共用数据格式</h2>
-  <p>消息格式以企业微信会话内容存档（解密后消息）为底座，统一使用 <code>snake_case</code>，仅补充单聊必填 <code>roomid</code>、<code>reply_to</code>、<code>mention_ids</code> 三项扩展，并用 <code>media_id</code> 替代平台私有文件句柄。</p>
-  <p class="note">所有 ID 和游标使用字符串。时间为 Unix 毫秒时间戳，时长按企微字段约定，文件大小用字节。<code>?</code> 表示可省略，<code>[]</code> 表示数组。</p>
+  <p>消息格式以企业微信会话内容存档（解密后消息）为底座，统一使用 <code>snake_case</code>，单聊和群聊都需要 <code>roomid</code>，用 <code>media_id</code> 替代平台私有文件句柄。</p>
+  <p class="note">消息、会话、用户、媒体 ID 和游标使用字符串。时间为 Unix 毫秒时间戳，时长按企微字段约定，文件大小用字节。<code>?</code> 表示可省略，<code>[]</code> 表示数组。</p>
   <dl>
     <div><dt>Connect</dt><dd><code>channel_id, username, name, token, icon?, capabilities: string[], me: User</code></dd></div>
-    <div><dt>User</dt><dd><code>id, name?, avatar?</code>。登录身份与会话成员共用。</dd></div>
+    <div><dt>User</dt><dd><code>id, name?, avatar?, remark?</code>。登录身份与会话成员共用。</dd></div>
     <div><dt>Room</dt><dd><code>id, type, name, avatar?, members?: User[]</code>。<code>id</code> 为平台原始会话 ID，类型为 <code>direct</code> 单聊、<code>group</code> 群聊或 <code>system</code> 系统会话。</dd></div>
-    <div><dt>Message</dt><dd><code>msgid, roomid, from, msgtime, tolist?: string[], reply_to?, mention_ids?: string[], msgtype</code> 加同名消息体。单聊和群聊均必填 <code>roomid</code>，且同一单聊双向消息的 <code>roomid</code> 必须一致。</dd></div>
-    <div><dt>SendRequest</dt><dd><code>request_id, roomid, reply_to?, mention_ids?: string[], msgtype</code> 加同名消息体。发送前还没有平台 <code>msgid</code>。</dd></div>
+    <div><dt>Message</dt><dd><code>msgid, roomid, from?, msgtime, reply_to?, mention_ids?: string[], sender_identity?, msgtype</code> 加同名消息体。单聊和群聊均必填 <code>roomid</code>，且同一单聊双向消息的 <code>roomid</code> 必须一致。无明确发送者时省略 <code>from</code>（仅归档不触发 Agent）；<code>aicat</code> 为宿主内部消息保留值。</dd></div>
+    <div><dt>SenderIdentity</dt><dd><code>authority, subject</code>。仅在渠道能确认发送者身份时提供，不能由昵称或备注推断。</dd></div>
+    <div><dt>SendRequest</dt><dd><code>request_id, roomid, msgtype</code> 加 <code>text.content</code> 或 <code>file.media_id</code>。发送前还没有平台 <code>msgid</code>。</dd></div>
   </dl>
   <h3>内容类型</h3>
-  <p>由 <code>msgtype</code> 和对应的同名对象组成，两者直接放在消息顶层。以下类型对齐企业微信会话内容存档规范，未核实或新出现的类型使用 <code>unknown</code> 兜底。</p>
+  <p>每条消息有且仅有一个与 <code>msgtype</code> 同名的对象，两者直接放在消息顶层。以下类型对齐企业微信会话内容存档规范，未核实或新出现的类型使用 <code>unknown</code> 兜底。</p>
   <pre data-json>{ "msgtype": "text", "text": { "content": "收到设计稿了吗？" } }</pre>
   <dl class="types">
     <div><dt>text</dt><dd><code>content</code></dd></div>
-    <div><dt>image</dt><dd><code>media_id?, path?, width?, height?, filesize?</code></dd></div>
-    <div><dt>file</dt><dd><code>media_id?, path?, filename?, fileext?, filesize?</code></dd></div>
+    <div><dt>image</dt><dd><code>media_id?, width?, height?, filesize?</code></dd></div>
+    <div><dt>file</dt><dd><code>media_id?, filename?, fileext?, filesize?</code></dd></div>
     <div><dt>voice</dt><dd><code>media_id?, play_length?, voice_size?</code></dd></div>
     <div><dt>video</dt><dd><code>media_id?, play_length?, filesize?</code></dd></div>
     <div><dt>emotion</dt><dd><code>media_id?, type?, width?, height?, imagesize?</code></dd></div>
-    <div><dt>link</dt><dd><code>link_url, title?, description?, image_url?</code></dd></div>
+    <div><dt>link</dt><dd><code>link_url?, title?, description?, image_url?</code></dd></div>
     <div><dt>location</dt><dd><code>latitude, longitude, title?, address?, zoom?</code></dd></div>
     <div><dt>card</dt><dd><code>userid, corpname?</code></dd></div>
     <div><dt>weapp</dt><dd><code>title?, description?, username?, displayname?</code></dd></div>
     <div><dt>revoke</dt><dd><code>pre_msgid</code> 指向被撤回的消息</dd></div>
     <div><dt>redpacket</dt><dd><code>type?, wish?, totalcnt?, totalamount?</code></dd></div>
-    <div><dt>transfer</dt><dd><code>type?, total_fee?, remark?</code></dd></div>
-    <div><dt>meeting</dt><dd><code>topic?, starttime?, endtime?, address?, remarks?, meetingtype?, meetingid?</code></dd></div>
-    <div><dt>calendar</dt><dd><code>title?, creatorname?, attendeename?, starttime?, endtime?, place?, remarks?</code></dd></div>
-    <div><dt>docmsg</dt><dd><code>title?, link_url?, doc_creator?</code></dd></div>
-    <div><dt>todo</dt><dd><code>title?, content?</code></dd></div>
-    <div><dt>vote</dt><dd><code>votetitle?, voteitem?, votetype?, voteid?</code></dd></div>
+    <div><dt>transfer</dt><dd><code>amount_fen?, status?</code>，金额单位为分，状态为 pending 或 received</dd></div>
     <div><dt>sphfeed</dt><dd><code>feed_type?, sph_name?, feed_desc?</code></dd></div>
-    <div><dt>mixed</dt><dd><code>item: Content[]</code></dd></div>
+    <div><dt>news</dt><dd><code>item?: {title?, description?, url?, picurl?}[]</code></dd></div>
+    <div><dt>system</dt><dd><code>title?, description?, filename?, size_description?, amount_fen?, source?, from?, to?, url?, item?: {title?, value?}[]</code></dd></div>
+    <div><dt>event</dt><dd><code>event?, description?, item?: {user_id?, title?, description?}[]</code></dd></div>
+    <div><dt>voip</dt><dd><code>description?</code></dd></div>
+    <div><dt>mixed</dt><dd><code>item: MixedItem[]</code></dd></div>
     <div><dt>chatrecord</dt><dd><code>title?, item: ChatRecordItem[]</code></dd></div>
-    <div><dt>unknown</dt><dd><code>msgtype, description?, raw?</code> 保留原类型和可选的 Base64 原始内容</dd></div>
+    <div><dt>unknown</dt><dd><code>msgtype, description?</code> 保留原类型和可选说明，省略原始数据</dd></div>
   </dl>
-  <p class="note">时间、尺寸、大小、时长、数量、金额和经纬度为数值，其余未标类型的简单字段为字符串。无法下载的媒体省略 <code>media_id</code>。</p>
+  <p class="note">时间、尺寸、大小、时长、数量、金额、经纬度 为数值，其余未标类型的简单字段为字符串。无法下载的媒体省略 <code>media_id</code>。</p>
   <details class="rich endpoints">
     <summary>图文混排与合并转发示例</summary>
     <div class="example">
-      <p><code>mixed</code> 按顺序组合内容。<code>chatrecord</code> 中的每项包含 <code>type</code>、<code>msgtime</code> 和 <code>content</code>（可直接放结构化内容对象或原文）。两者可相互嵌套。</p>
+      <p>两种组合消息的 <code>item</code> 都是非空数组，子项按顺序使用 <code>msgtype</code> 和同名对象。<code>chatrecord</code> 子项还可带毫秒时间戳 <code>msgtime</code>。支持最多 32 层嵌套，不能包含内部消息。</p>
       <div class="pair">
         <div><span class="caption">mixed · 一条消息中的文本和图片</span><pre data-json>{
   "msgtype": "mixed",
   "mixed": {
     "item": [
       {
-        "type": "text",
-        "content": { "content": "第一版设计稿" }
+        "msgtype": "text",
+        "text": { "content": "第一版设计稿" }
       },
       {
-        "type": "image",
-        "content": { "media_id": "img3" }
+        "msgtype": "image",
+        "image": { "media_id": "img3" }
       }
     ]
   }
@@ -346,14 +344,14 @@ Content-Type: image/jpeg
     "title": "设计讨论",
     "item": [
       {
-        "type": "ChatRecordText",
+        "msgtype": "text",
         "msgtime": 1780000000000,
-        "content": { "content": "收到设计稿了吗？" }
+        "text": { "content": "收到设计稿了吗？" }
       },
       {
-        "type": "ChatRecordText",
+        "msgtype": "text",
         "msgtime": 1780000005000,
-        "content": { "content": "收到了。" }
+        "text": { "content": "收到了。" }
       }
     ]
   }
@@ -364,9 +362,9 @@ Content-Type: image/jpeg
   <h3>仅在 AICat 内部使用</h3>
   <dl>
     <div><dt>内部 Room ID</dt><dd>由宿主随机生成 16 字节并编码为 32 个小写十六进制字符，持久化后保持不变。用于存储、Agent 上下文、MCP 授权和定时任务。对外使用原始 <code>roomid</code>。</dd></div>
-    <div><dt>Record</dt><dd>记录来源、接收时间、消息和处理状态。依据 <code>me.id</code> 判断是否本人发送、是否被 @。</dd></div>
-    <div><dt>Receipt</dt><dd>用 <code>request_id</code> 关联回执，记录 <code>sent</code>、<code>failed</code> 或 <code>unknown</code>，以及可选的 <code>msgid</code>、错误说明。</dd></div>
-    <div><dt>Trigger</dt><dd>调度器按 Room 规则和触发时间窗口（<code>TriggerMaxAge</code>）处理消息、定时任务和跨 Room 转交。合并转发 <code>chatrecord</code> 只属于消息内容。</dd></div>
+    <div><dt>Receipt</dt><dd>扁平回执结构 <code>id, status, msgid?, error?</code>。用 <code>id</code>（即 <code>request_id</code>）关联请求，记录 <code>sent</code>、<code>failed</code> 或 <code>unknown</code>，以及可选的平台 <code>msgid</code> 和错误说明。</dd></div>
+    <div><dt>内部消息</dt><dd>由宿主构造，<code>from</code> 固定为 <code>aicat</code>，以 <code>msgtype</code> 和同名消息体表达业务：<code>schedule</code>（定时任务，默认触发但不写 Room Log）和 <code>relay</code>（内部转交，默认触发并写 Room Log）。外部渠道禁止伪造。</dd></div>
+    <div><dt>Trigger</dt><dd>调度器按 Room 规则和触发时间窗口（<code>TriggerMaxAge</code>）处理消息、定时任务和跨 Room 转交。本人身份由 <code>from == me.id</code> 判断。系统会话、无发送者消息、系统通知、事件、撤回和未知类型仅归档，不能作为私聊转交的发起消息。私聊中的独立图片等待用户后续指令，带提问的图片使用 <code>mixed</code>。合并转发 <code>chatrecord</code> 只属于消息内容。</dd></div>
   </dl>
 </section>
 </main>

@@ -6,10 +6,10 @@ const path = require("node:path");
 const { execFileSync } = require("node:child_process");
 const { freePort, launchBrowser, sha256 } = require("./lib/harness.cjs");
 const { createMCPClient } = require("./lib/mocks.cjs");
-const { roomDesktop } = require("./preview.cjs");
+const { roomDesktop } = require("./lib/harness.cjs");
 const { sendFixture } = require("./fixtures/channel-control.cjs");
 const { createRegistry } = require("./fixtures/channel-registry.cjs");
-const { rows: readJSONL, roomRecord } = require("./fixtures/room.cjs");
+const { rows: readJSONL, roomRecord, failures } = require("./fixtures/room.cjs");
 
 const binary = path.resolve(process.argv[2] || "bin/aicat-e2e");
 const root = path.resolve(process.argv[3] || "build/room-attachments-" + Date.now());
@@ -40,6 +40,7 @@ const eagerFilename = "原图 1.png", lazyFilename = "原图 2.png";
 const report = { passed: false, realModel, checks: [], command: process.argv, binarySHA256: sha256(binary) };
 const reportFile = path.join(root, "report.json");
 const scopeHash = (v) => crypto.createHash("sha256").update(v).digest("hex");
+const mediaDirectory = (id) => crypto.createHash("sha256").update("image\0" + id).digest("hex");
 const imageMD5 = (b) => crypto.createHash("md5").update(b).digest("hex");
 const { start: startApp, stop: stopApp, rpc } = roomDesktop(binary, root, home, 30000);
 let browser, registry, preview, visionCode, detailCode, expectedMD5, phase;
@@ -66,16 +67,25 @@ const child = spawn(${JSON.stringify(codex)}, process.argv.slice(2), {
   env: { ...process.env, AICAT_TEST_PROVIDER_KEY: undefined, ...${JSON.stringify(sub === "generate-image" ? { CODEX_HOME: isolated } : realModel ? {} : fixtureEnv)} },
   stdio: ["pipe", "pipe", fs.openSync(${JSON.stringify(path.join(root, "codex.log"))}, "a")],
 });
+const pending = new Map();
 createInterface({ input: process.stdin }).on("line", (line) => {
   const req = JSON.parse(line);
   if (req.method === "turn/start" || req.method === "turn/steer") {
     const { clientUserMessageId, threadId, input } = req.params;
+    const ids = JSON.parse(input[0].text).trigger_messages.map(m => m.msgid);
+    pending.set(threadId, [...(pending.get(threadId) || []), ...ids]);
     fs.appendFileSync(${JSON.stringify(trace)}, JSON.stringify({ method: req.method, message: clientUserMessageId, threadId, types: input.map((i) => i.type), text: input.filter((i) => i.type === "text").map((i) => i.text) }) + "\\n");
   }
   child.stdin.write(JSON.stringify(req) + "\\n");
 }).on("close", () => child.stdin.end());
 createInterface({ input: child.stdout }).on("line", (line) => {
   const ev = JSON.parse(line);
+  if (ev.method === "turn/completed" && pending.has(ev.params.threadId)) {
+    for (const message of pending.get(ev.params.threadId)) {
+      fs.appendFileSync(${JSON.stringify(trace)}, JSON.stringify({ method: ev.method, message, status: ev.params.turn.status }) + "\\n");
+    }
+    pending.delete(ev.params.threadId);
+  }
   if (ev.method === "item/completed" && ["collabToolCall", "subAgentActivity", "imageView"].includes(ev.params?.item?.type)) {
     fs.appendFileSync(${JSON.stringify(itemsTrace)}, JSON.stringify(ev.params) + "\\n");
   }
@@ -112,7 +122,7 @@ function responseFixture(headers, body, res) {
   providerRequests.push(record);
   assert(threadId, "missing Codex window identity");
   const rendered = JSON.stringify(body.input), id = "fixture-" + providerRequests.length;
-  const md5sum = phase.md5sum ?? expectedMD5, attachment = "attachments/" + md5sum + "/" + (phase.pull ? lazyFilename : eagerFilename);
+  const md5sum = phase.md5sum ?? expectedMD5, attachment = "attachments/" + mediaDirectory(phase.pull ? channelMediaID : "image-probe") + "/" + (phase.pull ? lazyFilename : eagerFilename);
   const call = (name, args) => {
     const t = responseTool(tools, name);
     if (!t) {
@@ -231,7 +241,7 @@ async function serveProvider(req, res) {
 
 const emit = message => sendFixture(home, channel, { message: {msgtime:Date.now(), ...message} });
 const completed = (id) => wait(async () => {
-  const t = (await rpc("ChannelTasks", key)).find((i) => i.trigger.msgid === id);
+  const t = failures(home).findLast(i => i.message === id) ?? readJSONL(trace).findLast(i => i.method === "turn/completed" && i.message === id);
   if (t && ["failed", "unknown"].includes(t.status)) throw Error(`${t.status}: ${t.error}`);
   return t?.status === "completed" && t;
 }, realModel ? 10 * 60_000 : 35_000);
@@ -305,7 +315,7 @@ fixtureChannel({sent:${JSON.stringify(sentLog)},async media(id){
     assert.equal(sent.roomid, roomid);
     assert.equal(fs.readFileSync(png).subarray(0, 8).toString("hex"), "89504e470d0a1a0a");
     fs.copyFileSync(png, path.join(root, "generated.png"));
-    Object.assign(report, { task: { id: task.id, status: task.status }, roomID: room.id, imageSHA256: crypto.createHash("sha256").update(fs.readFileSync(png)).digest("hex"), passed: true });
+    Object.assign(report, { turn: { message: task.message, status: task.status }, roomID: room.id, imageSHA256: crypto.createHash("sha256").update(fs.readFileSync(png)).digest("hex"), passed: true });
     mark("generate-image PNG sent back to Room"); return;
   }
   if (backgroundTasks || github) {
@@ -330,8 +340,12 @@ fixtureChannel({sent:${JSON.stringify(sentLog)},async media(id){
   const image = await page.locator("#probe").screenshot({ path: imageFile });
   expectedMD5 = imageMD5(image);
   phase = { id: "image-probe",roomID:room.id, question: "只读取中央的大号六位数字。", result: visionCode };
-  const message = { ...seed, msgid: phase.id, msgtype: "image", text: { content: phase.question }, image: { media_id: "image-probe" } };
-  const roomDir = path.join(home, "rooms", room.id), attachmentID = expectedMD5 + "/" + eagerFilename;
+  const imageMessage = (image) => ({
+    roomid, from: imageSender, msgid: phase.id, msgtype: "mixed",
+    mixed: { item: [{ msgtype: "text", text: { content: phase.question } }, { msgtype: "image", image }] },
+  });
+  const message = imageMessage({ media_id: "image-probe" });
+  const roomDir = path.join(home, "rooms", room.id), attachmentID = mediaDirectory("image-probe") + "/" + eagerFilename;
   const filename = path.join(roomDir, "attachments", attachmentID);
   const messages = () => readJSONL(path.join(roomDir, "context", "messages.log"));
   await emit({...message,msgid:"media-seed",msgtime:Date.now()-1200000});
@@ -373,9 +387,9 @@ fixtureChannel({sent:${JSON.stringify(sentLog)},async media(id){
     assert.deepEqual(providerRequests.filter((r) => r.receivedReading).map((r) => r.phase), ["image-probe", "reread-image"]);
   }
   phase = { id: "metadata-only-image", question: "这是没有附件的图片元数据测试，请只回复 TEXT_OK。" };
-  await emit({ ...message, msgid: phase.id, text: { content: phase.question }, media_status: "metadata_only", image: { md5sum: expectedMD5, filesize: image.length } });
+  await emit(imageMessage({ filesize: image.length }));
   await completed(phase.id);
-  assert.equal(messages().find((i) => i.msgid === phase.id).image.md5sum, expectedMD5);
+  assert.deepEqual(messages().find((i) => i.msgid === phase.id).mixed.item[1].image, { filesize: image.length });
   const metaTurn = readJSONL(trace).find((i) => i.method === "turn/start" && i.message === phase.id);
   assert(metaTurn.text.some((t) => t.includes(`"image":{"filesize":${image.length}}`)) && metaTurn.text.every((t) => !t.includes('"md5sum":')));
   mark("vision delegation, dedup & metadata-only");
@@ -383,8 +397,8 @@ fixtureChannel({sent:${JSON.stringify(sentLog)},async media(id){
   if (!realModel) {
     await page.locator("#probe").evaluate((el) => { el.style.background = "#eff2f6"; });
     const cached = await page.locator("#probe").screenshot({ path: cachedImageFile });
-    const cachedMD5 = imageMD5(cached), cachedName = path.join(roomDir, "attachments", cachedMD5, lazyFilename);
-    const bare = { ...message, msgid: "lazy-image", text: { content: "" }, media_status: "metadata_only", image: { media_id: channelMediaID } };
+    const cachedMD5 = imageMD5(cached), cachedName = path.join(roomDir, "attachments", mediaDirectory(channelMediaID), lazyFilename);
+    const bare = { roomid, from: imageSender, msgid: "lazy-image", msgtype:"image", image: { media_id: channelMediaID } };
     await emit(bare);
     assert.equal(messages().find((i) => i.msgid === bare.msgid).image.media_id, channelMediaID);
     assert(!fs.existsSync(cachedName)); assert.deepEqual(readJSONL(imageRequests), []);
@@ -437,7 +451,7 @@ fixtureChannel({sent:${JSON.stringify(sentLog)},async media(id){
     await rpc("SetProviderModels", providerID, ["fixture-second-model"]);
     const reqCount = providerRequests.length;
     await emit({ ...seed, msgid: "disabled-model", text: { content: "must not call model" } });
-    const failed = await wait(async () => (await rpc("ChannelTasks", key)).find((t) => t.trigger.msgid === "disabled-model" && t.status === "failed"));
+    const failed = await wait(async () => failures(home).find(t => t.message === "disabled-model" && t.status === "failed"));
     assert.match(failed.error, /模型.*不可用/);
     assert.equal(providerRequests.length, reqCount);
     await rpc("SetProviderModels", providerID, [upstreamModel, "fixture-second-model"]);
@@ -453,7 +467,7 @@ fixtureChannel({sent:${JSON.stringify(sentLog)},async media(id){
   await wait(() => page.locator("#room-model").isEnabled());
   assert.equal(await page.locator("#room-agent").inputValue(), "codex");
   await page.screenshot({ path: path.join(root, "room.png"), fullPage: true });
-  Object.assign(report, { roomID: room.id, attachment: { id: attachmentID, filename: eagerFilename, md5sum: expectedMD5 }, task: { id: task.id, status: task.status }, passed: true });
+  Object.assign(report, { roomID: room.id, attachment: { id: attachmentID, filename: eagerFilename, md5sum: expectedMD5 }, turn: { message: task.message, status: task.status }, passed: true });
 }
 
 main().catch((e) => { report.error = e.stack; console.error(e); process.exitCode = 1; }).finally(async () => {

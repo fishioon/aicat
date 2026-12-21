@@ -555,7 +555,7 @@ async function runLifecycle() {
   });
 }
 
-async function runModelState(deleteOnly = false) {
+async function runModelState() {
   let models = ["alpha", "beta"], modelStatus = 200, failNetwork = false;
   let mode = "pass", held, holdDelete = false, deleted, selections = 0;
   const inference = [];
@@ -617,80 +617,78 @@ async function runModelState(deleteOnly = false) {
       const id = (await current()).providers.find((p) => p.name === "Model provider").id;
       const saved = async () => (await current()).providers.find((p) => p.id === id);
 
-      if (!deleteOnly) {
-        mode = "fail"; await tick("alpha").click();
-        await page.locator("#notice", { hasText: "Model selection interrupted" }).waitFor();
-        await settled();
-        assert.deepEqual((await saved()).enabled, ["alpha", "beta"]);
-        assert(await tick("alpha").isChecked());
-        assert(await tick("alpha").evaluate((el) => document.activeElement === el));
-        await shot("selection-failed");
-        mode = "pass"; await tick("alpha").uncheck();
-        await wait(async () => (await saved()).enabled.join() === "beta"); await settled();
-        assert.equal((await gateway("/v1/chat/completions", { model: "alpha" })).status, 400);
-        assert.equal((await gateway("/v1/chat/completions", { model: id + "/alpha" })).status, 200);
-        assert.deepEqual(inference.at(-1), { url: "/a/v1/chat/completions", body: { model: "alpha" }, auth: "Bearer fixture-model-key" });
+      mode = "fail"; await tick("alpha").click();
+      await page.locator("#notice", { hasText: "Model selection interrupted" }).waitFor();
+      await settled();
+      assert.deepEqual((await saved()).enabled, ["alpha", "beta"]);
+      assert(await tick("alpha").isChecked());
+      assert(await tick("alpha").evaluate((el) => document.activeElement === el));
+      await shot("selection-failed");
+      mode = "pass"; await tick("alpha").uncheck();
+      await wait(async () => (await saved()).enabled.join() === "beta"); await settled();
+      assert.equal((await gateway("/v1/chat/completions", { model: "alpha" })).status, 400);
+      assert.equal((await gateway("/v1/chat/completions", { model: id + "/alpha" })).status, 200);
+      assert.deepEqual(inference.at(-1), { url: "/a/v1/chat/completions", body: { model: "alpha" }, auth: "Bearer fixture-model-key" });
 
-        mode = "hold"; await tick("alpha").check(); await wait(() => held);
-        for (const s of ["#provider-models-all", "#provider-models-none", "#provider-save", "#provider-delete", "#provider-sync"]) assert(await page.locator(s).isDisabled(), s);
-        assert(await tick("beta").isDisabled());
-        mode = "pass"; held(); held = undefined;
-        await wait(async () => (await saved()).enabled.length === 2); await settled();
-        assert(await tick("alpha").isChecked());
-        await page.locator("#provider-models-filter").fill("alpha");
-        assert(await page.locator("#provider-models-all").isDisabled());
-        await page.locator("#provider-models-none").click();
-        await wait(async () => (await saved()).enabled.join() === "beta"); await settled();
-        assert(await page.locator("#provider-models-none").isDisabled());
-        await page.locator("#provider-models-all").click();
-        await wait(async () => (await saved()).enabled.length === 2); await settled();
-        await page.locator("#provider-models-filter").fill("missing model");
-        assert(await page.locator("#provider-models-all").isDisabled());
-        assert(await page.locator("#provider-models-none").isDisabled());
-        await page.getByText("没有匹配的模型", { exact: true }).waitFor();
-        const before = selections;
-        await shot("models-filter-empty");
-        await page.locator("#provider-models-filter").fill("");
-        assert.equal(selections, before);
+      mode = "hold"; await tick("alpha").check(); await wait(() => held);
+      for (const s of ["#provider-models-all", "#provider-models-none", "#provider-save", "#provider-delete", "#provider-sync"]) assert(await page.locator(s).isDisabled(), s);
+      assert(await tick("beta").isDisabled());
+      mode = "pass"; held(); held = undefined;
+      await wait(async () => (await saved()).enabled.length === 2); await settled();
+      assert(await tick("alpha").isChecked());
+      await page.locator("#provider-models-filter").fill("alpha");
+      assert(await page.locator("#provider-models-all").isDisabled());
+      await page.locator("#provider-models-none").click();
+      await wait(async () => (await saved()).enabled.join() === "beta"); await settled();
+      assert(await page.locator("#provider-models-none").isDisabled());
+      await page.locator("#provider-models-all").click();
+      await wait(async () => (await saved()).enabled.length === 2); await settled();
+      await page.locator("#provider-models-filter").fill("missing model");
+      assert(await page.locator("#provider-models-all").isDisabled());
+      assert(await page.locator("#provider-models-none").isDisabled());
+      await page.getByText("没有匹配的模型", { exact: true }).waitFor();
+      const before = selections;
+      await shot("models-filter-empty");
+      await page.locator("#provider-models-filter").fill("");
+      assert.equal(selections, before);
 
-        models = ["alpha", "beta", "gamma"];
-        await page.locator("#provider-sync").click();
-        await wait(async () => (await saved()).models.models.length === 3);
-        assert.deepEqual((await saved()).enabled, ["alpha", "beta"]);
-        assert(!(await tick("gamma").isChecked()));
-        assert(!(await page.locator("#provider-status").innerText()).includes("密钥有效"));
-        modelStatus = 503; await page.locator("#provider-sync").click();
-        await page.locator("#provider-status.warn").waitFor();
-        assert.equal((await saved()).models.models.length, 3);
-        modelStatus = 401; await page.locator("#provider-sync").click();
-        await wait(async () => (await saved()).models.errorKind === "auth");
-        await page.locator("#provider-status.bad", { hasText: "API Key" }).waitFor();
-        assert.equal((await saved()).models.models.length, 3);
-        modelStatus = 200; failNetwork = true;
-        await page.locator("#provider-sync").click();
-        await wait(async () => (await saved()).models.errorKind === "network");
-        await page.locator("#provider-status.bad", { hasText: "连不上" }).waitFor();
-        assert.equal((await saved()).models.models.length, 3);
-        await shot("models-network-failed");
-        failNetwork = false; await page.locator("#provider-sync").click();
-        await page.locator("#provider-status.ok").waitFor();
-        await page.locator("#provider-key").fill("fixture-replacement-key");
-        await page.locator("#provider-save").click();
-        await wait(async () => (await saved()).keyHint.endsWith("-key"));
-        await page.waitForFunction(() => !document.querySelector("#provider-name").disabled);
-        assert.deepEqual((await saved()).enabled, ["alpha", "beta"]);
-        await page.locator("#provider-url").fill(origin + "/b/v1");
-        await page.locator("#provider-save").click();
-        await wait(async () => (await saved()).baseUrl === origin + "/b/v1");
-        await page.waitForFunction(() => !document.querySelector("#provider-name").disabled);
-        assert.deepEqual((await saved()).enabled, ["alpha", "beta", "gamma"]);
-        assert.equal((await saved()).picked, false);
-        assert.deepEqual((await gateway("/v1/models")).data.data.map((m) => m.id), models.map((m) => id + "/" + m));
-        assert.equal((await gateway("/v1/chat/completions", { model: "gamma" })).status, 200);
-        assert.equal(inference.at(-1).url, "/b/v1/chat/completions");
-        assert.equal(inference.at(-1).auth, "Bearer fixture-replacement-key");
-        check("model selection, filter, sync errors, key/url edits");
-      }
+      models = ["alpha", "beta", "gamma"];
+      await page.locator("#provider-sync").click();
+      await wait(async () => (await saved()).models.models.length === 3);
+      assert.deepEqual((await saved()).enabled, ["alpha", "beta"]);
+      assert(!(await tick("gamma").isChecked()));
+      assert(!(await page.locator("#provider-status").innerText()).includes("密钥有效"));
+      modelStatus = 503; await page.locator("#provider-sync").click();
+      await page.locator("#provider-status.warn").waitFor();
+      assert.equal((await saved()).models.models.length, 3);
+      modelStatus = 401; await page.locator("#provider-sync").click();
+      await wait(async () => (await saved()).models.errorKind === "auth");
+      await page.locator("#provider-status.bad", { hasText: "API Key" }).waitFor();
+      assert.equal((await saved()).models.models.length, 3);
+      modelStatus = 200; failNetwork = true;
+      await page.locator("#provider-sync").click();
+      await wait(async () => (await saved()).models.errorKind === "network");
+      await page.locator("#provider-status.bad", { hasText: "连不上" }).waitFor();
+      assert.equal((await saved()).models.models.length, 3);
+      await shot("models-network-failed");
+      failNetwork = false; await page.locator("#provider-sync").click();
+      await page.locator("#provider-status.ok").waitFor();
+      await page.locator("#provider-key").fill("fixture-replacement-key");
+      await page.locator("#provider-save").click();
+      await wait(async () => (await saved()).keyHint.endsWith("-key"));
+      await page.waitForFunction(() => !document.querySelector("#provider-name").disabled);
+      assert.deepEqual((await saved()).enabled, ["alpha", "beta"]);
+      await page.locator("#provider-url").fill(origin + "/b/v1");
+      await page.locator("#provider-save").click();
+      await wait(async () => (await saved()).baseUrl === origin + "/b/v1");
+      await page.waitForFunction(() => !document.querySelector("#provider-name").disabled);
+      assert.deepEqual((await saved()).enabled, ["alpha", "beta", "gamma"]);
+      assert.equal((await saved()).picked, false);
+      assert.deepEqual((await gateway("/v1/models")).data.data.map((m) => m.id), models.map((m) => id + "/" + m));
+      assert.equal((await gateway("/v1/chat/completions", { model: "gamma" })).status, 200);
+      assert.equal(inference.at(-1).url, "/b/v1/chat/completions");
+      assert.equal(inference.at(-1).auth, "Bearer fixture-replacement-key");
+      check("model selection, filter, sync errors, key/url edits");
 
       holdDelete = true;
       await page.locator("#provider-delete").click();
@@ -720,8 +718,7 @@ const handlers = {
   "model-path": () => runCoreProvider("model-path"),
   "overview-provider": () => runCoreProvider("overview-provider"),
   lifecycle: runLifecycle,
-  "model-state": () => runModelState(process.argv[5] === "delete-only"),
-  "model-state-delete": () => runModelState(true),
+  "model-state": runModelState,
 };
 const fn = handlers[sub];
 if (!fn) {

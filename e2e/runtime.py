@@ -116,11 +116,12 @@ def main():
         report['checks'].append('source package installs through the real Store and bundled Bun into a Unicode/spaced Home')
         control = start()
         message = {'msgid': 'runtime-1', 'from': 'peer', 'roomid': 'runtime-room', 'msgtime': int(time.time() * 1000),
-                   'msgtype': 'text', 'text': {'content': 'Windows 运行资源验证'}, 'room_type': 'direct'}
+                   'msgtype': 'text', 'text': {'content': 'Windows 运行资源验证'}}
         send(control, {'presentation': {'roomid': 'runtime-room', 'name': '运行资源', 'kind': 'direct'}, 'messages': [message]})
         files = list((home / 'rooms').glob('*/context/messages.log'))
         assert len(files) == 1
-        room = files[0].parent.parent
+        rooms = json.load(opener.open(f'http://127.0.0.1:{port}/api/rooms', timeout=5))
+        assert len(rooms) == 1 and rooms[0]['displayName'] == '运行资源'
         assert json.loads(files[0].read_text(encoding='utf-8').strip())['text'] == message['text']
         report['checks'].append('production CLI starts its bundled channel host and persists a Room and presentation')
         image = {**message, 'msgid': 'runtime-image', 'msgtype': 'image', 'image': {'media_id': 'opaque-1'}}
