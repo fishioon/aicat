@@ -3,13 +3,13 @@ const path = require("node:path");
 const readline = require("node:readline");
 const assert = require("node:assert/strict");
 const { randomUUID } = require("node:crypto");
-const [root, agent] = process.argv.slice(2);
+const [root, agent, ...roomArgs] = process.argv.slice(2);
 const trace = (event) =>
   fs.appendFileSync(
     path.join(root, "acp.jsonl"),
     JSON.stringify({ agent, ...event }) + "\n",
   );
-let sessionId, server;
+let sessionId, server, headers;
 const model = agent + "-model";
 const settings = {
   configOptions: [
@@ -25,14 +25,31 @@ const settings = {
 const reply = (frame) =>
   process.stdout.write(JSON.stringify({ jsonrpc: "2.0", ...frame }) + "\n");
 
+async function mcp(method, params, id) {
+  const response = await fetch(server.url, {
+    method: "POST",
+    headers,
+    body: JSON.stringify({ jsonrpc: "2.0", id, method, params }),
+  });
+  assert(response.ok, method + " HTTP " + response.status);
+  if (id === undefined) return;
+  const { result, error } = await response.json();
+  assert(!error, error?.message);
+  if (method === "initialize") {
+    headers["Mcp-Session-Id"] = response.headers.get("mcp-session-id");
+    headers["MCP-Protocol-Version"] = result.protocolVersion;
+  }
+  return result;
+}
+
 async function dispatch(method, params) {
   switch (method) {
     case "initialize":
       return {
         protocolVersion: 1,
         agentCapabilities: {
-          loadSession: agent !== "dsh",
-          sessionCapabilities: agent === "dsh" ? { resume: {} } : {},
+          loadSession: agent === "load",
+          sessionCapabilities: agent === "resume" ? { resume: {} } : {},
           mcpCapabilities: { http: true },
         },
       };
@@ -41,29 +58,30 @@ async function dispatch(method, params) {
     case "session/load":
       sessionId = params.sessionId || randomUUID();
       server = params.mcpServers.find((s) => s.name === "aicat");
+      assert.deepEqual(
+        roomArgs,
+        server ? [fs.realpathSync(params.cwd), "room=" + path.basename(params.cwd)] : [],
+      );
       if (server) {
         assert.equal(server.type, "http");
-        const headers = Object.fromEntries(
+        headers = Object.fromEntries(
           server.headers.map((h) => [h.name, h.value]),
         );
         assert.equal(headers["X-Aicat-Room"], path.basename(params.cwd));
         assert(headers.Authorization.startsWith("Bearer "));
-        const response = await fetch(server.url, {
-          method: "POST",
-          headers: {
-            ...headers,
-            Accept: "application/json, text/event-stream",
-            "Content-Type": "application/json",
-            "MCP-Protocol-Version": "2025-11-25",
+        headers.Accept = "application/json, text/event-stream";
+        headers["Content-Type"] = "application/json";
+        await mcp(
+          "initialize",
+          {
+            protocolVersion: "2025-11-25",
+            capabilities: {},
+            clientInfo: { name: "acp-fixture", version: "1" },
           },
-          body: JSON.stringify({
-            jsonrpc: "2.0",
-            id: 22,
-            method: "tools/list",
-            params: {},
-          }),
-        });
-        const catalog = (await response.json()).result.tools;
+          1,
+        );
+        await mcp("notifications/initialized", {});
+        const { tools: catalog } = await mcp("tools/list", {}, 2);
         assert(catalog.some((tool) => tool.name === "messages_send"));
         assert(
           catalog.every(
@@ -85,7 +103,7 @@ async function dispatch(method, params) {
       const msg = messages.at(-1).msgid;
       trace({ method, sessionId, msg });
       while (
-        msg === "acp-first" &&
+        msg === "load-first" &&
         !fs.existsSync(path.join(root, "acp-release"))
       ) {
         await new Promise((resolve) => setTimeout(resolve, 40));
@@ -100,29 +118,15 @@ async function dispatch(method, params) {
           },
         },
       });
-      const headers = Object.fromEntries(
-        server.headers.map((h) => [h.name, h.value]),
-      );
-      const response = await fetch(server.url, {
-        method: "POST",
-        headers: {
-          ...headers,
-          "Content-Type": "application/json",
-          Accept: "application/json, text/event-stream",
+      const result = await mcp(
+        "tools/call",
+        {
+          name: "messages_send",
+          arguments: { target_room_id: room, text: "ACP reply " + msg },
         },
-        body: JSON.stringify({
-          jsonrpc: "2.0",
-          id: 1,
-          method: "tools/call",
-          params: {
-            name: "messages_send",
-            arguments: { target_room_id: room, text: "ACP reply " + msg },
-          },
-        }),
-      });
-      assert.equal(response.status, 200);
-      const result = await response.json();
-      assert(!result.error && !result.result.isError);
+        3,
+      );
+      assert(!result.isError);
       return { stopReason: "end_turn" };
     }
     default:

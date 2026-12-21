@@ -61,7 +61,7 @@ def run_suite(args, root):
         for suite, names in (
             ('traffic', ('traffic-default', 'traffic-content', 'traffic-lifecycle', 'traffic-events', 'traffic-browse', 'follow-traffic', 'control-traffic', 'inspector-copy', 'http-origins', 'agent-traffic')),
             ('network', ('certificate', 'certificate-entries', 'proxy-settings', 'system-proxy', 'tunnel', 'ipv6-tunnel')),
-            ('extensions', ('extension-source', 'extension-lifecycle', 'extension-icons', 'extension-categories', 'extension-details', 'channel-install-failure')),
+            ('extensions', ('extension-source', 'extension-lifecycle', 'extension-icons', 'extension-categories', 'extension-details', 'http-login', 'http-channel-name', 'channel-wait', 'channel-install-failure')),
             ('shell', ('shell', 'settings-navigation', 'command-path', 'tray', 'list-selection', 'app-tree', 'overview', 'titlebar-navigation', 'sidebar-resize', 'navigation', 'desktop-shell', 'busy-state', 'branding')),
             ('mcp-ui', ('mcp-aggregate', 'connect')),
         ):

@@ -8,6 +8,8 @@ import {
   navigate,
   popup,
   run,
+  problem,
+  refresh,
   say,
   modal,
   closeDialog,
@@ -20,9 +22,11 @@ import {
 import { copy } from "../state/traffic";
 import { host } from "../host";
 import { locale, t } from "../i18n";
-import { uiOf } from "../extensions";
+import { extensionName, uiOf } from "../extensions";
 import type { ExtensionState } from "../generated/mygo";
 import { cancelInstall, installPackage, isInstalling } from "../state/packages";
+import ChannelInitialization from "./ChannelInitialization.vue";
+import ExtensionHint from "./ExtensionHint.vue";
 import MainHeader from "./MainHeader.vue";
 import InstallProgress from "./InstallProgress.vue";
 import SidebarPanel from "./SidebarPanel.vue";
@@ -30,6 +34,7 @@ import SidebarItem from "./SidebarItem.vue";
 import SidebarGroup from "./SidebarGroup.vue";
 import ExtensionDirectory from "./ExtensionDirectory.vue";
 import ExtensionSource from "./ExtensionSource.vue";
+import HTTPChannelAdd from "./HTTPChannelAdd.vue";
 import ToggleSwitch from "./ToggleSwitch.vue";
 import IconButton from "./IconButton.vue";
 import Icon from "./Icon.vue";
@@ -40,12 +45,22 @@ const ui = computed(() => uiOf(current.value));
 const installedExtensions = computed(
   () => state.value?.extensions.filter((x) => x.installed) ?? [],
 );
-const enabling = ref("");
+const pending = reactive(new Set<string>());
 const enableErrors = reactive<Record<string, string>>({});
 const operation = computed(() => current.value?.operation);
 const installing = computed(() => current.value && isInstalling(current.value));
 const settings = ref<{ dirty?: boolean }>();
 const enabled = computed(() => !!current.value?.enabled);
+const progress = computed(() =>
+  current.value
+    ? state.value?.messageChannels[current.value.id]?.progress
+    : undefined,
+);
+const loginChannel = computed(() =>
+  current.value?.packageFormat === "http" && progress.value
+    ? current.value.id
+    : undefined,
+);
 const lede = computed(() => {
   const x = current.value;
   if (!x) return "";
@@ -57,7 +72,7 @@ const status = computed(() => ui.value.status?.());
 const workArea = computed(() => ui.value.workArea?.());
 const recovery = computed(() => {
   const x = current.value;
-  if (!x?.installed || installing.value || enabling.value === x.id) return;
+  if (!x?.installed || installing.value || x.enabling) return;
   const error = enableErrors[x.id] || state.value?.messageChannels[x.id]?.error;
   return error && ui.value.recovery?.(error, x.statusMessages);
 });
@@ -111,11 +126,11 @@ function uninstall(x: ExtensionState) {
 
 function choose(id: string) {
   shell.customInstallOpen = false;
+  shell.httpChannelAddOpen = false;
   navigate("extensions", { extension: id });
 }
 
 function detailStateLabel(x: ExtensionState) {
-  if (enabling.value === x.id) return t("正在启用…");
   if (!x.enabled) return t(x.canEnable ? "未开启" : "待配置");
   const ch = state.value?.messageChannels[x.id];
   if (ch)
@@ -130,10 +145,13 @@ function detailStateLabel(x: ExtensionState) {
 }
 
 const toggleDisabled = (x: ExtensionState) =>
-  busy.value ||
-  isInstalling(x) ||
-  (!x.enabled &&
-    (!x.canEnable || (x.id === current.value?.id && !!settings.value?.dirty)));
+  !x.enabling &&
+  (pending.has(x.id) ||
+    busy.value ||
+    isInstalling(x) ||
+    (!x.enabled &&
+      (!x.canEnable ||
+        (x.id === current.value?.id && !!settings.value?.dirty))));
 
 function saved(id: string, enable = false) {
   enableErrors[id] = "";
@@ -144,8 +162,7 @@ function saved(id: string, enable = false) {
 async function set(x: ExtensionState, on: boolean) {
   if (busy.value) return;
   enableErrors[x.id] = "";
-  if (on) enabling.value = x.id;
-  const ok = await run(async () => {
+  const apply = async () => {
     try {
       await host.setExtensionEnabled(x.id, on);
     } catch (error) {
@@ -159,10 +176,23 @@ async function set(x: ExtensionState, on: boolean) {
       enableErrors[x.id] = x.statusMessages?.[locale.value]?.[code] ?? code;
       throw new Error(enableErrors[x.id]);
     }
+  };
+  if ((x.package || x.packageFormat === "http") && on) {
+    pending.add(x.id);
+    try {
+      await apply();
+    } catch (error) {
+      problem(error);
+    } finally {
+      pending.delete(x.id);
+      await refresh().catch(problem);
+    }
+    if (!extensionOf(x.id)?.enabled) return;
+  } else if (!(await run(apply))) return;
+  if (enableErrors[x.id]) return;
+  const done = t(on ? "已启用 {name}" : "已停用 {name}", {
+    name: extensionName(extensionOf(x.id) ?? x),
   });
-  enabling.value = "";
-  if (!ok || enableErrors[x.id]) return;
-  const done = t(on ? "已启用 {name}" : "已停用 {name}", { name: t(x.name) });
   say(
     x.restart
       ? t("{action}，{restart}", { action: done, restart: t(x.restart) })
@@ -171,6 +201,7 @@ async function set(x: ExtensionState, on: boolean) {
 }
 
 function toggle(x: ExtensionState) {
+  if (x.enabling) return host.cancelExtensionEnable(x.id).catch(problem);
   if (x.enabled) return set(x, false);
   if (!x.needsTrust || state.value?.certificate.trusted) return set(x, true);
   if (showCertificateRecovery()) return;
@@ -200,7 +231,7 @@ function openExtensionMenu(event: MouseEvent, x: ExtensionState) {
   if (inDir) entries.push({ label: "配置与详情", run: () => choose(x.id) });
   if (inDir && x.installed)
     entries.push({
-      label: x.enabled ? "停用" : "启用",
+      label: x.enabling ? "取消启用" : x.enabled ? "停用" : "启用",
       disabled: toggleDisabled(x),
       run: () => toggle(x),
     });
@@ -208,7 +239,7 @@ function openExtensionMenu(event: MouseEvent, x: ExtensionState) {
     entries.push({
       label: "卸载扩展",
       id: "extension-menu-uninstall",
-      disabled: x.enabled || busy.value || isInstalling(x),
+      disabled: x.enabling || x.enabled || busy.value || isInstalling(x),
       run: () => uninstall(x),
     });
   entries.push(...(xui.menu?.() ?? []), {
@@ -229,7 +260,9 @@ function openExtensionMenu(event: MouseEvent, x: ExtensionState) {
       <SidebarItem
         id="extensions-all"
         class="xitem"
-        :current="!shell.customInstallOpen && !current"
+        :current="
+          !shell.customInstallOpen && !shell.httpChannelAddOpen && !current
+        "
         :label="t('全部扩展')"
         @click="choose('')"
       >
@@ -249,8 +282,12 @@ function openExtensionMenu(event: MouseEvent, x: ExtensionState) {
               :id="'extension-' + x.id"
               class="xitem"
               :class="{ muted: !x.enabled }"
-              :current="!shell.customInstallOpen && current?.id === x.id"
-              :label="t(x.name)"
+              :current="
+                !shell.customInstallOpen &&
+                !shell.httpChannelAddOpen &&
+                current?.id === x.id
+              "
+              :label="extensionName(x)"
               @click="choose(x.id)"
             >
               <template #icon><ExtensionIcon :extension="x" /></template>
@@ -269,7 +306,9 @@ function openExtensionMenu(event: MouseEvent, x: ExtensionState) {
       <MainHeader class="mh-borderless">
         <template #leading>
           <nav
-            v-if="shell.customInstallOpen || current"
+            v-if="
+              shell.customInstallOpen || shell.httpChannelAddOpen || current
+            "
             class="ext-crumb fx g6"
             id="breadcrumb"
             :aria-label="t('当前位置')"
@@ -286,8 +325,13 @@ function openExtensionMenu(event: MouseEvent, x: ExtensionState) {
             <span v-if="shell.customInstallOpen" class="ext-crumb-cur trunc">{{
               t("自定义安装")
             }}</span>
+            <span
+              v-else-if="shell.httpChannelAddOpen"
+              class="ext-crumb-cur trunc"
+              >{{ t("接入 HTTP 消息源") }}</span
+            >
             <span v-else-if="current" class="ext-crumb-cur trunc">{{
-              t(current.name)
+              extensionName(current)
             }}</span>
           </nav>
           <span v-else id="breadcrumb" class="sr">{{ t("扩展") }}</span>
@@ -296,6 +340,7 @@ function openExtensionMenu(event: MouseEvent, x: ExtensionState) {
 
       <div class="main-scroll">
         <ExtensionSource v-if="shell.customInstallOpen" @installed="choose" />
+        <HTTPChannelAdd v-else-if="shell.httpChannelAddOpen" @added="choose" />
         <ExtensionDirectory
           v-else-if="!current"
           @choose="choose"
@@ -311,9 +356,16 @@ function openExtensionMenu(event: MouseEvent, x: ExtensionState) {
               <div class="xd-identity fx flex-1 min0">
                 <ExtensionIcon class="extension-emblem" :extension="current" />
                 <div class="flex-1 min0">
-                  <h1 class="xd-page-title">{{ t(current.name) }}</h1>
+                  <h1 class="xd-page-title">{{ extensionName(current) }}</h1>
                   <div class="xd-meta-row fx">
-                    <div v-if="current.installed" class="xd-switch-wrap">
+                    <span v-if="current.enabling" class="ink2">
+                      {{ t("正在初始化") }}
+                      <template v-if="progress?.steps?.length">
+                        · {{ progress.current + 1 }} /
+                        {{ progress.steps.length }}</template
+                      >
+                    </span>
+                    <div v-else-if="current.installed" class="xd-switch-wrap">
                       <ToggleSwitch
                         :id="'feature-' + current.id"
                         class="sm"
@@ -347,7 +399,16 @@ function openExtensionMenu(event: MouseEvent, x: ExtensionState) {
                 </div>
               </div>
 
-              <div class="fx g8 flex-none">
+              <button
+                v-if="current.enabling"
+                :id="'feature-' + current.id"
+                type="button"
+                class="btn flex-none"
+                @click="toggle(current)"
+              >
+                {{ t("取消启用") }}
+              </button>
+              <div v-else class="fx g8 flex-none">
                 <button
                   v-if="!current.installed || current.updateAvailable"
                   :id="
@@ -374,10 +435,12 @@ function openExtensionMenu(event: MouseEvent, x: ExtensionState) {
               </div>
             </div>
 
-            <p class="lede">{{ lede }}</p>
+            <p v-if="!current.enabling" class="lede">
+              <ExtensionHint :text="lede" />
+            </p>
 
             <section
-              v-if="installing || (result && !recovery)"
+              v-if="!current.enabling && (installing || (result && !recovery))"
               id="extension-install-status"
               class="extension-install-status"
               :aria-busy="installing"
@@ -422,10 +485,7 @@ function openExtensionMenu(event: MouseEvent, x: ExtensionState) {
             </p>
             <p
               v-else-if="
-                status &&
-                current.installed &&
-                !installing &&
-                enabling !== current.id
+                status && current.installed && !installing && !current.enabling
               "
               class="xd-status sel-text wrap fx g6 t12 ink2"
               :id="status.id"
@@ -434,8 +494,14 @@ function openExtensionMenu(event: MouseEvent, x: ExtensionState) {
             </p>
           </header>
 
+          <ChannelInitialization
+            v-if="current.enabling || (current.enabled && loginChannel)"
+            :progress="progress"
+            :login-channel="loginChannel"
+            :messages="current.statusMessages?.[locale]"
+          />
           <section
-            v-if="current.installed && ui.Settings"
+            v-if="current.installed && !current.enabling && ui.Settings"
             class="extension-panel"
             id="extension-settings-page"
             :data-extension="current.id"
@@ -444,13 +510,18 @@ function openExtensionMenu(event: MouseEvent, x: ExtensionState) {
               ref="settings"
               :is="ui.Settings"
               :key="current.id"
-              v-on="current.package ? { saved } : {}"
+              v-on="
+                current.package || current.packageFormat === 'http'
+                  ? { saved }
+                  : {}
+              "
             />
           </section>
           <section v-if="ui.Body" class="extension-panel">
             <component :is="ui.Body" :key="current.id" />
           </section>
           <details
+            v-if="current.packageFormat !== 'http'"
             :key="current.id"
             id="extension-information"
             class="extension-information t12 ink2"

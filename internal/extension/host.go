@@ -1,6 +1,7 @@
 package extension
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -36,6 +37,8 @@ type Extension struct {
 
 type State struct {
 	Extension
+	CustomName       string                  `json:"customName,omitempty"`
+	Enabling         bool                    `json:"enabling"`
 	Enabled          bool                    `json:"enabled"`
 	Installed        bool                    `json:"installed"`
 	Builtin          bool                    `json:"builtin"`
@@ -64,6 +67,7 @@ type Item struct {
 	Run     func(context.Context)
 	channel *messages.Channel
 	on      atomic.Bool
+	opening atomic.Pointer[context.CancelFunc]
 	mu      sync.Mutex
 	cancel  context.CancelFunc
 	done    chan struct{}
@@ -83,7 +87,21 @@ func New(ctx context.Context, home string, runner *agent.Runner, builtins []*Ite
 	if err != nil {
 		return nil, err
 	}
+	cfg, err := config.Load(home)
+	if err != nil {
+		return nil, err
+	}
+
+	for _, ch := range cfg.HTTPChannels {
+		if h.find(ch.ID) != nil {
+			return nil, fmt.Errorf("扩展 ID 重复：%s", ch.ID)
+		}
+		h.items = append(h.items, h.newHTTPItem(ch))
+	}
 	for _, d := range descriptors {
+		if it := h.find(d.ID); it != nil && it.PackageFormat == "http" {
+			continue
+		}
 		if err := h.plugins.RefreshRuntime(d.ID); err != nil {
 			return nil, fmt.Errorf("渠道兼容层更新失败：%w", err)
 		}
@@ -123,13 +141,81 @@ func (h *Host) addChannel(d channelplugin.Descriptor) error {
 	return nil
 }
 
+func (h *Host) newHTTPItem(c config.HTTPChannel) *Item {
+	ext := Extension{
+		PackageSource: "http",
+		PackageFormat: "http",
+		ID:            c.ID,
+		Name:          c.Name,
+		Summary:       "HTTP 消息源",
+		Lede:          "通过 AICat HTTP 消息接口接入远程或本地消息服务。",
+		Categories:    []string{"消息渠道"},
+	}
+	ch := messages.NewHTTP(h.home, c.ID, h.runner, h.notifyChange, h.notifyRooms)
+	return &Item{Extension: ext, channel: ch}
+}
+
+func (h *Host) RemoveHTTPChannel(id string) error {
+	if !h.packageMu.TryLock() {
+		return errors.New("扩展正在执行其他操作")
+	}
+	defer h.packageMu.Unlock()
+	it := h.find(id)
+	if it == nil || it.PackageFormat != "http" {
+		return fmt.Errorf("没有这个 HTTP 消息渠道：%s", id)
+	}
+	if !it.mu.TryLock() {
+		return errors.New("扩展正在执行其他操作")
+	}
+	defer it.mu.Unlock()
+	if it.on.Load() {
+		return errors.New("请先停用渠道再删除")
+	}
+	if err := config.SetExtensionEnabled(h.home, id, false); err != nil {
+		return err
+	}
+	if err := it.channel.RemoveHTTPConfig(); err != nil {
+		return err
+	}
+	h.itemsMu.Lock()
+	kept := make([]*Item, 0, len(h.items))
+	for _, existing := range h.items {
+		if existing.ID != id {
+			kept = append(kept, existing)
+		}
+	}
+	h.items = kept
+	h.itemsMu.Unlock()
+	if d, ok := h.plugins.Descriptor(id); ok {
+		if err := h.addChannel(d); err != nil {
+			return err
+		}
+	}
+	h.notifyChange()
+	return nil
+}
+
 func (h *Host) Snapshot(cfg config.Config) ([]State, map[string]messages.State) {
 	items, packages := h.registered(), h.plugins.Statuses()
 	channels, out := make(map[string]messages.State), make([]State, 0, len(items))
 	for _, it := range items {
+		h.itemsMu.RLock()
 		ext := it.Extension
-		if it.Package == "" {
+		h.itemsMu.RUnlock()
+		if it.Package == "" && it.channel == nil {
 			out = append(out, State{Extension: ext, Enabled: it.on.Load(), Builtin: true, Installed: true, Ready: true, CanEnable: true})
+			continue
+		}
+		if ext.PackageFormat == "http" {
+			ext.CanSend = it.channel.CanSend()
+			ch := it.channel.Snapshot(channelplugin.Status{Installed: true}, cfg.Extensions[it.ID])
+			channels[it.ID] = ch
+			customName := ext.Name
+			ext.Name = cmp.Or(customName, ch.ServiceName, ext.ID)
+			out = append(out, State{
+				Extension: ext, CustomName: customName, Enabled: it.on.Load(), Enabling: it.opening.Load() != nil,
+				Installed: true, Ready: ch.Validated, CanEnable: ch.Configured,
+			})
 			continue
 		}
 		d, ok := packages[it.ID]
@@ -152,7 +238,7 @@ func (h *Host) Snapshot(cfg config.Config) ([]State, map[string]messages.State) 
 		ch := it.channel.Snapshot(d, cfg.Extensions[it.ID])
 		channels[it.ID] = ch
 		out = append(out, State{
-			Extension: ext, Enabled: it.on.Load(), Installed: d.Installed, Ready: ch.Validated,
+			Extension: ext, Enabled: it.on.Load(), Enabling: it.opening.Load() != nil, Installed: d.Installed, Ready: ch.Validated,
 			CanEnable: d.Installed && (ch.Validated || (ext.PackageFormat == "aicat" && ch.Configured)),
 			Operation: h.plugins.Operation(it.ID), PackagePresent: d.Present, InstalledVersion: d.InstalledVersion,
 			UpdateAvailable: d.Installed && (d.InstalledVersion != ext.Version || ext.PackageSource != "registry"),
@@ -167,6 +253,25 @@ func (h *Host) SetEnabled(id string, on bool, requireTrust func() error) error {
 	return h.set(id, on, true, requireTrust)
 }
 
+func (h *Host) IsChannel(id string) bool {
+	it := h.find(id)
+	return it != nil && it.channel != nil
+}
+
+func (h *Host) CancelEnable(id string) {
+	if it := h.find(id); it != nil {
+		if cancel := it.opening.Swap(nil); cancel != nil {
+			(*cancel)()
+		}
+	}
+}
+
+func (h *Host) ResumeHTTPLogin(id string) {
+	if it := h.find(id); it != nil && it.PackageFormat == "http" {
+		it.channel.ResumeHTTPLogin()
+	}
+}
+
 func (h *Host) Enabled(id string) bool {
 	it := h.find(id)
 	return it != nil && it.on.Load()
@@ -177,7 +282,13 @@ func (h *Host) set(id string, on, persist bool, requireTrust func() error) error
 	if it == nil {
 		return fmt.Errorf("没有这个扩展：%s", id)
 	}
-	it.mu.Lock()
+	if persist {
+		if !it.mu.TryLock() {
+			return errors.New("扩展正在执行其他操作")
+		}
+	} else {
+		it.mu.Lock()
+	}
 	defer it.mu.Unlock()
 	if on && persist && it.NeedsTrust {
 		if err := requireTrust(); err != nil {
@@ -217,8 +328,13 @@ func (h *Host) set(id string, on, persist bool, requireTrust func() error) error
 func (h *Host) activateChannel(it *Item) error {
 	opened := make(chan error, 1)
 	it.start(h.ctx, func(ctx context.Context) {
+		cancel := it.cancel
+		it.opening.Store(&cancel)
 		confirmed := false
 		err := it.channel.Run(ctx, func(activate func() error) error {
+			if it.opening.Swap(nil) == nil {
+				return context.Canceled
+			}
 			if err := ctx.Err(); err != nil {
 				return err
 			}
@@ -235,12 +351,16 @@ func (h *Host) activateChannel(it *Item) error {
 			return nil
 		})
 		if !confirmed {
+			it.opening.Store(nil)
 			opened <- err
 		}
 	})
 	err := <-opened
 	if err != nil {
 		it.stop()
+		if errors.Is(err, context.Canceled) {
+			return nil
+		}
 	}
 	return err
 }
@@ -273,8 +393,6 @@ func (h *Host) ReadConfig(id string) (map[string]any, error) {
 	if it == nil || it.channel == nil {
 		return nil, fmt.Errorf("扩展没有配置：%s", id)
 	}
-	it.mu.Lock()
-	defer it.mu.Unlock()
 	return config.ReadExtension(h.home, id)
 }
 
@@ -322,7 +440,9 @@ func (h *Host) ConfigureMessageChannel(ctx context.Context, id string, account m
 	if it == nil || it.channel == nil {
 		return fmt.Errorf("没有这个消息渠道：%s", id)
 	}
-	it.mu.Lock()
+	if !it.mu.TryLock() {
+		return errors.New("扩展正在执行其他操作")
+	}
 	defer it.mu.Unlock()
 	if it.on.Load() {
 		return fmt.Errorf("请先停用扩展再修改账号")

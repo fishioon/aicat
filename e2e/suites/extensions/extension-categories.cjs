@@ -10,7 +10,7 @@ async function extensionCategories({ page, root, home, url, rpc, wait, errors })
     if (!req.url().startsWith(origin) && !req.url().startsWith("data:")) external.push(req.url());
   });
   await page.locator("#nav-extensions").click();
-  const channels = ["wecom-local", "wechat-linux", "wecom", "xchat"];
+  const channels = ["wecom-local", "xchat"];
   const all = (await rpc("State")).extensions;
   assert.ok(!all.some((item) => item.id === "mcp"));
   const installed = all.filter((i) => i.installed).map((i) => i.id).sort();

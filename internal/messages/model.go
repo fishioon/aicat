@@ -5,29 +5,25 @@ import (
 	"time"
 
 	"github.com/fishioon/aicat/internal/agent"
+	"github.com/fishioon/aicat/internal/channelhost"
 	"github.com/fishioon/aicat/internal/config"
 	"github.com/fishioon/aicat/internal/scheduler"
 )
 
 const (
-	Received             = "org.aicat.message.received.v1"
-	SendRequested        = "org.aicat.message.send.requested.v1"
-	PresentationUpdated  = "org.aicat.room.presentation.updated.v1"
-	presentationsUpdated = "org.aicat.room.presentations.updated.v1"
-	DefaultsUpdated      = "org.aicat.channel.defaults.updated.v1"
-	MaxEventBytes        = 256 << 10
-	roomRecordVersion    = 2
+	MaxEventBytes     = 256 << 10
+	roomRecordVersion = 2
 )
 
-type Event struct {
-	Subject     string  `json:"subject,omitempty"`
-	SpecVersion string  `json:"specversion"`
-	ID          string  `json:"id"`
-	Source      string  `json:"source"`
-	Type        string  `json:"type"`
-	Time        string  `json:"time,omitempty"`
-	ContentType string  `json:"datacontenttype"`
-	Data        Message `json:"data"`
+type SendRequest struct {
+	RequestID  string          `json:"request_id"`
+	RoomID     string          `json:"roomid"`
+	ReplyTo    string          `json:"reply_to,omitempty"`
+	MentionIDs []string        `json:"mention_ids,omitempty"`
+	MsgType    string          `json:"msgtype"`
+	Text       *Text           `json:"text,omitempty"`
+	File       json.RawMessage `json:"file,omitempty"`
+	Image      json.RawMessage `json:"image,omitempty"`
 }
 
 type Text struct {
@@ -67,6 +63,7 @@ type ArchiveBody struct {
 	VoipText            json.RawMessage `json:"voiptext,omitempty"`
 	QydiskFile          json.RawMessage `json:"qydiskfile,omitempty"`
 	MeetingNotification json.RawMessage `json:"meeting_notification,omitempty"`
+	Unknown             json.RawMessage `json:"unknown,omitempty"`
 }
 
 type SenderIdentity struct {
@@ -160,24 +157,29 @@ type PlatformResult struct {
 }
 
 type Record struct {
-	ID           string `json:"id"`
-	RecordedAt   string `json:"recordedAt"`
-	Offset       int64  `json:"offset"`
-	Event        Event  `json:"event"`
-	Status       string `json:"status,omitempty"`
-	TaskStatus   string `json:"taskStatus,omitempty"`
-	Error        string `json:"error,omitempty"`
-	Confirmation string `json:"confirmation,omitempty"`
+	ID           string  `json:"id"`
+	RecordedAt   string  `json:"recordedAt"`
+	Offset       int64   `json:"offset"`
+	Outbound     bool    `json:"outbound,omitempty"`
+	Message      Message `json:"message"`
+	Status       string  `json:"status,omitempty"`
+	TaskStatus   string  `json:"taskStatus,omitempty"`
+	Error        string  `json:"error,omitempty"`
+	Confirmation string  `json:"confirmation,omitempty"`
 }
 
 type State struct {
-	SavedSecrets []string `json:"savedSecrets,omitempty"`
-	AccountID    string   `json:"accountId"`
-	Configured   bool     `json:"configured"`
-	Validated    bool     `json:"validated"`
-	Phase        string   `json:"phase"`
-	Error        string   `json:"error"`
-	PID          int      `json:"pid"`
+	Endpoint     string                `json:"endpoint,omitempty"`
+	Icon         string                `json:"icon,omitempty"`
+	ServiceName  string                `json:"-"`
+	SavedSecrets []string              `json:"savedSecrets,omitempty"`
+	AccountID    string                `json:"accountId"`
+	Configured   bool                  `json:"configured"`
+	Validated    bool                  `json:"validated"`
+	Phase        string                `json:"phase"`
+	Progress     *channelhost.Progress `json:"progress,omitempty"`
+	Error        string                `json:"error"`
+	PID          int                   `json:"pid"`
 }
 
 type RoomMedia struct {
@@ -217,12 +219,13 @@ type RoomRecord struct {
 
 type RoomSummary struct {
 	RoomIdentity
-	MessageBytes int64               `json:"messageBytes"`
-	DisplayName  string              `json:"displayName"`
-	Presentation RoomPresentation    `json:"presentation"`
-	LastMessage  string              `json:"lastMessage"`
-	UpdatedAt    time.Time           `json:"updatedAt"`
-	Settings     config.RoomSettings `json:"settings"`
+	MessageBytes    int64               `json:"messageBytes"`
+	DisplayName     string              `json:"displayName"`
+	Presentation    RoomPresentation    `json:"presentation"`
+	LastMessage     string              `json:"lastMessage"`
+	LastMessageType string              `json:"lastMessageType,omitempty"`
+	UpdatedAt       time.Time           `json:"updatedAt"`
+	Settings        config.RoomSettings `json:"settings"`
 }
 
 type RoomPatch struct {

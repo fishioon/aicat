@@ -2,7 +2,7 @@ const fs = require("node:fs");
 const path = require("node:path");
 const { runE2E } = require("./lib/harness.cjs");
 
-const names = ["extension-source", "extension-lifecycle", "extension-icons", "extension-categories", "extension-details", "channel-setup", "channel-install-failure"];
+const names = ["extension-source", "extension-lifecycle", "extension-icons", "extension-categories", "extension-details", "channel-setup", "channel-wait", "http-channel-name", "http-login", "channel-install-failure"];
 const scenarios = Object.fromEntries(names.map((n) => [n, require(`./suites/extensions/${n}.cjs`)]));
 
 async function main() {

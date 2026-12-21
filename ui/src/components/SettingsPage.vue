@@ -13,6 +13,7 @@ import {
 } from "../state/desktop";
 import { host } from "../host";
 import { t } from "../i18n";
+import RoomDefaultModel from "./RoomDefaultModel.vue";
 import WorkScreen from "./WorkScreen.vue";
 import CodexRuntime from "./CodexRuntime.vue";
 import ToggleSwitch from "./ToggleSwitch.vue";
@@ -213,6 +214,7 @@ const day = (value: string) => (value ? value.slice(0, 10) : "");
                 />
               </div>
             </div>
+            <RoomDefaultModel />
             <WorkScreen />
             <CodexRuntime />
             <details id="command-path" class="row">

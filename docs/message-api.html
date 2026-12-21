@@ -1,0 +1,378 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>AICat 消息接口与数据流 · v1 规范</title>
+<style>
+:root{--ink:#16325c;--quiet:#49617a;--line:#d9e3ed;--tint:#f2f6fb;--teal:#006e62;--blue:#1f57a2;--mono:"SFMono-Regular",Menlo,Consolas,monospace}
+*{box-sizing:border-box}
+body{margin:0;color:var(--ink);background:white;font:15px/1.65 -apple-system,BlinkMacSystemFont,"PingFang SC","Microsoft YaHei",sans-serif}
+main,header,footer{width:min(1020px,92%);margin:auto}
+header,nav,.brand,.heading,footer{display:flex;align-items:center;gap:22px}
+header,footer,.heading{justify-content:space-between}
+header{min-height:66px;border-bottom:1px solid var(--line)}
+.brand{font-weight:730;gap:8px;font-size:20px}
+.brand svg{width:38px;height:38px}
+nav,footer,.note{font-size:14px;color:var(--quiet)}
+a,button{color:var(--blue);text-decoration:none}
+nav a{color:inherit}
+button{font:inherit;font-size:14px;background:none;border:0;padding:6px 0;cursor:pointer}
+a:hover,button:hover{text-decoration:underline}
+:focus-visible{outline:3px solid #008f85;outline-offset:3px}
+section{margin:35px 0;scroll-margin-top:18px}
+h1,h2,h3,p{margin:0}
+h1{font-size:clamp(26px,3.1vw,36px);line-height:1.35;letter-spacing:-.02em}
+small{display:inline-block;color:var(--teal);font-size:13px;background:#e0f5ef;padding:4px 10px;border-radius:5px;letter-spacing:0;vertical-align:middle}
+h2{font-size:22px;line-height:1.5}
+h3{font-size:16px;margin:20px 0 6px}
+p{color:var(--quiet);margin-top:6px}
+strong{color:var(--ink)}
+code,pre{font: .93em/1.55 var(--mono);overflow-wrap:anywhere}
+code{color:var(--ink)}
+pre{margin:6px 0 0;white-space:pre-wrap;padding:14px 16px;background:var(--tint);border-radius:7px;color:#143c60;font-size:13px;tab-size:2}
+.flow{margin-top:22px;padding:22px 26px 16px;background:var(--tint);border-radius:12px}
+.flow ol{list-style:none;display:grid;grid-template-columns:repeat(4,1fr);padding:0;margin:0;gap:26px}
+.flow li{position:relative}
+.flow li:before{content:"";display:block;width:10px;height:10px;border-radius:50%;margin:0 0 10px;background:var(--ink);box-shadow:0 0 0 4px #dae6f4}
+.flow li:not(:last-child):after{content:"";position:absolute;top:0;left:22px;width:calc(100% - 6px);height:10px;background:#7e96ad;clip-path:polygon(0 42%,calc(100% - 9px) 42%,calc(100% - 9px) 0,100% 50%,calc(100% - 9px) 100%,calc(100% - 9px) 58%,0 58%)}
+.flow li b{font-size:17px}
+.flow p{font-size:14px;line-height:1.6;margin-top:4px}
+.return{display:flex;align-items:center;gap:12px;margin:16px 0 0;color:var(--teal);font-size:14px;font-weight:550}
+.return span{flex:1;position:relative;border-top:2px solid #5aa79c}
+.return span:first-child:before{content:"";position:absolute;left:-1px;top:-6px;border:5px solid transparent;border-right:9px solid #5aa79c}
+.note{margin-top:12px}
+.endpoints{border-block:1px solid var(--line);margin:14px 0}
+details+details{border-top:1px solid var(--line)}
+summary{cursor:pointer;list-style:none;display:grid;grid-template-columns:55px minmax(280px,1.45fr) 1fr 95px 13px;gap:14px;align-items:center;padding:13px 10px}
+summary::-webkit-details-marker{display:none}
+summary:hover,details[open] summary{background:#f3faf9}
+summary:after{content:"";width:7px;height:7px;border:solid var(--quiet);border-width:0 1.5px 1.5px 0;transform:rotate(45deg);justify-self:center}
+details[open] summary:after{transform:rotate(225deg)}
+summary b{font:700 14px var(--mono);color:var(--teal)}
+summary b.post{color:#994309}
+summary code{font-weight:600}
+summary em{font-style:normal;color:var(--quiet);font-size:13px}
+.example{padding:6px 11px 18px}
+.pair{display:grid;grid-template-columns:1fr 1fr;gap:15px}
+.pair>div{min-width:0}
+.caption{font-size:13px;color:var(--quiet);margin-top:12px;display:block}
+.rule{padding-left:15px;border-left:3px solid #5aa79c;margin:14px 0;color:var(--ink)}
+dl{margin:10px 0}
+dl>div{display:grid;grid-template-columns:145px 1fr;gap:10px;padding:10px 4px;border-bottom:1px solid var(--line)}
+dt{font-weight:630}
+dd{margin:0;color:var(--quiet)}
+.types{display:grid;grid-template-columns:1fr 1fr;gap:0 32px}
+.types>div{grid-template-columns:96px 1fr;align-items:baseline;padding-block:7px}
+.types code{font-size:13px}
+.rich summary{display:flex;justify-content:space-between;color:var(--blue);font-weight:550}
+ul{padding-left:1.4em;color:var(--quiet);margin:8px 0}
+footer{padding:17px 0 28px;border-top:1px solid var(--line)}
+@media(max-width:800px){
+  .flow{padding:18px 16px}
+  .flow ol{gap:18px}
+  .flow li:not(:last-child):after{width:calc(100% - 15px)}
+  summary{grid-template-columns:46px minmax(215px,1.4fr) 1fr 75px 12px;gap:8px}
+  .types{grid-template-columns:1fr}
+}
+@media(max-width:680px){
+  main,header,footer{width:91%}
+  header{min-height:55px;gap:8px}
+  .brand{gap:4px;font-size:17px}
+  .brand svg{width:30px;height:30px}
+  body{font-size:14px}
+  nav{font-size:13px;gap:12px}
+  h2{font-size:20px}
+  section{margin:25px 0}
+  .flow ol{grid-template-columns:1fr;gap:14px}
+  .flow li{padding-left:24px}
+  .flow li:before{position:absolute;left:0;top:8px}
+  .flow li:not(:last-child):after{top:24px;bottom:-15px;left:4px;width:2px;height:auto;clip-path:none;background:#aec2d5}
+  .flow li b{font-size:16px}
+  .return{border-top:1px solid #b6d7d3;padding-top:10px}
+  .return span{display:none}
+  summary{grid-template-columns:42px 1fr auto 12px;gap:3px 8px;padding:11px 4px}
+  summary code{grid-column:2/4}
+  summary span{grid-column:2;font-size:13px}
+  summary em{grid-column:3}
+  summary:after{grid-area:1/4/3}
+  .example{padding:6px 2px 14px}
+  pre{font-size:12px;padding:12px}
+  .pair{grid-template-columns:1fr;gap:0}
+  dl>div{grid-template-columns:1fr;gap:2px}
+  .types>div{grid-template-columns:72px 1fr}
+  footer{font-size:12px}
+}
+@media print{
+  @page{margin:13mm}
+  body{font-size:10pt}
+  header,main,footer{width:100%}
+  header{min-height:40px}
+  nav,footer,button,summary:after{display:none}
+  section{margin:14px 0}
+  h1{font-size:22pt}
+  h2{font-size:15pt}
+  summary{padding:7px 0;grid-template-columns:50px 1.4fr 1fr 65px}
+  .note,.flow p,.return,summary code{font-size:9pt}
+  pre,.types code{font-size:8pt}
+  .pair,.flow ol,.types{grid-template-columns:1fr 1fr}
+  .flow ol{grid-template-columns:repeat(4,1fr)}
+  .flow,pre,summary{print-color-adjust:exact;-webkit-print-color-adjust:exact}
+  .flow,.pair,details,dl>div,pre{break-inside:avoid}
+  h2,h3,.heading,summary{break-after:avoid}
+}
+</style>
+</head>
+<body>
+<header id="top">
+  <div class="brand"><svg aria-hidden="true" viewBox="0 0 256 256"><path fill="#16325c" d="M134 198H87C51 198 27 177 27 147C27 127 36 112 52 101L57 86C59 78 63 77 70 81L81 84C86 85 89 82 94 76C105 64 119 57 136 57C164 57 184 73 192 98C215 108 230 125 230 147C230 165 222 181 205 190L195 176C206 169 212 158 212 147C212 131 202 119 185 112C180 110 177 107 176 102C170 85 155 75 137 75C123 75 113 81 103 93C96 101 89 104 79 101L72 99L70 108C69 112 67 114 63 116C51 123 45 134 45 147C45 167 61 181 87 181H134C145 181 145 198 134 198Z"/><path fill="#00bba7" d="M205 190C194 196 181 199 170 195C159 191 154 182 155 172C156 162 162 154 173 150C178 148 184 150 186 155C188 160 184 165 179 166C174 168 172 170 172 173C172 178 176 180 181 180C186 181 191 179 195 176Z"/></svg> AICat</div>
+  <nav aria-label="文档导航"><a href="#flow">数据流</a><a href="#api">接口</a><a href="#model">格式</a></nav>
+</header>
+<main>
+<section id="flow" aria-labelledby="title">
+  <h1 id="title">消息接口与数据流 <small>v1 规范</small></h1>
+  <p>AICat 主动拉取消息。本地插件和远程 HTTP 服务共用同一个 <code>Message</code>，去掉 CloudEvents 外层封装，消息内容对齐企业微信会话内容存档规范。</p>
+  <div class="flow">
+    <ol aria-label="接收一条消息的四个步骤">
+      <li><b>消息源</b><p>解析平台消息，按能力提供会话资料和媒体。</p></li>
+      <li><b>接入层</b><p>HTTP 按游标拉取，本地插件通过 RPC 提交。宿主校验来源和身份。</p></li>
+      <li><b>Room</b><p>按渠道、账号和原始 <code>roomid</code> 生成内部 Room ID 隔离数据，按接收顺序保存消息。</p></li>
+      <li><b>调度器与 Agent</b><p>调度器按 Room 规则与触发时间窗口筛选消息，符合条件的交给 Agent。</p></li>
+    </ol>
+    <div class="return"><span></span>回复时，Agent 调用 MCP，宿主查找原始 <code>roomid</code> 并校验权限，交给原渠道发送并记录回执。<span></span></div>
+  </div>
+  <p class="rule"><strong>整批写入成功后才推进游标。</strong> HTTP 游标由宿主保存，本地插件收到成功回执后自行保存。宿主不按 <code>msgid</code> 去重，故障后重放的消息可能重复入库并再次触发 Agent。</p>
+</section>
+<section id="api">
+  <div class="heading"><h2>HTTP 接口</h2><button type="button" id="toggle" hidden>展开全部示例</button></div>
+  <p>填写服务地址和 Token，先调用 <code>POST /v1/connect</code> 确认账号，再循环拉取消息。其余接口按 <code>capabilities</code> 调用。</p>
+  <p class="note">请求头使用 <code>Authorization: Bearer &lt;token&gt;</code>。Query 参数按标准 URL Query 编码传递。请求体和响应体默认使用 <code>application/json</code>，媒体下载返回二进制。远程连接使用 HTTPS。</p>
+  <div class="endpoints">
+    <details>
+      <summary><b>POST</b><code>/v1/connect</code><span>确认服务与当前身份</span><em>必需</em></summary>
+      <div class="example">
+        <p>无需请求体，可重复调用。服务返回稳定的 <code>id</code>（小写英文字母、数字、点、下划线或连字符）、显示名 <code>name</code>、能力数组 <code>capabilities</code> 和非空的 <code>me.id</code>。没有登录流程的服务也要为每个消息源分配持久 ID。</p>
+        <p>同一 <code>(id, me.id)</code> 对应一个渠道。更换地址须经用户确认，原 Room、定时任务和游标继续使用。其他账号单独接入。后续请求通过 <code>X-Aicat-Account</code> 传递百分号编码的账号 ID。服务发现当前账号不符时应拒绝请求并返回 <code>409</code>。</p>
+        <p>可选的 <code>icon</code> 为 PNG、JPEG 或 WebP 的 Base64 Data URL，解码后最多 256 KiB。AICat 缓存图标，缺失或无效时显示默认图标。</p>
+        <div class="pair">
+          <div><span class="caption">200 · 已登录的消息源</span><pre data-json>{
+  "id": "wechat-linux",
+  "name": "微信",
+  "capabilities": ["rooms", "send", "media"],
+  "me": { "id": "u1", "name": "Fish" }
+}</pre></div>
+          <div><span class="caption">200 · 只读通知服务</span><pre data-json>{
+  "id": "notifications",
+  "name": "系统通知",
+  "capabilities": [],
+  "me": { "id": "builds" }
+}</pre></div>
+        </div>
+        <p>等待登录或初始化时返回 <code>503</code>，例如 <code>{"error":"请登录","url":"/login"}</code>，链接可省略。AICat 展示链接并重试，用户取消启用时停止等待。</p>
+      </div>
+    </details>
+    <details>
+      <summary><b>GET</b><code>/v1/messages</code><span>拉取消息</span><em>必需</em></summary>
+      <div class="example">
+        <p>首次省略 <code>cursor</code>，由消息源确定初始范围（不想回补历史时可返回空数组和当前最新游标）。之后原样传回已保存的游标，服务端自行解释并返回该游标之后的可用消息。回补消息标记 <code>historical: true</code>，只入库，不触发 Agent。</p>
+        <p>兼容原插件游标的服务可声明 <code>native_cursor</code>。没有 HTTP 进度时，AICat 会从原插件状态目录 <code>cursor-&lt;me.id&gt;.json</code> 读取 <code>cursor</code> 字符串，原样交给服务。</p>
+        <div class="pair">
+          <div><span class="caption">首次请求与响应</span><pre>GET /v1/messages</pre><pre data-json>{
+  "cursor": "128",
+  "messages": [{
+    "msgid": "m7",
+    "roomid": "123456@chatroom",
+    "from": "u2",
+    "msgtime": 1780000000000,
+    "mention_ids": ["u1"],
+    "msgtype": "text",
+    "text": { "content": "收到设计稿了吗？" }
+  }]
+}</pre></div>
+          <div><span class="caption">下一次请求与空响应</span><pre>GET /v1/messages?cursor=128</pre><pre data-json>{
+  "cursor": "128",
+  "messages": []
+}</pre>
+          <p>有消息立即返回，无消息最多等待 30 秒。服务端决定批次大小，有消息时必须返回新的非空游标，分页时不能重复投递或跳过同一位置的消息。</p>
+          <p><code>cursor</code> 是不透明字符串。客户端只保存和回传，不解析或递增。</p></div>
+        </div>
+      </div>
+    </details>
+    <details>
+      <summary><b class="post">POST</b><code>/v1/messages</code><span>向一个 Room 发送消息</span><em>send</em></summary>
+      <div class="example">
+        <p>每次指定一个原始 <code>roomid</code>。客户端生成唯一的 <code>request_id</code>，服务端据此去重。发送文本使用 <code>application/json</code>；发送文件或图片使用 <code>multipart/form-data</code>（<code>message</code> 放 JSON 元数据，<code>attachment</code> 放文件流），本地与远程服务完全一致。引用、@ 或内容类型不受支持时返回明确错误。</p>
+        <div class="pair">
+          <div><span class="caption">请求体 · 文本消息（application/json）</span><pre data-json>{
+  "request_id": "req9",
+  "roomid": "123456@chatroom",
+  "reply_to": "m7",
+  "mention_ids": ["u2"],
+  "msgtype": "text",
+  "text": { "content": "收到了。" }
+}</pre>
+          <span class="caption">请求体 · 文件消息（multipart/form-data）</span><pre>message: {"request_id":"req10","roomid":"123456@chatroom","msgtype":"file"}
+attachment: &lt;spec.pdf 二进制流&gt;</pre></div>
+          <div><span class="caption">200 · 取得平台消息 ID</span><pre data-json>{ "msgid": "m8" }</pre>
+          <span class="caption">200 · 平台确认发出但暂未返回消息 ID</span><pre data-json>{}</pre>
+          <p>HTTP <code>200</code> 即表示平台已确认发送成功，允许省略 <code>msgid</code>。发送结果不明时宿主标记为 <code>unknown</code>，不自动重发。</p></div>
+        </div>
+      </div>
+    </details>
+    <details>
+      <summary><b>GET</b><code>/v1/room?roomid=...</code><span>读取会话与成员</span><em>rooms</em></summary>
+      <div class="example">
+        <div class="pair">
+          <div><span class="caption">请求 · 会话 ID 取自消息的 roomid</span><pre>GET /v1/room?roomid=123456%40chatroom</pre>
+          <p>使用 Query 参数传递平台原始 <code>roomid</code>，避免特殊字符影响路径路由。首次发现会话、出现未知成员或查看详情时刷新缓存。成员资料可能不完整，不能据此推算群总人数。</p></div>
+          <div><span class="caption">200 · Room</span><pre data-json>{
+  "id": "123456@chatroom",
+  "type": "group",
+  "name": "设计讨论",
+  "members": [
+    { "id": "u1", "name": "Fish" },
+    { "id": "u2", "name": "Alice" }
+  ]
+}</pre></div>
+        </div>
+        <p>返回体中的 <code>id</code> 为解码后的原始会话 ID。不支持此接口时，用 <code>roomid</code> 建立基础会话；会话类型未知时，不授予私聊权限。</p>
+      </div>
+    </details>
+    <details>
+      <summary><b>GET</b><code>/v1/media?media_id=...</code><span>下载媒体原件</span><em>media</em></summary>
+      <div class="example">
+        <div class="pair">
+          <div><span class="caption">请求 · 使用内容中的 media_id</span><pre>GET /v1/media?media_id=img3</pre></div>
+          <div><span class="caption">响应 · 原始文件</span><pre>HTTP/1.1 200 OK
+Content-Type: image/jpeg
+
+&lt;二进制数据&gt;</pre></div>
+        </div>
+        <p><code>media_id</code> 为不透明字符串，由消息源自行编码定位媒体所需的上下文。普通消息、混排和合并转发中的媒体共用此接口。宿主先确认媒体引用属于当前 Room 的授权范围。</p>
+      </div>
+    </details>
+  </div>
+  <details class="rich">
+    <summary>错误响应与登录提示</summary>
+    <div class="example">
+      <p><code>error</code> 提供错误说明，<code>url</code> 可选，相对路径以服务地址为基准。</p>
+      <pre data-json>{ "error": "请先登录微信", "url": "/login" }</pre>
+      <p>400 参数或类型错误，401 认证失败，403 无权限，404 资源不存在，429 限流，500 内部错误，503 暂不可用或等待登录。</p>
+    </div>
+  </details>
+</section>
+<section id="model">
+  <h2>共用数据格式</h2>
+  <p>消息格式以企业微信会话内容存档（解密后消息）为底座，统一使用 <code>snake_case</code>，仅补充单聊必填 <code>roomid</code>、<code>reply_to</code>、<code>mention_ids</code> 三项扩展，并用 <code>media_id</code> 替代平台私有文件句柄。</p>
+  <p class="note">所有 ID 和游标使用字符串。时间为 Unix 毫秒时间戳，时长按企微字段约定，文件大小用字节。<code>?</code> 表示可省略，<code>[]</code> 表示数组。</p>
+  <dl>
+    <div><dt>Connect</dt><dd><code>id, name, icon?, capabilities: string[], me: User</code></dd></div>
+    <div><dt>User</dt><dd><code>id, name?, avatar?</code>。登录身份与会话成员共用。</dd></div>
+    <div><dt>Room</dt><dd><code>id, type, name, avatar?, members?: User[]</code>。<code>id</code> 为平台原始会话 ID，类型为 <code>direct</code> 单聊、<code>group</code> 群聊或 <code>system</code> 系统会话。</dd></div>
+    <div><dt>Message</dt><dd><code>msgid, roomid, from, msgtime, historical?, tolist?: string[], reply_to?, mention_ids?: string[], msgtype</code> 加同名消息体。单聊和群聊均必填 <code>roomid</code>，且同一单聊双向消息的 <code>roomid</code> 必须一致。</dd></div>
+    <div><dt>SendRequest</dt><dd><code>request_id, roomid, reply_to?, mention_ids?: string[], msgtype</code> 加同名消息体。发送前还没有平台 <code>msgid</code>。</dd></div>
+  </dl>
+  <h3>内容类型</h3>
+  <p>由 <code>msgtype</code> 和对应的同名对象组成，两者直接放在消息顶层。以下类型对齐企业微信会话内容存档规范，未核实或新出现的类型使用 <code>unknown</code> 兜底。</p>
+  <pre data-json>{ "msgtype": "text", "text": { "content": "收到设计稿了吗？" } }</pre>
+  <dl class="types">
+    <div><dt>text</dt><dd><code>content</code></dd></div>
+    <div><dt>image</dt><dd><code>media_id?, path?, width?, height?, filesize?</code></dd></div>
+    <div><dt>file</dt><dd><code>media_id?, path?, filename?, fileext?, filesize?</code></dd></div>
+    <div><dt>voice</dt><dd><code>media_id?, play_length?, voice_size?</code></dd></div>
+    <div><dt>video</dt><dd><code>media_id?, play_length?, filesize?</code></dd></div>
+    <div><dt>emotion</dt><dd><code>media_id?, type?, width?, height?, imagesize?</code></dd></div>
+    <div><dt>link</dt><dd><code>link_url, title?, description?, image_url?</code></dd></div>
+    <div><dt>location</dt><dd><code>latitude, longitude, title?, address?, zoom?</code></dd></div>
+    <div><dt>card</dt><dd><code>userid, corpname?</code></dd></div>
+    <div><dt>weapp</dt><dd><code>title?, description?, username?, displayname?</code></dd></div>
+    <div><dt>revoke</dt><dd><code>pre_msgid</code> 指向被撤回的消息</dd></div>
+    <div><dt>redpacket</dt><dd><code>type?, wish?, totalcnt?, totalamount?</code></dd></div>
+    <div><dt>transfer</dt><dd><code>type?, total_fee?, remark?</code></dd></div>
+    <div><dt>meeting</dt><dd><code>topic?, starttime?, endtime?, address?, remarks?, meetingtype?, meetingid?</code></dd></div>
+    <div><dt>calendar</dt><dd><code>title?, creatorname?, attendeename?, starttime?, endtime?, place?, remarks?</code></dd></div>
+    <div><dt>docmsg</dt><dd><code>title?, link_url?, doc_creator?</code></dd></div>
+    <div><dt>todo</dt><dd><code>title?, content?</code></dd></div>
+    <div><dt>vote</dt><dd><code>votetitle?, voteitem?, votetype?, voteid?</code></dd></div>
+    <div><dt>sphfeed</dt><dd><code>feed_type?, sph_name?, feed_desc?</code></dd></div>
+    <div><dt>mixed</dt><dd><code>item: Content[]</code></dd></div>
+    <div><dt>chatrecord</dt><dd><code>title?, item: ChatRecordItem[]</code></dd></div>
+    <div><dt>unknown</dt><dd><code>msgtype, description?, raw?</code> 保留原类型和可选的 Base64 原始内容</dd></div>
+  </dl>
+  <p class="note">时间、尺寸、大小、时长、数量、金额和经纬度为数值，其余未标类型的简单字段为字符串。无法下载的媒体省略 <code>media_id</code>。</p>
+  <details class="rich endpoints">
+    <summary>图文混排与合并转发示例</summary>
+    <div class="example">
+      <p><code>mixed</code> 按顺序组合内容。<code>chatrecord</code> 中的每项包含 <code>type</code>、<code>msgtime</code> 和 <code>content</code>（可直接放结构化内容对象或原文）。两者可相互嵌套。</p>
+      <div class="pair">
+        <div><span class="caption">mixed · 一条消息中的文本和图片</span><pre data-json>{
+  "msgtype": "mixed",
+  "mixed": {
+    "item": [
+      {
+        "type": "text",
+        "content": { "content": "第一版设计稿" }
+      },
+      {
+        "type": "image",
+        "content": { "media_id": "img3" }
+      }
+    ]
+  }
+}</pre></div>
+        <div><span class="caption">chatrecord · 一组聊天记录</span><pre data-json>{
+  "msgtype": "chatrecord",
+  "chatrecord": {
+    "title": "设计讨论",
+    "item": [
+      {
+        "type": "ChatRecordText",
+        "msgtime": 1780000000000,
+        "content": { "content": "收到设计稿了吗？" }
+      },
+      {
+        "type": "ChatRecordText",
+        "msgtime": 1780000005000,
+        "content": { "content": "收到了。" }
+      }
+    ]
+  }
+}</pre></div>
+      </div>
+    </div>
+  </details>
+  <h3>仅在 AICat 内部使用</h3>
+  <dl>
+    <div><dt>内部 Room ID</dt><dd>由宿主按 <code>Hash(channel + "\0" + source + "\0" + roomid)</code> 生成，用于本地存储目录、Agent 会话、MCP 参数、定时任务、授权和记忆隔离；对外协议始终使用原始 <code>roomid</code>。</dd></div>
+    <div><dt>Record</dt><dd>记录来源、接收时间、消息和处理状态。依据 <code>me.id</code> 判断是否本人发送、是否被 @。</dd></div>
+    <div><dt>Receipt</dt><dd>用 <code>request_id</code> 关联回执，记录 <code>sent</code>、<code>failed</code> 或 <code>unknown</code>，以及可选的 <code>msgid</code>、错误说明。</dd></div>
+    <div><dt>Trigger</dt><dd>调度器按 Room 规则和触发时间窗口（<code>TriggerMaxAge</code>）处理消息、定时任务和跨 Room 转交。合并转发 <code>chatrecord</code> 只属于消息内容。</dd></div>
+  </dl>
+</section>
+</main>
+<footer><span>AICat 消息接口 · v1 规范</span><a href="#top">回到顶部</a></footer>
+<script>
+const sections = [...document.querySelectorAll('details')];
+const toggle = document.getElementById('toggle');
+const expanded = () => sections.every(item => item.open);
+function updateLabel() {
+  toggle.textContent = expanded() ? '收起全部示例' : '展开全部示例';
+}
+toggle.hidden = false;
+toggle.addEventListener('click', () => {
+  const open = !expanded();
+  sections.forEach(item => item.open = open);
+  updateLabel();
+});
+sections.forEach(item => item.addEventListener('toggle', updateLabel));
+let previous;
+window.addEventListener('beforeprint', () => {
+  previous = sections.map(item => item.open);
+  sections.forEach(item => item.open = true);
+});
+window.addEventListener('afterprint', () => {
+  if (previous) sections.forEach((item, i) => item.open = previous[i]);
+});
+</script>
+</body>
+</html>

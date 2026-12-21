@@ -49,7 +49,7 @@ func (c *Channel) ReceiveRelay(ctx context.Context, sourceRoom RoomIdentity, req
 
 	c.mu.Lock()
 	d := c.dispatcher
-	ready := d != nil && d.source == source && c.account != nil && c.state.Phase == "connected"
+	ready := d != nil && d.source == source && c.connectedLocked()
 	c.mu.Unlock()
 	if !ready {
 		return RelayResult{}, errors.New("消息渠道未连接，无法转交")
@@ -148,22 +148,18 @@ func (c *Channel) ReceiveRelay(ctx context.Context, sourceRoom RoomIdentity, req
 	if note != "" {
 		bodyText += "\n" + note
 	}
-	event := Event{
-		Subject: targetRoom.ID, SpecVersion: "1.0", ID: id, Source: "aicat://relay", Type: Received,
-		Time: now.Format(time.RFC3339Nano), ContentType: "application/json",
-		Data: Message{
-			SenderIdentity: srcMsg.SenderIdentity,
-			Relay: &RelayContext{
-				SourceRoomID: sourceRoom.ID, SourceConversation: sourceRoom.Conversation, SourceRoomName: sourceName,
-				SourceMessageID: srcMsg.ID, RequesterID: srcMsg.From, RequesterName: sourcePres.Members[srcMsg.From].Name,
-				Note: note, Messages: bundle,
-			},
-			ID: id, Action: "send", From: "aicat://relay", RoomID: targetRoom.Conversation, RoomType: "direct",
-			Time: &stamp, Type: "text", SenderKind: "relay", Summary: summary,
-			ArchiveBody: ArchiveBody{Text: &Text{Content: bodyText}},
+	msg := Message{
+		SenderIdentity: srcMsg.SenderIdentity,
+		Relay: &RelayContext{
+			SourceRoomID: sourceRoom.ID, SourceConversation: sourceRoom.Conversation, SourceRoomName: sourceName,
+			SourceMessageID: srcMsg.ID, RequesterID: srcMsg.From, RequesterName: sourcePres.Members[srcMsg.From].Name,
+			Note: note, Messages: bundle,
 		},
+		ID: id, Action: "send", From: "aicat://relay", RoomID: targetRoom.Conversation, RoomType: "direct",
+		Time: &stamp, Type: "text", SenderKind: "relay", Summary: summary,
+		ArchiveBody: ArchiveBody{Text: &Text{Content: bodyText}},
 	}
-	record := Record{ID: id, RecordedAt: event.Time, Event: event}
+	record := Record{ID: id, RecordedAt: now.Format(time.RFC3339Nano), Message: msg}
 	c.inbox.ingressMu.Lock()
 	err = c.rooms.appendRoom(source, targetRoom.Conversation, []*Record{&record})
 	c.inbox.ingressMu.Unlock()

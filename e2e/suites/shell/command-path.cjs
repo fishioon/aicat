@@ -59,6 +59,14 @@ module.exports = () => runE2E({
   await page.locator("#codex-path").waitFor();
   assert.equal(await page.locator("#codex-path").innerText(), path.join(bin, "codex"));
   assert.equal((await rpc("ListRoomModels", ""))[0].model, "load-model");
+  await page.locator("#load-default-models").click();
+  await page.locator("#room-default-model").selectOption("load-model");
+  await settled();
+  assert.equal((await rpc("State")).roomDefaultModel, "load-model");
+  await page.locator("#room-default-model").selectOption("");
+  await settled();
+  assert.equal((await rpc("State")).roomDefaultModel, "");
+  check("The default ACP agent lists its own models and can revert to its own default.");
   await setLocale("en", "dark");
   await open();
   assert.equal(await input.inputValue(), bin + "\n" + helpers);

@@ -55,6 +55,7 @@ export const shell = reactive({
   extensionSource: "all" as ExtensionSourceFilter,
   extension: "",
   customInstallOpen: false,
+  httpChannelAddOpen: false,
   customInstallSource: "",
   provider: "",
   sidebarHidden: false,

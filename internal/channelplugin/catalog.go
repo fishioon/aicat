@@ -10,6 +10,7 @@ import (
 	"strings"
 	"sync"
 
+	"github.com/fishioon/aicat/internal/config"
 	"github.com/fishioon/aicat/internal/fileio"
 	"github.com/fishioon/aicat/internal/kit"
 )
@@ -28,9 +29,7 @@ type Descriptor struct {
 }
 
 var Catalog = []Descriptor{
-	{ID: "wecom", Name: "企业微信 BOT", Summary: "官方 OpenClaw 企业微信长连接机器人插件", Package: "@wecom/wecom-openclaw-plugin", Version: catalogVersion("2026.10.30"), Publisher: "WecomTeam", Registry: registry()},
 	{ID: "wecom-local", Name: "企业微信客户端", Summary: "读取客户端会话消息到 Room，经授权可通过客户端发送文本", Format: "aicat", Package: "@aicat/wecom-local", Source: "https://github.com/fishioon/aicat-wecom-local", Publisher: "aicat", Registry: registry()},
-	{ID: "wechat-linux", Name: "Linux 微信", Summary: "通过 Apple container 运行 Linux 微信，接入备注以 webox. 开头的会话", Format: "aicat", Package: "@aicat/wechat-linux", Source: "https://github.com/fishioon/aicat-wechat-linux", Publisher: "aicat", Registry: registry()},
 	{ID: "xchat", Name: "XChat", Summary: "接收 X 的一对一加密私信，经授权回复文字消息", Format: "aicat", Package: "@aicat/xchat", Source: "https://github.com/fishioon/aicat-xchat", Publisher: "aicat", Registry: registry()},
 }
 
@@ -40,9 +39,6 @@ var (
 )
 
 func validVersion(v string) bool { return len(v) <= 128 && fixedVersion.MatchString(v) }
-func validSlug(s string) bool {
-	return s != "" && s != "." && s != ".." && strings.Trim(s, "abcdefghijklmnopqrstuvwxyz0123456789._-") == ""
-}
 
 func (s *Store) Descriptors() ([]Descriptor, error) { all, _, err := s.readCatalog(); return all, err }
 
@@ -111,11 +107,11 @@ func (s *Store) readCatalog() ([]Descriptor, []Descriptor, error) {
 
 func validPackage(name string) bool {
 	parts := strings.Split(strings.TrimPrefix(name, "@"), "/")
-	return !strings.HasPrefix(name, "-") && len(name) <= 214 && len(parts) <= 2 && (len(parts) == 2) == strings.HasPrefix(name, "@") && !slices.ContainsFunc(parts, func(p string) bool { return !validSlug(p) })
+	return !strings.HasPrefix(name, "-") && len(name) <= 214 && len(parts) <= 2 && (len(parts) == 2) == strings.HasPrefix(name, "@") && !slices.ContainsFunc(parts, func(p string) bool { return !config.ValidChannelID(p) })
 }
 
 func validateDescriptor(d Descriptor) error {
-	if len(d.ID) > 128 || !validSlug(d.ID) || !validVersion(d.Version) || (d.Format != "aicat" && d.Format != "openclaw") {
+	if len(d.ID) > 128 || !config.ValidChannelID(d.ID) || !validVersion(d.Version) || (d.Format != "aicat" && d.Format != "openclaw") {
 		return errors.New("渠道包标识、版本或格式无效")
 	}
 	if !validPackage(d.Package) {

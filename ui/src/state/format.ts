@@ -1,16 +1,41 @@
 import type { RoomSummary, Summary } from "../generated/mygo";
 import { locale, t } from "../i18n";
 
+const messageLabels: Record<string, string> = {
+  image: "[图片]",
+  voice: "[语音]",
+  video: "[视频]",
+  file: "[文件]",
+  emotion: "[表情]",
+  link: "[链接]",
+  card: "[名片]",
+  location: "[位置]",
+  weapp: "[小程序]",
+  mixed: "[混合消息]",
+  revoke: "[撤回消息]",
+};
+
+export function messageTypeLabel(type: string) {
+  return Object.hasOwn(messageLabels, type)
+    ? t(messageLabels[type])
+    : "[" + (type || "message") + "]";
+}
+
+export const isDirectRoom = (item: RoomSummary) =>
+  ["direct", "private"].includes(item.presentation.kind);
+
 export const roomMode = (
   item: RoomSummary,
 ): "proactive" | "automatic" | "paused" => {
   if (!item.settings.automatic) return "paused";
-  return item.settings.trigger.proactive.enabled ? "proactive" : "automatic";
+  return !isDirectRoom(item) && item.settings.trigger.proactive.enabled
+    ? "proactive"
+    : "automatic";
 };
 export const roomModeText = (item: RoomSummary) => {
   const mode = roomMode(item);
-  if (mode === "proactive") return t("主动模式");
-  if (mode === "paused") return t("未自动处理");
+  if (mode === "proactive") return t("群聊主动参与");
+  if (mode === "paused") return t("Agent 未启用");
   return "";
 };
 

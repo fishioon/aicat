@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"strings"
 	"sync"
 
 	"github.com/fishioon/aicat/internal/fileio"
@@ -122,6 +123,23 @@ func SetCodexMirror(home string, enabled bool) error {
 	return setSectionField(home, "messageExecution", "codexMirror", yaml.ScalarNode, enabled)
 }
 
+func SetRoomDefaultModel(home, agent, model string) error {
+	return updateSection(home, "roomDefaults", func(n *yaml.Node) error {
+		var defaults RoomDefaults
+		if err := n.Decode(&defaults); err != nil {
+			return err
+		}
+		if defaults.Settings().Agent != agent {
+			return errors.New("Room Agent 已更改，请重新选择模型")
+		}
+		defaults.Model = model
+		if err := defaults.Validate(); err != nil {
+			return err
+		}
+		return value(n, "model", yaml.ScalarNode).Encode(model)
+	})
+}
+
 func SetSystemProxyEnabled(home string, enabled bool) error {
 	return setSectionField(home, "systemProxy", "enabled", yaml.ScalarNode, enabled)
 }
@@ -183,6 +201,65 @@ func SetExtensionEnabled(home, id string, enabled bool) error {
 			return fmt.Errorf("extensions.%s must contain a mapping", id)
 		}
 		return value(section, "enabled", yaml.ScalarNode).Encode(enabled)
+	})
+}
+
+func (ch HTTPChannel) Normalized() (HTTPChannel, error) {
+	ch.ID, ch.Name = strings.TrimSpace(ch.ID), strings.TrimSpace(ch.Name)
+	if !ValidChannelID(ch.ID) {
+		return HTTPChannel{}, fmt.Errorf("无效 HTTP 渠道 ID：%q", ch.ID)
+	}
+	return ch, nil
+}
+
+func SaveHTTPChannel(home string, ch HTTPChannel) error {
+	ch, err := ch.Normalized()
+	if err != nil {
+		return err
+	}
+	return updateConfig(home, func(doc *yaml.Node) error {
+		node := value(doc, "httpChannels", yaml.SequenceNode)
+		var existing []HTTPChannel
+		if node.Kind == yaml.SequenceNode {
+			if err := node.Decode(&existing); err != nil {
+				return err
+			}
+		}
+		updated := false
+		for i := range existing {
+			if existing[i].ID == ch.ID {
+				existing[i] = ch
+				updated = true
+				break
+			}
+		}
+		if !updated {
+			existing = append(existing, ch)
+		}
+		return node.Encode(existing)
+	})
+}
+
+func RemoveHTTPChannel(home, id string) error {
+	id = strings.TrimSpace(id)
+	if id == "" {
+		return errors.New("HTTP 渠道 ID 不能为空")
+	}
+	return updateConfig(home, func(doc *yaml.Node) error {
+		node := value(doc, "httpChannels", yaml.SequenceNode)
+		var existing []HTTPChannel
+		if node.Kind == yaml.SequenceNode {
+			if err := node.Decode(&existing); err != nil {
+				return err
+			}
+		}
+		kept := make([]HTTPChannel, 0, len(existing))
+		for _, ch := range existing {
+			if ch.ID != id {
+				kept = append(kept, ch)
+			}
+		}
+		return node.Encode(kept)
 	})
 }
 

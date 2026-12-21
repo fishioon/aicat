@@ -6,7 +6,9 @@ import (
 	"errors"
 	"io"
 	"net/http"
+	"slices"
 
+	"github.com/fishioon/aicat/internal/agent"
 	"github.com/fishioon/aicat/internal/config"
 	"github.com/fishioon/aicat/internal/kit"
 	"github.com/fishioon/aicat/internal/messages"
@@ -14,6 +16,26 @@ import (
 
 func (h *Host) ListRooms(ctx context.Context) ([]messages.RoomSummary, error) {
 	return messages.ListRooms(ctx, h.home)
+}
+
+func (h *Host) SetRoomDefaultModel(ctx context.Context, agentID, model string) error {
+	if model != "" {
+		models, err := messages.ListRoomModels(ctx, h.home, "")
+		if err != nil {
+			return err
+		}
+		if !slices.ContainsFunc(models, func(m agent.Model) bool { return m.Model == model }) {
+			return errors.New("模型不可用，请重新选择")
+		}
+	}
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	if err := config.SetRoomDefaultModel(h.home, agentID, model); err != nil {
+		return err
+	}
+	h.notifyRooms()
+	return nil
 }
 
 func (h *Host) ReadRoomByID(ctx context.Context, id string) (messages.RoomSummary, error) {
@@ -36,7 +58,7 @@ func (h *Host) UpdateRoomSettings(ctx context.Context, id string, patch messages
 	return nil
 }
 
-func (h *Host) ReceiveMessage(ctx context.Context, id string, event messages.Event) (messages.Record, error) {
+func (h *Host) ReceiveMessage(ctx context.Context, id string, msg messages.Message) (messages.Record, error) {
 	it := h.find(id)
 	if it == nil || !it.on.Load() {
 		return messages.Record{}, errors.New("消息扩展未启用")
@@ -44,19 +66,19 @@ func (h *Host) ReceiveMessage(ctx context.Context, id string, event messages.Eve
 	if it.channel == nil {
 		return messages.Record{}, errors.New("扩展没有入站能力")
 	}
-	return it.channel.Receive(ctx, event)
+	return it.channel.Receive(ctx, msg)
 }
 
 func (h *Host) SendRoomMessage(ctx context.Context, targetRoomID, text string) (messages.Receipt, error) {
-	return h.sendRoom(ctx, targetRoomID, messages.Message{Type: "text", ArchiveBody: messages.ArchiveBody{Text: &messages.Text{Content: text}}})
+	return h.sendRoom(ctx, targetRoomID, messages.SendRequest{MsgType: "text", Text: &messages.Text{Content: text}})
 }
 
 func (h *Host) SendRoomFile(ctx context.Context, targetRoomID, path string) (messages.Receipt, error) {
 	file, _ := json.Marshal(map[string]string{"path": path})
-	return h.sendRoom(ctx, targetRoomID, messages.Message{Type: "file", ArchiveBody: messages.ArchiveBody{File: file}})
+	return h.sendRoom(ctx, targetRoomID, messages.SendRequest{MsgType: "file", File: file})
 }
 
-func (h *Host) sendRoom(ctx context.Context, targetRoomID string, msg messages.Message) (messages.Receipt, error) {
+func (h *Host) sendRoom(ctx context.Context, targetRoomID string, req messages.SendRequest) (messages.Receipt, error) {
 	room, err := messages.RoomIdentityByID(h.home, targetRoomID)
 	if err != nil {
 		return messages.Receipt{}, err
@@ -72,11 +94,8 @@ func (h *Host) sendRoom(ctx context.Context, targetRoomID string, msg messages.M
 	if err != nil {
 		return messages.Receipt{}, err
 	}
-	msg.Action, msg.RoomID = "send", room.Conversation
-	return it.channel.Deliver(ctx, source, messages.Event{
-		Subject: targetRoomID, SpecVersion: "1.0", ID: messages.NewEventID(),
-		Source: "aicat-agent://mcp", Type: messages.SendRequested, ContentType: "application/json", Data: msg,
-	}, func() error {
+	req.RequestID, req.RoomID = messages.NewEventID(), room.Conversation
+	return it.channel.Deliver(ctx, targetRoomID, source, req, func() error {
 		if !it.on.Load() {
 			return errors.New("消息渠道已停用")
 		}
@@ -153,12 +172,12 @@ func (h *Host) MountRooms(mux *http.ServeMux) {
 		w.WriteHeader(http.StatusNoContent)
 	})
 	mux.HandleFunc("POST /api/messages/receive/{channel}", func(w http.ResponseWriter, r *http.Request) {
-		var event messages.Event
-		if json.NewDecoder(http.MaxBytesReader(w, r.Body, messages.MaxEventBytes)).Decode(&event) != nil {
+		var msg messages.Message
+		if json.NewDecoder(http.MaxBytesReader(w, r.Body, messages.MaxEventBytes)).Decode(&msg) != nil {
 			kit.WriteError(w, http.StatusBadRequest, "无效入站消息")
 			return
 		}
-		record, err := h.ReceiveMessage(r.Context(), r.PathValue("channel"), event)
+		record, err := h.ReceiveMessage(r.Context(), r.PathValue("channel"), msg)
 		writeRoomResponse(w, record, err, http.StatusBadRequest)
 	})
 	mux.HandleFunc("GET /api/rooms/{channel}/{room}", func(w http.ResponseWriter, r *http.Request) {

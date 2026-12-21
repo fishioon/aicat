@@ -2,13 +2,13 @@ package config
 
 import (
 	"fmt"
+	"maps"
 	"net"
 	"os"
 	"path/filepath"
 	"regexp"
 	"runtime"
 	"slices"
-	"sort"
 	"strings"
 	"sync"
 	"time"
@@ -23,23 +23,14 @@ const DefaultMessageAgent = "codex"
 var validAgentName = regexp.MustCompile(`^[a-zA-Z0-9_-]+$`)
 
 type ACPCommand struct {
-	Command string   `yaml:"command"`
-	Args    []string `yaml:"args,omitempty"`
+	Command  string   `yaml:"command"`
+	Args     []string `yaml:"args,omitempty"`
+	RoomArgs []string `yaml:"roomArgs,omitempty"`
 }
 
 type MessageAgent struct {
 	ID   string `json:"id"`
 	Name string `json:"name"`
-}
-
-var messageAgents = []struct {
-	MessageAgent
-	ACPCommand
-}{
-	{MessageAgent{DefaultMessageAgent, "Codex"}, ACPCommand{}},
-	{MessageAgent{"claude", "Claude Code"}, ACPCommand{"claude-agent-acp", nil}},
-	{MessageAgent{"gemini", "Gemini CLI"}, ACPCommand{"gemini", []string{"--acp"}}},
-	{MessageAgent{"dsh", "DeepSeek Harness"}, ACPCommand{"dsh", []string{"acp"}}},
 }
 
 type MessageExecution struct {
@@ -68,6 +59,11 @@ type PublicFiles struct {
 	Directory string `yaml:"directory"`
 }
 
+type HTTPChannel struct {
+	ID   string `yaml:"id" json:"id"`
+	Name string `yaml:"name" json:"name"`
+}
+
 type Extension struct {
 	Enabled bool           `yaml:"enabled"`
 	Values  map[string]any `yaml:",inline"`
@@ -82,8 +78,9 @@ type Config struct {
 	SystemProxy      struct {
 		Enabled bool `yaml:"enabled"`
 	} `yaml:"systemProxy"`
-	Extensions map[string]Extension `yaml:"extensions"`
-	MCP        struct {
+	Extensions   map[string]Extension `yaml:"extensions"`
+	HTTPChannels []HTTPChannel        `yaml:"httpChannels,omitempty"`
+	MCP          struct {
 		Targets yaml.Node `yaml:"targets,omitempty"`
 	} `yaml:"mcp,omitempty"`
 	Gateway struct {
@@ -150,7 +147,7 @@ func Load(home string) (Config, error) {
 		}
 		c.Extensions["traffic"] = Extension{Enabled: true}
 	}
-	for _, err := range []error{c.UI.Validate(), c.RoomDefaults.Validate(), c.validateMessageAgents()} {
+	for _, err := range []error{c.UI.Validate(), c.RoomDefaults.Validate(), c.validateMessageAgents(), c.validateHTTPChannels()} {
 		if err != nil {
 			return c, err
 		}
@@ -174,19 +171,24 @@ func (c Config) validateMessageAgents() error {
 	return nil
 }
 
-func (c MessageExecution) Agents() []MessageAgent {
-	result := make([]MessageAgent, 0, len(messageAgents)+len(c.ACPAgents))
-	for _, a := range messageAgents {
-		result = append(result, a.MessageAgent)
-	}
-	var extra []string
-	for id := range c.ACPAgents {
-		if !slices.ContainsFunc(result, func(a MessageAgent) bool { return a.ID == id }) {
-			extra = append(extra, id)
+func ValidChannelID(id string) bool {
+	return id != "" && id != "." && id != ".." && strings.Trim(id, "abcdefghijklmnopqrstuvwxyz0123456789._-") == ""
+}
+
+func (c Config) validateHTTPChannels() error {
+	seen := make(map[string]bool, len(c.HTTPChannels))
+	for _, ch := range c.HTTPChannels {
+		if !ValidChannelID(ch.ID) || seen[ch.ID] {
+			return fmt.Errorf("httpChannels.%s 配置无效", ch.ID)
 		}
+		seen[ch.ID] = true
 	}
-	sort.Strings(extra)
-	for _, id := range extra {
+	return nil
+}
+
+func (c MessageExecution) Agents() []MessageAgent {
+	result := []MessageAgent{{DefaultMessageAgent, "Codex"}}
+	for _, id := range slices.Sorted(maps.Keys(c.ACPAgents)) {
 		result = append(result, MessageAgent{id, id})
 	}
 	return result
@@ -195,11 +197,6 @@ func (c MessageExecution) Agents() []MessageAgent {
 func (c MessageExecution) ACPCommand(id string) (ACPCommand, error) {
 	if cmd, ok := c.ACPAgents[id]; ok {
 		return cmd, nil
-	}
-	for _, a := range messageAgents {
-		if a.ID == id && a.Command != "" {
-			return a.ACPCommand, nil
-		}
 	}
 	return ACPCommand{}, fmt.Errorf("未知消息 Agent %q", id)
 }

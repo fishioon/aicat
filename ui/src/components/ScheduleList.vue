@@ -20,7 +20,7 @@ function skipWarning(item: View, target?: RoomSummary) {
   if (!target) return t("所属 Room 不存在，到点将跳过。");
   const ext = extensionOf(target.channel);
   if (ext && !ext.enabled) return t("消息渠道未启用，到点将跳过。");
-  if (!target.settings.automatic) return t("Room 未开启自动处理，到点将跳过。");
+  if (!target.settings.automatic) return t("此会话未启用 Agent，到点将跳过。");
   return "";
 }
 

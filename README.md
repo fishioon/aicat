@@ -23,7 +23,7 @@ Currently available for macOS, with a separate Windows build entry point; see [D
 | WeCom desktop client | Checks sign-in and prepares database access and keys when enabled. Reads the local database and WAL with stock SQLite3MC, saves incremental messages to Rooms, resumes after restart, triggers agents per conversation, and requests text sends through MCP. |
 | WeCom BOT | Install the official plugin from the recommended extensions, configure it, verify Bot authentication, and enable it. Receive direct messages, persist Room history, configure each Room's model and automatic processing in Messages, and send replies explicitly through MCP. |
 | Agent interfaces | Query requests that actually passed through the gateway using HTTP API and MCP. |
-| Unified messaging | Route WeCom channel conversations into Rooms. Choose Codex or an ACP agent and configure models and triggers per Room, and send replies explicitly through MCP. |
+| Unified messaging | Route WeCom channel conversations into Rooms. Choose Codex or a [configured ACP agent](docs/development.md#room-接入-acp-agent), set models and triggers per Room, and send replies explicitly through MCP. |
 
 
 ## Build and run
@@ -57,7 +57,7 @@ curl --proxy http://127.0.0.1:9981 http://example.com
 - **HTTPS decryption:** Install the certificate in Settings → Proxy, then add domains in Extensions → Traffic, including patterns such as `*.example.com`. You can also enable decryption for a domain from its CONNECT details. Other domains remain in passthrough mode.
 - **Model providers:** Add a provider and save its key in Home → Connect provider, then point your agent at aicat with `ANTHROPIC_BASE_URL=http://127.0.0.1:9981` or `OPENAI_BASE_URL=http://127.0.0.1:9981/v1`. Use model names in the form `provider-id/model`.
 - **Codex runtime.** Open Settings → General to see the source, version, and path. If Codex is missing, choose Install Codex. The bundled Bun installs `@openai/codex` from npm for the current data directory. Use Check and update for this copy. Update external installations through their original installer. Enable “Prefer the mirror in China” to try npmmirror first and fall back to the official npm registry.
-- **Codex in Rooms:** Codex launched by aicat automatically uses its local model API. Select `provider-id/model` in the Room or `roomDefaults.model`; aicat supplies the provider key, so Codex sign-in is not required. The upstream must support the Responses API.
+- **Codex in Rooms:** Codex launched by aicat automatically uses its local model API. Set `roomDefaults.model` under **Settings → General → Default chat model** or choose `provider-id/model` in a Room. aicat supplies the provider key, so Codex sign-in is not required. The upstream must support the Responses API.
 - **MCP:** Use `http://127.0.0.1:9981/mcp` with Streamable HTTP and `Authorization: Bearer <token>`. The token is stored in `mcp-token` under the data directory. Client configuration snippets are available in Home → Connect Agent.
 
 MCP starts with aicat. To share external tools, open Settings → External MCP servers, add an HTTP or stdio server and select its tools. You can disable each server individually while keeping the built-in tools available.
@@ -109,7 +109,9 @@ traffic:
 
 Traffic records are held in bounded memory. Records may be evicted or truncated when limits are reached and are cleared on exit. These limits do not affect forwarding. Provider keys are stored separately in `providers.json` under the data directory with permissions `0600`, rather than in `aicat.yaml`.
 
-In **Extensions**, select **Install** for the WeCom desktop, WeChat for Linux, or XChat extension. Each installs from the default branch of its GitHub repository. Your local Git setup needs read access to the private repository.
+In **Extensions**, select **Install** for the WeCom desktop or XChat extension. Each installs from the default branch of its GitHub repository. Your local Git setup needs read access to the private repository.
+
+For [WeChat for Linux](https://github.com/fishioon/aicat-wechat-linux), start the service and add its address and token in **Extensions** as an [HTTP message source](docs/message-api.html).
 
 For other sources, go to **Extensions → Add** and enter a trusted npm package, Git repository, archive URL, or local path. Include a version or branch in the same field, for example `@publisher/channel@^1.0.0` or `https://github.com/owner/repo#main`. Disable the extension and select **Check for updates** to have the bundled Bun update the saved dependency. Installation skips lifecycle scripts, so the repository must include a ready-to-load plugin entry point.
 

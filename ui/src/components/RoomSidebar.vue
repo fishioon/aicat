@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, ref, watch } from "vue";
 import { channelName, navigate, shell } from "../state/desktop";
-import { roomMode, roomModeText } from "../state/format";
+import { messageTypeLabel, roomMode, roomModeText } from "../state/format";
 import { locale, t } from "../i18n";
 import type { RoomSummary } from "../generated/mygo";
 import SidebarPanel from "./SidebarPanel.vue";
@@ -51,6 +51,13 @@ const tooltipTime = computed(
     }),
 );
 
+function roomPreview(item: RoomSummary) {
+  return (
+    item.lastMessage.trim() ||
+    (item.lastMessageType ? messageTypeLabel(item.lastMessageType) : "—")
+  );
+}
+
 function roomTime(value: string) {
   const date = new Date(value);
   const today = new Date();
@@ -65,6 +72,7 @@ function roomTime(value: string) {
 
 function addChannel() {
   shell.customInstallOpen = false;
+  shell.httpChannelAddOpen = false;
   navigate("extensions", {
     extensionQuery: "",
     extensionCategory: "channel",
@@ -114,7 +122,7 @@ function addChannel() {
           item.displayName,
           channelName(item.channel),
           tooltipTime.format(new Date(item.updatedAt)),
-          item.lastMessage,
+          roomPreview(item),
         ].join('\n')
       "
       @click="$emit('choose', item.id)"
@@ -133,7 +141,7 @@ function addChannel() {
       </span>
       <span class="room-line room-preview">
         <RoomChannelIcon v-if="selected.length !== 1" :channel="item.channel" />
-        <span class="room-summary">{{ item.lastMessage.trim() || "—" }}</span>
+        <span class="room-summary">{{ roomPreview(item) }}</span>
       </span>
     </button>
     <p v-if="!filteredRooms.length" class="room-empty-list">

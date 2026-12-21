@@ -6,7 +6,9 @@ import (
 	"errors"
 	"fmt"
 	"os/exec"
+	"path/filepath"
 	"slices"
+	"strings"
 	"time"
 
 	"github.com/fishioon/aicat/internal/config"
@@ -98,9 +100,9 @@ func (s *acpSession) setModel(ctx context.Context, model string) error {
 	return err
 }
 
-func acpServers(options Options, room RoomSession) ([]acpServer, error) {
+func acpServers(options Options, room RoomSession) []acpServer {
 	if options.MCPURL == "" {
-		return []acpServer{}, nil
+		return []acpServer{}
 	}
 	headers := []acpHeader{}
 	if options.IssueRoomToken != nil {
@@ -109,21 +111,42 @@ func acpServers(options Options, room RoomSession) ([]acpServer, error) {
 	if roomID := room.Headers["X-Aicat-Room"]; roomID != "" {
 		headers = append(headers, acpHeader{"X-Aicat-Room", roomID})
 	}
-	return []acpServer{{"http", "aicat", options.MCPURL, headers}}, nil
+	return []acpServer{{"http", "aicat", options.MCPURL, headers}}
 }
 
-func acpProcess(spec config.ACPCommand, workspace string) *exec.Cmd {
-	cmd := exec.Command(spec.Command, spec.Args...)
-	cmd.Dir = workspace
-	return cmd
+func acpProcess(spec config.ACPCommand, room RoomSession) (*exec.Cmd, error) {
+	args := spec.Args
+	// Model discovery can run in the application home. Only a Room turn has a Room ID.
+	if id := room.Headers["X-Aicat-Room"]; id != "" && len(spec.RoomArgs) != 0 {
+		dir, err := filepath.Abs(room.Workspace)
+		if err != nil {
+			return nil, err
+		}
+		dir, err = filepath.EvalSymlinks(dir)
+		if err != nil {
+			return nil, err
+		}
+		if !config.ValidRoomID(id) || filepath.Base(dir) != id {
+			return nil, errors.New("Room 标识与工作目录不匹配")
+		}
+		expand := strings.NewReplacer("${roomDir}", dir, "${roomId}", id)
+		args = slices.Clone(args)
+		for _, arg := range spec.RoomArgs {
+			args = append(args, expand.Replace(arg))
+		}
+	}
+	cmd := exec.Command(spec.Command, args...)
+	cmd.Dir = room.Workspace
+	return cmd, nil
 }
 
 func openACP(ctx context.Context, cmd config.ACPCommand, options Options, room RoomSession, id string) (_ *acpSession, err error) {
-	servers, err := acpServers(options, room)
+	process, err := acpProcess(cmd, room)
 	if err != nil {
 		return nil, err
 	}
-	client, err := startRPC(acpProcess(cmd, room.Workspace), "2.0")
+	servers := acpServers(options, room)
+	client, err := startRPC(process, "2.0")
 	if err != nil {
 		return nil, err
 	}
@@ -132,7 +155,7 @@ func openACP(ctx context.Context, cmd config.ACPCommand, options Options, room R
 			client.stop()
 		}
 	}()
-	go handleACPRequests(client, servers)
+	go handleACPRequests(client)
 	callCtx, cancel := context.WithTimeout(ctx, 45*time.Second)
 	defer cancel()
 	raw, err := client.request(callCtx, "initialize", map[string]any{"protocolVersion": 1, "clientCapabilities": struct{}{}, "clientInfo": map[string]string{"name": "aicat", "version": "1"}})
@@ -213,7 +236,7 @@ func (s *acpSession) Turn(ctx context.Context, _ string, prompt string, _ chan<-
 
 func (s *acpSession) Close() { s.client.stop() }
 
-func handleACPRequests(client *rpcClient, servers []acpServer) {
+func handleACPRequests(client *rpcClient) {
 	for {
 		select {
 		case <-client.done:
@@ -226,37 +249,21 @@ func handleACPRequests(client *rpcClient, servers []acpServer) {
 				_ = client.rejectServerRequest(msg)
 				continue
 			}
-			var req struct {
-				ToolCall struct {
-					Meta struct {
-						Gemini struct {
-							MCP struct {
-								Server string `json:"server_name"`
-							}
-						} `json:"gemini-cli"`
-						Claude struct {
-							MCPServer struct{ Name, Source string } `json:"mcpServer"`
-						} `json:"claudeCode"`
-					} `json:"_meta"`
-				}
-				Options []struct{ OptionID, Kind string }
-			}
-			_ = json.Unmarshal(msg.Params, &req)
-			want := "reject_once"
-			for _, server := range servers {
-				if req.ToolCall.Meta.Gemini.MCP.Server == server.Name || (req.ToolCall.Meta.Claude.MCPServer.Name == server.Name && req.ToolCall.Meta.Claude.MCPServer.Source == "dynamic") {
-					want = "allow_once"
-					break
-				}
-			}
-			outcome := map[string]string{"outcome": "cancelled"}
-			for _, opt := range req.Options {
-				if opt.Kind == want {
-					outcome = map[string]string{"outcome": "selected", "optionId": opt.OptionID}
-					break
-				}
-			}
-			_ = client.respond(msg.ID, map[string]any{"outcome": outcome})
+			_ = client.respond(msg.ID, map[string]any{"outcome": rejectACPPermission(msg.Params)})
 		}
 	}
+}
+
+func rejectACPPermission(params json.RawMessage) map[string]string {
+	var req struct {
+		Options []struct{ OptionID, Kind string }
+	}
+	if json.Unmarshal(params, &req) == nil {
+		for _, opt := range req.Options {
+			if opt.Kind == "reject_once" && opt.OptionID != "" {
+				return map[string]string{"outcome": "selected", "optionId": opt.OptionID}
+			}
+		}
+	}
+	return map[string]string{"outcome": "cancelled"}
 }

@@ -219,7 +219,7 @@ func resolveTargetRoom(ctx context.Context, provided, field string) (string, err
 	return provided, nil
 }
 
-func New(home string, flows *traffic.Service, rooms AgentRooms, providers *provider.Store, schedules *scheduler.Service, roomTokens *RoomTokens, extraInstructions func() string, attach func(*mcp.Server, ...string)) (http.Handler, error) {
+func New(runCtx context.Context, home string, flows *traffic.Service, rooms AgentRooms, providers *provider.Store, schedules *scheduler.Service, roomTokens *RoomTokens, extraInstructions func() string, attach func(*mcp.Server, ...string)) (http.Handler, error) {
 	token, err := loadToken(home)
 	if err != nil {
 		return nil, err
@@ -476,6 +476,14 @@ func New(home string, flows *traffic.Service, rooms AgentRooms, providers *provi
 		if r.Header.Get("Origin") != "" {
 			http.Error(w, "browser origins are not allowed", http.StatusForbidden)
 			return
+		}
+		// End idle SSE streams on shutdown while allowing tool calls to finish.
+		if r.Method == http.MethodGet {
+			ctx, cancel := context.WithCancel(r.Context())
+			defer cancel()
+			stop := context.AfterFunc(runCtx, cancel)
+			defer stop()
+			r = r.WithContext(ctx)
 		}
 		r.Body = http.MaxBytesReader(w, r.Body, 2<<20)
 		authed.ServeHTTP(w, r)

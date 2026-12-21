@@ -251,6 +251,9 @@ func (c *Channel) GetRoomMedia(ctx context.Context, room RoomIdentity, mediaID s
 	if media, err := cachedRoomMedia(roomDir, refFile); err != nil || media.Status == "available" {
 		return media, err
 	}
+	if c.httpMode {
+		return c.getHTTPMedia(ctx, room, msgtype, mediaID, roomDir, refFile)
+	}
 	c.mu.Lock()
 	account := c.account
 	c.mu.Unlock()
@@ -363,8 +366,8 @@ func messageMediaType(message Message, mediaID string, depth int) string {
 	for _, raw := range []json.RawMessage{message.ChatRecord, message.Mixed} {
 		var container struct {
 			Item []struct {
-				Type    string `json:"type"`
-				Content string `json:"content"`
+				Type    string          `json:"type"`
+				Content json.RawMessage `json:"content"`
 			} `json:"item"`
 		}
 		if json.Unmarshal(raw, &container) != nil {
@@ -372,7 +375,11 @@ func messageMediaType(message Message, mediaID string, depth int) string {
 		}
 		for _, item := range container.Item {
 			kind := strings.ToLower(strings.TrimPrefix(item.Type, "ChatRecord"))
-			content := json.RawMessage(item.Content)
+			content := item.Content
+			var asString string
+			if json.Unmarshal(item.Content, &asString) == nil {
+				content = json.RawMessage(asString)
+			}
 			if !json.Valid(content) {
 				continue
 			}
@@ -392,20 +399,32 @@ func messageMediaType(message Message, mediaID string, depth int) string {
 	return ""
 }
 
-func roomFilePath(roomDir string, raw json.RawMessage) (string, error) {
+func openRoomFile(roomDir string, raw json.RawMessage, maxBytes int64) (*os.File, os.FileInfo, error) {
 	var fileRequest outboundFile
 	if json.Unmarshal(raw, &fileRequest) != nil || !fs.ValidPath(fileRequest.Path) || fileRequest.Path == "." ||
 		strings.ContainsRune(fileRequest.Path, '\\') || strings.ContainsFunc(fileRequest.Path, unicode.IsControl) {
-		return "", errors.New("文件路径必须是目标 Room 内的相对路径")
+		return nil, nil, errors.New("文件路径必须是目标 Room 内的相对路径")
 	}
 	root, err := os.OpenRoot(roomDir)
 	if err != nil {
-		return "", errors.New("无法打开目标 Room")
+		return nil, nil, errors.New("无法打开目标 Room")
 	}
 	defer root.Close()
-	input, info, err := openRegularRootFile(root, fileRequest.Path, 0)
+	input, info, err := openRegularRootFile(root, fileRequest.Path, maxBytes)
 	if err != nil {
-		return "", errors.New("无法读取 Room 文件")
+		return nil, nil, errors.New("无法读取 Room 文件")
+	}
+	return input, info, nil
+}
+
+func roomFilePath(roomDir string, raw json.RawMessage) (string, error) {
+	var fileRequest outboundFile
+	if err := json.Unmarshal(raw, &fileRequest); err != nil {
+		return "", err
+	}
+	input, info, err := openRoomFile(roomDir, raw, 0)
+	if err != nil {
+		return "", err
 	}
 	defer input.Close()
 	roomPath, err := filepath.Abs(roomDir)

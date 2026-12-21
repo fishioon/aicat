@@ -722,6 +722,7 @@ select.field {
   background: var(--surface);
 }
 .rail button {
+  position: relative;
   display: grid;
   place-items: center;
   flex: none;
@@ -735,9 +736,20 @@ select.field {
   height: 20px;
 }
 .rail button[aria-current="page"] {
-  position: relative;
   background: var(--rail-active);
   color: var(--brand-ink);
+}
+.model-warning-badge {
+  position: absolute;
+  top: 1px;
+  right: 0;
+  width: 13px;
+  height: 13px;
+  background: var(--warn);
+  color: var(--surface);
+  box-shadow: 0 0 0 1.5px var(--chrome);
+  border-radius: 50%;
+  font: 700 10px/13px var(--ui);
 }
 .rail button[aria-current="page"]::before {
   content: "";
@@ -939,16 +951,23 @@ select.field {
   font: 400 var(--t12) var(--ui);
   white-space: nowrap;
 }
-.side-foot {
+.side-foot,
+.room-stream-footer {
   height: 36px;
+}
+.side-foot,
+.room-stream-footer,
+.foot {
   flex: none;
   display: flex;
   align-items: center;
-  justify-content: space-between;
-  gap: 4px;
   border-top: 1px solid var(--line);
   color: var(--ink-3);
   font-size: var(--t11);
+}
+.side-foot {
+  justify-content: space-between;
+  gap: 4px;
   padding: 0 2px;
 }
 .side-foot .btn {
@@ -991,6 +1010,39 @@ select.field {
 .room-main {
   position: relative;
   overflow: hidden;
+}
+#room-model-warning {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 8px;
+  padding: 5px var(--gutter);
+  line-height: 20px;
+  background: var(--warn-soft);
+}
+#room-model-warning .icon {
+  width: 16px;
+  height: 16px;
+  color: var(--warn);
+}
+#room-model-warning button {
+  flex: none;
+  margin-left: auto;
+  padding: 4px 0;
+  color: var(--warn);
+  font-weight: 600;
+}
+#room-model-warning button:hover {
+  text-decoration: underline;
+}
+#room-model:focus {
+  outline: 2px solid var(--focus-ring);
+  outline-offset: 3px;
+  border-radius: var(--r1);
+}
+.room-default-hint {
+  margin-top: 8px;
+  color: var(--ink-2);
 }
 .room-crumb-id {
   min-width: 0;
@@ -1069,8 +1121,6 @@ button.ov-row:hover,
   padding: 16px 20px 24px;
 }
 .msg-group-card,
-.room-drawer,
-.inspector-card,
 .room-modal-box,
 .ov-card,
 .ov-tiles {
@@ -1177,17 +1227,11 @@ button.ov-row:hover,
 }
 .foot,
 .room-stream-footer {
-  display: flex;
-  align-items: center;
-  flex: none;
-  height: 32px;
   padding: 0 var(--gutter);
-  border-top: 1px solid var(--line);
-  color: var(--ink-3);
-  font-size: var(--t11);
   background: var(--surface);
 }
 .foot {
+  height: 32px;
   gap: 16px;
 }
 .room-stream-footer {
@@ -1208,18 +1252,17 @@ button.ov-row:hover,
   inset: 0;
   z-index: 10;
 }
-.room-drawer,
-.inspector-card {
+.room-drawer {
   position: absolute;
-  inset: 10px 12px 12px auto;
-  width: 304px;
+  inset: 0 0 0 auto;
+  width: min(356px, 100%);
   z-index: 20;
   overflow: hidden;
+  border-left: var(--hairline) solid var(--line-strong);
   background: var(--panel);
-  box-shadow: 0 12px 32px rgba(0, 0, 0, 0.16);
 }
 .room-drawer-section {
-  padding: 14px 16px;
+  padding: 14px 18px;
   border-bottom: 1px solid var(--line);
 }
 .room-drawer-section:last-child {
@@ -1230,7 +1273,7 @@ button.ov-row:hover,
   margin-bottom: 10px;
 }
 .room-drawer-heading {
-  font-weight: 500;
+  font-weight: 600;
 }
 .room-drawer-heading-row .room-drawer-heading {
   margin-bottom: 0;
@@ -1298,13 +1341,45 @@ button.ov-row:hover,
   margin-top: 8px;
   padding: 4px 0;
 }
-.room-switch-row {
-  gap: 12px;
-  padding: 5px 0;
+.room-agent-master {
+  font: 600 var(--t15) var(--ui);
+  cursor: pointer;
 }
-.room-switch-row.muted,
-.room-drawer-entry.muted {
-  opacity: 0.45;
+.room-agent-icon {
+  display: grid;
+  place-items: center;
+  width: 32px;
+  height: 32px;
+  border-radius: var(--r2);
+  background: var(--brand-soft);
+  color: var(--brand-ink);
+}
+.room-agent-master .switch {
+  width: 38px;
+  height: 24px;
+}
+.room-agent-master .switch::after {
+  width: 20px;
+  height: 20px;
+}
+.room-agent-master .switch[aria-checked="true"]::after {
+  inset-inline-start: 16px;
+}
+.room-agent-paused {
+  margin-top: 10px;
+  text-wrap: pretty;
+  font-size: var(--t12);
+}
+.room-switch-row {
+  align-items: flex-start;
+  gap: 16px;
+  padding: 7px 0;
+  cursor: pointer;
+}
+.room-trigger-help {
+  display: block;
+  line-height: 1.55;
+  text-wrap: pretty;
 }
 .room-drawer-entry {
   gap: 10px;

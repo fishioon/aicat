@@ -23,7 +23,7 @@ aicat 在你自己的机器上连接 Agent、模型、工具与消息渠道，�
 | 企业微信客户端 | 启用时检查登录态并自动准备数据库与密钥，使用原版 SQLite3MC 读取本地数据库与 WAL，增量保存到 Room，重启续读，按会话触发 Agent 并通过 MCP 请求客户端发送文本 |
 | 企业微信 BOT | 从推荐列表安装官方插件，配置并通过 Bot 鉴权验证后启用；接收私聊、持久保存 Room 历史，在消息页面按Room配置model与自动处理，通过 MCP 显式发送回复 |
 | Agent 接口 | HTTP API 与 MCP 查询实际经过网关的请求 |
-| 统一消息 | 企微等渠道按会话进入Room；支持 Codex 和 ACP Agent，模型和触发在 Room 设置中管理，回复通过MCP显式发送 |
+| 统一消息 | 企微等渠道按会话进入 Room，支持 Codex 和[自行配置的 ACP Agent](docs/development.md#room-接入-acp-agent)。模型和触发在 Room 设置中管理，回复通过 MCP 显式发送 |
 | 外部工具 | [通过 MCP 网关接入 Room](docs/development.md#room-接入外部-mcp) |
 
 
@@ -58,7 +58,7 @@ curl --proxy http://127.0.0.1:9981 http://example.com
 - **HTTPS 解密**：在「设置 → 代理」安装证书，再到「扩展 → 流量」添加要解密的域名（支持 `*.example.com`）；也可在流量详情里对某个 CONNECT 记录直接启用。未列入的域名保持直通。
 - **模型供应商**：在「主页 → 接入供应商」选择供应商并保存密钥，然后让 Agent 指向 aicat（`ANTHROPIC_BASE_URL=http://127.0.0.1:9981` 或 `OPENAI_BASE_URL=http://127.0.0.1:9981/v1`），模型名写作 `供应商 ID/模型`。
 - **Codex 运行时**：在「设置 → 通用」查看来源、版本和路径。未检测到可用的 Codex 时，点击「安装 Codex」。aicat 使用内置 Bun 从 npm 安装 `@openai/codex`，只供当前数据目录使用。点击「检查并更新」可升级此副本。已有的系统安装由原渠道更新。下载较慢时可开启「优先使用国内镜像」，先尝试 npmmirror，失败后回退到 npm 官方源。
-- **Room 内的 Codex**：由 aicat 启动时自动连接本机模型 API；在 Room 或 `roomDefaults.model` 中选择 `供应商ID/模型ID`，使用供应商密钥，无须 Codex 登录。上游须兼容 Responses API。
+- **Room 内的 Codex**：由 aicat 启动时自动连接本机模型 API；在「设置 → 通用 → 消息默认模型」设置 `roomDefaults.model`，也可在会话设置中单独选择 `供应商ID/模型ID`，使用供应商密钥，无须 Codex 登录。上游须兼容 Responses API。
 - **MCP**：地址为 `http://127.0.0.1:9981/mcp`（Streamable HTTP），`Authorization: Bearer <token>`，token 在数据目录的 `mcp-token`。各客户端的配置片段见「主页 → 接入 Agent」。
 
 MCP 随 aicat 启动。要接入外部工具，打开「设置 → 外部 MCP 服务」，添加 HTTP 或 stdio 服务并选择要共享的工具。每个服务都可以单独停用，内置工具仍然可用。
@@ -110,7 +110,9 @@ traffic:
 
 流量记录保存在有界内存中，超出上限会淘汰或截断，退出即清空；这些上限不影响实际转发。供应商密钥单独存放在数据目录的 `providers.json`（权限 0600），不写入 `aicat.yaml`。
 
-在「扩展 → 官方推荐」里点「安装」，企业微信客户端、Linux 微信和 XChat 会从各自 GitHub 仓库的默认分支安装。本机 Git 需要有对应私有仓库的读取权限。
+在「扩展 → 官方推荐」里点「安装」，企业微信客户端和 XChat 会从各自 GitHub 仓库的默认分支安装。本机 Git 需要有对应私有仓库的读取权限。
+
+使用 [Linux 微信](https://github.com/fishioon/aicat-wechat-linux) 时，先启动服务，再在「扩展 → 接入 HTTP 消息源」填写服务地址和 Token。其他服务可按 [HTTP 消息接口](docs/message-api.html) 接入。
 
 也可以在「扩展 → 添加」里输入可信的 npm 包名、Git 仓库地址、安装包链接或本地路径。需要指定版本时，把版本写在同一个输入框中，例如 `@publisher/channel@^1.0.0` 或 `https://github.com/owner/repo#main`。停用扩展后点「检查更新」，内置 Bun 会根据已保存的依赖更新。安装时不执行生命周期脚本，仓库应包含可直接加载的插件入口。
 

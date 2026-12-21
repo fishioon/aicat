@@ -10,11 +10,13 @@ const image = computed(() => uiOf(props.extension).iconImage);
 </script>
 <template>
   <ChannelIcon
-    v-if="extension.package && image"
+    v-if="extension.package || extension.packageFormat === 'http'"
     class="xicon"
     :channel="extension.id"
     :src="image"
-  />
+  >
+    <Icon :name="extension.id" />
+  </ChannelIcon>
   <span v-else class="xicon" :class="{ branded: !!image }" aria-hidden="true">
     <img v-if="image" class="extension-icon" :src="image" alt="" />
     <Icon v-else :name="extension.id" />

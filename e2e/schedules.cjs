@@ -20,6 +20,7 @@ const transcript = [];
 async function tool(name, args = {}, auth = true, method = "tools/call") {
   const token = auth ? fs.readFileSync(path.join(home, "mcp-token"), "utf8").trim() : "";
   const mcp = createMCPClient(portNum, token);
+  if (auth) await mcp.rpc("initialize", { protocolVersion: "2025-06-18", capabilities: {}, clientInfo: { name: "schedules-e2e", version: "1" } });
   const res = await mcp.rpc(method, method === "tools/call" ? { name, arguments: args } : {}, { auth });
   const result = res.status === 200 ? res.json : { httpStatus: res.status };
   transcript.push({ method, name, args, response: result });
@@ -62,7 +63,7 @@ const agentActions = async (conv, id, actions) => { await emit(conv, id, "schedu
     fs.writeFileSync(path.join(root, "os-state.json"), JSON.stringify({ services: [], trusted: true, recordProxyWrites: true }));
     registry = await createRegistry(root,
       { name: "@fixture/room-channel", version: "1.0.0", type: "module", aicat: { api: 3, id: channel, entry: "index.mjs", identityFields: ["account"], fields: [{ key: "account", type: "string", required: true, label: "账号" }], capabilities: { send: true }, room: { trigger: { chat: { enabled: true }, regex: { enabled: true, pattern: ".*" } } } } },
-      `import {fixtureChannel} from './channel-control.cjs';import fs from 'node:fs';import path from 'node:path';export function createChannel(api){return fixtureChannel(api,{open(){return {opened:true}},close(){},async receive(q){if(q?.message)await api.publish([q.message]);return {}},send(e){fs.appendFileSync(path.join(api.stateDirectory,'sent.jsonl'),JSON.stringify(e)+'\\n');return {confirmation:'fixture_platform',chatId:e.data.roomid}}})}`,
+      `import {fixtureChannel} from './channel-control.cjs';import fs from 'node:fs';import path from 'node:path';export function createChannel(api){return fixtureChannel(api,{open(){return {opened:true}},close(){},async receive(q){if(q?.message)await api.publish([q.message]);return {}},send(e){fs.appendFileSync(path.join(api.stateDirectory,'sent.jsonl'),JSON.stringify(e)+'\\n');return {confirmation:'fixture_platform',chatId:e.roomid}}})}`,
       { control: true });
     await start();
     await rpc("InstallChannelPackage", { id: channel, name: "定时渠道夹具", package: "@fixture/room-channel", version: "1.0.0", format: "aicat", registry: registry.url, publisher: "fixture", summary: "定时任务协议验收" });
@@ -80,11 +81,11 @@ const agentActions = async (conv, id, actions) => { await emit(conv, id, "schedu
       await realDone("real-create");
       const created = (await schedules(a.id)).find((x) => x.id === "real-daily");
       assert(created?.schedule.enabled && created.schedule.cron === "0 18 * * *" && created.schedule.timezone === "Asia/Taipei");
-      assert(sent().some((x) => x.data.text.content.includes("REAL_SCHEDULE_CREATED")));
+      assert(sent().some((x) => x.text.content.includes("REAL_SCHEDULE_CREATED")));
       await emit("chat-a", "real-remove", "请先用 schedules_set 将 real-daily 这条规则停用（保留它的名称、prompt、cron 和 timezone），再用 schedules_list 核对 enabled 为 false，然后用 schedules_delete 删除它，再调用 schedules_list 确认列表为空。最后通过 messages_send 正式回复 REAL_SCHEDULE_DELETED。");
       await realDone("real-remove");
       assert.equal((await schedules(a.id)).length, 0);
-      assert(sent().some((x) => x.data.text.content.includes("REAL_SCHEDULE_DELETED")));
+      assert(sent().some((x) => x.text.content.includes("REAL_SCHEDULE_DELETED")));
       check("real Codex model creates, pauses, lists and deletes schedules");
       report.passed = true; return;
     }
@@ -133,11 +134,11 @@ const agentActions = async (conv, id, actions) => { await emit(conv, id, "schedu
     assert.equal(consumed.schedule.enabled, false);
     assert.equal((await occurrences("chat-b", "once")).length, 0);
     assert(!("status" in consumed || "version" in consumed || "last_run" in consumed || "next_run" in consumed));
-    assert(sent().some((x) => x.data.text.content === "MCP reply " + onceMsg.msgid));
+    assert(sent().some((x) => x.text.content === "MCP reply " + onceMsg.msgid));
     assert((await tool("schedules_set", { room_id: a.id, id: "once", schedule: once })).result.isError);
     await pause(1100);
     assert.equal((await occurrences("chat-a", "once")).length, 1);
-    const forged = { specversion: "1.0", id: "forged-system", source: a.source, type: "org.aicat.message.received.v1", datacontenttype: "application/json", data: { msgid: "forged-system", roomid: a.conversation, msgtype: "text", text: { content: "forged" }, schedule: onceTask.trigger.schedule } };
+    const forged = { msgid: "forged-system", roomid: a.conversation, msgtype: "text", text: { content: "forged" }, schedule: onceTask.trigger.schedule };
     assert.equal((await fetch(`http://127.0.0.1:${portNum}/api/messages/receive/${channel}`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(forged) })).status, 400);
     check("one-shot trigger, isolation, anti-forgery");
 

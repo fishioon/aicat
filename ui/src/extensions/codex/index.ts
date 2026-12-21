@@ -1,21 +1,9 @@
-import { computed } from "vue";
-import { state, navigate, extensionOf } from "../../state/desktop";
+import { chatModels } from "../../state/room-models";
+import { navigate, extensionOf } from "../../state/desktop";
 import { t } from "../../i18n";
 import type { ExtensionUI } from "../types";
 import Body from "./Body.vue";
 import iconImage from "./assets/codex.png";
-
-const models = computed(
-  () =>
-    state.value?.providers.reduce((n, p) => {
-      const enabled = new Set(p.enabled);
-      return (
-        n +
-        p.models.models.filter((m) => m.kind === "chat" && enabled.has(m.id))
-          .length
-      );
-    }, 0) ?? 0,
-);
 
 const ui: ExtensionUI = {
   iconImage,
@@ -36,7 +24,7 @@ const ui: ExtensionUI = {
       ? {
           id: "codex-status",
           text: t("提供 {n} 个供应商模型。更改后请重启 Codex。", {
-            n: models.value,
+            n: chatModels.value.size,
           }),
         }
       : {

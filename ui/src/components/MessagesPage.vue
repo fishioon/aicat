@@ -1,11 +1,23 @@
 <script setup lang="ts">
-import { computed, onBeforeUnmount, ref, watch } from "vue";
+import { computed, nextTick, onBeforeUnmount, ref, watch } from "vue";
 import { host } from "../host";
 import { activity, channelName, navigate, shell } from "../state/desktop";
 import { copy } from "../state/traffic";
-import { shortDateTime, roomMode, roomModeText } from "../state/format";
+import {
+  messageTypeLabel,
+  shortDateTime,
+  roomMode,
+  roomModeText,
+} from "../state/format";
 import { t } from "../i18n";
 import { useList } from "../state/list";
+import {
+  chatModels,
+  providerAction,
+  roomList,
+  roomsNeedingModel,
+  suggestDefaultModel,
+} from "../state/room-models";
 import type { Message } from "../generated/mygo";
 import BrandMark from "./BrandMark.vue";
 import SearchField from "./SearchField.vue";
@@ -23,7 +35,7 @@ const {
   loading,
   error: roomsError,
   reload: reloadRooms,
-} = useList(host.listRooms, () => activity.rooms);
+} = roomList;
 const {
   items: schedules,
   error: schedulesError,
@@ -31,6 +43,38 @@ const {
 } = useList(host.listSchedules, () => activity.schedules);
 const error = computed(() => roomsError.value || schedulesError.value);
 const room = computed(() => rooms.value.find((item) => item.id === shell.room));
+const settingsDrawer = ref<InstanceType<typeof RoomSettings>>();
+const modelWarning = computed(() => {
+  const current = room.value;
+  if (
+    !current ||
+    shell.schedulesOpen ||
+    !roomsNeedingModel.value.includes(current)
+  )
+    return;
+  if (!chatModels.value.size)
+    return {
+      text: t("没有可用的对话模型，Agent 无法自动处理新消息。"),
+      ...providerAction.value,
+    };
+  return {
+    text: current.settings.model
+      ? t("此会话的模型已不可用，Agent 无法自动处理新消息。")
+      : t("此会话未选择模型，Agent 无法自动处理新消息。"),
+    label: current.settings.model ? t("重新选择模型") : t("选择模型"),
+    run: async () => {
+      shell.roomDrawerOpen = true;
+      await nextTick();
+      settingsDrawer.value?.focusModel();
+    },
+  };
+});
+
+async function openDefaultModel() {
+  navigate("general");
+  await nextTick();
+  document.getElementById("room-default-model")?.focus();
+}
 const {
   items: messages,
   loading: messagesLoading,
@@ -64,28 +108,13 @@ const senderDisplayName = (msg: Message) => {
   return members.value[from]?.name || msg.sender_remark || from || "—";
 };
 
-const messageLabels: Record<string, string> = {
-  image: "[图片]",
-  voice: "[语音]",
-  video: "[视频]",
-  file: "[文件]",
-  emotion: "[表情]",
-  link: "[链接]",
-  card: "[名片]",
-  location: "[位置]",
-  weapp: "[小程序]",
-  mixed: "[混合消息]",
-  revoke: "[撤回消息]",
-};
-
 const messageText = (msg: Message) => {
   if (msg.text?.content?.trim()) return msg.text.content;
   const link = msg.link as { link_url?: string; title?: string } | undefined;
   if (link?.link_url)
     return link.title ? `${link.title} ${link.link_url}` : link.link_url;
   if (msg.summary?.trim()) return msg.summary;
-  const label = messageLabels[msg.msgtype];
-  return label ? t(label) : "[" + (msg.msgtype || "message") + "]";
+  return messageTypeLabel(msg.msgtype);
 };
 
 const messageSummary = (msg: Message) =>
@@ -166,7 +195,6 @@ function messageDetails(msg: Message) {
 function choose(id: string) {
   if (!shell.schedulesOpen && shell.room === id) return;
   shell.roomDrawerOpen = false;
-  roomSearch.value = expanded.value = "";
   navigate("messages", { room: id, schedulesOpen: false });
 }
 
@@ -176,10 +204,20 @@ function openSchedules() {
   navigate("messages", { schedulesOpen: true });
 }
 
-watch(rooms, (list) => {
-  if (!shell.schedulesOpen && !room.value && list.length)
-    navigate("messages", { room: list[0].id, schedulesOpen: false }, false);
-});
+watch(
+  rooms,
+  (list) => {
+    if (!shell.schedulesOpen && !room.value && list.length)
+      navigate("messages", { room: list[0].id, schedulesOpen: false }, false);
+  },
+  { immediate: true },
+);
+watch(
+  () => shell.room,
+  () => {
+    roomSearch.value = expanded.value = "";
+  },
+);
 watch(
   () => shell.schedulesOpen || !room.value,
   (hidden) => {
@@ -250,6 +288,14 @@ onBeforeUnmount(() => {
           />
         </template>
       </MainHeader>
+
+      <div v-if="modelWarning" id="room-model-warning" role="status">
+        <Icon name="warning" />
+        <span>{{ modelWarning.text }}</span>
+        <button type="button" @click="modelWarning.run">
+          {{ modelWarning.label }}
+        </button>
+      </div>
 
       <p v-if="error" class="room-page-error wrap" role="alert">
         {{ error }}
@@ -413,6 +459,7 @@ onBeforeUnmount(() => {
         ></div>
         <RoomSettings
           v-if="shell.roomDrawerOpen"
+          ref="settingsDrawer"
           :key="room.id"
           :room="room"
           :schedules="roomSchedules"
@@ -423,6 +470,15 @@ onBeforeUnmount(() => {
       <div v-else class="room-empty">
         <BrandMark v-if="!loading" />
         <p>{{ t(loading && !roomsError ? "正在加载 Room" : "还没有 Room") }}</p>
+        <p
+          v-if="!loading && !roomsError && suggestDefaultModel"
+          class="room-default-hint"
+        >
+          {{ t("提前设置默认模型，Agent 就能在新会话中处理消息。") }}
+          <button class="link" @click="openDefaultModel">
+            {{ t("设置默认模型") }}
+          </button>
+        </p>
       </div>
     </section>
   </div>

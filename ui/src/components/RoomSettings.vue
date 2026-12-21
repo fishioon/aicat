@@ -1,5 +1,7 @@
 <script setup lang="ts">
-import { computed, onMounted, ref } from "vue";
+import { computed, onMounted, ref, watchPostEffect } from "vue";
+import { Bot } from "@lucide/vue";
+import { isDirectRoom } from "../state/format";
 import { host } from "../host";
 import { useList } from "../state/list";
 import { useRoomActions } from "../state/room-actions";
@@ -47,33 +49,23 @@ const draftPrompt = ref("");
 const draftContext = ref("{}");
 
 const settings = computed(() => props.room.settings);
-const triggers = computed(
-  () =>
-    [
-      {
-        key: "automatic",
-        id: "room-automatic",
-        label: "Agent 自动处理",
-        checked: settings.value.automatic,
-        muted: false,
-      },
-      {
-        key: "chat",
-        id: "room-trigger-chat",
-        label: "Chat 模式",
-        checked: settings.value.trigger.chat.enabled,
-        muted: !settings.value.automatic,
-      },
-      {
-        key: "proactive",
-        id: "room-trigger-proactive",
-        label: "主动模式",
-        help: "将群成员的新消息交给 Agent，由它判断是否回复。",
-        checked: settings.value.trigger.proactive.enabled,
-        muted: !settings.value.automatic,
-      },
-    ] as const,
-);
+const triggers = computed(() => {
+  const direct = isDirectRoom(props.room);
+  const chat = {
+    key: "chat",
+    label: direct ? t("收到私聊消息") : t("私聊或 @我"),
+    help: direct ? "" : t("收到私聊消息，或在群里被 @ 时触发。"),
+  } as const;
+  if (direct) return [chat];
+  return [
+    chat,
+    {
+      key: "proactive",
+      label: t("群聊主动参与"),
+      help: t("即使没被 @，Agent 也会阅读群消息，自行判断是否回复。"),
+    } as const,
+  ];
+});
 const memberEntries = computed(() =>
   Object.entries(props.room.presentation.members ?? {}).sort(([a], [b]) =>
     a < b ? -1 : a > b ? 1 : 0,
@@ -98,13 +90,22 @@ const {
     settings.value.agent === "codex"
       ? state.value?.providersRevision
       : undefined,
-  () => settings.value.agent,
+  () => (settings.value.automatic ? settings.value.agent : undefined),
 );
 const modelMissing = computed(
   () =>
     settings.value.model &&
     !models.value.some((m) => m.model === settings.value.model),
 );
+const modelField = ref<HTMLSelectElement>();
+const focusPending = ref(false);
+defineExpose({ focusModel: () => (focusPending.value = true) });
+watchPostEffect(() => {
+  if (!focusPending.value || modelsLoading.value || saving.value) return;
+  focusPending.value = false;
+  modelField.value?.scrollIntoView({ block: "center" });
+  modelField.value?.focus({ preventScroll: true });
+});
 const ruleSummary = computed(() => {
   const { regex, self } = settings.value.trigger;
   const parts = [
@@ -141,19 +142,13 @@ const patchSettings = (patch: RoomPatch, message: string) =>
 function toggleTrigger(
   key: "automatic" | "chat" | "proactive",
   enabled: boolean,
+  name: string,
 ) {
-  const msg = {
-    automatic: enabled
-      ? t("已开启 Agent 自动处理")
-      : t("已关闭 Agent 自动处理"),
-    chat: enabled ? t("已开启 Chat 模式") : t("已关闭 Chat 模式"),
-    proactive: enabled ? t("已开启主动模式") : t("已关闭主动模式"),
-  }[key];
   void patchSettings(
     key === "automatic"
       ? { automatic: enabled }
       : { trigger: { [key]: { enabled } } },
-    msg,
+    t(enabled ? "已启用 {name}" : "已停用 {name}", { name }),
   );
 }
 
@@ -246,12 +241,8 @@ onMounted(async () => {
 </script>
 
 <template>
-  <aside
-    id="room-settings"
-    class="room-drawer inspector-card col"
-    :aria-label="t('会话设置')"
-  >
-    <div class="room-drawer-body scroll t12">
+  <aside id="room-settings" class="room-drawer col" :aria-label="t('会话设置')">
+    <div class="scroll">
       <section v-if="memberEntries.length" class="room-drawer-section">
         <div class="room-member-grid">
           <button
@@ -312,30 +303,59 @@ onMounted(async () => {
       </section>
 
       <section class="room-drawer-section">
-        <h2 class="room-drawer-heading t11 ink3">{{ t("触发设置") }}</h2>
-        <div
+        <label class="room-agent-master fx between" for="room-automatic">
+          <span class="fx g8">
+            <span class="room-agent-icon"
+              ><Bot :size="18" aria-hidden="true"
+            /></span>
+            {{ t("启用 Agent") }}
+          </span>
+          <ToggleSwitch
+            id="room-automatic"
+            :label="t('启用 Agent')"
+            :checked="settings.automatic"
+            :disabled="saving"
+            @change="toggleTrigger('automatic', $event, 'Agent')"
+          />
+        </label>
+        <p
+          v-if="!settings.automatic"
+          class="room-agent-paused ink2"
+          role="status"
+        >
+          {{
+            t(
+              "仍会接收和保存消息。Agent 不再处理新消息，定时任务暂停，原有设置保留。",
+            )
+          }}
+        </p>
+      </section>
+
+      <section v-if="settings.automatic" class="room-drawer-section">
+        <h2 class="room-drawer-heading t11 ink2">{{ t("触发条件") }}</h2>
+        <label
           v-for="tr in triggers"
           :key="tr.key"
+          :for="'room-trigger-' + tr.key"
           class="room-switch-row fx between"
-          :class="{ muted: tr.muted }"
         >
-          <div v-if="'help' in tr" class="min0">
-            <span>{{ t(tr.label) }}</span>
-            <p class="t11 ink3 mt2">{{ t(tr.help) }}</p>
-          </div>
-          <span v-else>{{ t(tr.label) }}</span>
+          <span class="min0">
+            {{ tr.label }}
+            <span v-if="tr.help" class="room-trigger-help t12 ink2 mt2">{{
+              tr.help
+            }}</span>
+          </span>
           <ToggleSwitch
-            :id="tr.id"
-            :label="t(tr.label)"
-            :checked="tr.checked"
+            :id="'room-trigger-' + tr.key"
+            :label="tr.label"
+            :checked="settings.trigger[tr.key].enabled"
             :disabled="saving"
-            @change="toggleTrigger(tr.key, $event)"
+            @change="toggleTrigger(tr.key, $event, tr.label)"
           />
-        </div>
+        </label>
         <button
           type="button"
           class="room-drawer-entry divider fx between"
-          :class="{ muted: !settings.automatic }"
           @click="openModal('rules')"
         >
           <span>{{ t("正则匹配") }}</span>
@@ -346,9 +366,13 @@ onMounted(async () => {
         </button>
       </section>
 
-      <section id="room-schedules" class="room-drawer-section">
+      <section
+        v-if="settings.automatic"
+        id="room-schedules"
+        class="room-drawer-section"
+      >
         <div class="room-drawer-heading-row fx between">
-          <h2 class="room-drawer-heading t11 ink3">{{ t("定时规则") }}</h2>
+          <h2 class="room-drawer-heading t11 ink2">{{ t("定时规则") }}</h2>
           <span class="t11 ink3 num">{{
             t("{n} 条", { n: schedules.length })
           }}</span>
@@ -380,8 +404,8 @@ onMounted(async () => {
         <p v-else class="t11 ink3">{{ t("暂无定时规则。") }}</p>
       </section>
 
-      <section class="room-drawer-section">
-        <h2 class="room-drawer-heading t11 ink3">{{ t("高级配置") }}</h2>
+      <section v-if="settings.automatic" class="room-drawer-section">
+        <h2 class="room-drawer-heading t11 ink2">{{ t("高级配置") }}</h2>
         <div class="room-drawer-row fx between">
           <label for="room-agent">Agent</label>
           <select
@@ -401,6 +425,7 @@ onMounted(async () => {
           <label for="room-model">{{ t("模型") }}</label>
           <select
             id="room-model"
+            ref="modelField"
             class="room-drawer-select"
             :value="settings.model"
             :disabled="saving || modelsLoading"
@@ -448,10 +473,13 @@ onMounted(async () => {
         >
           <span class="room-drawer-block-head fx between">
             <span>Room prompt</span>
-            <Icon name="chev" />
+            <span class="room-drawer-entry-val t11 ink3">
+              <span v-if="!settings.prompt">{{ t("未设置") }}</span>
+              <Icon name="chev" />
+            </span>
           </span>
-          <p class="room-drawer-preview t11 ink3">
-            {{ settings.prompt || t("未设置") }}
+          <p v-if="settings.prompt" class="room-drawer-preview t11 ink3">
+            {{ settings.prompt }}
           </p>
         </button>
         <button

@@ -67,7 +67,7 @@ func (d *Dispatcher) connected() bool {
 	c := d.channel
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	return c.account != nil && c.state.Phase == "connected"
+	return c.connectedLocked()
 }
 
 func (d *Dispatcher) runningTrigger(conversation, msgID string) (Message, bool) {
@@ -80,7 +80,7 @@ func (d *Dispatcher) runningTrigger(conversation, msgID string) (Message, bool) 
 }
 
 func (d *Dispatcher) enqueueRoom(records []*Record, batch string, snapshot *roomSnapshot, settingsErr error) {
-	room := records[0].Event.Data.RoomID
+	room := records[0].Message.RoomID
 	dir := d.rooms.directory(d.source, room)
 	settings := snapshot.settings
 	if settingsErr == nil && !settings.Automatic {
@@ -91,7 +91,7 @@ func (d *Dispatcher) enqueueRoom(records []*Record, batch string, snapshot *room
 	maxAge, _ := snapshot.cfg.TriggerMaxAge()
 	var tasks []queuedTask
 	for _, record := range records {
-		message := record.Event.Data
+		message := record.Message
 		if message.Historical {
 			continue
 		}
@@ -100,7 +100,7 @@ func (d *Dispatcher) enqueueRoom(records []*Record, batch string, snapshot *room
 			timestamp = time.UnixMilli(*message.Time)
 		} else {
 			var err error
-			if timestamp, err = time.Parse(time.RFC3339Nano, record.Event.Time); err != nil {
+			if timestamp, err = time.Parse(time.RFC3339Nano, record.RecordedAt); err != nil {
 				continue
 			}
 		}

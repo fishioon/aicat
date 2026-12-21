@@ -4,7 +4,6 @@ import (
 	"bytes"
 	"cmp"
 	"context"
-	"encoding/base64"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -16,7 +15,7 @@ import (
 	"strings"
 	"time"
 
-	"golang.org/x/net/html"
+	"github.com/fishioon/aicat/internal/favicon"
 )
 
 type Model struct {
@@ -200,107 +199,14 @@ func fetchIcon(ctx context.Context, base string) string {
 		return ""
 	}
 	u, _ := url.Parse(base)
-	u.Path, u.RawPath = "", ""
-	ctx, cancel := context.WithTimeout(ctx, 4*time.Second)
+	ctx, cancel := context.WithTimeout(ctx, favicon.Timeout)
 	defer cancel()
-	client := &http.Client{Transport: direct, CheckRedirect: func(req *http.Request, via []*http.Request) error {
-		if len(via) >= 3 {
-			return http.ErrUseLastResponse
-		}
-		t := *req.URL
-		t.RawQuery, t.Fragment = "", ""
-		return validateBaseURL(t.String())
-	}}
-	if data := siteIcon(ctx, client, u); data != "" {
+	if data := favicon.Fetch(ctx, u, validateBaseURL).DataURL(); data != "" {
 		return data
 	}
 	if strings.HasPrefix(u.Hostname(), "api.") && ctx.Err() == nil {
-		w := *u
-		w.Host = strings.TrimPrefix(w.Host, "api.")
-		return siteIcon(ctx, client, &w)
-	}
-	return ""
-}
-
-func siteIcon(ctx context.Context, client *http.Client, origin *url.URL) string {
-	if data := iconData(ctx, client, origin.ResolveReference(&url.URL{Path: "/favicon.ico"})); data != "" {
-		return data
-	}
-	res, err := iconResponse(ctx, client, origin)
-	if err != nil {
-		return ""
-	}
-	defer res.Body.Close()
-	if res.StatusCode != http.StatusOK {
-		return ""
-	}
-	z := html.NewTokenizer(io.LimitReader(res.Body, 256<<10))
-	var candidates []*url.URL
-	for len(candidates) < 6 {
-		t := z.Next()
-		if t == html.ErrorToken {
-			break
-		}
-		if t != html.StartTagToken && t != html.SelfClosingTagToken {
-			continue
-		}
-		token := z.Token()
-		if token.Data != "link" {
-			continue
-		}
-		var rel, href string
-		for _, a := range token.Attr {
-			if a.Key == "rel" {
-				rel = strings.ToLower(a.Val)
-			} else if a.Key == "href" {
-				href = a.Val
-			}
-		}
-		if href != "" && slices.ContainsFunc(strings.Fields(rel), func(v string) bool { return v == "icon" || v == "apple-touch-icon" }) {
-			if ref, err := url.Parse(href); err == nil {
-				candidates = append(candidates, res.Request.URL.ResolveReference(ref))
-			}
-		}
-	}
-	for _, c := range candidates {
-		if data := iconData(ctx, client, c); data != "" {
-			return data
-		}
-	}
-	return ""
-}
-
-func iconResponse(ctx context.Context, client *http.Client, target *url.URL) (*http.Response, error) {
-	check := *target
-	check.RawQuery, check.Fragment = "", ""
-	if err := validateBaseURL(check.String()); err != nil {
-		return nil, err
-	}
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, target.String(), nil)
-	if err != nil {
-		return nil, err
-	}
-	req.Header.Set("User-Agent", "aicat")
-	return client.Do(req)
-}
-
-func iconData(ctx context.Context, client *http.Client, target *url.URL) string {
-	res, err := iconResponse(ctx, client, target)
-	if err != nil {
-		return ""
-	}
-	defer res.Body.Close()
-	if res.StatusCode != http.StatusOK {
-		return ""
-	}
-	const limit = 256 << 10
-	data, err := io.ReadAll(io.LimitReader(res.Body, limit+1))
-	if err != nil || len(data) == 0 || len(data) > limit {
-		return ""
-	}
-	switch mime := http.DetectContentType(data); mime {
-	case "image/png", "image/jpeg", "image/gif", "image/webp", "image/x-icon", "image/vnd.microsoft.icon":
-		return "data:" + mime + ";base64," + base64.StdEncoding.EncodeToString(data)
+		u.Host = strings.TrimPrefix(u.Host, "api.")
+		return favicon.Fetch(ctx, u, validateBaseURL).DataURL()
 	}
 	return ""
 }

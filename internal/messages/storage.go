@@ -118,7 +118,7 @@ func appendJSONL(file string, records []*Record) (int64, error) {
 		return 0, err
 	}
 	for _, record := range records {
-		line, err := json.Marshal(record.Event.Data)
+		line, err := json.Marshal(record.Message)
 		if err != nil {
 			return 0, err
 		}
@@ -173,7 +173,11 @@ func (s *roomStore) readMessages(source, room string, limit int) ([]Message, err
 	}
 	s.logMu.Lock()
 	defer s.logMu.Unlock()
-	f, err := os.Open(filepath.Join(s.directory(source, room), "context", "messages.log"))
+	return readMessageLog(filepath.Join(s.directory(source, room), "context", "messages.log"), limit, nil)
+}
+
+func readMessageLog(path string, limit int, atMs *int64) ([]Message, error) {
+	f, err := os.Open(path)
 	if os.IsNotExist(err) {
 		return []Message{}, nil
 	}
@@ -193,7 +197,7 @@ func (s *roomStore) readMessages(source, room string, limit int) ([]Message, err
 	skipTail := true
 	decode := func(line []byte) {
 		var m Message
-		if json.Unmarshal(line, &m) == nil {
+		if json.Unmarshal(line, &m) == nil && (atMs == nil || (m.Time != nil && *m.Time == *atMs)) {
 			result = append(result, m)
 		}
 	}
@@ -235,13 +239,14 @@ func summaryFromRow(row roomRow, settings config.RoomSettings) RoomSummary {
 		}
 	}
 	return RoomSummary{
-		RoomIdentity: row.RoomIdentity,
-		MessageBytes: row.MessageBytes,
-		DisplayName:  cmp.Or(row.Presentation.Name, row.Conversation),
-		Presentation: row.Presentation,
-		LastMessage:  row.LastMessage,
-		UpdatedAt:    updatedAt,
-		Settings:     settings,
+		RoomIdentity:    row.RoomIdentity,
+		MessageBytes:    row.MessageBytes,
+		DisplayName:     cmp.Or(row.Presentation.Name, row.Conversation),
+		Presentation:    row.Presentation,
+		LastMessage:     row.LastMessage,
+		LastMessageType: row.LastMessageType,
+		UpdatedAt:       updatedAt,
+		Settings:        settings,
 	}
 }
 

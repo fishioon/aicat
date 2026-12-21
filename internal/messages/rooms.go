@@ -390,14 +390,7 @@ func decodeChannelDefaults(raw []byte) (config.RoomTemplate, error) {
 }
 
 func (c *Channel) updateDefaults(source string, raw json.RawMessage) error {
-	var event struct {
-		Event
-		Data json.RawMessage `json:"data"`
-	}
-	if json.Unmarshal(raw, &event) != nil || event.SpecVersion != "1.0" || event.Type != DefaultsUpdated || event.Source != source || event.ContentType != "application/json" || event.ID == "" {
-		return errors.New("无效渠道默认配置事件")
-	}
-	template, err := decodeChannelDefaults(event.Data)
+	template, err := decodeChannelDefaults(raw)
 	if err != nil {
 		return err
 	}
@@ -429,31 +422,23 @@ func (v RoomPresentation) validate() error {
 }
 
 func (s *Inbox) updatePresentations(source string, raw json.RawMessage) error {
-	var event struct {
-		Event
-		Data json.RawMessage `json:"data"`
+	var batch struct {
+		Rooms []RoomPresentation `json:"rooms"`
 	}
-	if json.Unmarshal(raw, &event) != nil || event.SpecVersion != "1.0" || event.Source != source || event.ContentType != "application/json" || event.ID == "" {
-		return errors.New("无效会话展示信息")
-	}
-	var rooms []RoomPresentation
-	switch event.Type {
-	case PresentationUpdated:
-		rooms = make([]RoomPresentation, 1)
-		if json.Unmarshal(event.Data, &rooms[0]) != nil {
-			return errors.New("无效会话展示信息")
-		}
-	case presentationsUpdated:
-		var batch struct {
-			Rooms []RoomPresentation `json:"rooms"`
-		}
-		if json.Unmarshal(event.Data, &batch) != nil || len(batch.Rooms) == 0 || len(batch.Rooms) > 64 {
+	if json.Unmarshal(raw, &batch) == nil && len(batch.Rooms) > 0 {
+		if len(batch.Rooms) > 64 {
 			return errors.New("无效会话资料批次")
 		}
-		rooms = batch.Rooms
-	default:
+		return s.savePresentations(source, batch.Rooms)
+	}
+	var single RoomPresentation
+	if json.Unmarshal(raw, &single) != nil {
 		return errors.New("无效会话展示信息")
 	}
+	return s.savePresentations(source, []RoomPresentation{single})
+}
+
+func (s *Inbox) savePresentations(source string, rooms []RoomPresentation) error {
 	seen := make(map[string]bool, len(rooms))
 	for _, room := range rooms {
 		if err := room.validate(); err != nil {

@@ -17,6 +17,12 @@ let browser, page, preview;
 const registries = [];
 
 const screenshot = (name) => page.screenshot({ path: path.join(root, name + ".png"), fullPage: true });
+async function checkDrawerBounds() {
+  const body = await page.locator(".room-workspace-body").boundingBox();
+  const drawer = await page.locator("#room-settings").boundingBox();
+  const width = Math.min(356, body.width);
+  assert.deepEqual(drawer, { x: body.x + body.width - width, y: body.y, width, height: body.height });
+}
 async function openRoom(id) {
   await page.locator(`[data-room-id="${id}"]`).click();
   await page.locator("#room-drawer-toggle[aria-expanded=false]").click();
@@ -32,12 +38,58 @@ async function installChannel(id, name) {
       fields: [{ key: "account", type: "string", required: true, label: "账号" }],
       capabilities: { send: true }, room: { trigger: { chat: { enabled: true }, regex: { enabled: true, pattern: ".*" } } },
     },
-  }, `import {fixtureChannel} from './channel-control.cjs';import fs from 'node:fs';import path from 'node:path';export function createChannel(api){return fixtureChannel(api,{open(){return {}},close(){},async receive(q){if(q.presentation)await api.updateRoom(q.presentation);const ms=q.messages||(q.message?[q.message]:[]);if(ms.length)await api.publish(ms);return {}},send(e){fs.appendFileSync(path.join(api.stateDirectory,'sent.jsonl'),JSON.stringify(e)+'\\n');if(e.data.text.content.includes('uncertain'))throw Error('PLATFORM_UNCERTAIN');return {confirmation:'fixture_platform',chatId:e.data.roomid}}})}`, { control: true, archiveName: "channel.tgz" });
+  }, `import {fixtureChannel} from './channel-control.cjs';import fs from 'node:fs';import path from 'node:path';export function createChannel(api){return fixtureChannel(api,{open(){return {}},close(){},async receive(q){if(q.presentation)await api.updateRoom(q.presentation);const ms=q.messages||(q.message?[q.message]:[]);if(ms.length)await api.publish(ms);return {}},send(e){fs.appendFileSync(path.join(api.stateDirectory,'sent.jsonl'),JSON.stringify(e)+'\\n');if(e.text.content.includes('uncertain'))throw Error('PLATFORM_UNCERTAIN');return {confirmation:'fixture_platform',chatId:e.roomid}}})}`, { control: true, archiveName: "channel.tgz" });
   registries.push(reg);
   await rpc("InstallChannelPackage", { id, name, package: pkg, version: "1.0.0", format: "aicat", registry: reg.url, publisher: "fixture" });
   await rpc("ConfigureMessageChannel", id, { accountId: "", secret: "", values: { account: "fixture-account" } });
   await rpc("SetExtensionEnabled", id, true);
   await wait(async () => (await rpc("State")).messageChannels[id].phase === "connected");
+}
+
+async function checkModelHints(orders) {
+  const badge = page.locator("#nav-messages .model-warning-badge");
+  const banner = page.locator("#room-model-warning");
+  await page.locator(`[data-room-id="${orders.id}"]`).click();
+  await badge.waitFor();
+  assert.match(await page.locator("#nav-messages").getAttribute("title"), /2 个会话/);
+  await banner.getByText("此会话未选择模型，Agent 无法自动处理新消息。").waitFor();
+  await screenshot("model-missing");
+  await banner.getByRole("button", { name: "选择模型" }).click();
+  await page.locator("#room-model:focus").waitFor();
+  await checkDrawerBounds();
+  await page.locator("#room-model").selectOption("fixture/room-a");
+  await banner.waitFor({ state: "hidden" });
+  await page.locator("#room-drawer-toggle").click();
+  await page.locator("#nav-settings").click();
+  const field = page.locator("#room-default-model");
+  assert.equal(await field.inputValue(), "");
+  await field.selectOption("fixture/room-b");
+  await badge.waitFor({ state: "hidden" });
+  await wait(async () => (await field.inputValue()) === "fixture/room-b");
+  assert.equal((await room("orders")).settings.model, "fixture/room-a");
+  assert.equal((await room("notice")).settings.model, "fixture/room-b");
+  await screenshot("default-model");
+  await rpc("SetProviderModels", "fixture", ["room-b"]);
+  await badge.waitFor();
+  await page.locator("#nav-messages").click();
+  await banner.getByRole("button", { name: "重新选择模型" }).waitFor();
+  await rpc("SetProviderModels", "fixture", []);
+  await banner.getByRole("button", { name: "启用模型" }).click();
+  await page.locator("#provider-models").waitFor();
+  await assert.rejects(rpc("SetRoomDefaultModel", "codex", "fixture/room-a"));
+  await rpc("SetProviderModels", "fixture", ["room-a", "room-b"]);
+  await badge.waitFor({ state: "hidden" });
+  await page.locator("#nav-settings").click();
+  assert.equal(await field.inputValue(), "fixture/room-b");
+  await field.selectOption("");
+  await badge.waitFor();
+  await page.locator("#nav-messages").click();
+  await banner.waitFor();
+  assert.equal(await page.locator(".room-main h1").innerText(), "notice");
+  await configure("notice", { automatic: false });
+  await badge.waitFor({ state: "hidden" });
+  await banner.waitFor({ state: "hidden" });
+  check("model hints, drawer focus, inherited default, overrides, unavailable models and agent off");
 }
 
 async function checkChannelFilter() {
@@ -99,6 +151,7 @@ async function checkChannelFilter() {
     const codex = require("./fixtures/codex-launcher.cjs").installCodex(root);
     fs.writeFileSync(path.join(home, "aicat.yaml"), JSON.stringify({
       gateway: { addr: "127.0.0.1:" + port }, ui: { language: "zh-Hans", theme: "light" },
+      roomDefaults: { automatic: true },
       systemProxy: { enabled: false }, extensions: { traffic: { enabled: false } }, messageExecution: { codexBinary: codex },
     }));
     fs.writeFileSync(path.join(root, "os-state.json"), JSON.stringify({ services: [], trusted: true, recordProxyWrites: true }));
@@ -111,6 +164,7 @@ async function checkChannelFilter() {
     await page.locator("#nav-messages").click();
     await wait(async () => (await page.locator("#messages-page").innerText()).includes("渠道收到消息后"));
     await screenshot("empty");
+    assert.equal(await page.locator(".room-default-hint, .model-warning-badge").count(), 0);
 
     await page.locator("#room-empty-add-channel").click();
     await page.locator("#extension-search").waitFor();
@@ -119,7 +173,7 @@ async function checkChannelFilter() {
     const visibleChannels = async () => (await page.locator(".ext-dir-row").evaluateAll((xs) => xs.map((x) => x.id.replace(/^directory-extension-/, "")))).sort();
     assert.deepEqual(await visibleChannels(), channelIds);
     await page.locator("#extension-search").fill("企业微信");
-    assert.deepEqual(await visibleChannels(), ["wecom", "wecom-local"]);
+    assert.deepEqual(await visibleChannels(), ["wecom-local"]);
     await page.locator("#extension-search").fill("");
     await screenshot("add-channel");
     await page.locator("#history-back").click(); await page.locator("#messages-page").waitFor();
@@ -129,8 +183,12 @@ async function checkChannelFilter() {
     check("empty page add-channel entry & history");
 
     await installChannel(channel, "验收渠道");
+    await page.locator(".room-default-hint button").click();
+    await page.locator("#room-default-model:focus").waitFor();
+    await page.locator("#history-back").click();
+    await page.locator("#messages-page").waitFor();
     await emit("orders", "order-1", "订单 1001 已创建", { room_type: "group", msgtime: Date.now() - 3 * 86400000 });
-    await emit("notice", "notice-1", "系统公告");
+    await emit("notice", "notice-1", "系统公告", { room_type: "direct", historical: true });
     const orderPres = (name) => ({ roomid: "orders", name: "订单协作群", kind: "group", avatar: "", members: { "member-a": { name: "成员甲" }, "member-b": { name } } });
     await sendFixture(home, channel, { presentation: orderPres("成员乙") });
     await wait(async () => (await list()).length === 2);
@@ -139,14 +197,16 @@ async function checkChannelFilter() {
     await wait(async () => (await page.locator(".room-item").count()) === 2);
     const item = page.locator(`[data-room-id="${orders.id}"]`);
     await wait(async () => (await item.innerText()).includes("订单协作群"));
+    const footerTop = (selector) => page.locator(selector).evaluate((el) => el.getBoundingClientRect().top);
+    assert.equal(await footerTop(".room-sidebar .side-foot"), await footerTop(".room-stream-footer"));
     assert.equal(await item.locator(".channel-icon").getAttribute("title"), "验收渠道");
     assert.equal(await item.locator(".room-summary").innerText(), "订单 1001 已创建");
     assert.equal(await item.locator("time").getAttribute("datetime"), orders.updatedAt);
     assert.equal(await item.locator(".side-dot").count(), 0);
     assert.equal((await room("orders")).settings.automatic, true);
     assert.equal((await room("notice")).settings.automatic, true);
-    await configure("notice", { automatic: false });
-    await configure("orders", { model: "fixture/room-a", name: "旧别名" });
+    await checkModelHints(orders);
+    await configure("orders", { name: "旧别名" });
     assert.equal((await room("orders")).displayName, "订单协作群");
     assert.equal((await room("notice")).displayName, "notice");
     assert.equal((await room("notice")).settings.automatic, false);
@@ -163,6 +223,25 @@ async function checkChannelFilter() {
     assert.equal(await page.evaluate(() => document.activeElement?.id), "room-search-toggle");
     assert.equal(await page.locator(".room-item").count(), 2);
     check("Room defaults, preview, search");
+
+    await openRoom(notice.id);
+    const agentSwitch = page.getByRole("switch", { name: "启用 Agent", exact: true });
+    assert.equal(await agentSwitch.getAttribute("aria-checked"), "false");
+    assert.equal(await page.locator("#room-trigger-chat, #room-schedules, #room-agent").count(), 0);
+    await screenshot("agent-off");
+    await checkDrawerBounds();
+    await page.keyboard.press("Escape");
+    await page.locator("#room-settings").waitFor({ state: "hidden" });
+    await openRoom(notice.id);
+    await agentSwitch.click();
+    await page.getByRole("switch", { name: "收到私聊消息" }).waitFor();
+    assert.equal(await page.locator("#room-trigger-proactive").count(), 0);
+    await agentSwitch.click();
+    await page.locator('#room-automatic[aria-checked="false"]').waitFor();
+    await page.locator(".room-drawer-backdrop").click({ position: { x: 10, y: 10 } });
+    await page.locator("#room-settings").waitFor({ state: "hidden" });
+    check("full-height drawer stays anchored on the right and closes on Escape or outside click");
+    check("disabled agent hides its settings and direct rooms omit group participation");
 
     let memberOrder = ["member-a", "member-b"];
     const orderMembers = async (route) => {
@@ -217,6 +296,8 @@ async function checkChannelFilter() {
     await retry.click();
     await model.locator('option[value="fixture/room-b"]').waitFor({ state: "attached" });
     await page.unroute("**/rpc", modelRes);
+    await page.locator("#notice").waitFor({ state: "hidden" });
+    await screenshot("agent-on");
     check("drawer loading, member stability, model retry");
 
     const drawer = page.locator("#room-settings"), dlg = drawer.locator("dialog[open]");
@@ -258,14 +339,23 @@ async function checkChannelFilter() {
     await item.locator(".side-dot.proactive").waitFor();
     await screenshot("rooms-dark");
 
+    await emit("orders", "order-image", "", { msgtype: "image", text: undefined, historical: true, msgtime: Date.now() - 2 * 86400000 });
+    await wait(async () => await page.locator(".msg-summary").first().innerText() === "[图片]");
+    assert.equal(await item.locator(".room-summary").innerText(), "[图片]");
+    assert((await item.getAttribute("title")).endsWith("[图片]"));
+    await screenshot("image-preview");
     await rpc("SetPreferences", { language: "en", theme: "light" });
-    await drawer.getByText("Proactive mode", { exact: true }).waitFor();
+    await drawer.getByRole("switch", { name: "Proactive group chat", exact: true }).waitFor();
+    assert.equal(await item.locator(".room-summary").innerText(), "[Image]");
+    assert.equal(await page.locator(".msg-summary").first().innerText(), "[Image]");
+    check("image replaces previous text in the localized Room preview and message list");
     await drawer.getByRole("button", { name: /Regex matching/ }).click();
     await dlg.getByText("Messages sent by this account", { exact: true }).waitFor();
     await dlg.getByRole("button", { name: "Cancel", exact: true }).click();
     await screenshot("rooms-en-light");
     for (const width of [1180, 860]) {
       await page.setViewportSize({ width, height: 800 }); await pause(200);
+      await checkDrawerBounds();
       assert(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
       await screenshot("rooms-" + width);
     }
@@ -279,7 +369,7 @@ async function checkChannelFilter() {
     assert.equal((await room("notice")).settings.trigger.proactive.enabled, false);
     await stop();
     const cfg = path.join(home, "aicat.yaml");
-    fs.writeFileSync(cfg, fs.readFileSync(cfg, "utf8").trimEnd().replace(/}$/, ", roomDefaults: {automatic: false}}\n"));
+    fs.writeFileSync(cfg, fs.readFileSync(cfg, "utf8").replace('"automatic": true', '"automatic": false'));
     preview = await start();
     await wait(async () => (await rpc("State")).messageChannels[channel].phase === "connected");
     const yesterday = new Date(); yesterday.setDate(yesterday.getDate() - 1); yesterday.setHours(12, 0, 0, 0);
@@ -294,6 +384,7 @@ async function checkChannelFilter() {
 
     const gwPort = Number((await rpc("State")).gateway.addr.split(":").pop());
     const mcp = createMCPClient(gwPort, fs.readFileSync(path.join(home, "mcp-token"), "utf8").trim());
+    await mcp.rpc("initialize", { protocolVersion: "2025-06-18", capabilities: {}, clientInfo: { name: "messages-e2e", version: "1" } });
     const mcpCall = async (name, args) => {
       const res = await mcp.tool(name, args);
       assert.equal(res.status, 200);
@@ -313,8 +404,20 @@ async function checkChannelFilter() {
     await wait(async () => (await page.locator("#room-schedules").innerText()).includes("整点提醒"));
     await page.locator("#room-schedules").scrollIntoViewIfNeeded();
     await screenshot("room-schedules");
+    await agentSwitch.click();
+    await page.locator('#room-automatic[aria-checked="false"]').waitFor();
+    assert.equal(await drawer.locator("#room-trigger-chat, #room-trigger-proactive, #room-schedules, #room-model").count(), 0);
+    assert.equal(await memberTiles.count(), 2);
+    assert.equal(await item.locator(".side-dot").getAttribute("title"), "Agent 未启用");
+    await agentSwitch.click();
+    await drawer.getByRole("switch", { name: "私聊或 @我" }).waitFor();
+    assert.equal(await proactive.getAttribute("aria-checked"), "true");
+    assert.equal(await model.inputValue(), "fixture/room-b");
+    assert((await drawer.locator("#room-schedules").innerText()).includes("整点提醒"));
+    assert.deepEqual((await room("orders")).settings, ordersRoom.settings);
+    check("agent switch preserves members, triggers, model, prompt, context and schedules");
     await page.locator("#room-schedules-entry").click();
-    await wait(async () => { const t = await page.locator(".room-main").innerText(); return t.includes("整点提醒") && t.includes("日报提醒") && t.includes("Room 未开启自动处理，到点将跳过。"); });
+    await wait(async () => { const t = await page.locator(".room-main").innerText(); return t.includes("整点提醒") && t.includes("日报提醒") && t.includes("此会话未启用 Agent，到点将跳过。"); });
     assert.equal(await page.locator('[data-schedule-id="hourly-reminder"] .room-schedule-room').innerText(), `${ordersRoom.displayName} · 验收渠道`);
     assert.equal(await page.locator('[data-schedule-id="daily-report"] .room-schedule-room').innerText(), `${noticeRoom.displayName} · 验收渠道`);
     await screenshot("schedules-overview");

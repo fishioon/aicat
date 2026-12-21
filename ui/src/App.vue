@@ -16,6 +16,7 @@ import {
 import { host } from "./host";
 import { t } from "./i18n";
 import { clearSelection } from "./state/traffic";
+import { roomsNeedingModel } from "./state/room-models";
 import IconButton from "./components/IconButton.vue";
 import BrandMark from "./components/BrandMark.vue";
 import SidebarToggle from "./components/SidebarToggle.vue";
@@ -57,26 +58,39 @@ const overview = computed(() =>
 );
 const isExtensions = computed(() => shell.route === "extensions");
 
+const messagesLabel = computed(() =>
+  roomsNeedingModel.value.length
+    ? t("消息 · {n} 个会话需要配置模型", { n: roomsNeedingModel.value.length })
+    : t("消息"),
+);
+function openMessages() {
+  const first = roomsNeedingModel.value[0];
+  if (!first) return navigate("messages");
+  if (shell.room !== first.id) shell.roomDrawerOpen = false;
+  navigate("messages", { room: first.id, schedulesOpen: false });
+}
+
 const navItems = computed(() => [
   {
     id: "nav-overview",
-    label: "主页",
+    label: t("主页"),
     icon: "home" as const,
     active: overview.value,
     run: () => navigate("overview"),
   },
   {
     id: "nav-messages",
-    label: "消息",
+    label: messagesLabel.value,
+    warning: roomsNeedingModel.value.length > 0,
     icon: "messages" as const,
     active: shell.route === "messages",
-    run: () => navigate("messages"),
+    run: openMessages,
   },
   ...(state.value?.trafficEnabled
     ? [
         {
           id: "nav-traffic",
-          label: "流量",
+          label: t("流量"),
           icon: "traffic" as const,
           active: shell.route === "traffic",
           run: () => navigate("traffic"),
@@ -85,11 +99,12 @@ const navItems = computed(() => [
     : []),
   {
     id: "nav-extensions",
-    label: "扩展",
+    label: t("扩展"),
     icon: "extensions" as const,
     active: isExtensions.value,
     run: () => {
       shell.customInstallOpen = false;
+      shell.httpChannelAddOpen = false;
       navigate("extensions", {
         extension: "",
         extensionCategory: "all",
@@ -188,12 +203,18 @@ if (import.meta.env.MODE === "e2e")
         v-for="item in navItems"
         :key="item.id"
         :id="item.id"
-        :title="t(item.label)"
-        :aria-label="t(item.label)"
+        :title="item.label"
+        :aria-label="item.label"
         :aria-current="item.active ? 'page' : undefined"
         @click="item.run"
       >
         <Icon :name="item.icon" />
+        <span
+          v-if="'warning' in item && item.warning"
+          class="model-warning-badge"
+          aria-hidden="true"
+          >!</span
+        >
       </button>
       <span class="grow"></span>
       <button

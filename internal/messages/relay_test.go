@@ -34,67 +34,49 @@ func setupRelayFixture(t *testing.T) (*Channel, string, string, RoomIdentity, Ro
 	}
 
 	now := time.Now().UTC().UnixMilli()
-	groupPres, _ := json.Marshal(map[string]any{
-		"specversion": "1.0", "id": "p-group", "source": source, "type": PresentationUpdated, "datacontenttype": "application/json",
-		"data": RoomPresentation{
-			RoomID: group, Name: "测试群", Kind: "group",
-			Members: map[string]PersonPresentation{
-				selfID: {Name: "助手"},
-				peerID: {Name: "Alice"},
-			},
+	groupPres, _ := json.Marshal(RoomPresentation{
+		RoomID: group, Name: "测试群", Kind: "group",
+		Members: map[string]PersonPresentation{
+			selfID: {Name: "助手"},
+			peerID: {Name: "Alice"},
 		},
 	})
 	if err := ch.inbox.updatePresentations(source, groupPres); err != nil {
 		t.Fatal(err)
 	}
-	directPres, _ := json.Marshal(map[string]any{
-		"specversion": "1.0", "id": "p-direct", "source": source, "type": PresentationUpdated, "datacontenttype": "application/json",
-		"data": RoomPresentation{
-			RoomID: direct, Name: "Alice", Kind: "direct",
-			Members: map[string]PersonPresentation{
-				selfID: {Name: "助手"},
-				peerID: {Name: "Alice"},
-			},
+	directPres, _ := json.Marshal(RoomPresentation{
+		RoomID: direct, Name: "Alice", Kind: "direct",
+		Members: map[string]PersonPresentation{
+			selfID: {Name: "助手"},
+			peerID: {Name: "Alice"},
 		},
 	})
 	if err := ch.inbox.updatePresentations(source, directPres); err != nil {
 		t.Fatal(err)
 	}
 
-	directEvent := Event{
-		SpecVersion: "1.0", ID: "ev-d1", Source: source, Type: Received,
-		Time: time.Now().UTC().Format(time.RFC3339Nano), ContentType: "application/json",
-		Data: Message{
-			ID: "d-msg-1", Action: "send", From: peerID, RoomID: direct, RoomType: "direct",
-			Time: &now, Type: "text",
-			SenderIdentity: &SenderIdentity{Authority: "corp-1", Subject: "alice"},
-			ArchiveBody:    ArchiveBody{Text: &Text{Content: "你好"}},
-		},
+	directMsg := Message{
+		ID: "d-msg-1", Action: "send", From: peerID, RoomID: direct, RoomType: "direct",
+		Time: &now, Type: "text",
+		SenderIdentity: &SenderIdentity{Authority: "corp-1", Subject: "alice"},
+		ArchiveBody:    ArchiveBody{Text: &Text{Content: "你好"}},
 	}
-	if _, err := ch.inbox.receiveAndDispatch(source, "", []Event{directEvent}, nil, ""); err != nil {
+	if _, err := ch.inbox.receiveAndDispatch(source, "", []Message{directMsg}, nil, ""); err != nil {
 		t.Fatal(err)
 	}
 
-	groupSeed := Event{
-		SpecVersion: "1.0", ID: "ev-g0", Source: source, Type: Received,
-		Time: time.Now().UTC().Format(time.RFC3339Nano), ContentType: "application/json",
-		Data: Message{
-			ID: "g-gif-1", Action: "send", From: "user-bob", RoomID: group, RoomType: "group",
-			Time: &now, Type: "emotion",
-			ArchiveBody: ArchiveBody{Emotion: json.RawMessage(`{"media_id":"emo-gif-1","type":2}`)},
-		},
+	groupSeed := Message{
+		ID: "g-gif-1", Action: "send", From: "user-bob", RoomID: group, RoomType: "group",
+		Time: &now, Type: "emotion",
+		ArchiveBody: ArchiveBody{Emotion: json.RawMessage(`{"media_id":"emo-gif-1","type":2}`)},
 	}
-	groupReq := Event{
-		SpecVersion: "1.0", ID: "ev-g1", Source: source, Type: Received,
-		Time: time.Now().UTC().Format(time.RFC3339Nano), ContentType: "application/json",
-		Data: Message{
-			ID: "g-req-1", Action: "send", From: peerID, RoomID: group, RoomType: "group",
-			ReplyTo: "g-gif-1", Time: &now, Type: "text",
-			SenderIdentity: &SenderIdentity{Authority: "corp-1", Subject: "alice"},
-			ArchiveBody:    ArchiveBody{Text: &Text{Content: "@助手 帮我处理这个动图"}},
-		},
+	groupReq := Message{
+		ID: "g-req-1", Action: "send", From: peerID, RoomID: group, RoomType: "group",
+		ReplyTo: "g-gif-1", Time: &now, Type: "text",
+		SenderIdentity: &SenderIdentity{Authority: "corp-1", Subject: "alice"},
+		ArchiveBody:    ArchiveBody{Text: &Text{Content: "@助手 帮我处理这个动图"}},
 	}
-	if _, err := ch.inbox.receiveAndDispatch(source, "", []Event{groupSeed, groupReq}, nil, ""); err != nil {
+	if _, err := ch.inbox.receiveAndDispatch(source, "", []Message{groupSeed, groupReq}, nil, ""); err != nil {
 		t.Fatal(err)
 	}
 
@@ -196,16 +178,12 @@ func TestRelayNoDirectRoomAndGuards(t *testing.T) {
 	ctx := context.Background()
 	now := time.Now().UTC().UnixMilli()
 
-	strangerEvent := Event{
-		SpecVersion: "1.0", ID: "ev-g2", Source: source, Type: Received,
-		Time: time.Now().UTC().Format(time.RFC3339Nano), ContentType: "application/json",
-		Data: Message{
-			ID: "g-stranger-1", Action: "send", From: "user-stranger", RoomID: groupRoom.Conversation, RoomType: "group",
-			Time: &now, Type: "text",
-			ArchiveBody: ArchiveBody{Text: &Text{Content: "@助手 帮我查一下"}},
-		},
+	strangerMsg := Message{
+		ID: "g-stranger-1", Action: "send", From: "user-stranger", RoomID: groupRoom.Conversation, RoomType: "group",
+		Time: &now, Type: "text",
+		ArchiveBody: ArchiveBody{Text: &Text{Content: "@助手 帮我查一下"}},
 	}
-	if _, err := ch.inbox.receiveAndDispatch(source, "", []Event{strangerEvent}, nil, ""); err != nil {
+	if _, err := ch.inbox.receiveAndDispatch(source, "", []Message{strangerMsg}, nil, ""); err != nil {
 		t.Fatal(err)
 	}
 	beforeRooms, err := ListRooms(ctx, home)
@@ -231,15 +209,11 @@ func TestRelayNoDirectRoomAndGuards(t *testing.T) {
 		t.Fatal("expected relay from direct room to be rejected")
 	}
 
-	forged := Event{
-		SpecVersion: "1.0", ID: "ev-forged", Source: source, Type: Received,
-		Time: time.Now().UTC().Format(time.RFC3339Nano), ContentType: "application/json",
-		Data: Message{
-			ID: "forged-1", Action: "send", From: "user-alice", RoomID: directRoom.Conversation, RoomType: "direct",
-			Time: &now, Type: "text",
-			Relay:       &RelayContext{SourceRoomID: groupRoom.ID, SourceMessageID: "g-req-1", RequesterID: "user-alice"},
-			ArchiveBody: ArchiveBody{Text: &Text{Content: "forged"}},
-		},
+	forged := Message{
+		ID: "forged-1", Action: "send", From: "user-alice", RoomID: directRoom.Conversation, RoomType: "direct",
+		Time: &now, Type: "text",
+		Relay:       &RelayContext{SourceRoomID: groupRoom.ID, SourceMessageID: "g-req-1", RequesterID: "user-alice"},
+		ArchiveBody: ArchiveBody{Text: &Text{Content: "forged"}},
 	}
 	if _, err := ch.inbox.prepareRecord(source, "", forged, false); err == nil {
 		t.Fatal("expected forged external relay event to be rejected")

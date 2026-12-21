@@ -8,6 +8,7 @@ import {
   type ExtensionSourceFilter,
 } from "../state/desktop";
 import { t } from "../i18n";
+import { extensionName } from "../extensions";
 import type { ExtensionState } from "../generated/mygo";
 import { installPackage, isInstalling } from "../state/packages";
 import SearchField from "./SearchField.vue";
@@ -37,6 +38,25 @@ const sources = {
   custom: "自定义",
 } as const;
 
+function openAddMenu(event: MouseEvent) {
+  popup(event.currentTarget as Element, [
+    {
+      label: "接入 HTTP 消息源",
+      run: () => {
+        shell.customInstallOpen = false;
+        shell.httpChannelAddOpen = true;
+      },
+    },
+    {
+      label: "自定义安装插件",
+      run: () => {
+        shell.httpChannelAddOpen = false;
+        shell.customInstallOpen = true;
+      },
+    },
+  ]);
+}
+
 function openSourceFilter(event: MouseEvent) {
   popup(
     event.currentTarget as Element,
@@ -59,7 +79,7 @@ const categories = computed(() => {
       continue;
     const isChannel = x.categories.includes("消息渠道");
     const text = [
-      t(x.name),
+      extensionName(x),
       x.id,
       "aicat",
       t(x.summary),
@@ -128,7 +148,8 @@ function resetFilters() {
           id="channel-package-add"
           type="button"
           class="btn primary ext-pill-btn"
-          @click="shell.customInstallOpen = true"
+          aria-haspopup="menu"
+          @click="openAddMenu"
         >
           <Icon name="plus" />
           <span>{{ t("添加") }}</span>
@@ -181,7 +202,7 @@ function resetFilters() {
             <ExtensionIcon :extension="x" class="ext-dir-icon" />
             <div class="flex-1 min0">
               <div class="ext-dir-name-line fx min0">
-                <span class="ext-dir-name trunc">{{ t(x.name) }}</span>
+                <span class="ext-dir-name trunc">{{ extensionName(x) }}</span>
                 <span
                   v-if="x.installed"
                   class="ext-badge t11 ink3"

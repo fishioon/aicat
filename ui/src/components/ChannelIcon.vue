@@ -1,11 +1,18 @@
 <script setup lang="ts">
-defineProps<{ channel: string; src: string }>();
+import { computed, ref } from "vue";
+
+const props = defineProps<{ channel: string; src?: string }>();
+const failed = ref<string>();
+const showImage = computed(() => props.src && props.src !== failed.value);
 </script>
 
 <template>
-  <span class="channel-app" aria-hidden="true">
-    <img :src="src" alt="" />
-    <span v-if="channel === 'wecom'" class="bot-badge"></span>
+  <span :class="{ 'channel-app': showImage }" aria-hidden="true">
+    <template v-if="showImage">
+      <img :src="src" alt="" @error="failed = src" />
+      <span v-if="channel === 'wecom'" class="bot-badge"></span>
+    </template>
+    <slot v-else />
   </span>
 </template>
 
@@ -24,6 +31,7 @@ img,
 img {
   width: 100%;
   height: 100%;
+  object-fit: contain;
 }
 .channel-app::after {
   content: "";

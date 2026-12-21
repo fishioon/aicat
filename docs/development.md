@@ -34,6 +34,74 @@ Room 优先使用 `messageExecution.codexBinary`，路径失效时会提示修�
 
 默认使用 npm 官方源。开启「优先使用国内镜像」（`messageExecution.codexMirror`）后，先尝试 npmmirror，失败再用官方源。取消会停止下载。安装失败可直接重试，更新后重启 aicat 让已有会话使用新版。
 
+## Room 接入 ACP Agent
+
+Room 默认只列出 [Codex](#room-的-codex-运行时)。使用其他 Agent 时，先安装对应的 CLI 或 ACP 适配器，完成登录或配置模型凭据。退出 aicat，将需要的条目合并到数据目录的 `aicat.yaml`（默认 `~/.aicat/aicat.yaml`）中，保留已有的 `messageExecution` 设置。
+
+以下示例适用于 macOS 和 Linux。键名是 Room 中显示的 Agent ID，`codex` 保留。命令不在[上述搜索路径](#room-的-codex-运行时)中时请写绝对路径。使用 CodeBuddy 时请先替换下面的项目路径前缀，使用 Gemini 时请替换策略文件路径。
+
+`args` 用于每次启动。只有新建或恢复 Room 对话时才追加 `roomArgs`，查询模型列表时不追加。aicat 将 `roomArgs` 中的 `${roomDir}` 替换为当前 Room 工作目录的物理绝对路径，`${roomId}` 替换为当前 Room 的 64 位十六进制 ID。每一项作为一个参数直接传递，不执行 shell 展开。权限规则由 Agent 解释，不要把路径拼入 shell 命令。
+
+```yaml
+messageExecution:
+  acpAgents:
+    codebuddy:
+      command: /usr/bin/env
+      args: ["CODEBUDDY_DEFER_TOOL_LOADING=false", "codebuddy", "--acp", "--permission-mode", "dontAsk"]
+      roomArgs:
+        - --allowedTools
+        - "mcp__aicat__*"
+        - "Read(/${roomDir}/**)"
+        - "Write(/${roomDir}/**)"
+        - "Edit(/${roomDir}/**)"
+        - "Read(~/.codebuddy/projects/Users-alex-.aicat-rooms-${roomId}/memory/**)"
+        - "Write(~/.codebuddy/projects/Users-alex-.aicat-rooms-${roomId}/memory/**)"
+        - "Edit(~/.codebuddy/projects/Users-alex-.aicat-rooms-${roomId}/memory/**)"
+    claude:
+      command: claude-agent-acp
+    gemini:
+      command: /usr/bin/env
+      args: ["GEMINI_CLI_NO_RELAUNCH=true", "gemini", "--acp", "--policy", "/path/to/aicat.toml"]
+      roomArgs: ["--approval-mode", "auto_edit"]
+    dsh:
+      command: dsh
+      args: ["acp"]
+```
+
+### Room 工具与文件权限
+
+aicat 为每个 Room 会话注入名为 `aicat` 的 MCP 服务和访问凭据，无需手动添加服务器。宿主会拒绝交互式授权请求。下列通配规则会预先允许该服务提供的所有工具，包括以后新增的工具。请确保没有其他同名服务，按需缩小授权范围。
+
+**[CodeBuddy](https://www.codebuddy.ai/docs/cli/permissions)**（`@tencent-ai/codebuddy-code`）保留[自动记忆](https://www.codebuddy.ai/docs/cli/memory)。上例对应 `/Users/alex/.aicat/rooms/<Room ID>`。按实际数据目录修改三处 `Users-alex-.aicat-rooms-`，可在查询模型后核对 `~/.codebuddy/projects/` 下以该 Room ID 结尾的项目名。保留 `${roomId}`，不要用通配符覆盖其他项目。若 CLI 使用其他记忆路径，请按该路径配置，避免多个 Room 共用一个项目记忆目录。
+
+`Read(/${roomDir}/**)` 展开后以 `//` 开头，表示绝对路径。数据目录名含通配符等规则字符时，应按 CLI 规则转义或使用独立启动脚本。`dontAsk` 会拒绝仍需询问的操作。关闭工具延迟加载可直接调用 MCP，避免为通用延迟调用工具额外授权。
+
+**[DeepSeek Harness](https://github.com/deepseek-ai/deepseek-harness)**（`@deepseek-ai/dsh`）使用 `dsh acp`，保留 `workspace-write`。此模式也允许写入系统临时目录，请将正式数据目录放在临时目录之外。
+
+**[Claude Code](https://github.com/agentclientprotocol/claude-agent-acp)** 需要安装适配器 `@agentclientprotocol/claude-agent-acp`。在对应 Room 的 `.claude/settings.local.json` 中合并以下 [`permissions.allow`](https://code.claude.com/docs/en/permissions) 规则，将示例路径替换为当前 Room 的真实路径。此文件由 Claude Code 读取，不支持 aicat 参数占位符。
+
+```json
+{
+  "permissions": { "allow": ["mcp__aicat__*", "Edit(//Users/alex/.aicat/rooms/<Room ID>/**)"] }
+}
+```
+
+**[Gemini CLI](https://geminicli.com/docs/reference/policy-engine/)**（`@google/gemini-cli`）需允许在目标 Room 工作目录运行。`auto_edit` 允许在工作区编辑文件。将以下内容保存为上面 `--policy` 指定的 `aicat.toml`。示例通过 `env` 关闭 CLI 二次启动，避免退出时子进程仍占用 MCP 连接。
+
+```toml
+[[rule]]
+mcpName = "aicat"
+toolName = "*"
+decision = "allow"
+priority = 900
+```
+
+### 选择 Agent
+
+启动 aicat，在「消息」中打开目标 Room 的设置，选择配置的 Agent ID 和模型。若使用了 `roomDefaults.agent`，请确保该 ID 已注册。能列出模型只说明 Agent 可以启动，若会话能运行却无法回复，请检查该 Agent 对 `aicat` 服务的 `messages_send` 授权。
+
+其他 Agent 同样按 `command` 和 `args` 注册，需支持 ACP v1、HTTP MCP 和会话恢复（`session/load` 或 `session/resume`）。启动命令应在标准输入关闭后退出并释放 MCP 连接。Agent 的内置工具和其他 MCP 由它自己的配置管理。只运行可信的 Agent，Room 工作目录本身不提供进程隔离。
+
 ## Windows 主程序
 
 在 macOS、Linux 或 Windows 上运行 `python3 scripts/build-windows.py`（Windows 可用 `python`），或在有 Make 的环境运行 `make windows`。需要 Go、Node.js、npm 和 Python 3.9+；无需 Xcode 或本机 Bun。默认构建 Windows x64，`--arch arm64` 构建 Windows ARM64。只有复用本轮已构建的前端时才加 `--skip-frontend`。
@@ -171,6 +239,14 @@ python3 scripts/release-macos.py finish "$release" --wait 1800
 
 3. 将应用放到目标路径同一卷上的临时目录，复核签名。通过应用菜单正常退出，等系统代理恢复并确认进程结束。不要用 `kill -TERM` 代替正常退出。原子替换应用，保留旧包直至验收通过。不要覆盖 `~/.aicat/` 中的配置、凭据或业务数据。
 4. 在最终路径复核签名后启动，验证进程路径、网关 API、原生主页、渠道宿主、配置和系统代理状态。失败时正常退出并恢复原包。记录提交、摘要、签名及就绪检查结果，验收通过后清理临时安装副本。安装备份和验收工件不入库。
+
+## 原生渠道启用
+
+需要用户登录的渠道可在 `open()` 中等待，用 `api.status("connecting", 提示文案)` 更新扩展详情页。提示可以是 `statusMessages` 中的文案键或纯文本。HTTPS 地址和指向 `127.0.0.1`、`[::1]` 的 HTTP 地址可点击，链接中不要包含凭据。
+
+分步初始化可用 `api.status("connecting", { steps, current, hint, url })`。每次上报完整的步骤标题列表和从零开始的当前下标。标题及可选的 `hint` 支持文案键。若传入 `url`，提示里的 `[前往授权]({url})` 会渲染成文字链接。
+
+手动启用含 `prepared` 字段的渠道时，`open()` 最长可等待 5 分钟。等待和清理应响应 `api.signal`，用户可在详情页取消启用。账号就绪后返回 `{ values }`，宿主完成绑定后才可投递消息。不要在 `open()` 返回前等待消息回执。
 
 ## 渠道账号身份资料
 

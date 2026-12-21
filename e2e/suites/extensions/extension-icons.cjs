@@ -14,12 +14,13 @@ async function extensionIcons({ page, root, home, url, rpc, wait, errors }) {
     viewBox: svg.getAttribute("viewBox"),
     shapes: svg.innerHTML,
   }));
-  const channels = ["wechat-linux", "xchat", "wecom-local", "wecom"];
+  const channels = ["xchat", "wecom-local"];
+  if ((await rpc("State")).extensions.some((x) => x.id === "wecom")) channels.push("wecom");
   const rooms = channels.map((channel, i) => ({
     channel, id: channel, conversation: channel, settings: {},
     presentation: { roomid: channel, members: {} },
-    displayName: ["周末骑行", "Mika", "产品讨论", "发布助手"][i],
-    lastMessage: ["明天八点在公园见。", "Thanks for the update!", "设计稿已更新。", "构建完成。"][i],
+    displayName: ["Mika", "产品讨论", "发布助手"][i],
+    lastMessage: ["Thanks for the update!", "设计稿已更新。", "构建完成。"][i],
     updatedAt: new Date(Date.now() - i * 60000).toISOString(),
   }));
   await page.route("**/rpc", (route) => {

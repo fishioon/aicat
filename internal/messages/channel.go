@@ -15,7 +15,7 @@ import (
 
 type Channel struct {
 	home, id, endpoint       string
-	native                   bool
+	httpMode                 bool
 	mu                       sync.Mutex
 	sendMu                   sync.Mutex
 	imageMu                  sync.Mutex
@@ -23,6 +23,8 @@ type Channel struct {
 	records                  []Record
 	recordSource, recordSelf string
 	account                  *channelhost.Account
+	httpSession              *httpSession
+	httpLoginWake            chan struct{}
 	changed, roomsChanged    func()
 	dispatcher               *Dispatcher
 	rooms                    *roomStore
@@ -41,21 +43,26 @@ func New(home string, descriptor channelplugin.Descriptor, endpoint string, runn
 	id := descriptor.ID
 	rooms := newRoomStore(home, id)
 	c := &Channel{
-		native: descriptor.Format == "aicat",
-		home:   home, id: id, endpoint: endpoint, runner: runner,
+		home: home, id: id, endpoint: endpoint, runner: runner,
 		changed: changed, roomsChanged: roomsChanged,
 		rooms: rooms, inbox: &Inbox{rooms: rooms},
 		state: State{Phase: "stopped"},
 	}
-	if c.native {
-		if m, err := channelplugin.New(home).Manifest(id); err == nil {
-			c.manifest = &m
-		}
+	if m, err := channelplugin.New(home).Manifest(id); err == nil {
+		c.manifest = &m
 	}
 	return c
 }
 
+func (c *Channel) connectedLocked() bool {
+	return (c.account != nil || c.httpSession != nil) && c.state.Phase == "connected"
+}
+
 func (c *Channel) status(phase, err string) {
+	c.reportStatus(phase, err, nil)
+}
+
+func (c *Channel) reportStatus(phase, err string, progress *channelhost.Progress) {
 	c.mu.Lock()
 	manifest := c.manifest
 	if phase == "failed" || phase == "blocked" {
@@ -65,7 +72,7 @@ func (c *Channel) status(phase, err string) {
 		}
 		phase = "error"
 	}
-	c.state.Phase, c.state.Error = phase, err
+	c.state.Phase, c.state.Error, c.state.Progress = phase, err, progress
 	dispatcher := c.dispatcher
 	c.mu.Unlock()
 	if err != "" {
@@ -89,6 +96,9 @@ func (c *Channel) status(phase, err string) {
 }
 
 func (c *Channel) Run(ctx context.Context, first func(activate func() error) error) error {
+	if c.httpMode {
+		return c.runHTTP(ctx, first)
+	}
 	ctx, stop := context.WithCancel(ctx)
 	c.mu.Lock()
 	c.failures = make(chan channelFailure, 1)
@@ -117,15 +127,15 @@ func (c *Channel) Run(ctx context.Context, first func(activate func() error) err
 		}
 		c.mu.Lock()
 		c.dispatcher, c.failures, c.account = nil, nil, nil
-		c.state.PID, c.state.Phase = 0, "stopped"
+		c.state.PID, c.state.Phase, c.state.Progress = 0, "stopped", nil
 		c.mu.Unlock()
 		c.changed()
 	}()
 	for attempt := 0; ctx.Err() == nil; attempt++ {
 		credentials, err := c.credentials()
-		if err != nil || credentials.AccountID == "" || (credentials.Secret == "" && !c.native) {
+		if err != nil || credentials.AccountID == "" {
 			if err == nil {
-				err = errors.New("请填写 Bot ID 和 Secret")
+				err = errors.New("请先完成渠道配置")
 			}
 			c.status("unconfigured", err.Error())
 			if first == nil {
@@ -139,18 +149,16 @@ func (c *Channel) Run(ctx context.Context, first func(activate func() error) err
 		}
 		c.status("connecting", "")
 		plugin, err := channelplugin.New(c.home).Resolve(c.id)
-		if err == nil && c.native != (plugin.Manifest != nil) {
-			err = errors.New("渠道插件格式已变化，请重启应用")
+		if err == nil && plugin.Manifest == nil {
+			err = errors.New("渠道插件缺少 manifest")
 		}
 		var configuration map[string]any
-		if c.native {
-			if err == nil {
-				configuration, err = c.prepareNative(plugin.Manifest, credentials)
-			}
-			if err != nil {
-				c.status("unconfigured", err.Error())
-				return err
-			}
+		if err == nil {
+			configuration, err = c.prepareNative(plugin.Manifest, credentials)
+		}
+		if err != nil {
+			c.status("unconfigured", err.Error())
+			return err
 		}
 		var a *channelhost.Account
 		if err == nil {
@@ -196,6 +204,12 @@ func (c *Channel) Run(ctx context.Context, first func(activate func() error) err
 				return err
 			}
 		}
+		if ctx.Err() != nil {
+			return ctx.Err()
+		}
+		if first != nil && errors.Is(err, context.DeadlineExceeded) {
+			err = errors.New("启用超时，请重试")
+		}
 		c.status("error", err.Error())
 		if first != nil {
 			return err
@@ -228,6 +242,9 @@ func (c *Channel) open(ctx context.Context, credentials AccountConfig, plugin ch
 		binding.SendFile = manifest.Capabilities.SendFile
 		if manifest.HasOpenConfiguration() {
 			timeout = 90 * time.Second
+			if userInitiated {
+				timeout = 5 * time.Minute
+			}
 			binding.Source, binding.AttachmentDirectory = "", ""
 		}
 	}
@@ -240,7 +257,7 @@ func (c *Channel) open(ctx context.Context, credentials AccountConfig, plugin ch
 	defer cancel()
 	account, err := channelhost.Open(openCtx, c.home, plugin, binding, func(raw json.RawMessage, batch bool) (any, error) {
 		return c.receive(source, directory, raw, batch)
-	}, c.status)
+	}, c.reportStatus)
 	if err != nil {
 		return nil, err
 	}
@@ -272,40 +289,56 @@ func (c *Channel) open(ctx context.Context, credentials AccountConfig, plugin ch
 func (c *Channel) receive(source, attachmentDirectory string, raw json.RawMessage, batch bool) (any, error) {
 	if batch {
 		var request struct {
-			ID, Source string
-			Events     []Event
+			ID       string    `json:"id"`
+			Messages []Message `json:"messages"`
 		}
-		if json.Unmarshal(raw, &request) != nil || request.ID == "" || request.Source != source || len(request.Events) == 0 || len(request.Events) > 500 {
+		if json.Unmarshal(raw, &request) != nil || request.ID == "" || len(request.Messages) == 0 || len(request.Messages) > 500 {
 			return nil, errors.New("无效入站消息批次")
 		}
-		if _, err := c.receiveEvents(source, attachmentDirectory, request.Events, request.ID); err != nil {
-			slog.Warn("room publish failed", "channel", c.id, "count", len(request.Events), "error", err)
+		if _, err := c.receiveMessages(source, attachmentDirectory, request.Messages, request.ID); err != nil {
+			slog.Warn("room publish failed", "channel", c.id, "count", len(request.Messages), "error", err)
 			return nil, err
 		}
 		c.roomsChanged()
 		return map[string]string{"source": source, "id": request.ID, "status": "accepted"}, nil
 	}
-	var event Event
-	if len(raw) > MaxEventBytes || json.Unmarshal(raw, &event) != nil || event.Source != source {
+	if len(raw) > MaxEventBytes {
 		return nil, errors.New("无效渠道消息")
 	}
-	var err error
-	switch event.Type {
-	case PresentationUpdated, presentationsUpdated:
-		err = c.inbox.updatePresentations(source, raw)
-	case DefaultsUpdated:
-		err = c.updateDefaults(source, raw)
-	default:
-		_, err = c.receiveEvents(source, attachmentDirectory, []Event{event}, "")
-		if !errors.Is(err, channelhost.ErrInvalidAttachment) {
-			c.reportStorageError(err)
+	var envelope struct {
+		ID   string          `json:"id"`
+		Kind string          `json:"kind"`
+		Data json.RawMessage `json:"data"`
+	}
+	if json.Unmarshal(raw, &envelope) == nil && envelope.Kind != "" && len(envelope.Data) > 0 {
+		var err error
+		switch envelope.Kind {
+		case "presentation", "presentations":
+			err = c.inbox.updatePresentations(source, envelope.Data)
+		case "defaults":
+			err = c.updateDefaults(source, envelope.Data)
+		default:
+			return nil, errors.New("无效渠道消息")
 		}
+		if err != nil {
+			return nil, err
+		}
+		c.roomsChanged()
+		return map[string]string{"source": source, "id": envelope.ID, "status": "accepted"}, nil
+	}
+	var msg Message
+	if json.Unmarshal(raw, &msg) != nil {
+		return nil, errors.New("无效渠道消息")
+	}
+	_, err := c.receiveMessages(source, attachmentDirectory, []Message{msg}, "")
+	if !errors.Is(err, channelhost.ErrInvalidAttachment) {
+		c.reportStorageError(err)
 	}
 	if err != nil {
 		return nil, err
 	}
 	c.roomsChanged()
-	return map[string]string{"source": source, "id": event.ID, "status": "accepted"}, nil
+	return map[string]string{"source": source, "id": msg.ID, "status": "accepted"}, nil
 }
 
 func (c *Channel) reportStorageError(err error) {
@@ -324,7 +357,7 @@ func (c *Channel) reportStorageError(err error) {
 	}
 }
 
-func (c *Channel) Receive(ctx context.Context, event Event) (Record, error) {
+func (c *Channel) Receive(ctx context.Context, msg Message) (Record, error) {
 	if err := ctx.Err(); err != nil {
 		return Record{}, err
 	}
@@ -332,7 +365,7 @@ func (c *Channel) Receive(ctx context.Context, event Event) (Record, error) {
 	if err != nil {
 		return Record{}, err
 	}
-	records, err := c.receiveEvents(source, "", []Event{event}, "")
+	records, err := c.receiveMessages(source, "", []Message{msg}, "")
 	if err != nil {
 		return Record{}, err
 	}
@@ -340,14 +373,14 @@ func (c *Channel) Receive(ctx context.Context, event Event) (Record, error) {
 	return records[0], nil
 }
 
-func (c *Channel) receiveEvents(source, attachmentDirectory string, events []Event, batch string) ([]Record, error) {
+func (c *Channel) receiveMessages(source, attachmentDirectory string, msgs []Message, batch string) ([]Record, error) {
 	c.mu.Lock()
 	d := c.dispatcher
 	c.mu.Unlock()
 	if d != nil && d.source != source {
 		return nil, errors.New("渠道账号已变化，请重新启用")
 	}
-	records, err := c.inbox.receiveAndDispatch(source, attachmentDirectory, events, d, batch)
+	records, err := c.inbox.receiveAndDispatch(source, attachmentDirectory, msgs, d, batch)
 	if err != nil {
 		return nil, err
 	}
@@ -373,7 +406,7 @@ func (c *Channel) RecentMessages() []Record {
 	// An inbound record and its task share an ID. Sends are independent requests.
 	inbound := make(map[string]*Record)
 	for i := range records {
-		if records[i].Event.Type == Received {
+		if !records[i].Outbound {
 			inbound[records[i].ID] = &records[i]
 		}
 	}

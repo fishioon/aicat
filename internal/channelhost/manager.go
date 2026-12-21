@@ -1,7 +1,6 @@
 package channelhost
 
 import (
-	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -11,7 +10,6 @@ import (
 	"os/exec"
 	"path/filepath"
 	"slices"
-	"strings"
 	"sync/atomic"
 	"time"
 
@@ -20,7 +18,14 @@ import (
 )
 
 type EventHandler func(event json.RawMessage, direct bool) (any, error)
-type StatusHandler func(string, string)
+type Progress struct {
+	Steps   []string `json:"steps,omitempty"`
+	Current int      `json:"current"`
+	Hint    string   `json:"hint,omitempty"`
+	URL     string   `json:"url,omitempty"`
+}
+
+type StatusHandler func(string, string, *Progress)
 
 var ErrInvalidAttachment = errors.New("无效图片附件")
 
@@ -55,11 +60,7 @@ func Open(ctx context.Context, home string, plugin channelplugin.Resolved, bindi
 	if err != nil {
 		return nil, err
 	}
-	native := plugin.Manifest != nil
-	script, stateName := "host.mjs", "channel-host"
-	if native {
-		script, stateName = "native.mjs", binding.AccountID
-	}
+	script, stateName := "native.mjs", binding.AccountID
 	bun := channelplugin.BunPath(dir)
 	for _, file := range []string{bun, filepath.Join(dir, script), filepath.Join(dir, "state.mjs")} {
 		if _, err = os.Stat(file); err != nil {
@@ -74,10 +75,7 @@ func Open(ctx context.Context, home string, plugin channelplugin.Resolved, bindi
 	configureHostProcess(cmd)
 	cmd.Dir, cmd.Env = dir, channelplugin.RuntimeEnv(dir, state, filepath.Join(state, "tmp"))
 
-	maxFrame := 16 << 20
-	if native {
-		maxFrame = (500*256 + 1024) << 10
-	}
+	maxFrame := (500*256 + 1024) << 10
 	a := &Account{Binding: binding}
 	a.active.Store(binding.Source != "")
 	rpc, err := kit.StartStdioRPC(cmd, kit.StdioRPCOptions{
@@ -85,7 +83,7 @@ func Open(ctx context.Context, home string, plugin channelplugin.Resolved, bindi
 		IDPrefix: "go-",
 		MaxFrame: maxFrame,
 		OnMessage: func(c *kit.StdioRPC, msg kit.RPCMessage) {
-			a.handleMessage(c, native, msg, onEvent, onStatus)
+			a.handleMessage(c, msg, onEvent, onStatus)
 		},
 	})
 	if err != nil {
@@ -132,7 +130,7 @@ func (a *Account) call(ctx context.Context, method string, params any) (json.Raw
 	return nil, err
 }
 
-func (a *Account) handleMessage(c *kit.StdioRPC, native bool, msg kit.RPCMessage, onEvent EventHandler, onStatus StatusHandler) {
+func (a *Account) handleMessage(c *kit.StdioRPC, msg kit.RPCMessage, onEvent EventHandler, onStatus StatusHandler) {
 	var params struct {
 		AccountID string          `json:"accountId"`
 		Session   string          `json:"session"`
@@ -140,6 +138,7 @@ func (a *Account) handleMessage(c *kit.StdioRPC, native bool, msg kit.RPCMessage
 		Phase     string          `json:"phase"`
 		Error     string          `json:"error"`
 		RateLimit json.RawMessage `json:"rateLimit"`
+		Progress  *Progress       `json:"progress"`
 	}
 	if json.Unmarshal(msg.Params, &params) != nil {
 		return
@@ -151,9 +150,13 @@ func (a *Account) handleMessage(c *kit.StdioRPC, native bool, msg kit.RPCMessage
 		if len(params.RateLimit) > 0 {
 			logRateLimit(a.AccountID, params.RateLimit)
 		}
-		onStatus(params.Phase, params.Error)
+		p := params.Progress
+		if params.Phase != "connecting" || (p != nil && (len(p.Steps) > 12 || p.Current < 0 || p.Current >= max(1, len(p.Steps)))) {
+			p = nil
+		}
+		onStatus(params.Phase, params.Error, p)
 	}
-	batch := native && msg.Method == "message_publish"
+	batch := msg.Method == "message_publish"
 	if msg.Method != "message_push" && !batch {
 		return
 	}
@@ -228,20 +231,4 @@ func (a *Account) GetMedia(ctx context.Context, roomID, msgtype, mediaID, direct
 	callCtx, cancel := context.WithTimeout(ctx, timeout)
 	defer cancel()
 	return a.call(callCtx, "channel_get_media", params)
-}
-
-func Validate(ctx context.Context, home string, plugin channelplugin.Resolved, botID, secret, endpoint string) error {
-	dir, err := channelplugin.RuntimeDir()
-	if err != nil {
-		return err
-	}
-	ctx, cancel := context.WithTimeout(ctx, 15*time.Second)
-	defer cancel()
-	raw, _ := json.Marshal(map[string]string{"botId": botID, "secret": secret, "endpoint": endpoint})
-	cmd := exec.CommandContext(ctx, channelplugin.BunPath(dir), filepath.Join(dir, "validate.mjs"), plugin.Entry)
-	cmd.Stdin, cmd.Env = strings.NewReader(string(raw)+"\n"), channelplugin.RuntimeEnv(dir, home, os.TempDir())
-	if output, err := cmd.Output(); err != nil || !bytes.Contains(output, []byte(`"validated":true`)) {
-		return errors.New("机器人鉴权验证失败，请检查 Bot ID、Secret 和网络连接")
-	}
-	return nil
 }

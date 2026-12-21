@@ -3,6 +3,7 @@ package mcpserver
 import (
 	"context"
 	"encoding/json"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"slices"
@@ -51,6 +52,50 @@ func (t headerTransport) RoundTrip(req *http.Request) (*http.Response, error) {
 	return t.base.RoundTrip(req)
 }
 
+func TestShutdownEndsMCPEventStream(t *testing.T) {
+	runCtx, stop := context.WithCancel(t.Context())
+	defer stop()
+	home := t.TempDir()
+	handler, err := New(runCtx, home, nil, nil, nil, nil, NewRoomTokens(), nil, func(*mcp.Server, ...string) {})
+	if err != nil {
+		t.Fatal(err)
+	}
+	srv := httptest.NewServer(handler)
+	defer srv.Close()
+	token, err := Token(home)
+	if err != nil {
+		t.Fatal(err)
+	}
+	client := &http.Client{Transport: headerTransport{base: http.DefaultTransport, headers: map[string]string{"Authorization": "Bearer " + token}}}
+	ctx, cancel := context.WithTimeout(t.Context(), 3*time.Second)
+	defer cancel()
+	session, err := mcp.NewClient(&mcp.Implementation{Name: "test", Version: "1"}, nil).Connect(ctx, &mcp.StreamableClientTransport{
+		Endpoint: srv.URL, HTTPClient: client, DisableStandaloneSSE: true,
+	}, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer session.Close()
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, srv.URL, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	req.Header.Set("Accept", "text/event-stream")
+	req.Header.Set("Mcp-Session-Id", session.ID())
+	resp, err := client.Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		t.Fatal(resp.Status)
+	}
+	stop()
+	if _, err := io.Copy(io.Discard, resp.Body); err != nil {
+		t.Fatalf("stream did not end cleanly on shutdown: %v", err)
+	}
+}
+
 func TestRoomTokenIsolationAndDefaultRoom(t *testing.T) {
 	ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
 	defer cancel()
@@ -71,7 +116,7 @@ func TestRoomTokenIsolationAndDefaultRoom(t *testing.T) {
 	rooms := &stubRooms{}
 	roomTokens := NewRoomTokens()
 
-	handler, err := New(home, flows, rooms, providers, sched, roomTokens, nil, func(*mcp.Server, ...string) {})
+	handler, err := New(ctx, home, flows, rooms, providers, sched, roomTokens, nil, func(*mcp.Server, ...string) {})
 	if err != nil {
 		t.Fatal(err)
 	}

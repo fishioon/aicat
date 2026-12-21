@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"errors"
 	"io"
+	"net/url"
 	"os"
 	"path/filepath"
 	"strings"
@@ -42,9 +43,12 @@ var (
 )
 
 type DesktopState struct {
-	ExtraPaths        []string `json:"extraPaths"`
-	CodexMirror       bool     `json:"codexMirror"`
-	ProvidersRevision uint64   `json:"providersRevision"`
+	RoomDefaultAgent     string   `json:"roomDefaultAgent"`
+	RoomDefaultModel     string   `json:"roomDefaultModel"`
+	RoomDefaultAutomatic bool     `json:"roomDefaultAutomatic"`
+	ExtraPaths           []string `json:"extraPaths"`
+	CodexMirror          bool     `json:"codexMirror"`
+	ProvidersRevision    uint64   `json:"providersRevision"`
 	StateChange
 	ExtensionInstallation channelplugin.Operation   `json:"extensionInstallation"`
 	MCPTokenPath          string                    `json:"mcpTokenPath"`
@@ -180,9 +184,12 @@ func (d *Desktop) State(ctx context.Context) (DesktopState, error) {
 	extensions, channels := a.r.extensions.Snapshot(cfg)
 	providers, providersRevision := a.r.providers.Snapshot()
 	return DesktopState{
-		ExtraPaths:  cfg.ExtraPaths,
-		CodexMirror: cfg.MessageExecution.CodexMirror,
-		StateChange: change, Preferences: cfg.UI, Language: mygo.App.Locale(), Production: !mygo.IsDev(),
+		RoomDefaultAgent:     cfg.RoomDefaults.Settings().Agent,
+		RoomDefaultModel:     cfg.RoomDefaults.Model,
+		RoomDefaultAutomatic: cfg.RoomDefaults.Automatic,
+		ExtraPaths:           cfg.ExtraPaths,
+		CodexMirror:          cfg.MessageExecution.CodexMirror,
+		StateChange:          change, Preferences: cfg.UI, Language: mygo.App.Locale(), Production: !mygo.IsDev(),
 		Extensions: extensions, MessageChannels: channels, ExtensionInstallation: a.r.extensions.SourceInstallation(),
 		MCPTokenPath: filepath.Join(a.r.home, "mcp-token"), Providers: providers, ProvidersRevision: providersRevision,
 		TrafficEnabled: a.r.extensions.Enabled(trafficID), Recording: a.recording, CaptureStarted: a.captureStarted,
@@ -216,9 +223,15 @@ func (d *Desktop) SetPreferences(ctx context.Context, p config.Preferences) erro
 }
 
 func (d *Desktop) SetExtensionEnabled(ctx context.Context, id string, enabled bool) error {
-	return d.mutate(ctx, func() error {
-		a := d.app
-		err := a.r.extensions.SetEnabled(id, enabled, func() error {
+	if !d.available() || d.app.pending.Load() {
+		return errNotReady
+	}
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	a := d.app
+	set := func() error {
+		return a.r.extensions.SetEnabled(id, enabled, func() error {
 			status, err := a.r.connection.inspect(ctx)
 			if err != nil {
 				return err
@@ -228,10 +241,31 @@ func (d *Desktop) SetExtensionEnabled(ctx context.Context, id string, enabled bo
 			}
 			return nil
 		})
+	}
+	if a.r.extensions.IsChannel(id) {
+		defer a.notifyState()
+		return set()
+	}
+	return d.mutate(ctx, func() error {
+		err := set()
 		if err == nil && id == trafficID {
 			a.applyRecording(a.recording)
 		}
 		return err
+	})
+}
+
+func (d *Desktop) CancelExtensionEnable(ctx context.Context, id string) error {
+	return d.readyVoid(func() error {
+		d.app.r.extensions.CancelEnable(id)
+		return nil
+	})
+}
+
+func (d *Desktop) ResumeHTTPLogin(ctx context.Context, id string) error {
+	return d.readyVoid(func() error {
+		d.app.r.extensions.ResumeHTTPLogin(id)
+		return nil
 	})
 }
 
@@ -342,8 +376,10 @@ func (d *Desktop) ExportCertificate(ctx context.Context) error {
 	})
 }
 func (d *Desktop) OpenLink(ctx context.Context, link string) error {
-	if !strings.HasPrefix(link, "https://") {
-		return errors.New("只能打开 https 链接")
+	u, err := url.Parse(link)
+	if err != nil || u.Hostname() == "" || u.User != nil || strings.ContainsAny(link, "\\\r\n\t ") ||
+		(u.Scheme != "https" && !(u.Scheme == "http" && (u.Hostname() == "127.0.0.1" || u.Hostname() == "::1"))) {
+		return errors.New("链接地址不受支持")
 	}
 	return mygo.Shell.OpenExternal(link)
 }
@@ -439,6 +475,14 @@ func (d *Desktop) DeleteMCPService(ctx context.Context, name string) error {
 func (d *Desktop) ConfigureMessageChannel(ctx context.Context, id string, account messages.AccountConfig) error {
 	return d.readyNotify(func() error { return d.app.r.extensions.ConfigureMessageChannel(ctx, id, account) })
 }
+func (d *Desktop) RegisterHTTPChannel(ctx context.Context, id, name, rawURL, token, confirmation string) (extension.HTTPRegistration, error) {
+	return withReadyNotify(d, func() (extension.HTTPRegistration, error) {
+		return d.app.r.extensions.RegisterHTTPChannel(ctx, id, name, rawURL, token, confirmation)
+	})
+}
+func (d *Desktop) RemoveHTTPChannel(ctx context.Context, id string) error {
+	return d.readyNotify(func() error { return d.app.r.extensions.RemoveHTTPChannel(id) })
+}
 func (d *Desktop) RecentMessages(ctx context.Context, id string) ([]messages.Record, error) {
 	return withReady(d, func() ([]messages.Record, error) { return d.app.r.extensions.RecentMessages(id) })
 }
@@ -491,6 +535,9 @@ func (d *Desktop) InstallCodex(ctx context.Context, mirror bool) error {
 
 func (d *Desktop) ListRoomModels(ctx context.Context, id string) ([]agent.Model, error) {
 	return withReady(d, func() ([]agent.Model, error) { return messages.ListRoomModels(ctx, d.app.r.home, id) })
+}
+func (d *Desktop) SetRoomDefaultModel(ctx context.Context, agentID, model string) error {
+	return d.readyNotify(func() error { return d.app.r.extensions.SetRoomDefaultModel(ctx, agentID, model) })
 }
 func (d *Desktop) ListRoomAgents(ctx context.Context) ([]config.MessageAgent, error) {
 	return withReady(d, func() ([]config.MessageAgent, error) {

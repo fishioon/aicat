@@ -65,6 +65,9 @@ export interface DesktopIntent {
 }
 
 export interface DesktopState {
+  roomDefaultAgent: string;
+  roomDefaultModel: string;
+  roomDefaultAutomatic: boolean;
   extraPaths: string[];
   codexMirror: boolean;
   providersRevision: number;
@@ -92,17 +95,6 @@ export interface DesktopState {
   production: boolean;
 }
 
-export interface Event {
-  subject?: string;
-  specversion: string;
-  id: string;
-  source: string;
-  type: string;
-  time?: string;
-  datacontenttype: string;
-  data: Message;
-}
-
 export interface ExtensionState {
   statusMessages?: Record<string, Record<string, string>>;
   canSend: boolean;
@@ -121,6 +113,8 @@ export interface ExtensionState {
   categories: string[];
   needsTrust: boolean;
   restart?: string;
+  customName?: string;
+  enabling: boolean;
   enabled: boolean;
   installed: boolean;
   builtin: boolean;
@@ -155,6 +149,15 @@ export interface Group {
   avgMs: number;
   ttftMs: number;
   speed: number;
+}
+
+export interface HTTPRegistration {
+  id: string;
+  existing?: boolean;
+  confirmation?: string;
+  previous?: string;
+  accountId?: string;
+  login?: Progress;
 }
 
 export type Header = Record<string, string[]>;
@@ -256,6 +259,7 @@ export interface Message {
   voiptext?: unknown;
   qydiskfile?: unknown;
   meeting_notification?: unknown;
+  unknown?: unknown;
 }
 
 export interface MessageAgent {
@@ -267,7 +271,8 @@ export interface MessagesRecord {
   id: string;
   recordedAt: string;
   offset: number;
-  event: Event;
+  outbound?: boolean;
+  message: Message;
   status?: string;
   taskStatus?: string;
   error?: string;
@@ -275,11 +280,14 @@ export interface MessagesRecord {
 }
 
 export interface MessagesState {
+  endpoint?: string;
+  icon?: string;
   savedSecrets?: string[];
   accountId: string;
   configured: boolean;
   validated: boolean;
   phase: string;
+  progress?: Progress;
   error: string;
   pid: number;
 }
@@ -325,6 +333,13 @@ export interface PersonPresentation {
 export interface Preferences {
   language: string;
   theme: string;
+}
+
+export interface Progress {
+  steps?: string[];
+  current: number;
+  hint?: string;
+  url?: string;
 }
 
 export interface Provider {
@@ -434,6 +449,7 @@ export interface RoomSummary {
   displayName: string;
   presentation: RoomPresentation;
   lastMessage: string;
+  lastMessageType?: string;
   updatedAt: string;
   settings: RoomSettings;
 }
@@ -564,6 +580,7 @@ export interface WorkScreen {
 
 export const Desktop = {
   body: bind<[BodyID], BodySnapshot>("Desktop.Body", (id: BodyID) => [id]),
+  cancelExtensionEnable: bind<[string], void>("Desktop.CancelExtensionEnable", (id: string) => [id]),
   cancelExtensionInstallation: bind<[string], void>("Desktop.CancelExtensionInstallation", (id: string) => [id]),
   cancelExtensionSourceInstallation: bind<[], void>("Desktop.CancelExtensionSourceInstallation", () => []),
   changeWorkScreen: bind<[string, string], void>("Desktop.ChangeWorkScreen", (operation: string, bundleID: string) => [operation, bundleID]),
@@ -594,8 +611,11 @@ export const Desktop = {
   recentMessages: bind<[string], MessagesRecord[]>("Desktop.RecentMessages", (id: string) => [id]),
   recheckCertificate: bind<[], void>("Desktop.RecheckCertificate", () => []),
   record: bind<[ID], TrafficRecord>("Desktop.Record", (id: ID) => [id]),
+  registerHTTPChannel: bind<[string, string, string, string, string], HTTPRegistration>("Desktop.RegisterHTTPChannel", (id: string, name: string, rawURL: string, token: string, confirmation: string) => [id, name, rawURL, token, confirmation]),
+  removeHTTPChannel: bind<[string], void>("Desktop.RemoveHTTPChannel", (id: string) => [id]),
   requestCURL: bind<[ID], string>("Desktop.RequestCURL", (id: ID) => [id]),
   restart: bind<[], void>("Desktop.Restart", () => []),
+  resumeHTTPLogin: bind<[string], void>("Desktop.ResumeHTTPLogin", (id: string) => [id]),
   saveMCPService: bind<[MCPServiceInput], void>("Desktop.SaveMCPService", (in_: MCPServiceInput) => [in_]),
   saveProvider: bind<[Input], string>("Desktop.SaveProvider", (in_: Input) => [in_]),
   setCodexMirror: bind<[boolean], void>("Desktop.SetCodexMirror", (enabled: boolean) => [enabled]),
@@ -608,6 +628,7 @@ export const Desktop = {
   setPreferences: bind<[Preferences], void>("Desktop.SetPreferences", (p: Preferences) => [p]),
   setProviderModels: bind<[string, string[]], void>("Desktop.SetProviderModels", (id: string, models: string[]) => [id, models]),
   setRecording: bind<[boolean], void>("Desktop.SetRecording", (enabled: boolean) => [enabled]),
+  setRoomDefaultModel: bind<[string, string], void>("Desktop.SetRoomDefaultModel", (agentID: string, model: string) => [agentID, model]),
   setScheduleEnabled: bind<[string, string, boolean], View>("Desktop.SetScheduleEnabled", (roomID: string, id: string, enabled: boolean) => [roomID, id, enabled]),
   setSystemProxy: bind<[boolean], void>("Desktop.SetSystemProxy", (enabled: boolean) => [enabled]),
   state: bind<[], DesktopState>("Desktop.State", () => []),

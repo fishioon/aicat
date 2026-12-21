@@ -18,9 +18,7 @@ function fixtureReply(body) {
       typeof content === "string"
         ? content
         : content.map((p) => p.text ?? "").join("");
-    const trigger = text.match(
-      /"msgid":"(real-(?:claude|gemini|dsh)-(?:one|two))"/,
-    );
+    const trigger = text.match(/"msgid":"(real-[\w-]+-(?:one|two))"/);
     if (trigger) {
       tag = trigger[1];
       room = text.match(/roomid: ([a-f0-9]{64})/)?.[1];
@@ -156,7 +154,6 @@ async function startRoomAgentModel(root) {
   const url = "http://127.0.0.1:" + server.address().port;
   const home = path.join(root, "cli-home");
   fs.mkdirSync(path.join(home, ".gemini"), { recursive: true, mode: 0o700 });
-  fs.mkdirSync(path.join(home, ".claude"), { mode: 0o700 });
   fs.writeFileSync(
     path.join(home, ".gemini", "settings.json"),
     JSON.stringify({
@@ -164,12 +161,32 @@ async function startRoomAgentModel(root) {
       telemetry: { enabled: false },
     }),
   );
+  const policy = path.join(home, ".gemini", "aicat.toml");
   fs.writeFileSync(
-    path.join(home, ".claude", "settings.json"),
-    JSON.stringify({ permissions: { defaultMode: "default" } }),
+    policy,
+    '[[rule]]\nmcpName = "aicat"\ntoolName = "*"\ndecision = "allow"\npriority = 900\n',
   );
   return {
     server,
+    prepareRoom(agent, dir) {
+      if (agent !== "claude") return;
+      const settings = path.join(dir, ".claude");
+      fs.mkdirSync(settings, { recursive: true, mode: 0o700 });
+      const allow = ["mcp__aicat__*", `Edit(/${fs.realpathSync(dir)}/**)`];
+      fs.writeFileSync(
+        path.join(settings, "settings.local.json"),
+        JSON.stringify({ permissions: { allow } }),
+      );
+    },
+    acpAgents: {
+      claude: { command: "claude-agent-acp" },
+      gemini: {
+        command: "gemini",
+        args: ["--acp", "--policy", policy],
+        roomArgs: ["--approval-mode", "auto_edit"],
+      },
+      dsh: { command: "dsh", args: ["acp"] },
+    },
     env: {
       HOME: home,
       PATH: process.env.PATH,
@@ -181,6 +198,8 @@ async function startRoomAgentModel(root) {
       GOOGLE_GEMINI_BASE_URL: url,
       GEMINI_API_KEY: "fixture",
       GEMINI_CLI_TRUST_WORKSPACE: "true",
+      // Keep the MCP stream in the process that the test can shut down.
+      GEMINI_CLI_NO_RELAUNCH: "true",
       ANTHROPIC_BASE_URL: url,
       ANTHROPIC_API_KEY: "fixture",
       ENABLE_TOOL_SEARCH: "false",

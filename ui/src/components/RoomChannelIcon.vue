@@ -10,8 +10,9 @@ const image = computed(() => uiOf(extensionOf(props.channel)).iconImage);
 </script>
 <template>
   <span class="channel-icon" :title="name" :aria-label="name" role="img">
-    <ChannelIcon v-if="image" :channel="channel" :src="image" />
-    <span v-else class="initial">{{ Array.from(name)[0] }}</span>
+    <ChannelIcon :channel="channel" :src="image">
+      <span class="initial">{{ Array.from(name)[0] }}</span>
+    </ChannelIcon>
   </span>
 </template>
 <style scoped>
@@ -22,6 +23,7 @@ const image = computed(() => uiOf(extensionOf(props.channel)).iconImage);
   height: 14px;
 }
 .initial {
+  height: 100%;
   display: grid;
   place-items: center;
   font-size: 10px;

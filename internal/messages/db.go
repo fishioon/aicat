@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"strings"
 	"sync"
 	"time"
 
@@ -33,10 +34,11 @@ type roomDB struct {
 
 type roomRow struct {
 	RoomRecord
-	Presentation RoomPresentation
-	LastMessage  string
-	MessageBytes int64
-	UpdatedAtMs  int64
+	Presentation    RoomPresentation
+	LastMessage     string
+	LastMessageType string
+	MessageBytes    int64
+	UpdatedAtMs     int64
 }
 
 func openRoomDB(home string) (*roomDB, error) {
@@ -63,7 +65,7 @@ func openRoomDB(home string) (*roomDB, error) {
 		return nil, err
 	}
 	db.SetMaxOpenConns(1)
-	if err := initRoomSchema(db); err != nil {
+	if err := initRoomSchema(db, key); err != nil {
 		_ = db.Close()
 		return nil, err
 	}
@@ -82,7 +84,7 @@ func openRoomDB(home string) (*roomDB, error) {
 	return handle, nil
 }
 
-func initRoomSchema(db *sql.DB) error {
+func initRoomSchema(db *sql.DB, home string) error {
 	var version int
 	if err := db.QueryRow(`PRAGMA user_version`).Scan(&version); err != nil {
 		return err
@@ -102,6 +104,7 @@ CREATE TABLE IF NOT EXISTS rooms (
 	name          TEXT NOT NULL DEFAULT '',
 	avatar        TEXT NOT NULL DEFAULT '',
 	last_message  TEXT NOT NULL DEFAULT '',
+	last_message_type TEXT NOT NULL DEFAULT '',
 	message_bytes INTEGER NOT NULL DEFAULT 0,
 	created_at    TEXT NOT NULL DEFAULT '',
 	updated_at_ms INTEGER NOT NULL DEFAULT 0,
@@ -124,11 +127,57 @@ CREATE INDEX IF NOT EXISTS idx_rooms_list
 			return err
 		}
 	}
-	return nil
+	// This optional preview field keeps the database readable by older clients.
+	var hasType bool
+	if err := db.QueryRow(`SELECT EXISTS(SELECT 1 FROM pragma_table_info('rooms') WHERE name = 'last_message_type')`).Scan(&hasType); err != nil {
+		return err
+	}
+	if hasType {
+		return nil
+	}
+	tx, err := db.Begin()
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	if _, err := tx.Exec(`ALTER TABLE rooms ADD COLUMN last_message_type TEXT NOT NULL DEFAULT ''`); err != nil {
+		return err
+	}
+	if err := backfillRoomPreviews(tx, home); err != nil {
+		return err
+	}
+	return tx.Commit()
+}
+
+func backfillRoomPreviews(tx *sql.Tx, home string) error {
+	rows, err := tx.Query(`SELECT id, updated_at_ms FROM rooms WHERE registered = 1 AND message_bytes > 0`)
+	if err != nil {
+		return err
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var id string
+		var updated int64
+		if err := rows.Scan(&id, &updated); err != nil {
+			return err
+		}
+		if !config.ValidRoomID(id) {
+			continue
+		}
+		// A late historical import can be at the log tail without being the latest message.
+		log, err := readMessageLog(filepath.Join(home, "rooms", id, "context", "messages.log"), 1, &updated)
+		if err != nil || len(log) == 0 {
+			continue
+		}
+		if _, err := tx.Exec(`UPDATE rooms SET last_message = ?, last_message_type = ? WHERE id = ?`, previewOfMessage(log[0]), log[0].Type, id); err != nil {
+			return err
+		}
+	}
+	return rows.Err()
 }
 
 func previewOfMessage(m Message) string {
-	preview := cmp.Or(m.Summary, m.TextContent())
+	preview := cmp.Or(strings.TrimSpace(m.Summary), strings.TrimSpace(m.TextContent()))
 	if runes := []rune(preview); len(runes) > 160 {
 		preview = string(runes[:160]) + "…"
 	}
@@ -144,16 +193,17 @@ func (d *roomDB) migrateLegacyRooms(home string) error {
 		return err
 	}
 	type legacyItem struct {
-		id           string
-		roomFile     string
-		presFile     string
-		record       *RoomRecord
-		presentation *RoomPresentation
-		peerID       string
-		lastMessage  string
-		messageBytes int64
-		updatedAtMs  int64
-		inferredKind string
+		id              string
+		roomFile        string
+		presFile        string
+		record          *RoomRecord
+		presentation    *RoomPresentation
+		peerID          string
+		lastMessage     string
+		lastMessageType string
+		messageBytes    int64
+		updatedAtMs     int64
+		inferredKind    string
 	}
 	var items []legacyItem
 	for _, entry := range entries {
@@ -199,6 +249,7 @@ func (d *roomDB) migrateLegacyRooms(home string) error {
 					item.updatedAtMs = *last.Time
 				}
 				item.lastMessage = previewOfMessage(last)
+				item.lastMessageType = last.Type
 				for i := len(rows) - 1; i >= 0; i-- {
 					m := rows[i]
 					if m.RoomType == "direct" && !m.Self && m.From != "" && m.Relay == nil && m.Schedule == nil {
@@ -255,16 +306,17 @@ func (d *roomDB) migrateLegacyRooms(home string) error {
 		if _, err := tx.Exec(`
 INSERT INTO rooms (
 	id, channel, source, conversation, registered, kind, peer_id,
-	name, avatar, last_message, message_bytes, created_at, updated_at_ms,
+	name, avatar, last_message, last_message_type, message_bytes, created_at, updated_at_ms,
 	members_json, settings_json, runtime_json
-) VALUES (?, ?, ?, ?, 1, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+) VALUES (?, ?, ?, ?, 1, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
 ON CONFLICT(id) DO UPDATE SET
 	registered = 1,
 	kind = CASE WHEN rooms.kind != '' THEN rooms.kind ELSE excluded.kind END,
 	peer_id = CASE WHEN rooms.peer_id != '' THEN rooms.peer_id ELSE excluded.peer_id END,
 	name = CASE WHEN rooms.name != '' THEN rooms.name ELSE excluded.name END,
 	avatar = CASE WHEN rooms.avatar != '' THEN rooms.avatar ELSE excluded.avatar END,
-	last_message = CASE WHEN rooms.last_message != '' THEN rooms.last_message ELSE excluded.last_message END,
+	last_message = CASE WHEN rooms.message_bytes > 0 THEN rooms.last_message ELSE excluded.last_message END,
+	last_message_type = CASE WHEN rooms.message_bytes > 0 THEN rooms.last_message_type ELSE excluded.last_message_type END,
 	message_bytes = CASE WHEN rooms.message_bytes > 0 THEN rooms.message_bytes ELSE excluded.message_bytes END,
 	created_at = CASE WHEN rooms.created_at != '' THEN rooms.created_at ELSE excluded.created_at END,
 	updated_at_ms = CASE WHEN rooms.updated_at_ms > 0 THEN rooms.updated_at_ms ELSE excluded.updated_at_ms END,
@@ -272,7 +324,7 @@ ON CONFLICT(id) DO UPDATE SET
 	settings_json = CASE WHEN rooms.settings_json != '' THEN rooms.settings_json ELSE excluded.settings_json END,
 	runtime_json = CASE WHEN rooms.runtime_json != '' THEN rooms.runtime_json ELSE excluded.runtime_json END
 `, rec.ID, rec.Channel, rec.Source, rec.Conversation, kind, item.peerID,
-			name, avatar, item.lastMessage, item.messageBytes, rec.CreatedAt, item.updatedAtMs,
+			name, avatar, item.lastMessage, item.lastMessageType, item.messageBytes, rec.CreatedAt, item.updatedAtMs,
 			membersJSON, settingsJSON, runtimeJSON); err != nil {
 			return err
 		}
@@ -313,7 +365,7 @@ func scanRoomRow(scanner interface{ Scan(...any) error }) (roomRow, error) {
 	err := scanner.Scan(
 		&row.ID, &row.Channel, &row.Source, &row.Conversation,
 		&row.Presentation.Kind, &row.Presentation.Name, &row.Presentation.Avatar,
-		&row.LastMessage, &row.MessageBytes, &row.CreatedAt, &row.UpdatedAtMs,
+		&row.LastMessage, &row.LastMessageType, &row.MessageBytes, &row.CreatedAt, &row.UpdatedAtMs,
 		&membersJSON, &settingsJSON, &runtimeJSON,
 	)
 	if err != nil {
@@ -341,7 +393,7 @@ func scanRoomRow(scanner interface{ Scan(...any) error }) (roomRow, error) {
 	return row, nil
 }
 
-const roomSelectCols = `id, channel, source, conversation, kind, name, avatar, last_message, message_bytes, created_at, updated_at_ms, members_json, settings_json, runtime_json`
+const roomSelectCols = `id, channel, source, conversation, kind, name, avatar, last_message, last_message_type, message_bytes, created_at, updated_at_ms, members_json, settings_json, runtime_json`
 
 func (d *roomDB) getRegistered(id string) (roomRow, error) {
 	if !config.ValidRoomID(id) {
@@ -443,11 +495,12 @@ func (d *roomDB) recordMessages(channel, source, conversation, recordedAt string
 	var (
 		latestMs     int64
 		latestMsg    string
+		latestType   string
 		hasPreview   bool
 		directPeerID string
 	)
 	for _, r := range records {
-		m := r.Event.Data
+		m := r.Message
 		ts := nowMs
 		if m.Time != nil {
 			ts = *m.Time
@@ -455,6 +508,7 @@ func (d *roomDB) recordMessages(channel, source, conversation, recordedAt string
 		if !hasPreview || ts >= latestMs {
 			latestMs = ts
 			latestMsg = previewOfMessage(m)
+			latestType = m.Type
 			hasPreview = true
 		}
 		if m.RoomType == "direct" && !m.Self && m.From != "" && m.Relay == nil && m.Schedule == nil {
@@ -470,18 +524,16 @@ func (d *roomDB) recordMessages(channel, source, conversation, recordedAt string
 	_, err := d.sql.Exec(`
 INSERT INTO rooms (
 	id, channel, source, conversation, registered, kind, peer_id,
-	last_message, message_bytes, created_at, updated_at_ms
-) VALUES (?, ?, ?, ?, 1, ?, ?, ?, ?, ?, ?)
+	last_message, last_message_type, message_bytes, created_at, updated_at_ms
+) VALUES (?, ?, ?, ?, 1, ?, ?, ?, ?, ?, ?, ?)
 ON CONFLICT(id) DO UPDATE SET
 	registered = 1,
 	kind = CASE WHEN excluded.peer_id != '' THEN 'direct' ELSE rooms.kind END,
 	peer_id = CASE WHEN excluded.peer_id != '' THEN excluded.peer_id ELSE rooms.peer_id END,
 	created_at = CASE WHEN rooms.created_at != '' THEN rooms.created_at ELSE excluded.created_at END,
 	message_bytes = CASE WHEN excluded.message_bytes > 0 THEN excluded.message_bytes ELSE rooms.message_bytes END,
-	last_message = CASE
-		WHEN excluded.last_message != '' AND (excluded.updated_at_ms >= rooms.updated_at_ms OR rooms.last_message = '') THEN excluded.last_message
-		ELSE rooms.last_message
-	END,
+	last_message = CASE WHEN excluded.updated_at_ms >= rooms.updated_at_ms OR rooms.message_bytes = 0 THEN excluded.last_message ELSE rooms.last_message END,
+	last_message_type = CASE WHEN excluded.updated_at_ms >= rooms.updated_at_ms OR rooms.message_bytes = 0 THEN excluded.last_message_type ELSE rooms.last_message_type END,
 	updated_at_ms = CASE
 		WHEN excluded.updated_at_ms >= rooms.updated_at_ms THEN excluded.updated_at_ms
 		ELSE rooms.updated_at_ms
@@ -493,7 +545,7 @@ ON CONFLICT(id) DO UPDATE SET
 			}
 			return ""
 		}(),
-		directPeerID, latestMsg, fileBytes, recordedAt, latestMs)
+		directPeerID, latestMsg, latestType, fileBytes, recordedAt, latestMs)
 	return err
 }
 
@@ -577,4 +629,13 @@ LIMIT 2
 		return RoomIdentity{}, errors.New("发起人匹配到多个私聊会话，无法确定目标")
 	}
 	return matched[0], nil
+}
+
+func RoomSourceExists(home, channel, source string) (matched, used bool, err error) {
+	db, err := openRoomDB(home)
+	if err != nil {
+		return false, false, err
+	}
+	err = db.sql.QueryRow(`SELECT EXISTS(SELECT 1 FROM rooms WHERE channel=? AND source=?), EXISTS(SELECT 1 FROM rooms WHERE channel=?)`, channel, source, channel).Scan(&matched, &used)
+	return
 }

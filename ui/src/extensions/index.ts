@@ -2,6 +2,7 @@ import { state, navigate } from "../state/desktop";
 import type { ExtensionState } from "../generated/mygo";
 import BotSettings from "./wecom/Settings.vue";
 import ChannelSettings from "../channels/Settings.vue";
+import HTTPSettings from "../channels/HTTPSettings.vue";
 import { t, locale } from "../i18n";
 import type { ExtensionUI } from "./types";
 
@@ -17,8 +18,35 @@ const channelIcons = import.meta.glob<string>("./*/assets/*.png", {
   query: "?url",
   import: "default",
 });
+export function extensionName(x: ExtensionState) {
+  return x.packageFormat === "http" ? x.name : t(x.name);
+}
+
 export function uiOf(x?: ExtensionState): ExtensionUI {
   if (!x) return {};
+  if (x.packageFormat === "http") {
+    const channel = state.value?.messageChannels[x.id];
+    return {
+      iconImage: channel?.icon,
+      Settings: HTTPSettings,
+      workArea: () => {
+        if (!x.enabled) return;
+        return {
+          label: "打开消息",
+          icon: "messages",
+          run: () => navigate("messages"),
+        };
+      },
+      status: () => {
+        const id = x.id + "-status";
+        if (channel?.error) return { id, text: channel.error };
+        if (x.enabled && channel?.phase === "connected" && channel.accountId)
+          return { id, text: t("已连接 {id}", { id: channel.accountId }) };
+        if (!x.enabled && x.canEnable)
+          return { id, text: t("配置完成，可以启用") };
+      },
+    };
+  }
   if (x.packageFormat !== "aicat" && uis[x.id]) return uis[x.id];
   if (!x.package) return {};
   const native = x.packageFormat === "aicat";

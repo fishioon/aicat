@@ -9,15 +9,19 @@ import (
 	"path/filepath"
 	"strings"
 
-	"github.com/fishioon/aicat/internal/channelhost"
 	"github.com/fishioon/aicat/internal/channelplugin"
 	"github.com/fishioon/aicat/internal/config"
+	"github.com/fishioon/aicat/internal/fileio"
 )
 
 func (c *Channel) credentialPath() string { return filepath.Join(c.home, "credentials", c.id+".json") }
 
 func (c *Channel) accountSource(identity string) string {
-	return "aicat-channel://" + c.id + "/" + digest([]byte(identity))
+	return AccountSource(c.id, identity)
+}
+
+func AccountSource(id, identity string) string {
+	return "aicat-channel://" + id + "/" + digest([]byte(identity))
 }
 
 func (c *Channel) attachmentDir(source string) string {
@@ -27,7 +31,7 @@ func (c *Channel) attachmentDir(source string) string {
 func (c *Channel) credentials() (AccountConfig, error) {
 	var account AccountConfig
 	b, err := os.ReadFile(c.credentialPath())
-	if os.IsNotExist(err) && c.native {
+	if os.IsNotExist(err) && !c.httpMode {
 		return AccountConfig{AccountID: "local"}, nil
 	}
 	if err == nil {
@@ -48,31 +52,38 @@ func (c *Channel) Snapshot(pkg channelplugin.Status, cfg config.Extension) State
 	c.mu.Lock()
 	s := c.state
 	c.mu.Unlock()
-	account, err := c.credentials()
-	if err == nil {
-		s.AccountID = account.AccountID
-		s.Configured = account.AccountID != "" && account.Secret != ""
-	}
-	if pkg.Format == "aicat" {
-		settings := mergedSettings(cfg.Values, account)
-		public, _ := cfg.Values["settings"].(map[string]any)
-		s.AccountID, _ = public[pkg.Manifest.SelfField].(string)
-		s.Configured = pkg.Installed && err == nil && validateNativeSettings(pkg.Manifest, settings, true) == nil
-		s.Validated = s.Configured && validateNativeSettings(pkg.Manifest, settings, false) == nil
-		for _, field := range pkg.Manifest.Fields {
-			if value, _ := account.Values[field.Key].(string); !field.Prepared && field.Type == "secret" && value != "" {
-				s.SavedSecrets = append(s.SavedSecrets, field.Key)
+	if c.httpMode {
+		binding, err := c.HTTPBinding()
+		s.AccountID, s.Endpoint = binding.AccountID, binding.Endpoint
+		s.Configured = err == nil && binding.Endpoint != ""
+		s.Validated = s.Configured
+		if s.ServiceName == "" && s.Configured {
+			if client, err := newHTTPSourceClient(s.Endpoint, ""); err == nil {
+				s.ServiceName = client.baseURL.Host + client.baseURL.EscapedPath()
 			}
 		}
-	} else {
-		s.Validated = pkg.Installed && c.validationMatches(pkg.InstalledVersion)
+		return s
+	}
+	account, err := c.credentials()
+	settings := mergedSettings(cfg.Values, account)
+	public, _ := cfg.Values["settings"].(map[string]any)
+	s.AccountID, _ = public[pkg.Manifest.SelfField].(string)
+	s.Configured = pkg.Installed && err == nil && validateNativeSettings(pkg.Manifest, settings, true) == nil
+	s.Validated = s.Configured && validateNativeSettings(pkg.Manifest, settings, false) == nil
+	for _, field := range pkg.Manifest.Fields {
+		if value, _ := account.Values[field.Key].(string); !field.Prepared && field.Type == "secret" && value != "" {
+			s.SavedSecrets = append(s.SavedSecrets, field.Key)
+		}
 	}
 	return s
 }
 
 func (c *Channel) Configure(ctx context.Context, account AccountConfig) error {
+	if c.httpMode {
+		return errors.New("请通过 HTTP 渠道设置连接")
+	}
 	plugin, err := channelplugin.New(c.home).Resolve(c.id)
-	if err != nil || c.native != (plugin.Manifest != nil) {
+	if err != nil || plugin.Manifest == nil {
 		return errors.New("请先安装渠道插件")
 	}
 	c.mu.Lock()
@@ -80,95 +91,37 @@ func (c *Channel) Configure(ctx context.Context, account AccountConfig) error {
 		c.mu.Unlock()
 		return errors.New("请先停用扩展再修改账号")
 	}
-	if c.native {
-		err = c.configureNative(*plugin.Manifest, account.Values)
-	} else {
-		err = c.configureBot(account)
-	}
+	err = c.configureNative(*plugin.Manifest, account.Values)
 	if err == nil {
 		c.state.Error = ""
 	}
 	c.mu.Unlock()
-	if err != nil || c.native {
-		return err
-	}
-	return c.validateBot(ctx, plugin)
-}
-
-func (c *Channel) configureBot(account AccountConfig) error {
-	account.AccountID, account.Secret = strings.TrimSpace(account.AccountID), strings.TrimSpace(account.Secret)
-	if account.AccountID == "" || len(account.AccountID) > 256 || strings.ContainsAny(account.AccountID, "\r\n") || len(account.Secret) > 4096 {
-		return errors.New("请填写有效的 Bot ID 和 Secret")
-	}
-	if account.Secret == "" {
-		old, err := c.credentials()
-		if err != nil || old.AccountID != account.AccountID {
-			return errors.New("首次配置或更换 Bot ID 时需要填写 Secret")
-		}
-		account.Secret = old.Secret
-	}
-	if account.Secret == "" {
-		return errors.New("请填写 Secret")
-	}
-	if err := writeJSON(c.credentialPath(), account); err != nil {
-		return err
-	}
-	c.bindIdentity(c.accountSource(account.AccountID), "")
-	return nil
+	return err
 }
 
 func (c *Channel) Installed() bool {
+	if c.httpMode {
+		return true
+	}
 	_, err := channelplugin.New(c.home).Resolve(c.id)
 	return err == nil
 }
 
-func (c *Channel) validationKey(version string) string {
-	raw, err := os.ReadFile(c.credentialPath())
-	if err != nil {
-		return ""
-	}
-	return digest(append(raw, []byte("\x00"+version+"\x00"+c.endpoint)...))
-}
-
 func (c *Channel) Validated() bool {
-	plugin, err := channelplugin.New(c.home).Resolve(c.id)
-	return err == nil && plugin.Manifest == nil && c.validationMatches(plugin.Version)
-}
-
-func (c *Channel) validationMatches(version string) bool {
-	raw, err := os.ReadFile(c.credentialPath() + ".validated")
-	return err == nil && len(raw) > 0 && string(raw) == c.validationKey(version)
-}
-
-func (c *Channel) validateBot(ctx context.Context, plugin channelplugin.Resolved) error {
-	account, err := c.credentials()
-	if err != nil {
-		return err
+	if c.httpMode {
+		binding, err := c.HTTPBinding()
+		return err == nil && binding.Endpoint != ""
 	}
-	key := c.validationKey(plugin.Version)
-	if err = channelhost.Validate(ctx, c.home, plugin, account.AccountID, account.Secret, c.endpoint); err != nil {
-		_ = os.Remove(c.credentialPath() + ".validated")
-		c.mu.Lock()
-		c.state.Error = err.Error()
-		c.mu.Unlock()
-		return err
-	}
-	if err = os.WriteFile(c.credentialPath()+".validated", []byte(key), 0600); err != nil {
-		return err
-	}
-	c.mu.Lock()
-	c.state.Error = ""
-	c.mu.Unlock()
-	return nil
+	return c.Installed()
 }
 
 func (c *Channel) BoundSource() (string, error) {
-	credentials, err := c.credentials()
-	if err != nil {
-		return "", err
-	}
-	if !c.native {
-		return c.accountSource(credentials.AccountID), nil
+	if c.httpMode {
+		binding, err := c.HTTPBinding()
+		if err == nil && binding.Source == "" {
+			err = errors.New("消息渠道尚未绑定账号")
+		}
+		return binding.Source, err
 	}
 	c.mu.Lock()
 	m := c.manifest
@@ -185,17 +138,17 @@ func (c *Channel) BoundSource() (string, error) {
 }
 
 func (c *Channel) CanSend() bool {
-	if !c.native {
-		return true
+	if c.httpMode {
+		c.mu.Lock()
+		session := c.httpSession
+		c.mu.Unlock()
+		return session.has("send")
 	}
 	manifest, err := channelplugin.New(c.home).Manifest(c.id)
 	return err == nil && manifest.Capabilities.Send
 }
 
 func (c *Channel) nativeContext() (map[string]string, error) {
-	if !c.native {
-		return nil, nil
-	}
 	userHome, err := os.UserHomeDir()
 	if err != nil {
 		return nil, err
@@ -227,7 +180,7 @@ func (c *Channel) sourceForSettings(m channelplugin.Manifest, settings map[strin
 		}
 		identity = append(identity, val)
 	}
-	return "aicat-channel://" + c.id + "/" + digest([]byte(strings.Join(identity, "\x00")))
+	return c.accountSource(strings.Join(identity, "\x00"))
 }
 
 func mergedSettings(values map[string]any, account AccountConfig) map[string]any {
@@ -360,22 +313,121 @@ func (c *Channel) saveNativeSettings(m channelplugin.Manifest, settings map[stri
 			public[key] = val
 		}
 	}
-	previous, previousErr := os.ReadFile(c.credentialPath())
-	if previousErr != nil && !os.IsNotExist(previousErr) {
-		return previousErr
-	}
-	if err := writeJSON(c.credentialPath(), AccountConfig{AccountID: "local", Values: private}); err != nil {
+	return c.saveCredentials(AccountConfig{AccountID: "local", Values: private}, func() error {
+		return config.UpdateExtension(c.home, c.id, map[string]any{"settings": public})
+	})
+}
+
+func (c *Channel) saveCredentials(account AccountConfig, commit func() error) error {
+	return saveCredentials(c.credentialPath(), account, commit)
+}
+
+func saveCredentials(file string, account any, commit func() error) error {
+	previous, err := os.ReadFile(file)
+	if err != nil && !os.IsNotExist(err) {
 		return err
 	}
-	if err := config.UpdateExtension(c.home, c.id, map[string]any{"settings": public}); err != nil {
-		if os.IsNotExist(previousErr) {
-			return errors.Join(err, os.Remove(c.credentialPath()))
+	if err := writeJSON(file, account); err != nil {
+		return err
+	}
+	if err := commit(); err != nil {
+		if previous == nil {
+			return errors.Join(err, os.Remove(file))
 		}
-		var restored AccountConfig
-		if decodeErr := json.Unmarshal(previous, &restored); decodeErr != nil {
-			return errors.Join(err, decodeErr)
-		}
-		return errors.Join(err, writeJSON(c.credentialPath(), restored))
+		return errors.Join(err, fileio.WriteAtomic(file, previous))
 	}
 	return nil
+}
+
+func (c *Channel) httpBindingPath() string {
+	return filepath.Join(c.home, "credentials", "http", c.id+".json")
+}
+
+func (c *Channel) HTTPBinding() (HTTPBinding, error) {
+	var b HTTPBinding
+	err := readRegularJSON(c.httpBindingPath(), &b, "无效 HTTP 渠道配置")
+	if os.IsNotExist(err) {
+		// The first HTTP prototype stored the endpoint in accountId.
+		if old, e := c.credentials(); e == nil && strings.Contains(old.AccountID, "://") {
+			return HTTPBinding{Endpoint: old.AccountID, Token: old.Secret}, nil
+		}
+	}
+	return b, err
+}
+
+func (c *Channel) checkHTTPIdentity(b *HTTPBinding, info httpConnectResponse) error {
+	if b.Service != "" {
+		if b.Service != info.ID || b.AccountID != info.Me.ID {
+			return errors.New("消息服务或账号已变化，请单独添加新账号")
+		}
+		return nil
+	}
+	// Preserve the source of existing URL-based Rooms once, before the first poll.
+	source, err := c.LegacyHTTPSource(b.Endpoint, info.Me.ID)
+	if err != nil {
+		return err
+	}
+	next := HTTPBinding{Endpoint: b.Endpoint, Token: b.Token, Service: info.ID, AccountID: info.Me.ID, Source: source}
+	if err := writeJSON(c.httpBindingPath(), next); err != nil {
+		return err
+	}
+	*b = next
+	return nil
+}
+
+func (c *Channel) LegacyHTTPSource(endpoint, account string) (string, error) {
+	client, err := newHTTPSourceClient(endpoint, "")
+	if err != nil {
+		return "", err
+	}
+	source := c.accountSource(client.baseURL.String() + "\x00" + account)
+	matched, used, err := RoomSourceExists(c.home, c.id, source)
+	if err != nil {
+		return "", err
+	}
+	if matched {
+		return source, nil
+	}
+	if used {
+		return "", errors.New("账号与已有 Room 不匹配，请单独添加新账号")
+	}
+	return c.accountSource(account), nil
+}
+
+func (c *Channel) RegisterHTTP(ch config.HTTPChannel, connection HTTPHandshake) error {
+	if connection.Source == "" {
+		connection.Source = c.accountSource(connection.AccountID)
+	}
+	if err := saveCredentials(c.httpBindingPath(), connection.HTTPBinding, func() error { return config.SaveHTTPChannel(c.home, ch) }); err != nil {
+		return err
+	}
+	c.updateHTTPDisplay(connection.Name, connection.Icon)
+	return nil
+}
+
+func (c *Channel) RemoveHTTPConfig() error {
+	if err := config.RemoveHTTPChannel(c.home, c.id); err != nil {
+		return err
+	}
+	_ = os.Remove(c.httpIconPath())
+	if old, err := c.credentials(); err == nil && strings.Contains(old.AccountID, "://") {
+		_ = os.Remove(c.credentialPath())
+	}
+	err := os.Remove(c.httpBindingPath())
+	if os.IsNotExist(err) {
+		return nil
+	}
+	return err
+}
+
+func (c *Channel) NativeIdentity(ext config.Extension) (account, source string) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	m := c.manifest
+	settings, _ := ext.Values["settings"].(map[string]any)
+	if m == nil || m.SelfField == "" || len(m.IdentityFields) == 0 {
+		return "", ""
+	}
+	account, _ = settings[m.SelfField].(string)
+	return account, c.sourceForSettings(*m, settings)
 }

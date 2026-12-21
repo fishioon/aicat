@@ -63,29 +63,29 @@ async function checkRoomAgents() {
  await page.locator('#room-codex-settings').waitFor({state:'hidden'});
  check('missing configured Codex links to settings, preserves the override and detects its return');
  const select = page.locator('#room-agent'), models=page.locator('#room-model');
- assert.deepEqual(await rpc('ListRoomAgents').then(items=>items.map(x=>x.id)),['codex','claude','gemini','dsh']);
+ assert.deepEqual(await rpc('ListRoomAgents').then(items=>items.map(x=>x.id)),['codex','load','resume']);
  const frames=()=>rows(path.join(root,'acp.jsonl'));
- for(const agent of ['claude','gemini','dsh']) {
+ for(const agent of ['load','resume']) {
    await select.selectOption(agent);
    await models.locator(`option[value="${agent}-model"]`).waitFor({state:'attached'});
    assert.equal(await models.inputValue(),'');
    await models.selectOption(agent+'-model');
    await wait(async()=> (await room(name)).settings.model===agent+'-model');
-   const first=agent==='claude'?'acp-first':agent+'-first', next=agent+'-next';
+   const first=agent+'-first', next=agent+'-next';
    await emit(name,first);
    await wait(()=>frames().some(f=>f.msg===first));
    await emit(name,next);
-   if(agent==='claude') {
+   if(agent==='load') {
      await wait(()=>completed(name,next,'pending'));
      fs.writeFileSync(path.join(root,'acp-release'),'');
    }
    await wait(async()=>await completed(name,first)&&await completed(name,next));
    const sessions=frames().filter(f=>f.agent===agent&&f.room===id);
-   assert.deepEqual(sessions.map(f=>f.method),['session/new',agent==='dsh'?'session/resume':'session/load']);
+   assert.deepEqual(sessions.map(f=>f.method),['session/new','session/'+agent]);
    assert.equal(sessions[0].sessionId,sessions[1].sessionId);
    const sent=channelSends();
-   for(const msg of [first,next]) assert.equal(sent.filter(x=>x.data.roomid===name&&x.data.text.content==='ACP reply '+msg).length,1);
-   assert(!sent.some(x=>x.data.text.content==='ACP ordinary output'));
+   for(const msg of [first,next]) assert.equal(sent.filter(x=>x.roomid===name&&x.text.content==='ACP reply '+msg).length,1);
+   assert(!sent.some(x=>x.text.content==='ACP ordinary output'));
    check(agent+' Room selection, model reset, session continuity and explicit MCP delivery');
  }
  await page.screenshot({path:path.join(root,'room-agents.png'),fullPage:true});
@@ -94,10 +94,11 @@ async function checkRoomAgents() {
 }
 
 async function checkRealRoomAgents() {
-  for (const agent of ['claude','gemini','dsh']) {
+  for (const agent of Object.keys(cliFixture.acpAgents)) {
     const name = 'real-' + agent;
     await emit(name, 'seed-' + agent);
     const id = await configure(name,{automatic:true,agent,model:''});
+    cliFixture.prepareRoom(agent, path.join(home,'rooms',id));
     const models = await rpc('ListRoomModels',id);
     check(agent + ' real CLI exposes model choices', models.length > 0);
     let session;
@@ -111,7 +112,7 @@ async function checkRealRoomAgents() {
       assert(record.runtime.threadId);
       session ??= record.runtime.threadId;
       assert.equal(record.runtime.threadId,session);
-      const sent = channelSends().filter(x => x.data.roomid===name && x.data.text.content==='Real CLI '+msg);
+      const sent = channelSends().filter(x => x.roomid===name && x.text.content==='Real CLI '+msg);
       check(agent+' real CLI delivers reply '+turn+' through Room MCP',sent.length===1);
     }
   }
@@ -132,9 +133,13 @@ async function installRoomChannel(p) {
  const codex = require("./fixtures/codex-launcher.cjs").installCodex(root);
  if(process.argv[4]==='agents-cli') {
    cliFixture=await require('./fixtures/room-agent-model.cjs').startRoomAgentModel(root);
-   report.coverage='Real local Claude ACP bridge, Gemini CLI and dsh, two Room turns per CLI, isolated credentials, loopback model responses and authenticated MCP delivery to a fixture channel.';
+   report.coverage='Two Room turns per configured ACP CLI, isolated credentials, loopback model responses and authenticated MCP delivery to a fixture channel.';
  }
- const acpAgents = cliFixture ? undefined : Object.fromEntries(['claude','gemini','dsh'].map(id => [id, {command:process.execPath,args:[path.resolve('e2e/fixtures/acp-room-agent.cjs'),root,id]}]));
+ const acpAgents = cliFixture?.acpAgents ?? Object.fromEntries(['resume','load'].map(id => [id, {
+   command: process.execPath,
+   args: [path.resolve('e2e/fixtures/acp-room-agent.cjs'),root,id],
+   roomArgs: ['${roomDir}', 'room=${roomId}'],
+ }]));
  fs.writeFileSync(path.join(home,'aicat.yaml'),JSON.stringify({ui:{language:'zh-Hans',theme:'light'},gateway:{addr:'127.0.0.1:'+p},systemProxy:{enabled:false},extensions:{traffic:{enabled:false}},messageExecution:{codexBinary:codex,acpAgents,triggerMaxAge:'15m'},roomDefaults:{automatic:false,model:'fixture/room-a'}}));
  fs.writeFileSync(path.join(root,'os-state.json'),JSON.stringify({services:[],trusted:true,recordProxyWrites:true}));
  const archives={};
@@ -142,7 +147,7 @@ async function installRoomChannel(p) {
   const dir=path.join(root,name,'package');fs.mkdirSync(dir,{recursive:true});
   fs.writeFileSync(path.join(dir,'package.json'),JSON.stringify({name:'@fixture/'+name,version:'1.0.0',type:'module',scripts:{postinstall:"touch INSTALL_SCRIPT_RAN"},aicat:{api,id:'fixture.'+name,entry:name==='bad-entry'?'../index.mjs':'index.mjs',identityFields:['account'],selfField:'account',fields:[{key:'account',type:'string',required:true,label:'账号'},...(name==='bad-field'?[{key:'a.b',type:'string'}]:[])],statusMessages:name==='bad-status'?{en:{INVALID:'x'.repeat(1025)}}:undefined,capabilities:{send:true},room:{automatic:name==='bad-template',trigger:{chat:{enabled:true},regex:{enabled:true,pattern:'.*'}}}}}));
   fs.copyFileSync(path.join(__dirname, "fixtures/channel-control.cjs"), path.join(dir, "channel-control.cjs"));
-  fs.writeFileSync(path.join(dir,'index.mjs'),`import {fixtureChannel} from './channel-control.cjs';import fs from 'node:fs';import path from 'node:path';export function createChannel(api){return fixtureChannel(api,{open(){return {opened:true}},close(){},async receive(query){if(query?.defaults)await api.updateDefaults(query.defaults);if(query?.presentation)await api.updateRoom(query.presentation);if(query?.presentations)await api.updateRooms(query.presentations);if(query?.input)await api.publish(query.input);if(query?.message)await api.publish([query.message]);return {account:api.configuration.account}},send(event){fs.appendFileSync(path.join(api.stateDirectory,'sent.jsonl'),JSON.stringify(event)+'\\n');if(event.data.text.content.includes('uncertain'))throw Error('PLATFORM_UNCERTAIN');return {confirmation:'fixture_platform',chatId:event.data.roomid}}})}`);
+  fs.writeFileSync(path.join(dir,'index.mjs'),`import {fixtureChannel} from './channel-control.cjs';import fs from 'node:fs';import path from 'node:path';export function createChannel(api){return fixtureChannel(api,{open(){return {opened:true}},close(){},async receive(query){if(query?.defaults)await api.updateDefaults(query.defaults);if(query?.presentation)await api.updateRoom(query.presentation);if(query?.presentations)await api.updateRooms(query.presentations);if(query?.input)await api.publish(query.input);if(query?.message)await api.publish([query.message]);return {account:api.configuration.account}},send(event){fs.appendFileSync(path.join(api.stateDirectory,'sent.jsonl'),JSON.stringify(event)+'\\n');if(event.text.content.includes('uncertain'))throw Error('PLATFORM_UNCERTAIN');return {confirmation:'fixture_platform',chatId:event.roomid}}})}`);
   const tgz=path.join(root,name+'.tgz');execFileSync('tar',['-czf',tgz,'-C',path.dirname(dir),'package']);archives[name]=fs.readFileSync(tgz);
  }
  const versionDir=path.join(root,'room-channel-v2','package');fs.mkdirSync(path.dirname(versionDir),{recursive:true});fs.cpSync(path.join(root,'room-channel','package'),versionDir,{recursive:true});const versionManifest=JSON.parse(fs.readFileSync(path.join(versionDir,'package.json')));versionManifest.version='1.0.1';fs.writeFileSync(path.join(versionDir,'package.json'),JSON.stringify(versionManifest));const versionArchive=path.join(root,'room-channel-v2.tgz');execFileSync('tar',['-czf',versionArchive,'-C',path.dirname(versionDir),'package']);archives['room-channel-v2']=fs.readFileSync(versionArchive);
@@ -165,45 +170,48 @@ async function checkInboundStorage(a, storedTrigger) {
  fs.renameSync(roomLog, kept);
  fs.mkdirSync(roomLog);
  const beforeFailure=(await rpc('ChannelTasks',channel)).length;
- await emit('chat-a','write-failed');assert.equal((await rpc('ChannelTasks',channel)).length,beforeFailure);
- fs.rmdirSync(roomLog);
- fs.renameSync(kept, roomLog);
+ try {
+   await assert.rejects(emit('chat-a','write-failed'), /ROOM_RECEIVE_FAILED/);
+   assert.equal((await rpc('ChannelTasks',channel)).length,beforeFailure);
+ } finally {
+   fs.rmdirSync(roomLog);
+   fs.renameSync(kept, roomLog);
+ }
  await emit('chat-a', 'write-restored');
  await wait(() => completed('chat-a', 'write-restored'));
- check('Room write failure is logged without starting a task or blocking the next publish',
-   fs.readFileSync(path.join(home,'logs','aicat.log'),'utf8').includes('msg="room message write failed"') &&
+ check('a failed Room write rejects the publish and the next publish succeeds',
    !(await messages('chat-a')).some(message=>message.msgid==='write-failed'));
- const beforeReplay=await messages('chat-a');
- const replayData={...storedTrigger,msgid:'replayed-room-record'};
- fs.appendFileSync(roomLog,JSON.stringify(replayData)+'\n');
- const replayEvent={specversion:'1.0',id:replayData.msgid,source:a.source,type:'org.aicat.message.received.v1',datacontenttype:'application/json'};
- const receive=data=>fetch(base+'/api/messages/receive/'+channel,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({...replayEvent,data})});
- const replay=await receive(replayData);assert.equal(replay.status,200);assert.equal((await replay.json()).status,'duplicate');
- const conflict=await receive({...replayData,text:{content:'changed'}});assert.equal(conflict.status,400);
+ const replayData={...storedTrigger,msgid:'replayed-room-record',historical:true};
+ const receive=data=>fetch(base+'/api/messages/receive/'+channel,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(data)});
+ const replay=await receive(replayData);
+ assert.equal(replay.status,200);
+ const changed=await receive({...replayData,text:{content:'changed'}});
+ assert.equal(changed.status,200);
+ assert.notEqual((await replay.json()).id,(await changed.json()).id);
  const replayedRows=await (await fetch(base+'/api/rooms/'+channel+'/chat-a')).json();
- assert.deepEqual(replayedRows.messages.find(m=>m.msgid===replayData.msgid),replayData);
- check('stored messages deduplicate without replaying tasks and still reject changed content',(await messages('chat-a')).length===beforeReplay.length+1&&!(await tasks('chat-a')).some(t=>t.trigger.msgid===replayData.msgid));
+ assert.deepEqual(replayedRows.messages.filter(m=>m.msgid===replayData.msgid).map(m=>m.text.content),[replayData.text.content,'changed']);
+ check('each delivery is stored independently, even with the same platform message ID');
  const invalidSettings={model:'bad\nmodel'};await assert.rejects(rpc('UpdateRoomSettings',a.id,invalidSettings));
  const unknownSettings=await fetch(base+'/api/rooms/'+a.id+'/settings',{method:'PUT',headers:{'Content-Type':'application/json'},body:JSON.stringify({...a.settings,source:'forged'})});assert.equal(unknownSettings.status,400);
  check('invalid Room settings and source mutation are rejected without saving',(await room('chat-a')).settings.model==='fixture/room-a');
 }
 
 async function checkDispatchRules(a) {
- check('MCP messages_send invokes the channel sender without writing Agent output into messages.log',sent().some(x=>x.data.text.content==='MCP reply reply-a')&&!(await messages('chat-a')).some(x=>x.self||x.from==='codex'));
- const sentToA = () => sent().filter(event => event.data.roomid === 'chat-a');
+ check('MCP messages_send invokes the channel sender without writing Agent output into messages.log',sent().some(x=>x.text.content==='MCP reply reply-a')&&!(await messages('chat-a')).some(x=>x.self||x.from==='codex'));
+ const sentToA = () => sent().filter(event => event.roomid === 'chat-a');
  async function expectSilent(id, extra = {}) {
    const before = sentToA().length;
    await emit('chat-a', id, 'ordinary-only', extra);
    await wait(() => completed('chat-a', id));
    assert.equal(sentToA().length, before, id + ' should not send any message');
-   const record = (await rpc('RecentMessages', channel)).find(r => r.event.data.msgid === id);
+   const record = (await rpc('RecentMessages', channel)).find(r => r.message.msgid === id);
    assert.equal(record.taskStatus, 'completed');
  }
  await expectSilent('ordinary');
  check('ordinary Agent output completes the task without a channel send');
  const c=(await tasks('chat-a')).length;await emit('chat-a','old','old',{msgtime:Date.now()-1200000});await emit('chat-a','self','self',{self:true});await emit('chat-a','historical','historical',{historical:true});await pause(250);check('records older than the configured trigger window, historical and self records are stored without starting tasks while the self trigger is off',(await tasks('chat-a')).length===c&&(await messages('chat-a')).some(x=>x.msgid==='old')&&(await messages('chat-a')).some(x=>x.msgid==='self'&&x.self));await emit('chat-a','older-in-window','older-in-window',{msgtime:Date.now()-720000});await wait(()=>completed('chat-a','older-in-window'));check('messageExecution.triggerMaxAge widens the window beyond the 10m default',true);
  await configure('chat-a',{trigger:{chat:{enabled:false},regex:{enabled:true,pattern:'.*'},self:{enabled:true,pattern:'^self-run'}}});await emit('chat-a','self-skip','self-skip',{self:true});await emit('chat-a','self-run','self-run',{self:true});await wait(()=>completed('chat-a','self-run'));
- check('self trigger only dispatches matching self messages',!(await tasks('chat-a')).some(t=>t.trigger.msgid==='self-skip')&&sent().some(x=>x.data.text.content==='MCP reply self-run'));
+ check('self trigger only dispatches matching self messages',!(await tasks('chat-a')).some(t=>t.trigger.msgid==='self-skip')&&sent().some(x=>x.text.content==='MCP reply self-run'));
  await emit('chat-a','regex-peer','a matching message',{room_type:'group'});
  await wait(()=>completed('chat-a','regex-peer'));
  await configure('chat-a',{trigger:{chat:{enabled:true},regex:{enabled:false,pattern:''},self:{enabled:false,pattern:''}}});
@@ -261,7 +269,7 @@ async function checkDispatchRules(a) {
  const beforeReply = sentToA().length;
  await emit('chat-a', 'proactive-reply', 'anyone know this?', group);
  await wait(() => completed('chat-a', 'proactive-reply'));
- assert.deepEqual(sentToA().slice(beforeReply).map(x => x.data.text.content), ['MCP reply proactive-reply']);
+ assert.deepEqual(sentToA().slice(beforeReply).map(x => x.text.content), ['MCP reply proactive-reply']);
  await emit('chat-a', 'proactive-mention', '@account-a please check', { ...group, mention_ids: ['account-a'] });
  await wait(() => completed('chat-a', 'proactive-mention'));
  await emit('chat-a', 'proactive-hold', 'hold-agent', group);
@@ -304,7 +312,7 @@ async function checkDelivery(a) {
  await wait(() => completed('chat-a', 'send-linked'));
  const direct = receipt(await tool('messages_send', sendArgs(a.id, 'direct reply')));
  check('messages_send passes the target conversation and text without reply metadata',
-   direct.status === 'sent' && sent().some(x => x.data.roomid === 'chat-a' && x.data.text.content === 'direct reply' && !('reply_to' in x.data)));
+   direct.status === 'sent' && sent().some(x => x.roomid === 'chat-a' && x.text.content === 'direct reply' && !('reply_to' in x)));
  const count = sent().length;
  const result = receipt(await tool('messages_send', sendArgs(a.id, 'uncertain platform')));
  assert.equal(result.status, 'unknown');
@@ -334,7 +342,7 @@ async function checkRestart(a, b, p, before) {
  assert.equal((await rpc('State')).gateway.addr, '127.0.0.1:' + p);
  await emit('profile-room', 'before-listener-restart');
  await wait(() => completed('profile-room', 'before-listener-restart'));
- assert(sent().some(x => x.data.text.content === 'MCP reply before-listener-restart'));
+ assert(sent().some(x => x.text.content === 'MCP reply before-listener-restart'));
  const sentBeforeRestart = sent().length;
  await stop();
  const savedB = roomRecord(home, b.id);
@@ -349,7 +357,7 @@ async function checkRestart(a, b, p, before) {
  const beforeResume = trace().length;
  await emit(groupRoom, 'resume-current-context');
  await wait(() => completed(groupRoom, 'resume-current-context'));
- assert(sent().some(x => x.data.text.content === 'MCP reply resume-current-context'));
+ assert(sent().some(x => x.text.content === 'MCP reply resume-current-context'));
  check('Agent MCP replies use the running gateway before and after applying a saved port on restart');
  await emit(groupRoom, 'resume-follow');
  await wait(() => completed(groupRoom, 'resume-follow'));
@@ -475,20 +483,22 @@ async function checkRestart(a, b, p, before) {
  const initFor = room => initialFrames.find(frame => frame.method === 'thread/start' &&
    frame.params.developerInstructions.split('\n')[0] === 'roomid: ' + room.id);
  assert.equal(initFor(a).params.model, 'fixture/room-a');
- const groupConfig = initFor(b).params.config;
  assert.equal(initFor(b).params.model, 'fixture/room-b');
- assert.equal(groupConfig['mcp_servers.aicat.http_headers.X-Aicat-Room-Kind'], 'group');
- assert(!groupConfig['mcp_servers.aicat.http_headers.X-Aicat-Peer']);
- assert(!groupConfig['mcp_servers.aicat.http_headers.X-Aicat-Peer-Identity']);
- assert.equal(initFor(a).params.config['mcp_servers.aicat.http_headers.X-Aicat-Room-Kind'], 'direct');
- assert.equal(initFor(a).params.config['mcp_servers.aicat.http_headers.X-Aicat-Peer'], 'peer');
- assert.equal(initFor(a).params.config['mcp_servers.aicat.http_headers.X-Aicat-Peer-Identity'], '1970325000000000/fixture');
+ const headerPrefix = 'mcp_servers.aicat.http_headers.';
+ for (const target of [a,b]) {
+   const config = initFor(target).params.config;
+   assert.deepEqual(Object.keys(config).filter(k=>k.startsWith(headerPrefix)).sort(),
+     [headerPrefix+'Authorization',headerPrefix+'X-Aicat-Room']);
+   assert.equal(config[headerPrefix+'X-Aicat-Room'],target.id);
+   assert.match(config[headerPrefix+'Authorization'],/^Bearer .+/);
+ }
+ assert.notEqual(initFor(a).params.config[headerPrefix+'Authorization'],initFor(b).params.config[headerPrefix+'Authorization']);
  const indexA = initialFrames.findIndex(frame => frame.method === 'turn/start' && frame.params.threadId === turnA.params.threadId);
  assert.deepEqual(contexts(turnA.params.threadId, initialFrames.slice(0, indexA)), [{ seat: '3' }]);
  assert.deepEqual(contexts(turnB.params.threadId, initialFrames), []);
  assert.deepEqual(Object.keys(inputA), ['trigger_messages']);
  assert.deepEqual(Object.keys(inputB), ['trigger_messages']);
- check('Room IDs, channel-declared identity and business context reach the thread; turns carry only messages',
+ check('threads receive separate Room tokens and business context, and turns carry only messages',
    !('dynamicTools' in turnA.params) && trace().some(x => x.method === 'mcp_tool_call' && x.name === 'messages_send'));
  const firstTrigger=inputA.trigger_messages[0],storedTrigger=(await messages('chat-a')).find(m=>m.msgid==='reply-a');
  assert.equal(storedTrigger.roomid, 'chat-a');
@@ -590,7 +600,7 @@ async function checkRestart(a, b, p, before) {
  assert.equal(modelSwitchTurn.params.model,'fixture/room-a');
  assert.equal(modelFollowTurn.params.model,'fixture/room-b');
  assert.notEqual(modelSwitchTurn.params.threadId,modelFollowTurn.params.threadId);
- assert(sent().some(row=>row.data.text.content==='已切换，下一条消息开始使用 fixture/room-b'));
+ assert(sent().some(row=>row.text.content==='已切换，下一条消息开始使用 fixture/room-b'));
  assert((await messages('model-room')).some(row=>row.msgid==='model-switch'));
  assert.deepEqual(contexts(modelFollowTurn.params.threadId),[{keep:'value'}]);
  await emit('model-room','model-same','switch-model:fixture/room-b');await wait(()=>completed('model-room','model-same'));
@@ -653,9 +663,9 @@ async function checkRestart(a, b, p, before) {
  await checkInboundStorage(a, storedTrigger);
  await checkDispatchRules(a);
  await checkDelivery(a);
- await configure(groupRoom,{model:'fixture/bad-model'});await emit(groupRoom,'model-error');await wait(()=>completed(groupRoom,'model-error','failed'));await configure(groupRoom,{model:'fixture/rerouted'});await emit(groupRoom,'rerouted');await wait(()=>completed(groupRoom,'rerouted'));check('an unavailable model fails visibly while a Codex model reroute still completes the turn',!sent().some(x=>x.data.text.content==='MCP reply model-error')&&sent().some(x=>x.data.text.content==='MCP reply rerouted'));
+ await configure(groupRoom,{model:'fixture/bad-model'});await emit(groupRoom,'model-error');await wait(()=>completed(groupRoom,'model-error','failed'));await configure(groupRoom,{model:'fixture/rerouted'});await emit(groupRoom,'rerouted');await wait(()=>completed(groupRoom,'rerouted'));check('an unavailable model fails visibly while a Codex model reroute still completes the turn',!sent().some(x=>x.text.content==='MCP reply model-error')&&sent().some(x=>x.text.content==='MCP reply rerouted'));
  await configure(groupRoom,{model:'fixture/room-b',context:{seat:'B'}});await emit(groupRoom,'snap-1','first hand state',{context_key:'hand-one',summary:'第一局状态'});await wait(()=>completed(groupRoom,'snap-1'));await emit(groupRoom,'snap-new-hand','updated hand state',{context_key:'hand-one',summary:'第一局新状态'});await wait(()=>completed(groupRoom,'snap-new-hand'));
-  check('replies to business messages reach the channel without internal context keys',sent().some(x=>x.data.text.content==='MCP reply snap-1')&&sent().some(x=>x.data.text.content==='MCP reply snap-new-hand')&&sent().every(x=>!x.data.context_key));
+  check('replies to business messages reach the channel without internal context keys',sent().some(x=>x.text.content==='MCP reply snap-1')&&sent().some(x=>x.text.content==='MCP reply snap-new-hand')&&sent().every(x=>!x.context_key));
  browser = await launchBrowser();
  page = await browser.newPage({ viewport: { width: 1280, height: 1000 } });
  const errors = [];
