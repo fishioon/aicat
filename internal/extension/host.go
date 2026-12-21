@@ -231,7 +231,7 @@ func (h *Host) Snapshot(cfg config.Config) ([]State, map[string]messages.State) 
 			}
 		}
 		if ext.PackageFormat == "aicat" {
-			ext.CanSend, ext.ConfigFields, ext.StatusMessages = d.Manifest.Capabilities.Send, d.Manifest.Fields, d.Manifest.StatusMessages
+			ext.CanSend, ext.ConfigFields, ext.StatusMessages = it.channel.CanSend(), d.Manifest.Fields, d.Manifest.StatusMessages
 		} else {
 			ext.CanSend = true
 		}

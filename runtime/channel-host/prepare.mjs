@@ -35,11 +35,11 @@ if (goos === 'windows') {
 }
 fs.mkdirSync(output, {recursive: true});
 fs.rmSync(path.join(output, '.ready'), {force: true});
-for (const name of ['native.mjs', 'state.mjs', 'shim']) {
+for (const name of ['shim']) {
   fs.rmSync(path.join(output, name), {recursive: true, force: true});
   fs.cpSync(path.join(source, name), path.join(output, name), {recursive: true, dereference: true});
 }
-for (const name of ['node_modules', 'wecom-local', 'sqlite3mc', 'packages', 'packages.json']) {
+for (const name of ['native.mjs', 'state.mjs', 'node_modules', 'wecom-local', 'sqlite3mc', 'packages', 'packages.json']) {
   fs.rmSync(path.join(output, name), {recursive: true, force: true});
 }
 const name = goos === 'windows' ? 'bun.exe' : 'bun';

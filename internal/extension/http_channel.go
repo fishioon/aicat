@@ -2,26 +2,24 @@ package extension
 
 import (
 	"context"
-	"crypto/sha256"
 	"errors"
 	"fmt"
 	"strings"
 
-	"github.com/fishioon/aicat/internal/channelhost"
 	"github.com/fishioon/aicat/internal/config"
 	"github.com/fishioon/aicat/internal/messages"
 )
 
 type HTTPRegistration struct {
-	ID           string                `json:"id"`
-	Existing     bool                  `json:"existing,omitempty"`
-	Confirmation string                `json:"confirmation,omitempty"`
-	Previous     string                `json:"previous,omitempty"`
-	AccountID    string                `json:"accountId,omitempty"`
-	Login        *channelhost.Progress `json:"login,omitempty"`
+	ID           string             `json:"id"`
+	Existing     bool               `json:"existing,omitempty"`
+	Confirmation string             `json:"confirmation,omitempty"`
+	Previous     string             `json:"previous,omitempty"`
+	AccountID    string             `json:"accountId,omitempty"`
+	Login        *messages.Progress `json:"login,omitempty"`
 }
 
-func (h *Host) RegisterHTTPChannel(ctx context.Context, id, name, endpoint, token, confirmation string) (HTTPRegistration, error) {
+func (h *Host) RegisterHTTPChannel(ctx context.Context, id, name, endpoint, token, _ string) (HTTPRegistration, error) {
 	var result HTTPRegistration
 	name, endpoint, token = strings.TrimSpace(name), strings.TrimSpace(endpoint), strings.TrimSpace(token)
 	if id != "" {
@@ -64,7 +62,7 @@ func (h *Host) RegisterHTTPChannel(ctx context.Context, id, name, endpoint, toke
 	if err != nil {
 		return result, err
 	}
-	target, reuse, err := h.httpTarget(cfg, &conn, id)
+	target, err := h.httpTarget(cfg, &conn, id)
 	if err != nil {
 		return result, err
 	}
@@ -80,28 +78,14 @@ func (h *Host) RegisterHTTPChannel(ctx context.Context, id, name, endpoint, toke
 			if err != nil {
 				return result, err
 			}
-			if id == "" && b.Endpoint == conn.Endpoint && b.Service != "" {
+			if id == "" && b.Endpoint == conn.Endpoint {
 				result.Existing = true
 				return result, nil
 			}
-			result.Previous = b.Endpoint
 			if id == "" && name == "" {
 				name = old.Name
 			}
 		}
-	}
-	key := ""
-	if reuse && (id == "" || result.Previous != conn.Endpoint) {
-		identity := strings.Join([]string{target, conn.Service, conn.AccountID, conn.Source, result.Previous, conn.Endpoint}, "\x00")
-		key = fmt.Sprintf("%x", sha256.Sum256([]byte(identity)))
-	}
-	if confirmation != key {
-		if confirmation != "" {
-			return result, errors.New("渠道身份或地址已变化，请重新确认")
-		}
-		result.Confirmation = key
-		result.AccountID = conn.AccountID
-		return result, nil
 	}
 	ch := config.HTTPChannel{ID: target, Name: name}
 	it := h.newHTTPItem(ch)
@@ -143,65 +127,37 @@ func (h *Host) startChannel(it *Item) {
 	it.start(h.ctx, func(ctx context.Context) { it.channel.Run(ctx, nil) })
 }
 
-// Existing bindings win over a newly allocated instance, even after a URL change.
-func (h *Host) httpTarget(cfg config.Config, conn *messages.HTTPHandshake, edit string) (string, bool, error) {
-	var legacy *Item
-	var previous string
+func (h *Host) httpTarget(cfg config.Config, conn *messages.HTTPHandshake, edit string) (string, error) {
 	for _, ch := range cfg.HTTPChannels {
 		it := h.find(ch.ID)
+		if it == nil {
+			continue
+		}
 		b, err := it.channel.HTTPBinding()
 		if err != nil {
-			return "", false, err
+			return "", err
 		}
 		if b.Service == conn.Service && b.AccountID == conn.AccountID {
 			if edit != "" && edit != ch.ID {
-				return "", false, errors.New("账号已绑定其他渠道")
+				return "", errors.New("账号已绑定其他渠道")
+			}
+			if edit == "" && b.Endpoint != conn.Endpoint {
+				return "", errors.New("该账号已存在，请在已有渠道中修改连接地址")
 			}
 			conn.Source = b.Source
-			return ch.ID, true, nil
+			return ch.ID, nil
 		}
-		if b.Service == "" && (ch.ID == edit || edit == "" && b.Endpoint == conn.Endpoint) {
-			legacy, previous = it, b.Endpoint
-		}
-	}
-	if legacy != nil {
-		source, err := legacy.channel.LegacyHTTPSource(previous, conn.AccountID)
-		conn.Source = source
-		return legacy.ID, true, err
 	}
 	if edit != "" {
-		return "", false, errors.New("消息服务或账号已变化，请单独添加新账号")
+		return "", errors.New("消息服务或账号已变化，请单独添加新账号")
 	}
 	for n := 1; ; n++ {
 		id := conn.Service
 		if n > 1 {
 			id = fmt.Sprintf("%s-%d", conn.Service, n)
 		}
-		item := h.find(id)
-		if item != nil {
-			if n != 1 || item.PackageFormat != "aicat" {
-				continue
-			}
-			account, source := item.channel.NativeIdentity(cfg.Extensions[id])
-			if account != "" {
-				if account != conn.AccountID {
-					continue
-				}
-				conn.Source = source
-				return id, true, nil
-			}
-		}
-		source := messages.AccountSource(id, conn.AccountID)
-		matched, used, err := messages.RoomSourceExists(h.home, id, source)
-		if err != nil {
-			return "", false, err
-		}
-		if matched {
-			conn.Source = source
-			return id, true, nil
-		}
-		if item == nil && !used && !cfg.Extensions[id].Enabled {
-			return id, false, nil
+		if h.find(id) == nil && !cfg.Extensions[id].Enabled {
+			return id, nil
 		}
 	}
 }

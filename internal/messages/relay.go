@@ -55,7 +55,7 @@ func (c *Channel) ReceiveRelay(ctx context.Context, sourceRoom RoomIdentity, req
 		return RelayResult{}, errors.New("消息渠道未连接，无法转交")
 	}
 
-	sourceDir := c.rooms.directory(source, sourceRoom.Conversation)
+	sourceDir := c.rooms.dirByID(sourceRoom.ID)
 	srcMsg, foundSrc := d.runningTrigger(sourceRoom.Conversation, sourceMsgID)
 	needScan := !foundSrc || srcMsg.ReplyTo != "" || len(req.ContextMessageIDs) > 0
 	var bundle []Message
@@ -104,7 +104,7 @@ func (c *Channel) ReceiveRelay(ctx context.Context, sourceRoom RoomIdentity, req
 		}
 	}
 
-	if srcMsg.Self || srcMsg.From == "" || srcMsg.Historical || srcMsg.Schedule != nil || srcMsg.Relay != nil ||
+	if srcMsg.Self || srcMsg.From == "" || srcMsg.Schedule != nil || srcMsg.Relay != nil ||
 		srcMsg.RoomType == "direct" || srcMsg.SenderKind == "system" || srcMsg.SenderKind == "room" || srcMsg.SenderKind == "relay" {
 		return RelayResult{}, errors.New("该消息不可转交到私聊")
 	}
@@ -129,7 +129,7 @@ func (c *Channel) ReceiveRelay(ctx context.Context, sourceRoom RoomIdentity, req
 		return RelayResult{}, errors.New("目标私聊会话未开启自动处理")
 	}
 
-	targetDir := c.rooms.directory(source, targetRoom.Conversation)
+	targetDir := c.rooms.dirByID(targetRoom.ID)
 	for _, m := range bundle {
 		if err := copyRelayImage(sourceDir, targetDir, m); err != nil {
 			return RelayResult{}, err
@@ -161,7 +161,7 @@ func (c *Channel) ReceiveRelay(ctx context.Context, sourceRoom RoomIdentity, req
 	}
 	record := Record{ID: id, RecordedAt: now.Format(time.RFC3339Nano), Message: msg}
 	c.inbox.ingressMu.Lock()
-	err = c.rooms.appendRoom(source, targetRoom.Conversation, []*Record{&record})
+	_, _, err = c.rooms.appendRoom(source, targetRoom.Conversation, []*Record{&record})
 	c.inbox.ingressMu.Unlock()
 	if err != nil {
 		return RelayResult{}, err
@@ -169,7 +169,7 @@ func (c *Channel) ReceiveRelay(ctx context.Context, sourceRoom RoomIdentity, req
 
 	slog.Info("room message relayed", "channel", c.id, "source_room_id", sourceRoom.ID, "target_room_id", targetRoom.ID, "source_message", srcMsg.ID, "relay_id", id, "requester", srcMsg.From)
 	c.remember(d, record)
-	d.enqueueRoom([]*Record{&record}, "", &targetSnap, nil)
+	d.enqueueRoom(targetRoom.ID, []*Record{&record}, "", &targetSnap, nil)
 	c.roomsChanged()
 	return RelayResult{Status: "relayed", RelayID: id, Message: "已转交到发起人的私聊会话处理"}, nil
 }

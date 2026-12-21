@@ -134,7 +134,6 @@ export interface Field {
   label: string;
   type: string;
   required: boolean;
-  prepared?: boolean;
 }
 
 export interface Group {
@@ -204,7 +203,6 @@ export interface Message {
   sender_identity?: SenderIdentity;
   schedule?: Occurrence;
   relay?: RelayContext;
-  historical?: boolean;
   summary?: string;
   context_key?: string;
   local_id?: string;

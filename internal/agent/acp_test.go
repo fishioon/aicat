@@ -22,7 +22,7 @@ func TestACPRoomArgs(t *testing.T) {
 		Args:     []string{"--base", "${roomId}"},
 		RoomArgs: []string{"--workspace", "${roomDir}", "owner=${roomId}", "$HOME"},
 	}
-	for _, id := range []string{strings.Repeat("a", 64), strings.Repeat("b", 64)} {
+	for _, id := range []string{strings.Repeat("a", 32), strings.Repeat("b", 32)} {
 		dir := filepath.Join(home, "rooms with spaces", id)
 		if err := os.MkdirAll(dir, 0700); err != nil {
 			t.Fatal(err)

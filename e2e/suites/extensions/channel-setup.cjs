@@ -7,18 +7,31 @@ async function channelSetup({ page, root, rpc, wait }) {
     "package.json": JSON.stringify({
       name: "@fixture/setup", version: "1.0.0", type: "module",
       aicat: {
-        id, api: 3, entry: "index.mjs", selfField: "account",
+        id, api: 4, entry: "index.mjs",
         fields: [
-          { key: "account", label: "账号", type: "string", required: true, prepared: true },
           { key: "token", label: "Token", type: "secret", required: true, hint: { "zh-Hans": "测试凭据" } },
           { key: "port", label: "端口", type: "string", input: "port", placeholder: "6080" },
         ],
         statusMessages: { "zh-Hans": { SETUP: "填写令牌", CONNECTED: "接入完成" } },
       },
     }),
-    "index.mjs": `export function createChannel(api) {
-      return { open() { api.status("connected"); return { values: { account: "fixture-user" } }; }, close() {} };
-    }`,
+    "index.mjs": `import fs from "node:fs";
+      const server = Bun.serve({
+        hostname: "127.0.0.1", port: 0,
+        async fetch(req) {
+          const url = new URL(req.url);
+          if (req.method === "POST" && url.pathname === "/v1/connect") {
+            return Response.json({ id: ${JSON.stringify(id)}, name: "Fixture", me: { id: "fixture-user" }, capabilities: [] });
+          }
+          if (req.method === "GET" && url.pathname === "/v1/messages") {
+            const cursor = url.searchParams.get("cursor") || "1";
+            await new Promise((r) => setTimeout(r, 150));
+            return Response.json({ cursor, messages: [] });
+          }
+          return new Response("not found", { status: 404 });
+        },
+      });
+      fs.writeFileSync(process.env.AICAT_PORT_FILE, "http://127.0.0.1:" + server.port + "\\n");`,
   });
   await rpc("SetPreferences", { language: "zh-Hans", theme: "light" });
   await rpc("InstallExtensionSource", { source: file });
@@ -30,12 +43,10 @@ async function channelSetup({ page, root, rpc, wait }) {
   const port = form.locator("#channel-port");
   await token.waitFor();
   assert(await toggle.isDisabled());
-  assert.equal(await form.locator("#channel-account").count(), 0);
   assert.equal(await form.locator("input:visible").count(), 1);
   assert.match(await form.innerText(), /测试凭据/);
   assert.equal(await token.getAttribute("placeholder"), "");
   assert.equal(await token.getAttribute("required"), "");
-  await assert.rejects(rpc("ConfigureMessageChannel", id, { values: { account: "manual", token: "test" } }), /自动获取/);
   await token.fill("fixture-secret");
   await form.locator("summary").click();
   assert.equal(await port.getAttribute("placeholder"), "6080");
@@ -54,7 +65,7 @@ async function channelSetup({ page, root, rpc, wait }) {
   await page.locator("#" + id + "-status").filter({ hasText: "fixture-user" }).waitFor();
   assert.equal(await form.count(), 0);
   assert.match(await page.locator(".extension-detail").innerText(), /接入完成/);
-  return { passed: true, checks: ["自动字段只由插件回填，必填凭据与高级设置独立展示，启用后只读显示账号"] };
+  return { passed: true, checks: ["API 4 托管 HTTP 插件必填凭据与高级设置独立展示，启用后只读显示账号"] };
 }
 
 module.exports = { fn: channelSetup, opts: {} };

@@ -20,7 +20,7 @@ function upstream(req, res) {
   }));
   if (endpoint === "/v1/messages") return res.end(JSON.stringify({
     cursor: "1",
-    messages: [{ roomid: "示例会话", msgid: "1", from: "peer", msgtype: "image", historical: true }],
+    messages: [{ roomid: "示例会话", msgid: "1", from: "peer", msgtype: "image" }],
   }));
   if (endpoint === "/v1/messages?cursor=1")
     return setTimeout(() => res.end(JSON.stringify({ cursor: "1", messages: [] })), 100);
@@ -126,9 +126,8 @@ async function httpChannelName({ page, fixturePort, rpc, navigate, wait, check, 
   await page.locator("#http-channel-url").fill(url + "/next");
   await page.locator("#http-channel-token").fill("fixture-token");
   await save.click();
-  await page.locator("#dialog-title").waitFor();
-  assert.equal((await rpc("State")).messageChannels[id].endpoint, url);
-  await page.locator("dialog button.primary").click();
+  await wait(async () => (await rpc("State")).messageChannels[id].endpoint === url + "/next");
+  await rpc("SetExtensionEnabled", id, true);
   await wait(async () => (await rpc("State")).messageChannels[id].phase === "connected");
   assert.equal((await rpc("State")).messageChannels[id].endpoint,url+"/next");
   assert.deepEqual((await rpc("ListRooms")).map(x=>x.id),[room.id]);

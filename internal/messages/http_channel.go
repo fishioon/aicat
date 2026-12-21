@@ -12,7 +12,6 @@ import (
 	"io"
 	"log/slog"
 	"mime"
-	"mime/multipart"
 	"net/http"
 	"net/url"
 	"os"
@@ -21,12 +20,14 @@ import (
 	"strings"
 	"time"
 
-	"github.com/fishioon/aicat/internal/agent"
 	"github.com/fishioon/aicat/internal/channelhost"
+	"github.com/fishioon/aicat/internal/channelplugin"
 	"github.com/fishioon/aicat/internal/config"
 	"github.com/fishioon/aicat/internal/favicon"
 	"github.com/fishioon/aicat/internal/fileio"
 )
+
+const roomPresentationTTL = 10 * time.Minute
 
 type httpUser struct {
 	ID     string `json:"id"`
@@ -51,6 +52,10 @@ type httpSendResponse struct {
 	MsgID string `json:"msgid,omitempty"`
 }
 
+type httpUploadMediaResponse struct {
+	MediaID string `json:"media_id"`
+}
+
 type httpRoomResponse struct {
 	ID      string     `json:"id"`
 	Type    string     `json:"type"`
@@ -68,10 +73,11 @@ type httpAPIError struct {
 func (e *httpAPIError) Error() string { return e.Message }
 
 type httpSession struct {
-	client *httpSourceClient
-	source string
-	selfID string
-	info   httpConnectResponse
+	client        *httpSourceClient
+	source        string
+	selfID        string
+	info          httpConnectResponse
+	roomRefreshed map[string]time.Time
 }
 
 func (s *httpSession) has(cap string) bool {
@@ -118,46 +124,17 @@ func (c *httpSourceClient) resolveURL(raw string) string {
 
 type httpPayload struct {
 	contentType string
+	filename    string
 	body        io.Reader
 	length      int64
 }
 
-func messagePayload(req SendRequest, roomDir string) (*httpPayload, func(), error) {
-	var attachment json.RawMessage
-	switch req.MsgType {
-	case "file":
-		attachment = req.File
-	case "image":
-		attachment = req.Image
-	default:
-		raw, err := json.Marshal(req)
-		return &httpPayload{"application/json", bytes.NewReader(raw), int64(len(raw))}, func() {}, err
-	}
-	input, info, err := openRoomFile(roomDir, attachment, 32<<20)
+func jsonPayload(v any) (*httpPayload, error) {
+	raw, err := json.Marshal(v)
 	if err != nil {
-		return nil, nil, err
+		return nil, err
 	}
-	req.File, req.Image = nil, nil
-	meta, err := json.Marshal(req)
-	if err != nil {
-		input.Close()
-		return nil, nil, err
-	}
-	var buf bytes.Buffer
-	w := multipart.NewWriter(&buf)
-	if err = w.WriteField("message", string(meta)); err == nil {
-		_, err = w.CreateFormFile("attachment", info.Name())
-	}
-	offset := buf.Len()
-	if err == nil {
-		err = w.Close()
-	}
-	if err != nil {
-		input.Close()
-		return nil, nil, err
-	}
-	body := io.MultiReader(bytes.NewReader(buf.Bytes()[:offset]), io.LimitReader(input, info.Size()), bytes.NewReader(buf.Bytes()[offset:]))
-	return &httpPayload{w.FormDataContentType(), body, int64(buf.Len()) + info.Size()}, func() { input.Close() }, nil
+	return &httpPayload{contentType: "application/json", body: bytes.NewReader(raw), length: int64(len(raw))}, nil
 }
 
 func (c *httpSourceClient) do(ctx context.Context, timeout time.Duration, method, apiPath string, query url.Values, reqBody *httpPayload, accept string) (*http.Response, error) {
@@ -177,6 +154,9 @@ func (c *httpSourceClient) do(ctx context.Context, timeout time.Duration, method
 	if reqBody != nil {
 		req.Header.Set("Content-Type", reqBody.contentType)
 		req.ContentLength = reqBody.length
+		if reqBody.filename != "" {
+			req.Header.Set("Content-Disposition", mime.FormatMediaType("attachment", map[string]string{"filename": reqBody.filename}))
+		}
 	}
 	if c.account != "" && apiPath != "/v1/connect" {
 		req.Header.Set("X-Aicat-Account", url.PathEscape(c.account))
@@ -240,9 +220,16 @@ func (c *httpSourceClient) doJSON(ctx context.Context, timeout time.Duration, me
 	return resp.StatusCode, nil
 }
 
-func (c *httpSourceClient) Connect(ctx context.Context) (httpConnectResponse, error) {
+func (c *httpSourceClient) Connect(ctx context.Context, cfg map[string]any) (httpConnectResponse, error) {
+	var payload *httpPayload
+	if len(cfg) > 0 {
+		var err error
+		if payload, err = jsonPayload(map[string]any{"config": cfg}); err != nil {
+			return httpConnectResponse{}, err
+		}
+	}
 	var out httpConnectResponse
-	_, err := c.doJSON(ctx, 15*time.Second, http.MethodPost, "/v1/connect", nil, nil, &out)
+	_, err := c.doJSON(ctx, 15*time.Second, http.MethodPost, "/v1/connect", nil, payload, &out)
 	if err != nil {
 		return out, err
 	}
@@ -265,9 +252,40 @@ func (c *httpSourceClient) PollMessages(ctx context.Context, cursor string) (htt
 	return out, err
 }
 
-func (c *httpSourceClient) SendMessage(ctx context.Context, req *httpPayload) (httpSendResponse, int, error) {
+func (c *httpSourceClient) UploadMedia(ctx context.Context, roomDir string, attachment json.RawMessage) (string, error) {
+	input, info, err := openRoomFile(roomDir, attachment, 32<<20)
+	if err != nil {
+		return "", err
+	}
+	defer input.Close()
+	contentType := mime.TypeByExtension(filepath.Ext(info.Name()))
+	if contentType == "" {
+		contentType = "application/octet-stream"
+	}
+	payload := &httpPayload{
+		contentType: contentType,
+		filename:    info.Name(),
+		body:        io.LimitReader(input, info.Size()),
+		length:      info.Size(),
+	}
+	var out httpUploadMediaResponse
+	if _, err := c.doJSON(ctx, 60*time.Second, http.MethodPost, "/v1/media", nil, payload, &out); err != nil {
+		return "", err
+	}
+	out.MediaID = strings.TrimSpace(out.MediaID)
+	if out.MediaID == "" {
+		return "", errors.New("消息服务未返回有效的 media_id")
+	}
+	return out.MediaID, nil
+}
+
+func (c *httpSourceClient) SendMessage(ctx context.Context, req SendRequest) (httpSendResponse, int, error) {
+	payload, err := jsonPayload(req)
+	if err != nil {
+		return httpSendResponse{}, 0, err
+	}
 	var out httpSendResponse
-	status, err := c.doJSON(ctx, 30*time.Second, http.MethodPost, "/v1/messages", nil, req, &out)
+	status, err := c.doJSON(ctx, 30*time.Second, http.MethodPost, "/v1/messages", nil, payload, &out)
 	return out, status, err
 }
 
@@ -292,7 +310,7 @@ func (c *httpSourceClient) GetMedia(ctx context.Context, mediaID string, maxByte
 		return nil, "", err
 	}
 	if int64(len(data)) > maxBytes {
-		return nil, "", channelhost.ErrInvalidAttachment
+		return nil, "", ErrInvalidAttachment
 	}
 	return data, parseDownloadFilename(resp.Header.Get("Content-Disposition"), resp.Header.Get("Content-Type")), nil
 }
@@ -309,18 +327,6 @@ func parseDownloadFilename(disposition, contentType string) string {
 		}
 	}
 	return "media"
-}
-
-func NewHTTP(home, id string, runner *agent.Runner, changed, roomsChanged func()) *Channel {
-	rooms := newRoomStore(home, id)
-	c := &Channel{
-		httpMode: true, home: home, id: id, runner: runner,
-		changed: changed, roomsChanged: roomsChanged,
-		rooms: rooms, inbox: &Inbox{rooms: rooms}, state: State{Phase: "stopped"},
-	}
-	raw, _ := os.ReadFile(c.httpIconPath())
-	c.state.Icon = string(raw)
-	return c
 }
 
 func channelIcon(data string) string {
@@ -384,7 +390,7 @@ type HTTPBinding struct {
 type HTTPHandshake struct {
 	HTTPBinding
 	Name, Icon string
-	Login      *channelhost.Progress
+	Login      *Progress
 }
 
 func ConnectHTTP(ctx context.Context, endpoint, token string) (HTTPHandshake, error) {
@@ -392,7 +398,7 @@ func ConnectHTTP(ctx context.Context, endpoint, token string) (HTTPHandshake, er
 	if err != nil {
 		return HTTPHandshake{}, err
 	}
-	info, err := client.Connect(ctx)
+	info, err := client.Connect(ctx, nil)
 	var failure *httpAPIError
 	if errors.As(err, &failure) && failure.Status == http.StatusServiceUnavailable {
 		return HTTPHandshake{Login: httpLoginProgress(failure.Message, client.resolveURL(failure.URL))}, nil
@@ -400,7 +406,17 @@ func ConnectHTTP(ctx context.Context, endpoint, token string) (HTTPHandshake, er
 	if err != nil {
 		return HTTPHandshake{}, err
 	}
-	return HTTPHandshake{HTTPBinding: HTTPBinding{Service: info.ID, AccountID: info.Me.ID, Endpoint: client.baseURL.String(), Token: client.token}, Name: info.Name, Icon: info.Icon}, nil
+	return HTTPHandshake{
+		HTTPBinding: HTTPBinding{
+			Service:   info.ID,
+			AccountID: info.Me.ID,
+			Source:    AccountSource(info.ID, info.Me.ID),
+			Endpoint:  client.baseURL.String(),
+			Token:     client.token,
+		},
+		Name: info.Name,
+		Icon: info.Icon,
+	}, nil
 }
 
 func httpLoginInterval(elapsed time.Duration) time.Duration {
@@ -430,7 +446,7 @@ func (c *Channel) ResumeHTTPLogin() {
 	}
 }
 
-func (c *Channel) awaitHTTPConnect(ctx context.Context, client *httpSourceClient) (httpConnectResponse, error) {
+func (c *Channel) awaitHTTPConnect(ctx context.Context, client *httpSourceClient, cfg map[string]any) (httpConnectResponse, error) {
 	wake := make(chan struct{}, 1)
 	c.mu.Lock()
 	c.httpLoginWake = wake
@@ -443,7 +459,7 @@ func (c *Channel) awaitHTTPConnect(ctx context.Context, client *httpSourceClient
 
 	started := time.Now()
 	for {
-		info, err := client.Connect(ctx)
+		info, err := client.Connect(ctx, cfg)
 		var apiErr *httpAPIError
 		if !errors.As(err, &apiErr) || apiErr.Status != http.StatusServiceUnavailable {
 			return info, err
@@ -459,6 +475,24 @@ func (c *Channel) awaitHTTPConnect(ctx context.Context, client *httpSourceClient
 	}
 }
 
+func (c *Channel) startManaged(ctx context.Context) (*channelhost.Process, map[string]any, error) {
+	plugin, err := channelplugin.New(c.home).Resolve(c.id)
+	if err != nil || plugin.Manifest == nil {
+		return nil, nil, errors.New("请先安装渠道插件")
+	}
+	cfg, err := c.loadManagedConfig(plugin.Manifest)
+	if err != nil {
+		return nil, nil, err
+	}
+	extra := map[string]string{}
+	addNativeTestContext(extra)
+	proc, err := channelhost.Start(ctx, c.home, c.id, plugin, extra)
+	if err != nil {
+		return nil, nil, err
+	}
+	return proc, cfg, nil
+}
+
 func (c *Channel) runHTTP(ctx context.Context, first func(activate func() error) error) error {
 	ctx, stop := context.WithCancel(ctx)
 	var dispatcher *Dispatcher
@@ -468,28 +502,70 @@ func (c *Channel) runHTTP(ctx context.Context, first func(activate func() error)
 			dispatcher.Close()
 		}
 		c.mu.Lock()
-		c.dispatcher, c.httpSession = nil, nil
-		c.state.Phase, c.state.Progress = "stopped", nil
+		proc := c.proc
+		c.dispatcher, c.httpSession, c.proc = nil, nil, nil
+		c.state.PID, c.state.Phase, c.state.Progress = 0, "stopped", nil
 		c.mu.Unlock()
+		if proc != nil {
+			proc.Close()
+		}
 		c.changed()
 	}()
 
-	binding, err := c.HTTPBinding()
-	if err != nil {
-		return err
+	var binding HTTPBinding
+	if !c.managed {
+		var err error
+		binding, err = c.HTTPBinding()
+		if err != nil {
+			return err
+		}
+	} else {
+		binding, _ = c.HTTPBinding()
 	}
-	client, err := newHTTPSourceClient(binding.Endpoint, binding.Token)
-	if err != nil {
-		return err
-	}
+
 	for attempt := 0; ctx.Err() == nil; attempt++ {
 		c.httpConnecting(nil)
 
-		info, err := c.awaitHTTPConnect(ctx, client)
+		var (
+			client   *httpSourceClient
+			cfg      map[string]any
+			proc     *channelhost.Process
+			procDone <-chan struct{}
+			err      error
+		)
+		if c.managed {
+			proc, cfg, err = c.startManaged(ctx)
+			if err == nil {
+				client, err = newHTTPSourceClient(proc.Endpoint, proc.Token)
+				if err != nil {
+					proc.Close()
+					proc = nil
+				}
+			}
+			if proc != nil {
+				procDone = proc.Done()
+				c.mu.Lock()
+				c.proc, c.state.PID = proc, proc.PID()
+				c.mu.Unlock()
+			}
+		} else {
+			client, err = newHTTPSourceClient(binding.Endpoint, binding.Token)
+		}
+
+		var info httpConnectResponse
+		if err == nil {
+			info, err = c.awaitHTTPConnect(ctx, client, cfg)
+		}
 		if err == nil {
 			err = c.checkHTTPIdentity(&binding, info)
 		}
 		if err != nil {
+			if proc != nil {
+				proc.Close()
+				c.mu.Lock()
+				c.proc, c.state.PID = nil, 0
+				c.mu.Unlock()
+			}
 			if ctx.Err() != nil {
 				return ctx.Err()
 			}
@@ -504,10 +580,14 @@ func (c *Channel) runHTTP(ctx context.Context, first func(activate func() error)
 		}
 
 		source, selfID := binding.Source, binding.AccountID
-		if client.account == "" {
-			client.account = selfID
+		client.account = selfID
+		session := &httpSession{
+			client:        client,
+			source:        source,
+			selfID:        selfID,
+			info:          info,
+			roomRefreshed: map[string]time.Time{},
 		}
-		session := &httpSession{client: client, source: source, selfID: selfID, info: info}
 		if dispatcher == nil {
 			dispatcher = newDispatcher(ctx, c, source, selfID)
 			c.mu.Lock()
@@ -523,6 +603,9 @@ func (c *Channel) runHTTP(ctx context.Context, first func(activate func() error)
 
 		if first != nil {
 			if err := first(func() error { return nil }); err != nil {
+				if proc != nil {
+					proc.Close()
+				}
 				return err
 			}
 			first = nil
@@ -531,10 +614,28 @@ func (c *Channel) runHTTP(ctx context.Context, first func(activate func() error)
 		c.roomsChanged()
 		attempt = 0
 
-		err = c.pollHTTPLoop(ctx, session)
+		pollCtx, pollCancel := context.WithCancel(ctx)
+		if procDone != nil {
+			go func() {
+				select {
+				case <-procDone:
+					pollCancel()
+				case <-pollCtx.Done():
+				}
+			}()
+		}
+		err = c.pollHTTPLoop(pollCtx, session)
+		pollCancel()
+
 		c.mu.Lock()
 		c.httpSession = nil
+		if proc != nil {
+			c.proc, c.state.PID = nil, 0
+		}
 		c.mu.Unlock()
+		if proc != nil {
+			proc.Close()
+		}
 		if err != nil {
 			if ctx.Err() != nil {
 				return ctx.Err()
@@ -557,16 +658,6 @@ func (c *Channel) pollHTTPLoop(ctx context.Context, session *httpSession) error 
 	cursor, err := c.loadCursor(session.source)
 	if err != nil {
 		return err
-	}
-	if cursor == "" && session.has("native_cursor") && filepath.IsLocal(session.selfID) && filepath.Base(session.selfID) == session.selfID {
-		file := filepath.Join(c.home, "state", c.id, digest([]byte(c.id)), "cursor-"+session.selfID+".json")
-		var saved struct {
-			Cursor string `json:"cursor"`
-		}
-		if err := readRegularJSON(file, &saved, "无效的原生渠道游标"); err != nil && !os.IsNotExist(err) {
-			return err
-		}
-		cursor = saved.Cursor
 	}
 	for ctx.Err() == nil {
 		resp, err := session.client.PollMessages(ctx, cursor)
@@ -594,7 +685,6 @@ func (c *Channel) pollHTTPLoop(ctx context.Context, session *httpSession) error 
 			}
 			c.roomsChanged()
 		}
-		// The batch has already been dispatched. Retry only the cursor write.
 		for {
 			err := c.saveCursor(session.source, resp.Cursor)
 			c.reportStorageError(err)
@@ -610,18 +700,17 @@ func (c *Channel) pollHTTPLoop(ctx context.Context, session *httpSession) error 
 	return ctx.Err()
 }
 
-func (c *Channel) httpConnecting(login *channelhost.Progress) {
+func (c *Channel) httpConnecting(login *Progress) {
 	c.mu.Lock()
 	phase, prev := c.state.Phase, c.state.Progress
 	c.mu.Unlock()
-	// Keep the login prompt visible while /v1/connect is in flight.
 	if phase == "connecting" && (login == nil || (prev != nil && prev.Hint == login.Hint && prev.URL == login.URL)) {
 		return
 	}
 	c.reportStatus("connecting", "", login)
 }
 
-func httpLoginProgress(hint, resolvedURL string) *channelhost.Progress {
+func httpLoginProgress(hint, resolvedURL string) *Progress {
 	hint = strings.TrimSpace(hint)
 	if resolvedURL != "" && !strings.Contains(hint, "{url}") {
 		if hint == "" {
@@ -630,7 +719,7 @@ func httpLoginProgress(hint, resolvedURL string) *channelhost.Progress {
 			hint += "：[打开登录页面]({url})"
 		}
 	}
-	return &channelhost.Progress{Steps: []string{"等待登录"}, Current: 0, Hint: hint, URL: resolvedURL}
+	return &Progress{Steps: []string{"等待登录"}, Current: 0, Hint: hint, URL: resolvedURL}
 }
 
 func (c *Channel) receiveHTTPMessages(source, selfID string, msgs []Message) ([]Record, error) {
@@ -641,8 +730,10 @@ func (c *Channel) receiveHTTPMessages(source, selfID string, msgs []Message) ([]
 		if m.RoomType == "" && m.RoomID != "" {
 			kind, ok := roomKinds[m.RoomID]
 			if !ok {
-				if pres, err := readPresentation(c.home, roomID(c.id, source, m.RoomID)); err == nil {
-					kind = pres.Kind
+				if id, err := c.rooms.resolveID(source, m.RoomID); err == nil && id != "" {
+					if pres, err := readPresentation(c.home, id); err == nil {
+						kind = pres.Kind
+					}
 				}
 				roomKinds[m.RoomID] = kind
 			}
@@ -657,6 +748,7 @@ func (c *Channel) receiveHTTPMessages(source, selfID string, msgs []Message) ([]
 }
 
 func (c *Channel) refreshHTTPRooms(ctx context.Context, session *httpSession, msgs []Message) error {
+	now := time.Now()
 	seen := make(map[string]bool)
 	var updates []RoomPresentation
 	for _, m := range msgs {
@@ -664,8 +756,13 @@ func (c *Channel) refreshHTTPRooms(ctx context.Context, session *httpSession, ms
 			continue
 		}
 		seen[m.RoomID] = true
-		pres, err := readPresentation(c.home, roomID(c.id, session.source, m.RoomID))
-		if err == nil && pres.RoomID != "" && (m.From == "" || pres.Members[m.From].Name != "") {
+		var pres RoomPresentation
+		if id, err := c.rooms.resolveID(session.source, m.RoomID); err == nil && id != "" {
+			pres, _ = readPresentation(c.home, id)
+		}
+		lastRefreshed := session.roomRefreshed[m.RoomID]
+		fresh := !lastRefreshed.IsZero() && now.Sub(lastRefreshed) < roomPresentationTTL
+		if fresh && pres.RoomID != "" && (m.From == "" || pres.Members[m.From].Name != "") {
 			continue
 		}
 		roomResp, err := session.client.GetRoom(ctx, m.RoomID)
@@ -687,6 +784,7 @@ func (c *Channel) refreshHTTPRooms(ctx context.Context, session *httpSession, ms
 		updates = append(updates, RoomPresentation{
 			RoomID: roomResp.ID, Name: roomResp.Name, Avatar: roomResp.Avatar, Kind: roomResp.Type, Members: members,
 		})
+		session.roomRefreshed[m.RoomID] = now
 	}
 	if len(updates) > 0 {
 		return c.inbox.savePresentations(session.source, updates)
@@ -694,7 +792,7 @@ func (c *Channel) refreshHTTPRooms(ctx context.Context, session *httpSession, ms
 	return nil
 }
 
-func (c *Channel) sendHTTP(ctx context.Context, source string, req SendRequest) (Receipt, error) {
+func (c *Channel) sendHTTP(ctx context.Context, targetRoomID, source string, req SendRequest) (Receipt, error) {
 	c.sendMu.Lock()
 	defer c.sendMu.Unlock()
 	c.mu.Lock()
@@ -709,13 +807,26 @@ func (c *Channel) sendHTTP(ctx context.Context, source string, req SendRequest) 
 	if !session.has("send") {
 		return Receipt{Delivery: Delivery{Status: "failed"}}, errors.New("这个渠道不支持外部发送")
 	}
-	body, closeBody, err := messagePayload(req, c.rooms.directory(session.source, req.RoomID))
-	if err != nil {
-		return Receipt{Delivery: Delivery{Status: "failed"}}, err
+	if req.MsgType == "file" || req.MsgType == "image" {
+		var attachment json.RawMessage
+		if req.MsgType == "file" {
+			attachment = req.File
+		} else {
+			attachment = req.Image
+		}
+		mediaID, err := session.client.UploadMedia(ctx, c.rooms.dirByID(targetRoomID), attachment)
+		if err != nil {
+			return Receipt{Delivery: Delivery{Status: "failed"}}, err
+		}
+		ref, _ := json.Marshal(map[string]string{"media_id": mediaID})
+		if req.MsgType == "file" {
+			req.File, req.Image = ref, nil
+		} else {
+			req.Image, req.File = ref, nil
+		}
 	}
-	defer closeBody()
 	receipt := Receipt{Delivery: Delivery{Source: "aicat-agent://mcp", ID: req.RequestID}}
-	resp, status, err := session.client.SendMessage(ctx, body)
+	resp, status, err := session.client.SendMessage(ctx, req)
 	if err != nil {
 		var apiErr *httpAPIError
 		if errors.As(err, &apiErr) {

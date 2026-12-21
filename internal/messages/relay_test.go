@@ -8,7 +8,6 @@ import (
 	"testing"
 	"time"
 
-	"github.com/fishioon/aicat/internal/channelhost"
 	"github.com/fishioon/aicat/internal/channelplugin"
 	"github.com/fishioon/aicat/internal/config"
 )
@@ -28,10 +27,7 @@ func setupRelayFixture(t *testing.T) (*Channel, string, string, RoomIdentity, Ro
 	ch.dispatcher = newDispatcher(context.Background(), ch, source, selfID)
 	ch.recordSource, ch.recordSelf = source, selfID
 	ch.state.Phase = "connected"
-	ch.account = &channelhost.Account{Source: source, AttachmentDirectory: filepath.Join(home, "tmp-attach")}
-	if err := os.MkdirAll(ch.account.AttachmentDirectory, 0o700); err != nil {
-		t.Fatal(err)
-	}
+	ch.httpSession = &httpSession{source: source, selfID: selfID}
 
 	now := time.Now().UTC().UnixMilli()
 	groupPres, _ := json.Marshal(RoomPresentation{
@@ -80,11 +76,19 @@ func setupRelayFixture(t *testing.T) (*Channel, string, string, RoomIdentity, Ro
 		t.Fatal(err)
 	}
 
-	groupRoom, err := RoomIdentityByID(home, roomID(chID, source, group))
+	groupID, err := ch.rooms.resolveID(source, group)
 	if err != nil {
 		t.Fatal(err)
 	}
-	directRoom, err := RoomIdentityByID(home, roomID(chID, source, direct))
+	groupRoom, err := RoomIdentityByID(home, groupID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	directID, err := ch.rooms.resolveID(source, direct)
+	if err != nil {
+		t.Fatal(err)
+	}
+	directRoom, err := RoomIdentityByID(home, directID)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -96,7 +100,7 @@ func setupRelayFixture(t *testing.T) (*Channel, string, string, RoomIdentity, Ro
 }
 
 func TestRelayDirectFlowAndIdempotency(t *testing.T) {
-	ch, home, source, groupRoom, directRoom := setupRelayFixture(t)
+	ch, home, _, groupRoom, directRoom := setupRelayFixture(t)
 	ctx := context.Background()
 
 	res, err := ch.ReceiveRelay(ctx, groupRoom, RelayRequest{
@@ -164,7 +168,7 @@ func TestRelayDirectFlowAndIdempotency(t *testing.T) {
 		t.Fatalf("relay wrapper text must not be exposed in agent trigger prompt: %s", prompt)
 	}
 
-	src, err := findRoomMediaSource(ctx, ch.rooms.directory(source, directRoom.Conversation), "emo-gif-1")
+	src, err := findRoomMediaSource(ctx, ch.rooms.dirByID(directRoom.ID), "emo-gif-1")
 	if err != nil {
 		t.Fatalf("expected relay media_id to be discoverable from direct room: %v", err)
 	}
@@ -217,64 +221,5 @@ func TestRelayNoDirectRoomAndGuards(t *testing.T) {
 	}
 	if _, err := ch.inbox.prepareRecord(source, "", forged, false); err == nil {
 		t.Fatal("expected forged external relay event to be rejected")
-	}
-}
-
-func TestMigrateLegacyRoomJSONToSQLite(t *testing.T) {
-	home := t.TempDir()
-	const (
-		chID   = "wecom-local"
-		source = "aicat-channel://wecom-local/local"
-		conv   = "S:bot-1_user-legacy"
-	)
-	id := roomID(chID, source, conv)
-	dir := filepath.Join(home, "rooms", id)
-	if err := os.MkdirAll(filepath.Join(dir, "context"), 0o700); err != nil {
-		t.Fatal(err)
-	}
-	auto := true
-	legacyRec := RoomRecord{
-		Version:      roomRecordVersion,
-		RoomIdentity: RoomIdentity{ID: id, Channel: chID, Source: source, Conversation: conv, CreatedAt: time.Now().UTC().Format(time.RFC3339Nano)},
-		Settings:     &roomOverrides{Automatic: &auto},
-	}
-	rawRec, _ := json.Marshal(legacyRec)
-	if err := os.WriteFile(filepath.Join(dir, "room.json"), rawRec, 0o600); err != nil {
-		t.Fatal(err)
-	}
-	legacyPres := RoomPresentation{
-		RoomID: conv, Name: "Legacy Alice", Kind: "direct",
-		Members: map[string]PersonPresentation{"user-legacy": {Name: "Legacy Alice"}},
-	}
-	rawPres, _ := json.Marshal(legacyPres)
-	if err := os.WriteFile(filepath.Join(dir, "presentation.json"), rawPres, 0o600); err != nil {
-		t.Fatal(err)
-	}
-	now := time.Now().UTC().UnixMilli()
-	msgLine, _ := json.Marshal(Message{
-		ID: "legacy-m1", Action: "send", From: "user-legacy", RoomID: conv, RoomType: "direct",
-		Time: &now, Type: "text", ArchiveBody: ArchiveBody{Text: &Text{Content: "历史消息"}},
-	})
-	if err := os.WriteFile(filepath.Join(dir, "context", "messages.log"), append(msgLine, '\n'), 0o600); err != nil {
-		t.Fatal(err)
-	}
-
-	ctx := context.Background()
-	rooms, err := ListRooms(ctx, home)
-	if err != nil {
-		t.Fatalf("ListRooms after migration failed: %v", err)
-	}
-	if len(rooms) != 1 || rooms[0].ID != id || rooms[0].DisplayName != "Legacy Alice" || rooms[0].LastMessage != "历史消息" || !rooms[0].Settings.Automatic {
-		t.Fatalf("unexpected migrated room summary: %+v", rooms)
-	}
-	found, err := FindDirectRoom(ctx, home, chID, source, "user-legacy")
-	if err != nil || found.ID != id {
-		t.Fatalf("FindDirectRoom after migration failed: found=%+v err=%v", found, err)
-	}
-	if _, err := os.Stat(filepath.Join(dir, "room.json")); !os.IsNotExist(err) {
-		t.Fatal("expected legacy room.json to be archived out of room directory")
-	}
-	if _, err := os.Stat(filepath.Join(home, "state", "migrated-rooms", id, "room.json")); err != nil {
-		t.Fatalf("expected archived room.json in state/migrated-rooms: %v", err)
 	}
 }

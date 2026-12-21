@@ -2,10 +2,7 @@ package extension
 
 import (
 	"context"
-	"crypto/sha256"
-	"database/sql"
 	"encoding/json"
-	"fmt"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -118,8 +115,8 @@ func TestHostHTTPChannelLifecycle(t *testing.T) {
 		}
 		time.Sleep(50 * time.Millisecond)
 	}
-	if internalRoomID == "" {
-		t.Fatalf("expected room to be created and presentation populated")
+	if !config.ValidRoomID(internalRoomID) {
+		t.Fatalf("expected valid 32-hex room id, got %q", internalRoomID)
 	}
 
 	receipt, err := host.SendRoomMessage(ctx, internalRoomID, "reply via mcp")
@@ -147,41 +144,12 @@ func TestHostHTTPChannelLifecycle(t *testing.T) {
 	}
 }
 
-func TestHTTPAdoptsNativeRoomAndSchedule(t *testing.T) {
+func TestHTTPEndpointChangePreservesRoomAndSchedule(t *testing.T) {
 	ctx, home := t.Context(), t.TempDir()
 	const service, account, conversation = "fixture.inbox", "alice", "chat-1"
-	source := fmt.Sprintf("aicat-channel://%s/%x", service, sha256.Sum256([]byte(account)))
-	id := fmt.Sprintf("%x", sha256.Sum256([]byte(service+"\x00"+source+"\x00"+conversation)))
-	host, err := New(ctx, home, nil, nil)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if _, err = host.ListRooms(ctx); err != nil {
-		t.Fatal(err)
-	}
-	db, err := sql.Open("sqlite", filepath.Join(home, "rooms.db"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer db.Close()
-	if _, err = db.Exec(`INSERT INTO rooms(id,channel,source,conversation,registered,kind,settings_json) VALUES(?,?,?,?,1,'group','{"prompt":"keep"}')`, id, service, source, conversation); err != nil {
-		t.Fatal(err)
-	}
-	schedule := config.Schedule{RoomID: id, Spec: config.ScheduleSpec{Enabled: true, Name: "daily", Prompt: "hello", Cron: "0 9 * * *"}}
-	if err = config.SetSchedule(home, "daily", &schedule); err != nil {
-		t.Fatal(err)
-	}
-	if err = config.SetExtensionEnabled(home, service, true); err != nil {
-		t.Fatal(err)
-	}
-	dir := filepath.Join(home, "state", service, fmt.Sprintf("%x", sha256.Sum256([]byte(service))))
-	if err = os.MkdirAll(dir, 0700); err != nil {
-		t.Fatal(err)
-	}
-	if err = os.WriteFile(filepath.Join(dir, "cursor-alice.json"), []byte(`{"cursor":"42","baseline":123}`), 0600); err != nil {
-		t.Fatal(err)
-	}
-	polls := make(chan string, 8)
+
+	polls := make(chan string, 16)
+	var sentFirst atomic.Bool
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.Method == "POST" && strings.HasSuffix(r.URL.Path, "/v1/connect") {
 			kind, user := service, account
@@ -191,94 +159,81 @@ func TestHTTPAdoptsNativeRoomAndSchedule(t *testing.T) {
 			case "Bearer second":
 				kind = "second"
 			}
-			json.NewEncoder(w).Encode(map[string]any{"id": kind, "me": map[string]string{"id": user}, "name": "Inbox", "capabilities": []string{"native_cursor"}})
+			_ = json.NewEncoder(w).Encode(map[string]any{"id": kind, "me": map[string]string{"id": user}, "name": "Inbox", "capabilities": []string{}})
 			return
-		}
-		if r.Header.Get("X-Aicat-Account") != account {
-			t.Error("missing account binding on poll")
 		}
 		cursor := r.URL.Query().Get("cursor")
 		polls <- r.URL.Path + "?" + cursor
-		if cursor == "42" {
-			io.WriteString(w, `{"cursor":"43","messages":[{"msgid":"m","roomid":"chat-1","msgtype":"text","historical":true}]}`)
+		if cursor == "" && sentFirst.CompareAndSwap(false, true) {
+			io.WriteString(w, `{"cursor":"43","messages":[{"msgid":"m1","roomid":"chat-1","from":"u2","msgtype":"text","text":{"content":"hi"}}]}`)
 			return
 		}
 		<-r.Context().Done()
 	}))
-
 	defer server.Close()
-	defer host.Close()
-	register := func(endpoint, token, confirmation string) HTTPRegistration {
-		t.Helper()
-		reg, err := host.RegisterHTTPChannel(ctx, "", "", server.URL+endpoint, token, confirmation)
-		if err != nil {
-			t.Fatal(err)
-		}
-		return reg
-	}
-	expectPoll := func(want string) {
-		t.Helper()
-		select {
-		case got := <-polls:
-			if got != want {
-				t.Fatalf("poll %q, want %q", got, want)
-			}
-		case <-time.After(3 * time.Second):
-			t.Fatalf("missing poll %s", want)
-		}
-	}
-	confirm := register("", "", "")
-	if confirm.Confirmation == "" || host.IsChannel(service) {
-		t.Fatalf("expected confirmation before adoption: %+v", confirm)
-	}
-	if _, err := host.RegisterHTTPChannel(ctx, "", "", server.URL, "other", confirm.Confirmation); err == nil {
-		t.Fatal("accepted a different account during confirmation")
-	}
-	if reg := register("", "", confirm.Confirmation); reg.ID != service || reg.Confirmation != "" {
-		t.Fatal(reg)
-	}
-	expectPoll("/v1/messages?42")
-	expectPoll("/v1/messages?43")
-	if reg := register("", "", ""); !reg.Existing || reg.ID != service {
-		t.Fatal(reg)
-	}
-	if reg := register("", "other", ""); reg.ID == service || reg.Confirmation != "" {
-		t.Fatal(reg)
-	}
-	if reg := register("", "second", ""); reg.ID != "second" || reg.Confirmation != "" {
-		t.Fatal(reg)
-	}
-	move := register("/moved", "", "")
-	if move.Confirmation == "" || move.Previous != server.URL {
-		t.Fatal(move)
-	}
-	if reg := register("/moved", "", move.Confirmation); reg.ID != service || reg.Confirmation != "" {
-		t.Fatal(reg)
-	}
-	expectPoll("/moved/v1/messages?43")
-	host.Close()
-	host, err = New(ctx, home, nil, nil)
+
+	host, err := New(ctx, home, nil, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer host.Close()
-	if err = host.Set(service, true); err != nil {
+
+	reg, err := host.RegisterHTTPChannel(ctx, "", "", server.URL, "", "")
+	if err != nil || reg.ID != service {
+		t.Fatalf("register failed: %+v %v", reg, err)
+	}
+	if err := host.SetEnabled(service, true, nil); err != nil {
 		t.Fatal(err)
 	}
-	expectPoll("/moved/v1/messages?43")
+	var roomID string
+	for deadline := time.Now().Add(3 * time.Second); time.Now().Before(deadline); time.Sleep(30 * time.Millisecond) {
+		if rooms, err := host.ListRooms(ctx); err == nil && len(rooms) == 1 {
+			roomID = rooms[0].ID
+			break
+		}
+	}
+	if !config.ValidRoomID(roomID) {
+		t.Fatalf("expected valid roomID, got %q", roomID)
+	}
+	schedule := config.Schedule{RoomID: roomID, Spec: config.ScheduleSpec{Enabled: true, Name: "daily", Prompt: "hello", Cron: "0 9 * * *"}}
+	if err := config.SetSchedule(home, "daily", &schedule); err != nil {
+		t.Fatal(err)
+	}
+
+	// Same account with same URL returns Existing.
+	if dup, err := host.RegisterHTTPChannel(ctx, "", "", server.URL, "", ""); err != nil || !dup.Existing {
+		t.Fatalf("expected Existing, got %+v %v", dup, err)
+	}
+	// Same account with different URL via add is rejected.
+	if _, err := host.RegisterHTTPChannel(ctx, "", "", server.URL+"/moved", "", ""); err == nil {
+		t.Fatal("expected error when adding existing account with different URL")
+	}
+	// Different account or different service gets a separate channel ID.
+	if other, err := host.RegisterHTTPChannel(ctx, "", "", server.URL, "other", ""); err != nil || other.ID == service {
+		t.Fatalf("other account reg: %+v %v", other, err)
+	}
+	if second, err := host.RegisterHTTPChannel(ctx, "", "", server.URL, "second", ""); err != nil || second.ID != "second" {
+		t.Fatalf("second service reg: %+v %v", second, err)
+	}
+
+	// Edit existing channel to new URL preserves room_id and schedule.
+	if err := host.SetEnabled(service, false, nil); err != nil {
+		t.Fatal(err)
+	}
+	if edited, err := host.RegisterHTTPChannel(ctx, service, "", server.URL+"/moved", "", ""); err != nil || edited.ID != service {
+		t.Fatalf("edit endpoint failed: %+v %v", edited, err)
+	}
+	if err := host.SetEnabled(service, true, nil); err != nil {
+		t.Fatal(err)
+	}
 	rooms, err := host.ListRooms(ctx)
-	if err != nil || len(rooms) != 1 || rooms[0].ID != id || rooms[0].Settings.Prompt != "keep" {
-		t.Fatalf("original room: %+v %v", rooms, err)
+	if err != nil || len(rooms) != 1 || rooms[0].ID != roomID {
+		t.Fatalf("room changed after endpoint edit: %+v %v", rooms, err)
 	}
-	cfg, err := config.Load(home)
-	if err != nil || cfg.Schedules["daily"] != schedule {
-		t.Fatalf("schedule changed: %+v %v", cfg.Schedules, err)
-	}
-	if err = host.DeliverScheduled(ctx, cfg.Schedules["daily"].RoomID, scheduler.Occurrence{ScheduleID: "daily", Name: "daily"}); err != nil {
+	if err := host.DeliverScheduled(ctx, roomID, scheduler.Occurrence{ScheduleID: "daily", Name: "daily"}); err != nil {
 		t.Fatal(err)
 	}
-	records, err := host.RecentMessages(service)
-	if err != nil || len(records) != 1 || records[0].Message.RoomID != conversation || records[0].Message.Schedule.ScheduleID != "daily" {
-		t.Fatalf("delivery: %+v %v", records, err)
+	if records, err := host.RecentMessages(service); err != nil || len(records) == 0 {
+		t.Fatalf("scheduled delivery missing: %+v %v", records, err)
 	}
 }

@@ -50,7 +50,7 @@ export function uiOf(x?: ExtensionState): ExtensionUI {
   if (x.packageFormat !== "aicat" && uis[x.id]) return uis[x.id];
   if (!x.package) return {};
   const native = x.packageFormat === "aicat";
-  const editable = x.configFields?.filter((f) => !f.prepared) ?? [];
+  const editable = x.configFields ?? [];
   const channel = state.value?.messageChannels[x.id];
   const messages = x.statusMessages?.[locale.value];
   return {

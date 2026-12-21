@@ -71,7 +71,11 @@ func (d *Dispatcher) connected() bool {
 }
 
 func (d *Dispatcher) runningTrigger(conversation, msgID string) (Message, bool) {
-	for _, item := range d.rooms.tasks.selectTasks(d.source, d.rooms.directory(d.source, conversation), "running") {
+	id, err := d.rooms.resolveID(d.source, conversation)
+	if err != nil || id == "" {
+		return Message{}, false
+	}
+	for _, item := range d.rooms.tasks.selectTasks(d.source, d.rooms.dirByID(id), "running") {
 		if item.task.Trigger.ID == msgID {
 			return item.task.Trigger, true
 		}
@@ -79,9 +83,9 @@ func (d *Dispatcher) runningTrigger(conversation, msgID string) (Message, bool) 
 	return Message{}, false
 }
 
-func (d *Dispatcher) enqueueRoom(records []*Record, batch string, snapshot *roomSnapshot, settingsErr error) {
+func (d *Dispatcher) enqueueRoom(roomID string, records []*Record, batch string, snapshot *roomSnapshot, settingsErr error) {
 	room := records[0].Message.RoomID
-	dir := d.rooms.directory(d.source, room)
+	dir := d.rooms.dirByID(roomID)
 	settings := snapshot.settings
 	if settingsErr == nil && !settings.Automatic {
 		return
@@ -92,7 +96,7 @@ func (d *Dispatcher) enqueueRoom(records []*Record, batch string, snapshot *room
 	var tasks []queuedTask
 	for _, record := range records {
 		message := record.Message
-		if message.Historical {
+		if message.Schedule == nil && message.Relay == nil && (message.From == "" || message.SenderKind == "room" || message.SenderKind == "system") {
 			continue
 		}
 		var timestamp time.Time
@@ -105,7 +109,7 @@ func (d *Dispatcher) enqueueRoom(records []*Record, batch string, snapshot *room
 			}
 		}
 		if age := time.Since(timestamp); age > maxAge || age < -time.Minute {
-			slog.Info("message outside trigger window not dispatched", "channel", d.channel.id, "room_id", roomID(d.channel.id, d.source, room), "conversation", room, "message", message.ID, "age", age.Round(time.Second).String(), "maxAge", maxAge.String())
+			slog.Info("message outside trigger window not dispatched", "channel", d.channel.id, "room_id", roomID, "conversation", room, "message", message.ID, "age", age.Round(time.Second).String(), "maxAge", maxAge.String())
 			continue
 		}
 		if settingsErr == nil && !shouldTrigger(settings.Trigger, message, d.selfID) {
@@ -166,7 +170,7 @@ func (d *Dispatcher) saveTasks(tasks []queuedTask, status string, cause error) {
 	for _, item := range tasks {
 		item.task.Status, item.task.Error = status, ""
 		t := &item.task
-		attrs := []any{"channel", t.Account, "room_id", roomID(t.Account, t.Source, t.Room), "conversation", t.Room,
+		attrs := []any{"channel", t.Account, "room_id", filepath.Base(item.dir), "conversation", t.Room,
 			"task", t.ID, "message", t.Trigger.ID, "localID", t.Trigger.LocalID, "status", status}
 		if cause != nil {
 			item.task.Error = cause.Error()

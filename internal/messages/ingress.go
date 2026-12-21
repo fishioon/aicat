@@ -6,7 +6,6 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
-	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -38,16 +37,29 @@ func (s *Inbox) receiveAndDispatch(source, attachmentDirectory string, msgs []Me
 		}
 		groups[room] = append(groups[room], &records[i])
 	}
+	appended := make(map[string]struct {
+		id      string
+		records []*Record
+	}, len(rooms))
 	for _, room := range rooms {
-		if err := s.rooms.appendRoom(source, room, groups[room]); err != nil {
+		id, fresh, err := s.rooms.appendRoom(source, room, groups[room])
+		if err != nil {
 			return nil, fmt.Errorf("Room %s, message %s: %w", room, groups[room][0].Message.ID, err)
+		}
+		if len(fresh) > 0 {
+			appended[room] = struct {
+				id      string
+				records []*Record
+			}{id: id, records: fresh}
 		}
 	}
 	for _, room := range rooms {
-		if d != nil && slices.ContainsFunc(groups[room], func(record *Record) bool { return !record.Message.Historical }) {
-			snapshot, err := loadRoom(s.rooms.home, roomID(s.rooms.channel, source, room))
-			d.enqueueRoom(groups[room], batch, &snapshot, err)
+		entry, ok := appended[room]
+		if !ok || d == nil {
+			continue
 		}
+		snapshot, err := loadRoom(s.rooms.home, entry.id)
+		d.enqueueRoom(entry.id, entry.records, batch, &snapshot, err)
 	}
 	return records, nil
 }
@@ -78,7 +90,11 @@ func (s *Inbox) prepareRecord(source, attachmentDirectory string, incoming Messa
 		incoming.Time = &val
 	}
 	if attachment != nil {
-		if err = attachment.store(attachmentDirectory, s.rooms.directory(source, incoming.RoomID)); err != nil {
+		roomDir, err := s.rooms.directory(source, incoming.RoomID)
+		if err != nil {
+			return Record{}, err
+		}
+		if err = attachment.store(attachmentDirectory, roomDir); err != nil {
 			return Record{}, err
 		}
 	}
@@ -100,7 +116,11 @@ func (s *Inbox) Room(source, room string) (map[string]any, error) {
 }
 
 func (c *Channel) Deliver(ctx context.Context, targetRoomID, source string, req SendRequest, beforeSend func() error) (Receipt, error) {
-	if targetRoomID != roomID(c.id, source, req.RoomID) {
+	snapshot, err := loadRoom(c.home, targetRoomID)
+	if err != nil {
+		return Receipt{}, err
+	}
+	if snapshot.record.Channel != c.id || snapshot.record.Source != source || snapshot.record.Conversation != req.RoomID {
 		return Receipt{}, errors.New("发送绑定的 Room 或账号已发生变化")
 	}
 	if req.RequestID == "" || len(req.RequestID) > 256 || req.RoomID == "" || len(req.RoomID) > 256 || strings.ContainsAny(req.RoomID, "\r\n") {
@@ -118,17 +138,14 @@ func (c *Channel) Deliver(ctx context.Context, targetRoomID, source string, req 
 	default:
 		return Receipt{}, errors.New("不支持的外发消息类型")
 	}
-	room := roomID(c.id, source, req.RoomID)
-	if _, err := loadRoom(c.home, room); err != nil {
-		return Receipt{}, err
-	}
+	room := targetRoomID
 	c.mu.Lock()
 	d := c.dispatcher
 	c.mu.Unlock()
 	var receipt Receipt
 	sendErr := beforeSend()
 	if sendErr == nil {
-		receipt, sendErr = c.send(ctx, source, req)
+		receipt, sendErr = c.sendHTTP(ctx, targetRoomID, source, req)
 	}
 	if sendErr != nil || receipt.Status != "sent" {
 		if receipt.Status != "failed" {
@@ -169,52 +186,6 @@ func (c *Channel) Deliver(ctx context.Context, targetRoomID, source string, req 
 	return receipt, nil
 }
 
-func (c *Channel) send(ctx context.Context, source string, req SendRequest) (Receipt, error) {
-	if c.httpMode {
-		return c.sendHTTP(ctx, source, req)
-	}
-	c.sendMu.Lock()
-	defer c.sendMu.Unlock()
-	c.mu.Lock()
-	a, phase := c.account, c.state.Phase
-	c.mu.Unlock()
-	if a == nil || phase != "connected" {
-		return Receipt{}, errors.New("账号尚未连接")
-	}
-	if a.Source != source {
-		return Receipt{Delivery: Delivery{Status: "failed"}}, errors.New("发送绑定的 Room 或账号已发生变化")
-	}
-	if req.MsgType == "file" {
-		rejected := Receipt{Delivery: Delivery{Status: "failed"}}
-		if !a.SendFile {
-			return rejected, errors.New("这个渠道不支持发送文件")
-		}
-		file, err := roomFilePath(c.rooms.directory(a.Source, req.RoomID), req.File)
-		if err != nil {
-			return rejected, err
-		}
-		req.File, _ = json.Marshal(outboundFile{Path: file})
-	}
-	receipt := Receipt{Delivery: Delivery{Source: "aicat-agent://mcp", ID: req.RequestID}}
-	sendCtx, cancel := context.WithTimeout(ctx, 30*time.Second)
-	raw, sendErr := a.Send(sendCtx, req)
-	cancel()
-	var platformResult PlatformResult
-	if sendErr == nil {
-		sendErr = json.Unmarshal(raw, &platformResult)
-		if sendErr == nil && platformResult.Confirmation == "" && platformResult.MessageID == "" {
-			sendErr = errors.New("渠道没有返回发送确认")
-		}
-	}
-	if sendErr != nil {
-		receipt.Status, receipt.Error = "unknown", "发送结果不明，请勿重新发送"
-		slog.Error("message send failed", "channel", c.id, "request", req.RequestID, "error", sendErr)
-	} else {
-		receipt.Status, receipt.Result = "sent", &platformResult
-	}
-	return receipt, nil
-}
-
 func (c *Channel) ReceiveScheduled(ctx context.Context, room RoomIdentity, occurrence scheduler.Occurrence) error {
 	if err := ctx.Err(); err != nil {
 		return err
@@ -251,6 +222,6 @@ func (c *Channel) ReceiveScheduled(ctx context.Context, room RoomIdentity, occur
 	slog.Info("room schedule triggered", "channel", c.id, "room_id", room.ID, "conversation", room.Conversation, "schedule", occurrence.ScheduleID, "trigger", id, "scheduledFor", occurrence.ScheduledFor)
 	record := Record{ID: id, RecordedAt: now.Format(time.RFC3339Nano), Message: msg}
 	c.remember(d, record)
-	d.enqueueRoom([]*Record{&record}, "", &snapshot, nil)
+	d.enqueueRoom(room.ID, []*Record{&record}, "", &snapshot, nil)
 	return nil
 }

@@ -13,8 +13,6 @@ import (
 	"sync/atomic"
 	"testing"
 	"time"
-
-	"github.com/fishioon/aicat/internal/config"
 )
 
 func TestHTTPChannelEndToEnd(t *testing.T) {
@@ -126,6 +124,16 @@ func TestHTTPChannelEndToEnd(t *testing.T) {
 				},
 			})
 		case "/v1/media":
+			if r.Method == http.MethodPost {
+				body, err := io.ReadAll(r.Body)
+				if err != nil || string(body) != "pdf-bytes" || !strings.Contains(r.Header.Get("Content-Disposition"), "spec.pdf") {
+					t.Errorf("invalid media upload: disp=%q body=%q err=%v", r.Header.Get("Content-Disposition"), string(body), err)
+					w.WriteHeader(http.StatusBadRequest)
+					return
+				}
+				_ = json.NewEncoder(w).Encode(httpUploadMediaResponse{MediaID: "up-spec-pdf"})
+				return
+			}
 			mediaCalls.Add(1)
 			if r.URL.Query().Get("media_id") != "img3" {
 				w.WriteHeader(http.StatusNotFound)
@@ -151,24 +159,17 @@ func TestHTTPChannelEndToEnd(t *testing.T) {
 				return
 			}
 			var req SendRequest
-			if strings.HasPrefix(r.Header.Get("Content-Type"), "multipart/form-data;") {
-				file, header, err := r.FormFile("attachment")
-				if err != nil {
-					t.Error(err)
-					w.WriteHeader(http.StatusBadRequest)
-					return
-				}
-				defer file.Close()
-				body, err := io.ReadAll(file)
-				if err != nil || string(body) != "pdf-bytes" || header.Filename != "spec.pdf" {
-					t.Errorf("invalid upload %s, %v", header.Filename, err)
-				}
-				if err := json.Unmarshal([]byte(r.FormValue("message")), &req); err != nil || req.File != nil || req.RoomID != extRoomID || req.RequestID != "req-file-1" {
-					t.Errorf("invalid upload metadata %+v, %v", req, err)
-				}
-			} else if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+			if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
 				w.WriteHeader(http.StatusBadRequest)
 				return
+			}
+			if req.MsgType == "file" {
+				var ref struct {
+					MediaID string `json:"media_id"`
+				}
+				if json.Unmarshal(req.File, &ref) != nil || ref.MediaID != "up-spec-pdf" || req.RoomID != extRoomID || req.RequestID != "req-file-1" {
+					t.Errorf("invalid file send json %+v", req)
+				}
 			}
 			mu.Lock()
 			sentReqs = append(sentReqs, req)
@@ -198,7 +199,7 @@ func TestHTTPChannelEndToEnd(t *testing.T) {
 		}
 	}
 
-	if err := writeJSON(ch.httpBindingPath(), HTTPBinding{Endpoint: srv.URL, Token: token, Service: "wechat-http", AccountID: "u1", Source: ch.accountSource("u1")}); err != nil {
+	if err := writeJSON(ch.httpBindingPath(), HTTPBinding{Endpoint: srv.URL, Token: token, Service: "wechat-http", AccountID: "u1", Source: AccountSource("wechat-http", "u1")}); err != nil {
 		t.Fatalf("Configure failed: %v", err)
 	}
 
@@ -234,7 +235,10 @@ func TestHTTPChannelEndToEnd(t *testing.T) {
 	if err != nil {
 		t.Fatalf("BoundSource failed: %v", err)
 	}
-	internalID := roomID("wechat-http", source, extRoomID)
+	internalID, err := ch.rooms.resolveID(source, extRoomID)
+	if err != nil || internalID == "" {
+		t.Fatalf("resolveID failed: %q %v", internalID, err)
+	}
 
 	// Verify messages stored, Self computed from me.id, and RoomPresentation refreshed.
 	msgs, err := ch.rooms.readMessages(source, extRoomID, 20)
@@ -291,7 +295,7 @@ func TestHTTPChannelEndToEnd(t *testing.T) {
 	}
 
 	// Verify POST /v1/messages for local file inside Room dir.
-	roomDir := ch.rooms.directory(source, extRoomID)
+	roomDir := ch.rooms.dirByID(internalID)
 	if err := os.WriteFile(filepath.Join(roomDir, "spec.pdf"), []byte("pdf-bytes"), 0600); err != nil {
 		t.Fatalf("write room file failed: %v", err)
 	}
@@ -431,7 +435,7 @@ func TestHTTPChannelTriggerAndEdgeCases(t *testing.T) {
 			mu.Unlock()
 		}
 	}
-	if err := writeJSON(ch.httpBindingPath(), HTTPBinding{Endpoint: srv.URL, Token: token, Service: "wechat-http", AccountID: "u1", Source: ch.accountSource("u1")}); err != nil {
+	if err := writeJSON(ch.httpBindingPath(), HTTPBinding{Endpoint: srv.URL, Token: token, Service: "wechat-http", AccountID: "u1", Source: AccountSource("wechat-http", "u1")}); err != nil {
 		t.Fatalf("Configure failed: %v", err)
 	}
 
@@ -453,7 +457,7 @@ func TestHTTPChannelTriggerAndEdgeCases(t *testing.T) {
 		}
 		time.Sleep(10 * time.Millisecond)
 	}
-	if src, err := ch.BoundSource(); err != nil || src != ch.accountSource("u1") {
+	if src, err := ch.BoundSource(); err != nil || src != AccountSource("wechat-http", "u1") {
 		t.Fatal("binding changed on reconnect")
 	}
 	// Verify 503 progress hint contains {url} placeholder for ExtensionHint.vue.
@@ -464,10 +468,10 @@ func TestHTTPChannelTriggerAndEdgeCases(t *testing.T) {
 		t.Fatalf("expected login hint with {url} placeholder, got %q", hint)
 	}
 
-	u1Source := ch.accountSource("u1")
+	u1Source := AccountSource("wechat-http", "u1")
 	dmMsgs, err := ch.rooms.readMessages(u1Source, "dm_alice", 10)
-	if err != nil || len(dmMsgs) != 2 || dmMsgs[0].ID != "dm1" || dmMsgs[1].ID != "dm1" {
-		t.Fatalf("expected both deliveries of dm1, got %+v (err=%v)", dmMsgs, err)
+	if err != nil || len(dmMsgs) != 1 || dmMsgs[0].ID != "dm1" {
+		t.Fatalf("expected deduplicated dm1, got %+v (err=%v)", dmMsgs, err)
 	}
 	if dmMsgs[0].RoomType != "direct" || !chatAddressed(dmMsgs[0], "u1") {
 		t.Fatalf("expected DM message to trigger chatAddressed: %+v", dmMsgs[0])
@@ -498,10 +502,10 @@ func TestHTTPAcceptedReceipt(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	source := ch.accountSource("u1")
+	source := AccountSource("inbox", "u1")
 	ch.httpSession = &httpSession{client: client, source: source, info: httpConnectResponse{Capabilities: []string{"send"}}}
 	ch.state.Phase = "connected"
-	receipt, err := ch.sendHTTP(t.Context(), source, SendRequest{RequestID: "req-202", RoomID: "dm_alice", MsgType: "text", Text: &Text{Content: "test 202"}})
+	receipt, err := ch.sendHTTP(t.Context(), newID(), source, SendRequest{RequestID: "req-202", RoomID: "dm_alice", MsgType: "text", Text: &Text{Content: "test 202"}})
 	if err != nil || receipt.Status != "unknown" {
 		t.Fatalf("HTTP 202 receipt=%+v err=%v", receipt, err)
 	}
@@ -517,44 +521,5 @@ func TestConnectRequiresAccount(t *testing.T) {
 		if err == nil || !strings.Contains(err.Error(), "me.id") {
 			t.Fatalf("me=%s err=%v", me, err)
 		}
-	}
-}
-
-func TestLegacyHTTPRoomSurvivesEndpointChange(t *testing.T) {
-	const id, endpoint, account = "http-123", "http://old.example", "alice"
-	ch := NewHTTP(t.TempDir(), id, nil, func() {}, func() {})
-	if _, err := config.Load(ch.home); err != nil {
-		t.Fatal(err)
-	}
-	if err := writeJSON(ch.credentialPath(), AccountConfig{AccountID: endpoint, Secret: "saved"}); err != nil {
-		t.Fatal(err)
-	}
-	source := ch.accountSource(endpoint + "\x00" + account)
-	if err := ch.inbox.savePresentations(source, []RoomPresentation{{RoomID: "chat", Kind: "direct", Name: "Bob"}}); err != nil {
-		t.Fatal(err)
-	}
-	b, err := ch.HTTPBinding()
-	if err != nil || b.Endpoint != endpoint || b.Token != "saved" {
-		t.Fatal(b, err)
-	}
-	info := httpConnectResponse{ID: "inbox", Me: httpUser{ID: "bob"}}
-	if ch.checkHTTPIdentity(&b, info) == nil {
-		t.Fatal("accepted unrelated account")
-	}
-	info.Me.ID = account
-	if err := ch.checkHTTPIdentity(&b, info); err != nil {
-		t.Fatal(err)
-	}
-	b.Endpoint = "https://new.example"
-	if err := ch.RegisterHTTP(config.HTTPChannel{ID: id}, HTTPHandshake{HTTPBinding: b}); err != nil {
-		t.Fatal(err)
-	}
-	got, err := NewHTTP(ch.home, id, nil, nil, nil).BoundSource()
-	if err != nil || got != source {
-		t.Fatalf("source changed: %q %v", got, err)
-	}
-	info.ID = "other"
-	if ch.checkHTTPIdentity(&b, info) == nil {
-		t.Fatal("accepted different service")
 	}
 }

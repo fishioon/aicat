@@ -9,14 +9,15 @@ func TestRoomPreviewFollowsLatestMessage(t *testing.T) {
 	home := t.TempDir()
 	store := newRoomStore(home, "wecom-local")
 	const source, conv = "local", "group"
-	id := roomID(store.channel, source, conv)
+	var id string
 	appendMessage := func(ms int64, kind, summary, content string) {
 		t.Helper()
 		msg := Message{Time: &ms, Type: kind, Summary: summary, RoomID: conv}
 		if content != "" {
 			msg.Text = &Text{Content: content}
 		}
-		if err := store.appendRoom(source, conv, []*Record{{Message: msg}}); err != nil {
+		var err error
+		if id, _, err = store.appendRoom(source, conv, []*Record{{Message: msg}}); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -38,19 +39,6 @@ func TestRoomPreviewFollowsLatestMessage(t *testing.T) {
 	appendMessage(1, "text", "", "后到的历史消息")
 	check("image", "")
 
-	// Version 1 could retain the previous text when an image had no summary.
-	db, err := openRoomDB(home)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if _, err := db.sql.Exec(`ALTER TABLE rooms DROP COLUMN last_message_type;
-		UPDATE rooms SET last_message = '上一条'; PRAGMA user_version = 1;`); err != nil {
-		t.Fatal(err)
-	}
-	if err := initRoomSchema(db.sql, home); err != nil {
-		t.Fatal(err)
-	}
-	check("image", "")
 	appendMessage(4, "file", "报价单.pdf", "")
 	check("file", "报价单.pdf")
 	appendMessage(5, "image", "", "图片说明")
@@ -62,12 +50,15 @@ func TestReadRoomMessages(t *testing.T) {
 	store := newRoomStore(home, "wecom-local")
 	source := "aicat-channel://wecom-local/test"
 	conv := "R:100"
-	id := roomID("wecom-local", source, conv)
+	id, err := store.ensureID(source, conv)
+	if err != nil {
+		t.Fatal(err)
+	}
 	db, err := openRoomDB(home)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := db.recordMessages(store.channel, source, conv, "2026-12-03T10:00:00Z", nil, 0); err != nil {
+	if err := db.recordMessages(id, store.channel, source, conv, "2026-12-03T10:00:00Z", nil, 0); err != nil {
 		t.Fatalf("register room: %v", err)
 	}
 	empty, err := ReadRoomMessages(context.Background(), home, id, 50)
@@ -87,7 +78,7 @@ func TestReadRoomMessages(t *testing.T) {
 		{"m2", "u2", "second"},
 		{"m3", "u3", "third"},
 	} {
-		err := store.appendRoom(source, conv, []*Record{{
+		_, _, err := store.appendRoom(source, conv, []*Record{{
 			ID:         item.id,
 			RecordedAt: "2026-12-03T10:00:00Z",
 			Message: Message{

@@ -34,10 +34,6 @@ func NewEventID() string { return "agent-" + newID() }
 
 func digest(b []byte) string { sum := sha256.Sum256(b); return hex.EncodeToString(sum[:]) }
 
-func roomID(channel, source, conversation string) string {
-	return digest([]byte(channel + "\x00" + source + "\x00" + conversation))
-}
-
 func prepareDir(dir string) error {
 	if info, err := os.Stat(dir); err == nil {
 		if !info.IsDir() {
@@ -146,22 +142,60 @@ func newRoomStore(home, channel string) *roomStore {
 	return &roomStore{home: home, channel: channel, logMu: lock.(*sync.Mutex), tasks: newTaskStore()}
 }
 
-func (s *roomStore) directory(source, room string) string {
-	return filepath.Join(s.home, "rooms", roomID(s.channel, source, room))
+func (s *roomStore) dirByID(id string) string {
+	return filepath.Join(s.home, "rooms", id)
 }
 
-func (s *roomStore) appendRoom(source, room string, records []*Record) error {
-	s.logMu.Lock()
-	defer s.logMu.Unlock()
-	size, err := appendJSONL(filepath.Join(s.directory(source, room), "context", "messages.log"), records)
-	if err != nil {
-		return err
-	}
+func (s *roomStore) resolveID(source, room string) (string, error) {
 	db, err := openRoomDB(s.home)
 	if err != nil {
-		return err
+		return "", err
 	}
-	return db.recordMessages(s.channel, source, room, records[0].RecordedAt, records, size)
+	return db.resolveRoomID(source, room)
+}
+
+func (s *roomStore) ensureID(source, room string) (string, error) {
+	db, err := openRoomDB(s.home)
+	if err != nil {
+		return "", err
+	}
+	return db.ensureRoomID(s.channel, source, room)
+}
+
+func (s *roomStore) directory(source, room string) (string, error) {
+	id, err := s.ensureID(source, room)
+	if err != nil {
+		return "", err
+	}
+	return s.dirByID(id), nil
+}
+
+func (s *roomStore) appendRoom(source, room string, records []*Record) (string, []*Record, error) {
+	s.logMu.Lock()
+	defer s.logMu.Unlock()
+	db, err := openRoomDB(s.home)
+	if err != nil {
+		return "", nil, err
+	}
+	id, err := db.ensureRoomID(s.channel, source, room)
+	if err != nil {
+		return "", nil, err
+	}
+	fresh, err := db.filterUnseen(id, records)
+	if err != nil {
+		return "", nil, err
+	}
+	if len(fresh) == 0 {
+		return id, nil, nil
+	}
+	size, err := appendJSONL(filepath.Join(s.dirByID(id), "context", "messages.log"), fresh)
+	if err != nil {
+		return "", nil, err
+	}
+	if err := db.recordMessages(id, s.channel, source, room, fresh[0].RecordedAt, fresh, size); err != nil {
+		return "", nil, err
+	}
+	return id, fresh, nil
 }
 
 func (s *roomStore) readMessages(source, room string, limit int) ([]Message, error) {
@@ -173,7 +207,11 @@ func (s *roomStore) readMessages(source, room string, limit int) ([]Message, err
 	}
 	s.logMu.Lock()
 	defer s.logMu.Unlock()
-	return readMessageLog(filepath.Join(s.directory(source, room), "context", "messages.log"), limit, nil)
+	id, err := s.resolveID(source, room)
+	if err != nil || id == "" {
+		return []Message{}, err
+	}
+	return readMessageLog(filepath.Join(s.dirByID(id), "context", "messages.log"), limit, nil)
 }
 
 func readMessageLog(path string, limit int, atMs *int64) ([]Message, error) {

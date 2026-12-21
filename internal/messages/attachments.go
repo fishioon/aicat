@@ -13,9 +13,11 @@ import (
 	"strings"
 	"unicode"
 
-	"github.com/fishioon/aicat/internal/channelhost"
+	"github.com/fishioon/aicat/internal/config"
 	"github.com/fishioon/aicat/internal/fileio"
 )
+
+var ErrInvalidAttachment = errors.New("无效图片附件")
 
 const (
 	maxImageBytes = 10 << 20
@@ -47,7 +49,7 @@ func openRegularRootFile(root *os.Root, name string, maxBytes int64) (*os.File, 
 	file, err := fileio.OpenRegular(root, name)
 	if err != nil {
 		if errors.Is(err, fileio.ErrNotRegular) {
-			return nil, nil, channelhost.ErrInvalidAttachment
+			return nil, nil, ErrInvalidAttachment
 		}
 		return nil, nil, err
 	}
@@ -57,7 +59,7 @@ func openRegularRootFile(root *os.Root, name string, maxBytes int64) (*os.File, 
 		if err != nil {
 			return nil, nil, err
 		}
-		return nil, nil, channelhost.ErrInvalidAttachment
+		return nil, nil, ErrInvalidAttachment
 	}
 	return file, info, nil
 }
@@ -68,7 +70,7 @@ func normalizeImageAttachment(message *Message, directory string) (*imageAttachm
 		return nil, nil
 	}
 	if _, exists := fields["attachment_id"]; exists {
-		return nil, channelhost.ErrInvalidAttachment
+		return nil, ErrInvalidAttachment
 	}
 	rawName, exists := fields["path"]
 	if !exists {
@@ -76,11 +78,11 @@ func normalizeImageAttachment(message *Message, directory string) (*imageAttachm
 	}
 	var name, md5sum string
 	if directory == "" || message.Type != "image" || json.Unmarshal(rawName, &name) != nil || json.Unmarshal(fields["md5sum"], &md5sum) != nil {
-		return nil, channelhost.ErrInvalidAttachment
+		return nil, ErrInvalidAttachment
 	}
 	filename := name
 	if raw, ok := fields["filename"]; ok && json.Unmarshal(raw, &filename) != nil {
-		return nil, channelhost.ErrInvalidAttachment
+		return nil, ErrInvalidAttachment
 	}
 	attachment, err := newImageAttachment(name, filename, md5sum)
 	if err != nil {
@@ -96,7 +98,7 @@ func normalizeImageAttachment(message *Message, directory string) (*imageAttachm
 
 func newImageAttachment(name, filename, md5sum string) (*imageAttachment, error) {
 	if !validAttachmentName(name) || !validAttachmentName(filename) || !attachmentMD5.MatchString(md5sum) {
-		return nil, channelhost.ErrInvalidAttachment
+		return nil, ErrInvalidAttachment
 	}
 	return &imageAttachment{name: name, id: md5sum + "/" + filename}, nil
 }
@@ -141,7 +143,7 @@ func (a imageAttachment) storeWithLimit(directory, room string, maxBytes int64) 
 		return err
 	}
 	if n > maxBytes {
-		return channelhost.ErrInvalidAttachment
+		return ErrInvalidAttachment
 	}
 	if err = output.Sync(); err != nil {
 		return err
@@ -162,7 +164,7 @@ func compareStoredImage(root *os.Root, target string, source *os.File, size int6
 	}
 	defer file.Close()
 	if info.Size() != size {
-		return channelhost.ErrInvalidAttachment
+		return ErrInvalidAttachment
 	}
 	stored, err := io.ReadAll(io.LimitReader(file, size+1))
 	if err != nil {
@@ -173,7 +175,7 @@ func compareStoredImage(root *os.Root, target string, source *os.File, size int6
 		return err
 	}
 	if !bytes.Equal(stored, data) {
-		return channelhost.ErrInvalidAttachment
+		return ErrInvalidAttachment
 	}
 	return nil
 }
@@ -235,10 +237,10 @@ type roomMediaSource struct {
 }
 
 func (c *Channel) GetRoomMedia(ctx context.Context, room RoomIdentity, mediaID string) (RoomMedia, error) {
-	if room.Channel != c.id || room.ID != roomID(c.id, room.Source, room.Conversation) || strings.TrimSpace(mediaID) == "" || len(mediaID) > 1024 {
+	if room.Channel != c.id || !config.ValidRoomID(room.ID) || strings.TrimSpace(mediaID) == "" || len(mediaID) > 1024 {
 		return RoomMedia{}, errors.New("无效媒体引用")
 	}
-	roomDir := c.rooms.directory(room.Source, room.Conversation)
+	roomDir := c.rooms.dirByID(room.ID)
 	if err := ctx.Err(); err != nil {
 		return RoomMedia{}, err
 	}
@@ -251,61 +253,7 @@ func (c *Channel) GetRoomMedia(ctx context.Context, room RoomIdentity, mediaID s
 	if media, err := cachedRoomMedia(roomDir, refFile); err != nil || media.Status == "available" {
 		return media, err
 	}
-	if c.httpMode {
-		return c.getHTTPMedia(ctx, room, msgtype, mediaID, roomDir, refFile)
-	}
-	c.mu.Lock()
-	account := c.account
-	c.mu.Unlock()
-	if account == nil || account.Source != room.Source || account.AttachmentDirectory == "" {
-		return RoomMedia{Status: "unavailable"}, nil
-	}
-	directory, err := os.MkdirTemp(account.AttachmentDirectory, ".pull-")
-	if err != nil {
-		return RoomMedia{}, err
-	}
-	defer os.RemoveAll(directory)
-	pullConversation := room.Conversation
-	if src.sourceConversation != "" {
-		pullConversation = src.sourceConversation
-	}
-	raw, err := account.GetMedia(ctx, pullConversation, msgtype, mediaID, directory)
-	if err != nil {
-		return RoomMedia{}, err
-	}
-	var staged *struct {
-		Path   string `json:"path"`
-		MD5Sum string `json:"md5sum"`
-	}
-	if err = json.Unmarshal(raw, &staged); err != nil {
-		return RoomMedia{}, errors.New("渠道返回无效附件")
-	}
-	if staged == nil {
-		return RoomMedia{Status: "unavailable"}, nil
-	}
-	attachment, err := newImageAttachment(staged.Path, staged.Path, staged.MD5Sum)
-	if err != nil {
-		return RoomMedia{}, err
-	}
-	maxBytes := int64(maxFileBytes)
-	if msgtype == "image" {
-		maxBytes = maxImageBytes
-	}
-	c.imageMu.Lock()
-	defer c.imageMu.Unlock()
-	if err := ctx.Err(); err != nil {
-		return RoomMedia{}, err
-	}
-	if media, err := cachedRoomMedia(roomDir, refFile); err != nil || media.Status == "available" {
-		return media, err
-	}
-	if err = attachment.storeWithLimit(directory, roomDir, maxBytes); err != nil {
-		return RoomMedia{}, err
-	}
-	if err = writeJSON(refFile, map[string]string{"attachment_id": attachment.id}); err != nil {
-		return RoomMedia{}, err
-	}
-	return availableRoomMedia(attachment.id), nil
+	return c.getHTTPMedia(ctx, room, msgtype, mediaID, roomDir, refFile)
 }
 
 func findRoomMediaSource(ctx context.Context, roomDir, mediaID string) (roomMediaSource, error) {

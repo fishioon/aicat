@@ -174,8 +174,7 @@ footer{padding:17px 0 28px;border-top:1px solid var(--line)}
     <details>
       <summary><b>GET</b><code>/v1/messages</code><span>拉取消息</span><em>必需</em></summary>
       <div class="example">
-        <p>首次省略 <code>cursor</code>，由消息源确定初始范围（不想回补历史时可返回空数组和当前最新游标）。之后原样传回已保存的游标，服务端自行解释并返回该游标之后的可用消息。回补消息标记 <code>historical: true</code>，只入库，不触发 Agent。</p>
-        <p>兼容原插件游标的服务可声明 <code>native_cursor</code>。没有 HTTP 进度时，AICat 会从原插件状态目录 <code>cursor-&lt;me.id&gt;.json</code> 读取 <code>cursor</code> 字符串，原样交给服务。</p>
+        <p>首次省略 <code>cursor</code>，由消息源确定初始范围（不想回补历史时可返回空数组和当前最新游标）。之后原样传回已保存的游标，服务端自行解释并返回该游标之后的可用消息。宿主按 <code>TriggerMaxAge</code>（默认 10 分钟）决定是否触发 Agent，并按 <code>(room, msgid)</code> 做入站去重。</p>
         <div class="pair">
           <div><span class="caption">首次请求与响应</span><pre>GET /v1/messages</pre><pre data-json>{
   "cursor": "128",
@@ -201,7 +200,7 @@ footer{padding:17px 0 28px;border-top:1px solid var(--line)}
     <details>
       <summary><b class="post">POST</b><code>/v1/messages</code><span>向一个 Room 发送消息</span><em>send</em></summary>
       <div class="example">
-        <p>每次指定一个原始 <code>roomid</code>。客户端生成唯一的 <code>request_id</code>，服务端据此去重。发送文本使用 <code>application/json</code>；发送文件或图片使用 <code>multipart/form-data</code>（<code>message</code> 放 JSON 元数据，<code>attachment</code> 放文件流），本地与远程服务完全一致。引用、@ 或内容类型不受支持时返回明确错误。</p>
+        <p>每次指定一个原始 <code>roomid</code>，始终使用 <code>application/json</code>。客户端生成唯一的 <code>request_id</code>，服务端据此去重。发送文件或图片前先调用 <code>POST /v1/media</code> 上传换取不透明 <code>media_id</code>，再填入纯 JSON 消息体。引用、@ 或内容类型不受支持时返回明确错误。</p>
         <div class="pair">
           <div><span class="caption">请求体 · 文本消息（application/json）</span><pre data-json>{
   "request_id": "req9",
@@ -211,8 +210,12 @@ footer{padding:17px 0 28px;border-top:1px solid var(--line)}
   "msgtype": "text",
   "text": { "content": "收到了。" }
 }</pre>
-          <span class="caption">请求体 · 文件消息（multipart/form-data）</span><pre>message: {"request_id":"req10","roomid":"123456@chatroom","msgtype":"file"}
-attachment: &lt;spec.pdf 二进制流&gt;</pre></div>
+          <span class="caption">请求体 · 文件消息（application/json）</span><pre data-json>{
+  "request_id": "req10",
+  "roomid": "123456@chatroom",
+  "msgtype": "file",
+  "file": { "media_id": "up_9f3a8c21" }
+}</pre></div>
           <div><span class="caption">200 · 取得平台消息 ID</span><pre data-json>{ "msgid": "m8" }</pre>
           <span class="caption">200 · 平台确认发出但暂未返回消息 ID</span><pre data-json>{}</pre>
           <p>HTTP <code>200</code> 即表示平台已确认发送成功，允许省略 <code>msgid</code>。发送结果不明时宿主标记为 <code>unknown</code>，不自动重发。</p></div>
@@ -236,6 +239,20 @@ attachment: &lt;spec.pdf 二进制流&gt;</pre></div>
 }</pre></div>
         </div>
         <p>返回体中的 <code>id</code> 为解码后的原始会话 ID。不支持此接口时，用 <code>roomid</code> 建立基础会话；会话类型未知时，不授予私聊权限。</p>
+      </div>
+    </details>
+    <details>
+      <summary><b class="post">POST</b><code>/v1/media</code><span>上传待发送媒体</span><em>media</em></summary>
+      <div class="example">
+        <div class="pair">
+          <div><span class="caption">请求 · 原始二进制流</span><pre>POST /v1/media
+Content-Type: application/pdf
+Content-Disposition: attachment; filename="spec.pdf"
+
+&lt;二进制数据&gt;</pre></div>
+          <div><span class="caption">200 · 返回不透明 media_id</span><pre data-json>{ "media_id": "up_9f3a8c21" }</pre></div>
+        </div>
+        <p>服务端暂存上传文件并返回不透明 <code>media_id</code>，随后用于纯 JSON 的 <code>POST /v1/messages</code>，超时未发送的临时文件由服务端自行清理。</p>
       </div>
     </details>
     <details>
@@ -269,7 +286,7 @@ Content-Type: image/jpeg
     <div><dt>Connect</dt><dd><code>id, name, icon?, capabilities: string[], me: User</code></dd></div>
     <div><dt>User</dt><dd><code>id, name?, avatar?</code>。登录身份与会话成员共用。</dd></div>
     <div><dt>Room</dt><dd><code>id, type, name, avatar?, members?: User[]</code>。<code>id</code> 为平台原始会话 ID，类型为 <code>direct</code> 单聊、<code>group</code> 群聊或 <code>system</code> 系统会话。</dd></div>
-    <div><dt>Message</dt><dd><code>msgid, roomid, from, msgtime, historical?, tolist?: string[], reply_to?, mention_ids?: string[], msgtype</code> 加同名消息体。单聊和群聊均必填 <code>roomid</code>，且同一单聊双向消息的 <code>roomid</code> 必须一致。</dd></div>
+    <div><dt>Message</dt><dd><code>msgid, roomid, from, msgtime, tolist?: string[], reply_to?, mention_ids?: string[], msgtype</code> 加同名消息体。单聊和群聊均必填 <code>roomid</code>，且同一单聊双向消息的 <code>roomid</code> 必须一致。</dd></div>
     <div><dt>SendRequest</dt><dd><code>request_id, roomid, reply_to?, mention_ids?: string[], msgtype</code> 加同名消息体。发送前还没有平台 <code>msgid</code>。</dd></div>
   </dl>
   <h3>内容类型</h3>

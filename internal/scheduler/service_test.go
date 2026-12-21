@@ -29,8 +29,8 @@ func TestListAllSetEnabledAndOnChange(t *testing.T) {
 	changes := 0
 	svc.OnChange(func() { changes++ })
 
-	roomA := strings.Repeat("a", 64)
-	roomB := strings.Repeat("b", 64)
+	roomA := strings.Repeat("a", 32)
+	roomB := strings.Repeat("b", 32)
 	inputs := []SetInput{
 		{RoomID: roomB, ID: "daily", Schedule: config.ScheduleSpec{Name: "Daily", Prompt: "Ping", Cron: "0 9 * * *", Timezone: "Asia/Shanghai", Enabled: true}},
 		{RoomID: roomA, ID: "evening", Schedule: config.ScheduleSpec{Name: "Evening", Prompt: "Check", Cron: "0 20 * * *", Timezone: "Asia/Shanghai", Enabled: true}},

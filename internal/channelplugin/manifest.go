@@ -12,33 +12,15 @@ import (
 	"github.com/fishioon/aicat/internal/kit"
 )
 
-const ChannelAPI = 3
+const ChannelAPI = 4
 
 type Manifest struct {
 	StatusMessages map[string]map[string]string `json:"statusMessages,omitempty"`
-	IdentityFields []string                     `json:"identityFields"`
-	SelfField      string                       `json:"selfField"`
 	API            int                          `json:"api"`
 	ID             string                       `json:"id"`
 	Entry          string                       `json:"entry"`
-	Capabilities   Capabilities                 `json:"capabilities"`
 	Room           *config.RoomTemplate         `json:"room,omitempty"`
 	Fields         []Field                      `json:"fields"`
-}
-
-func (m Manifest) HasOpenConfiguration() bool {
-	return slices.ContainsFunc(m.Fields, func(f Field) bool { return f.Prepared })
-}
-
-type Capabilities struct {
-	Send     bool              `json:"send"`
-	SendFile bool              `json:"sendFile,omitempty"`
-	GetMedia *MediaPullOptions `json:"getMedia,omitempty"`
-}
-
-type MediaPullOptions struct {
-	RoomContext bool `json:"roomContext,omitempty"`
-	TimeoutMS   int  `json:"timeoutMs,omitempty"`
 }
 
 type Field struct {
@@ -49,7 +31,6 @@ type Field struct {
 	Label       string            `json:"label"`
 	Type        string            `json:"type"`
 	Required    bool              `json:"required"`
-	Prepared    bool              `json:"prepared,omitempty"`
 }
 
 type pluginFiles struct {
@@ -157,14 +138,8 @@ func inspectManifest(packageDir string, d Descriptor) (Manifest, string, error) 
 			}
 		}
 	}
-	if m.API != ChannelAPI || m.ID != d.ID || m.Entry == "" || len(m.Fields) > 64 || len(m.IdentityFields) > 64 {
+	if m.API != ChannelAPI || m.ID != d.ID || m.Entry == "" || len(m.Fields) > 64 {
 		return Manifest{}, "", errors.New("渠道 API 版本、标识或入口无效")
-	}
-	if opt := m.Capabilities.GetMedia; opt != nil && (opt.TimeoutMS < 0 || opt.TimeoutMS > 30_000) {
-		return Manifest{}, "", errors.New("渠道取媒体超时声明无效")
-	}
-	if m.Capabilities.SendFile && !m.Capabilities.Send {
-		return Manifest{}, "", errors.New("文件外发需要声明发送能力")
 	}
 	if m.Room != nil {
 		if err := m.Room.Validate(); err != nil {
@@ -177,18 +152,6 @@ func inspectManifest(packageDir string, d Descriptor) (Manifest, string, error) 
 			return Manifest{}, "", errors.New("渠道配置字段无效")
 		}
 		fields[f.Key] = f
-	}
-	idSeen := map[string]bool{}
-	for _, key := range m.IdentityFields {
-		if key == "" || idSeen[key] {
-			return Manifest{}, "", errors.New("渠道身份字段为空或重复")
-		}
-		idSeen[key] = true
-	}
-	for _, key := range append(slices.Clone(m.IdentityFields), m.SelfField) {
-		if key != "" && (!fields[key].Required || (fields[key].Type != "string" && fields[key].Type != "directory")) {
-			return Manifest{}, "", errors.New("渠道身份字段必须是必填的公开文本字段")
-		}
 	}
 	entry, err := safeEntry(packageDir, m.Entry)
 	return m, entry, err

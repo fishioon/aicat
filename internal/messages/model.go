@@ -5,10 +5,16 @@ import (
 	"time"
 
 	"github.com/fishioon/aicat/internal/agent"
-	"github.com/fishioon/aicat/internal/channelhost"
 	"github.com/fishioon/aicat/internal/config"
 	"github.com/fishioon/aicat/internal/scheduler"
 )
+
+type Progress struct {
+	Steps   []string `json:"steps,omitempty"`
+	Current int      `json:"current"`
+	Hint    string   `json:"hint,omitempty"`
+	URL     string   `json:"url,omitempty"`
+}
 
 const (
 	MaxEventBytes     = 256 << 10
@@ -98,7 +104,6 @@ type Message struct {
 	SenderIdentity *SenderIdentity       `json:"sender_identity,omitempty"`
 	Schedule       *scheduler.Occurrence `json:"schedule,omitempty"`
 	Relay          *RelayContext         `json:"relay,omitempty"`
-	Historical     bool                  `json:"historical,omitempty"`
 	Summary        string                `json:"summary,omitempty"`
 	ContextKey     string                `json:"context_key,omitempty"`
 	LocalID        string                `json:"local_id,omitempty"`
@@ -169,17 +174,17 @@ type Record struct {
 }
 
 type State struct {
-	Endpoint     string                `json:"endpoint,omitempty"`
-	Icon         string                `json:"icon,omitempty"`
-	ServiceName  string                `json:"-"`
-	SavedSecrets []string              `json:"savedSecrets,omitempty"`
-	AccountID    string                `json:"accountId"`
-	Configured   bool                  `json:"configured"`
-	Validated    bool                  `json:"validated"`
-	Phase        string                `json:"phase"`
-	Progress     *channelhost.Progress `json:"progress,omitempty"`
-	Error        string                `json:"error"`
-	PID          int                   `json:"pid"`
+	Endpoint     string    `json:"endpoint,omitempty"`
+	Icon         string    `json:"icon,omitempty"`
+	ServiceName  string    `json:"-"`
+	SavedSecrets []string  `json:"savedSecrets,omitempty"`
+	AccountID    string    `json:"accountId"`
+	Configured   bool      `json:"configured"`
+	Validated    bool      `json:"validated"`
+	Phase        string    `json:"phase"`
+	Progress     *Progress `json:"progress,omitempty"`
+	Error        string    `json:"error"`
+	PID          int       `json:"pid"`
 }
 
 type RoomMedia struct {

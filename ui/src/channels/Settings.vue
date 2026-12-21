@@ -14,9 +14,7 @@ import ChannelField from "./ChannelField.vue";
 const emit = defineEmits<{ saved: [id: string] }>();
 const id = extension.value!.id;
 const channel = computed(() => state.value?.messageChannels[id]);
-const fields = computed(() =>
-  (extension.value?.configFields ?? []).filter((f) => !f.prepared),
-);
+const fields = computed(() => extension.value?.configFields ?? []);
 const required = computed(() => fields.value.filter((f) => f.required));
 const optional = computed(() => fields.value.filter((f) => !f.required));
 const saved = (key: string) => !!channel.value?.savedSecrets?.includes(key);
