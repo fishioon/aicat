@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"log/slog"
+	"maps"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -70,10 +71,16 @@ type Record struct {
 func (r Record) Failed() bool { return r.Error != "" || r.Status >= 400 || r.Status == 0 }
 
 type Store struct {
-	mu      sync.Mutex
-	path    string
-	file    *os.File
-	records []Record
+	mu           sync.Mutex
+	path         string
+	file         *os.File
+	records      []Record
+	pruned       int64
+	prunedBefore time.Time
+
+	// Keep aggregation outside the lock used for appending records.
+	summaryMu sync.Mutex
+	windows   map[string]*summaryWindow
 }
 
 func Open(home string) (*Store, error) {
@@ -121,7 +128,11 @@ func (s *Store) Append(r Record) {
 		for i < len(s.records) && s.records[i].At.Before(cut) {
 			i++
 		}
-		s.records = append([]Record(nil), s.records[i:]...)
+		s.records = s.records[i:]
+		s.pruned += int64(i)
+		if cut.After(s.prunedBefore) {
+			s.prunedBefore = cut
+		}
 	}
 	if s.file != nil {
 		if _, err := s.file.Write(append(line, '\n')); err != nil {
@@ -241,6 +252,34 @@ func (m groupMap) list() []Group {
 	return res
 }
 
+type summaryWindow struct {
+	from                      time.Time
+	next                      int64
+	total                     Group
+	buckets                   []Bucket
+	models, providers, agents groupMap
+}
+
+func newSummaryWindow(from time.Time, days int) *summaryWindow {
+	n := days
+	if days == 1 {
+		n = 24
+	}
+	w := &summaryWindow{
+		from: from, buckets: make([]Bucket, n),
+		models: groupMap{}, providers: groupMap{}, agents: groupMap{},
+	}
+	y, m, d := from.Date()
+	for i := range n {
+		start := from.AddDate(0, 0, i)
+		if days == 1 {
+			start = time.Date(y, m, d, i, 0, 0, 0, from.Location())
+		}
+		w.buckets[i] = Bucket{Start: start, Tokens: map[string]int64{}}
+	}
+	return w
+}
+
 func (s *Store) Summary(period string, now time.Time) (Report, error) {
 	days := map[string]int{"today": 1, "7d": 7, "30d": 30}[period]
 	if days == 0 {
@@ -248,25 +287,26 @@ func (s *Store) Summary(period string, now time.Time) (Report, error) {
 	}
 	y, m, d := now.Date()
 	from := time.Date(y, m, d-days+1, 0, 0, 0, 0, now.Location())
-	out := Report{Period: period, Models: []Group{}, Providers: []Group{}, Agents: []Group{}}
-	hourly, n := period == "today", days
-	if hourly {
-		n = 24
-	}
-	for i := range n {
-		start := time.Date(y, m, d-days+1+i, 0, 0, 0, 0, now.Location())
-		if hourly {
-			start = time.Date(y, m, d, i, 0, 0, 0, now.Location())
-		}
-		out.Buckets = append(out.Buckets, Bucket{Start: start, Tokens: map[string]int64{}})
-	}
-	models, providers, agents := groupMap{}, groupMap{}, groupMap{}
-	fromMid := time.Date(from.Year(), from.Month(), from.Day(), 12, 0, 0, 0, time.UTC)
-	// Append only adds records and copies the retained tail when pruning.
+	s.summaryMu.Lock()
+	defer s.summaryMu.Unlock()
+	// Append never modifies existing records, even when pruning the prefix.
 	s.mu.Lock()
-	records := s.records
+	records, pruned, prunedBefore := s.records, s.pruned, s.prunedBefore
 	s.mu.Unlock()
-	for _, r := range records {
+
+	hourly := period == "today"
+	w := s.windows[period]
+	if w == nil || w.from != from || from.Before(prunedBefore) {
+		w = newSummaryWindow(from, days)
+		if s.windows == nil {
+			s.windows = make(map[string]*summaryWindow)
+		}
+		s.windows[period] = w
+	}
+	// An absolute cursor survives pruning records before this period.
+	start := max(0, w.next-pruned)
+	fromMid := time.Date(from.Year(), from.Month(), from.Day(), 12, 0, 0, 0, time.UTC)
+	for _, r := range records[start:] {
 		if r.At.Before(from) {
 			continue
 		}
@@ -281,19 +321,27 @@ func (s *Store) Summary(period string, now time.Time) (Report, error) {
 		} else {
 			i = int(time.Date(ry, rm, rd, 12, 0, 0, 0, time.UTC).Sub(fromMid) / (24 * time.Hour))
 		}
-		if i < 0 || i >= len(out.Buckets) {
+		if i < 0 || i >= len(w.buckets) {
 			continue
 		}
 		model := cmp.Or(r.Model, r.Served)
-		out.Total.add(r)
-		out.Buckets[i].Requests++
-		out.Buckets[i].Tokens[model] += r.Input + r.Output + r.CacheRead + r.CacheWrite
-		models.add(model, r)
-		providers.add(r.Provider, r)
-		agents.add(cmp.Or(r.Agent, "other"), r)
+		w.total.add(r)
+		w.buckets[i].Requests++
+		w.buckets[i].Tokens[model] += r.Input + r.Output + r.CacheRead + r.CacheWrite
+		w.models.add(model, r)
+		w.providers.add(r.Provider, r)
+		w.agents.add(cmp.Or(r.Agent, "other"), r)
+	}
+	w.next = pruned + int64(len(records))
+	// Reports are owned by callers. In particular, Name rewrites provider labels.
+	out := Report{
+		Period: period, Total: w.total, Buckets: slices.Clone(w.buckets),
+		Models: w.models.list(), Providers: w.providers.list(), Agents: w.agents.list(),
+	}
+	for i := range out.Buckets {
+		out.Buckets[i].Tokens = maps.Clone(w.buckets[i].Tokens)
 	}
 	out.Total.finish()
-	out.Models, out.Providers, out.Agents = models.list(), providers.list(), agents.list()
 	return out, nil
 }
 
