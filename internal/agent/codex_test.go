@@ -102,7 +102,7 @@ func TestCodexUsesIsolatedCodexHome(t *testing.T) {
 
 	outFile := filepath.Join(home, "captured-codex-home")
 	fakeCodex := filepath.Join(home, "fake-codex")
-	script := "#!/bin/sh\nprintf '%s' \"$CODEX_HOME\" > '" + outFile + "'\nIFS= read -r _\nprintf '%s\\n' '{\"jsonrpc\":\"2.0\",\"id\":1,\"result\":{}}'\nexec cat >/dev/null\n"
+	script := "#!/bin/sh\nprintf '%s' \"$CODEX_HOME\" > '" + outFile + "'\nIFS= read -r _\nprintf '%s\\n' '{\"jsonrpc\":\"2.0\",\"id\":1,\"result\":{}}'\nwhile IFS= read -r _; do :; done\n"
 	if err := os.WriteFile(fakeCodex, []byte(script), 0700); err != nil {
 		t.Fatal(err)
 	}
