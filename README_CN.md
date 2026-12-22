@@ -112,7 +112,7 @@ traffic:
 
 在「扩展 → 官方推荐」里点「安装」，企业微信客户端和 XChat 会从各自 GitHub 仓库的默认分支安装。本机 Git 需要有对应私有仓库的读取权限。
 
-使用 [Linux 微信](https://github.com/fishioon/aicat-wechat-linux) 时，先启动服务，再在「扩展 → 接入 HTTP 消息源」填写服务地址和 Token。其他服务可按 [HTTP 消息接口](docs/message-api.html) 接入。
+使用 [Linux 微信](https://github.com/fishioon/aicat-wechat-linux) 时，启动容器并安装配套托管插件，在渠道设置中配置消息同步。直接接入 [HTTP 消息源](docs/message-api.html) 时只应用服务端规则。
 
 也可以在「扩展 → 添加」里输入可信的 npm 包名、Git 仓库地址、安装包链接或本地路径。需要指定版本时，把版本写在同一个输入框中，例如 `@publisher/channel@^1.0.0` 或 `https://github.com/owner/repo#main`。停用扩展后点「检查更新」，内置 Bun 会根据已保存的依赖更新。安装时不执行生命周期脚本，仓库应包含可直接加载的插件入口。
 

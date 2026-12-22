@@ -131,6 +131,9 @@ func (c *Channel) SaveManaged(ctx context.Context, m channelplugin.Manifest, pat
 		}
 	}
 	for _, f := range m.Fields {
+		if value, ok := patch[f.Key].(string); f.Input == "url" && ok && value != settings[f.Key] {
+			delete(settings, "password")
+		}
 		if f.Type == "secret" && patch[f.Key] == "" {
 			delete(patch, f.Key)
 		}

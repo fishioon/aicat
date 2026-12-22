@@ -111,7 +111,7 @@ Traffic records are held in bounded memory. Records may be evicted or truncated 
 
 In **Extensions**, select **Install** for the WeCom desktop or XChat extension. Each installs from the default branch of its GitHub repository. Your local Git setup needs read access to the private repository.
 
-For [WeChat for Linux](https://github.com/fishioon/aicat-wechat-linux), start the service and add its address and token in **Extensions** as an [HTTP message source](docs/message-api.html).
+For [WeChat for Linux](https://github.com/fishioon/aicat-wechat-linux), start the container and install its managed plugin to configure message filters in AICat. Direct [HTTP connections](docs/message-api.html) apply only server-side rules.
 
 For other sources, go to **Extensions → Add** and enter a trusted npm package, Git repository, archive URL, or local path. Include a version or branch in the same field, for example `@publisher/channel@^1.0.0` or `https://github.com/owner/repo#main`. Disable the extension and select **Check for updates** to have the bundled Bun update the saved dependency. Installation skips lifecycle scripts, so the repository must include a ready-to-load plugin entry point.
 

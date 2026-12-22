@@ -14,9 +14,21 @@ const id = computed(() => "channel-" + props.field.key);
 const hint = computed(() => props.field.hint?.[locale.value]);
 const file = ref<HTMLInputElement>();
 const port = computed(() => props.field.input === "port");
-function validatePort(event: Event) {
+function validateInput(event: Event) {
   const el = event.target as HTMLInputElement;
   const v = el.value;
+  if (props.field.input === "regex") {
+    try {
+      new RegExp(v.trim());
+      el.setCustomValidity(
+        v.length > 256 ? t("正则表达式不能超过 256 个字符") : "",
+      );
+    } catch {
+      el.setCustomValidity(t("正则表达式无效，请检查后再保存"));
+    }
+    return;
+  }
+  if (!port.value) return;
   el.setCustomValidity(
     v && (!/^\d{1,5}$/.test(v) || +v < 1 || +v > 65535)
       ? t("请输入 1 到 65535 之间的端口")
@@ -63,7 +75,7 @@ async function importFile() {
       "
       :aria-describedby="hint ? id + '-hint' : undefined"
       :inputmode="port ? 'numeric' : undefined"
-      @input="port && validatePort($event)"
+      @input="validateInput"
     />
     <template v-if="field.input === 'base64' && field.type === 'secret'">
       <input ref="file" type="file" hidden @change="importFile" />

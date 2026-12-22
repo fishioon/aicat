@@ -184,6 +184,8 @@ export interface ExtensionState {
 }
 
 export interface Field {
+  section?: string;
+  defaultValue?: string;
   hint?: Record<string, string>;
   input?: string;
   placeholder?: string;

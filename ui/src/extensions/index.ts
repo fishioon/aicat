@@ -60,7 +60,10 @@ export function uiOf(x?: ExtensionState): ExtensionUI {
         `./${x.channelId || x.id}/assets/${x.channelId || x.id}.png`
       ],
     recovery: uis[x.channelId || x.id]?.recovery,
-    Settings: !x.enabled && native ? ChannelSettings : undefined,
+    Settings:
+      native && (!x.enabled || editable.some((field) => field.section))
+        ? ChannelSettings
+        : undefined,
     workArea: () => {
       if (!x.enabled) return;
       return {

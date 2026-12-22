@@ -25,13 +25,15 @@ type Manifest struct {
 }
 
 type Field struct {
-	Hint        map[string]string `json:"hint,omitempty"`
-	Input       string            `json:"input,omitempty"`
-	Placeholder string            `json:"placeholder,omitempty"`
-	Key         string            `json:"key"`
-	Label       string            `json:"label"`
-	Type        string            `json:"type"`
-	Required    bool              `json:"required"`
+	Section      string            `json:"section,omitempty"`
+	DefaultValue string            `json:"defaultValue,omitempty"`
+	Hint         map[string]string `json:"hint,omitempty"`
+	Input        string            `json:"input,omitempty"`
+	Placeholder  string            `json:"placeholder,omitempty"`
+	Key          string            `json:"key"`
+	Label        string            `json:"label"`
+	Type         string            `json:"type"`
+	Required     bool              `json:"required"`
 }
 
 type pluginFiles struct {

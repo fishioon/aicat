@@ -3,20 +3,45 @@ import { computed, ref, watch } from "vue";
 import { host } from "../host";
 import { busy, run, say, state } from "../state/desktop";
 import { t } from "../i18n";
-import type { HTTPRegistration, ExtensionState } from "../generated/mygo";
+import type {
+  HTTPRegistration,
+  ExtensionState,
+  Field,
+} from "../generated/mygo";
 import ChannelField from "./ChannelField.vue";
 
 const emit = defineEmits<{ saved: [id: string] }>();
-const props = defineProps<{ extension: ExtensionState }>();
+const props = defineProps<{
+  extension: ExtensionState;
+}>();
 const id = props.extension.id;
 const channel = computed(() => state.value?.messageChannels[id]);
 const fields = computed(() => props.extension.configFields ?? []);
-const required = computed(() => fields.value.filter((f) => f.required));
-const optional = computed(() => fields.value.filter((f) => !f.required));
-const saved = (key: string) => !!channel.value?.savedSecrets?.includes(key);
+const required = computed(() =>
+  props.extension.enabled ? [] : fields.value.filter((f) => f.required),
+);
+const optional = computed(() =>
+  fields.value.filter((f) => !f.required && !f.section),
+);
+const sections = computed(() => {
+  const grouped = new Map<string, Field[]>();
+  for (const field of fields.value) {
+    if (!field.section || field.required) continue;
+    if (!grouped.has(field.section)) grouped.set(field.section, []);
+    grouped.get(field.section)!.push(field);
+  }
+  return grouped;
+});
 type Values = Record<string, string | boolean>;
 const initial = ref<Values>({});
 const values = ref<Values>({});
+const addressChanged = computed(() =>
+  fields.value.some(
+    (f) => f.input === "url" && values.value[f.key] !== initial.value[f.key],
+  ),
+);
+const saved = (key: string) =>
+  !addressChanged.value && !!channel.value?.savedSecrets?.includes(key);
 const ready = ref(false);
 const error = ref("");
 const dirty = computed(() =>
@@ -40,7 +65,9 @@ watch(
       const next: Values = {};
       for (const f of fields.value) {
         const v =
-          f.key === "username" ? channel.value?.username : settings?.[f.key];
+          f.key === "username"
+            ? channel.value?.username
+            : (settings?.[f.key] ?? f.defaultValue);
         next[f.key] =
           f.type === "boolean"
             ? !!v
@@ -100,6 +127,20 @@ async function save() {
         :saved="saved(field.key)"
         :disabled="busy"
       />
+      <template v-for="[title, section] in sections" :key="title">
+        <h2 class="wide">{{ title }}</h2>
+        <ChannelField
+          v-for="field in section"
+          :key="field.key"
+          :field="field"
+          v-model="values[field.key]"
+          :saved="saved(field.key)"
+          :disabled="busy || extension.enabled"
+        />
+      </template>
+      <p v-if="sections.size && extension.enabled" class="wide ink2 t12">
+        {{ t("请先停用渠道再修改配置。") }}
+      </p>
       <details v-if="optional.length" class="wide">
         <summary>{{ t("高级设置") }}</summary>
         <div class="form">
@@ -115,7 +156,8 @@ async function save() {
       </details>
       <div
         v-if="
-          required.length || dirty || !channel?.username || channel.endpoint
+          !extension.enabled &&
+          (required.length || dirty || !channel?.username || channel.endpoint)
         "
         class="acts wide"
       >
