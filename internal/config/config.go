@@ -67,11 +67,8 @@ type Channel struct {
 	Name     string `yaml:"name,omitempty" json:"name,omitempty"`
 }
 
-func (c Channel) Key() string { return ChannelKey(c.ID, c.Username) }
-
-func ChannelKey(id, username string) string {
-	return fmt.Sprintf("ch-%x", sha256.Sum256([]byte(id+"\x00"+username)))
-}
+// The extensions map and desktop RPC use string IDs. A channel ID cannot contain ':'.
+func (c Channel) ExtensionID() string { return c.ID + ":" + c.Username }
 
 func (c Channel) UsernameKey() string { return fmt.Sprintf("%x", sha256.Sum256([]byte(c.Username))) }
 
@@ -160,6 +157,9 @@ func Load(home string) (Config, error) {
 	if err != nil {
 		return c, fmt.Errorf("read %s: %w", path, err)
 	}
+	if err := normalizeChannelExtensions(c.Extensions); err != nil {
+		return c, err
+	}
 	if len(c.ExtraPaths) == 0 {
 		c.ExtraPaths = slices.Clone(defaultExtraPaths())
 	}
@@ -197,9 +197,26 @@ func ValidChannelID(id string) bool {
 	return id != "" && len(id) <= 128 && id != "." && id != ".." && strings.Trim(id, "abcdefghijklmnopqrstuvwxyz0123456789._-") == ""
 }
 
+func legacyExtension(key string, ch Channel) bool {
+	return key == fmt.Sprintf("ch-%x", sha256.Sum256([]byte(ch.ID+"\x00"+ch.Username)))
+}
+
+func normalizeChannelExtensions(exts map[string]Extension) error {
+	for key, ext := range exts {
+		if ch := ext.Channel; ch != nil && legacyExtension(key, *ch) {
+			if _, exists := exts[ch.ExtensionID()]; exists {
+				return fmt.Errorf("渠道账号配置重复 %s", ch.ID)
+			}
+			delete(exts, key)
+			exts[ch.ExtensionID()] = ext
+		}
+	}
+	return nil
+}
+
 func (c Config) validateChannels() error {
 	for key, ext := range c.Extensions {
-		if ch := ext.Channel; ch != nil && (!ValidChannelID(ch.ID) || !ValidUsername(ch.Username) || key != ch.Key()) {
+		if ch := ext.Channel; ch != nil && (!ValidChannelID(ch.ID) || !ValidUsername(ch.Username) || key != ch.ExtensionID()) {
 			return fmt.Errorf("无效渠道账号配置 %s", key)
 		}
 	}

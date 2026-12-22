@@ -16,7 +16,7 @@ async function extensionIcons({ page, root, home, url, rpc, wait, errors }) {
   }));
   const channels = ["xchat", "wecom-local"];
   const rooms = channels.map((channel, i) => ({
-    channel, accountKey:channel, id: channel, conversation: channel, settings: {},
+    channel, username:"", id: channel, conversation: channel, settings: {},
     room: { type: "direct", name: channel, members: [] },
     displayName: ["Mika", "产品讨论"][i],
     lastMessage: ["Thanks for the update!", "设计稿已更新。"][i],
@@ -40,12 +40,12 @@ async function extensionIcons({ page, root, home, url, rpc, wait, errors }) {
     const sources = {};
     for (const id of ["codex", ...channels]) {
       await page.locator("#extensions-all").click();
-      const dirIcon = page.locator("#directory-extension-" + id + " .xicon");
+      const dirIcon = page.locator(`[id="directory-extension-${id}"]` + " .xicon");
       await wait(() => dirIcon.locator("img").evaluate((img) => img.complete && img.naturalWidth > 0));
       assert(await dirIcon.isVisible());
       const dirSource = await dirIcon.locator("img").getAttribute("src");
       sources[id] = dirSource;
-      await page.locator("#directory-extension-" + id).click();
+      await page.locator(`[id="directory-extension-${id}"]`).click();
       const detail = page.locator(`.extension-detail[data-extension="${id}"] .extension-emblem`);
       await wait(() => detail.locator("img").evaluate((img) => img.complete && img.naturalWidth > 0));
       const source = await detail.locator("img").getAttribute("src");

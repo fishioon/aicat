@@ -1,7 +1,7 @@
 import { computed } from "vue";
 import { host } from "../host";
 import { t } from "../i18n";
-import { activity, navigate, shell, state } from "./desktop";
+import { activity, roomExtensionId, navigate, shell, state } from "./desktop";
 import { useList } from "./list";
 
 export const chatModels = computed(() => {
@@ -47,11 +47,11 @@ export const roomList = useList(
 
 export const roomsNeedingModel = computed(() =>
   roomList.items.value.filter(
-    ({ accountKey, settings }) =>
-      enabledChannels.value.has(accountKey) &&
-      settings.automatic &&
-      settings.agent === "codex" &&
-      !chatModels.value.has(settings.model),
+    (room) =>
+      enabledChannels.value.has(roomExtensionId(room)) &&
+      room.settings.automatic &&
+      room.settings.agent === "codex" &&
+      !chatModels.value.has(room.settings.model),
   ),
 );
 

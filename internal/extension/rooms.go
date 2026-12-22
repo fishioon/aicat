@@ -71,7 +71,7 @@ func (h *Host) sendRoom(ctx context.Context, targetRoomID, text, path string) (m
 	if err != nil {
 		return messages.Receipt{}, err
 	}
-	it := h.find(config.ChannelKey(room.Channel, room.Username))
+	it := h.findAccount(room.Channel, room.AccountID)
 	if it == nil || it.channel == nil || !it.on.Load() {
 		return messages.Receipt{}, errors.New("消息渠道未启用")
 	}
@@ -83,7 +83,7 @@ func (h *Host) GetRoomMedia(ctx context.Context, roomID, mediaID string) (messag
 	if err != nil {
 		return messages.RoomMedia{}, err
 	}
-	if it := h.find(config.ChannelKey(room.Channel, room.Username)); it != nil && it.channel != nil {
+	if it := h.findAccount(room.Channel, room.AccountID); it != nil && it.channel != nil {
 		return it.channel.GetRoomMedia(ctx, room, mediaID)
 	}
 	return messages.RoomMedia{Status: "unavailable"}, nil
@@ -94,7 +94,7 @@ func (h *Host) RelayDirectMessage(ctx context.Context, sourceRoomID string, req 
 	if err != nil {
 		return messages.RelayResult{}, err
 	}
-	it := h.find(config.ChannelKey(room.Channel, room.Username))
+	it := h.findAccount(room.Channel, room.AccountID)
 	if it == nil || it.channel == nil || !it.on.Load() {
 		return messages.RelayResult{}, errors.New("消息渠道未启用")
 	}

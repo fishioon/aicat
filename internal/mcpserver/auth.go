@@ -14,7 +14,8 @@ type RoomContext struct {
 	Room         string `json:"room"`
 	RoomKind     string `json:"room_kind,omitempty"`
 	Channel      string `json:"channel"`
-	Scope        string `json:"scope"`
+	Username     string `json:"username"`
+	AccountID    string `json:"account_id"`
 	Peer         string `json:"peer,omitempty"`
 	PeerIdentity string `json:"peer_identity,omitempty"`
 	PeerProfile  string `json:"peer_profile,omitempty"`
@@ -41,7 +42,8 @@ func roomContextFromHeaders(headers map[string]string) RoomContext {
 		Room:         strings.TrimSpace(headers["X-Aicat-Room"]),
 		RoomKind:     strings.TrimSpace(headers["X-Aicat-Room-Kind"]),
 		Channel:      strings.TrimSpace(headers["X-Aicat-Channel"]),
-		Scope:        strings.TrimSpace(headers["X-Aicat-Scope"]),
+		Username:     strings.TrimSpace(headers["X-Aicat-Username"]),
+		AccountID:    strings.TrimSpace(headers["X-Aicat-Account-Id"]),
 		Peer:         strings.TrimSpace(headers["X-Aicat-Peer"]),
 		PeerIdentity: strings.TrimSpace(headers["X-Aicat-Peer-Identity"]),
 		PeerProfile:  strings.TrimSpace(headers["X-Aicat-Peer-Profile"]),
@@ -56,7 +58,8 @@ func roomContextFromHTTPHeader(h http.Header) RoomContext {
 		Room:         strings.TrimSpace(h.Get("X-Aicat-Room")),
 		RoomKind:     strings.TrimSpace(h.Get("X-Aicat-Room-Kind")),
 		Channel:      strings.TrimSpace(h.Get("X-Aicat-Channel")),
-		Scope:        strings.TrimSpace(h.Get("X-Aicat-Scope")),
+		Username:     strings.TrimSpace(h.Get("X-Aicat-Username")),
+		AccountID:    strings.TrimSpace(h.Get("X-Aicat-Account-Id")),
 		Peer:         strings.TrimSpace(h.Get("X-Aicat-Peer")),
 		PeerIdentity: strings.TrimSpace(h.Get("X-Aicat-Peer-Identity")),
 		PeerProfile:  strings.TrimSpace(h.Get("X-Aicat-Peer-Profile")),
@@ -80,7 +83,7 @@ func (rt *RoomTokens) Issue(headers map[string]string) string {
 	defer rt.mu.Unlock()
 	if existing, ok := rt.byRoom[ctx.Room]; ok {
 		sameCaller := existing.ctx.Channel == ctx.Channel &&
-			existing.ctx.Scope == ctx.Scope &&
+			existing.ctx.Username == ctx.Username && existing.ctx.AccountID == ctx.AccountID &&
 			existing.ctx.Peer == ctx.Peer &&
 			existing.ctx.PeerIdentity == ctx.PeerIdentity
 		if sameCaller {
@@ -136,8 +139,11 @@ func RoomHeadersFromContext(ctx context.Context) map[string]string {
 	if r.Channel != "" {
 		h["X-Aicat-Channel"] = r.Channel
 	}
-	if r.Scope != "" {
-		h["X-Aicat-Scope"] = r.Scope
+	if r.Username != "" {
+		h["X-Aicat-Username"] = r.Username
+	}
+	if r.AccountID != "" {
+		h["X-Aicat-Account-Id"] = r.AccountID
 	}
 	if r.Peer != "" {
 		h["X-Aicat-Peer"] = r.Peer

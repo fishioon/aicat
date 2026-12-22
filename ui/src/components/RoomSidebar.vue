@@ -1,6 +1,11 @@
 <script setup lang="ts">
 import { computed, ref, watch } from "vue";
-import { channelName, navigate, shell } from "../state/desktop";
+import {
+  roomExtensionId,
+  channelName,
+  navigate,
+  shell,
+} from "../state/desktop";
 import { messageTypeLabel, roomMode, roomModeText } from "../state/format";
 import { locale, t } from "../i18n";
 import type { RoomSummary } from "../generated/mygo";
@@ -28,9 +33,9 @@ const searched = computed(() => {
 });
 const channels = computed(() => {
   const counts = new Map<string, number>();
-  for (const item of props.rooms) counts.set(item.accountKey, 0);
+  for (const item of props.rooms) counts.set(roomExtensionId(item), 0);
   for (const item of searched.value)
-    counts.set(item.accountKey, counts.get(item.accountKey)! + 1);
+    counts.set(roomExtensionId(item), counts.get(roomExtensionId(item))! + 1);
   return Array.from(counts, ([id, count]) => ({
     id,
     count,
@@ -39,7 +44,9 @@ const channels = computed(() => {
 });
 const filteredRooms = computed(() =>
   selected.value.length
-    ? searched.value.filter((item) => selected.value.includes(item.accountKey))
+    ? searched.value.filter((item) =>
+        selected.value.includes(roomExtensionId(item)),
+      )
     : searched.value,
 );
 
@@ -120,7 +127,7 @@ function addChannel() {
       :title="
         [
           item.displayName,
-          channelName(item.accountKey),
+          channelName(roomExtensionId(item)),
           tooltipTime.format(new Date(item.updatedAt)),
           roomPreview(item),
         ].join('\n')
@@ -142,7 +149,7 @@ function addChannel() {
       <span class="room-line room-preview">
         <RoomChannelIcon
           v-if="selected.length !== 1"
-          :channel="item.accountKey"
+          :channel="roomExtensionId(item)"
         />
         <span class="room-summary">{{ roomPreview(item) }}</span>
       </span>

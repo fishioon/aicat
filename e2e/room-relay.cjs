@@ -141,7 +141,8 @@ const turnInput = (frame) => JSON.parse(frame.params.input[0].text);
     const groupHeaders = {
       "X-Aicat-Room": groupRoom.id,
       "X-Aicat-Channel": groupRoom.channel,
-      "X-Aicat-Scope": key,
+      "X-Aicat-Username": groupRoom.username,
+      "X-Aicat-Account-Id": groupRoom.accountId,
     };
     const relayRes = payload(await tool("messages_relay_direct", {
       source_message_id: "g-req-1",
@@ -182,7 +183,8 @@ const turnInput = (frame) => JSON.parse(frame.params.input[0].text);
     }, {
       "X-Aicat-Room": directRoom.id,
       "X-Aicat-Channel": directRoom.channel,
-      "X-Aicat-Scope": key,
+      "X-Aicat-Username": directRoom.username,
+      "X-Aicat-Account-Id": directRoom.accountId,
     }));
     assert.equal(mediaRes.status, "available");
     assert.equal(mediaRes.filename, "funny.gif");
@@ -212,7 +214,8 @@ const turnInput = (frame) => JSON.parse(frame.params.input[0].text);
     }, {
       "X-Aicat-Room": directRoom.id,
       "X-Aicat-Channel": directRoom.channel,
-      "X-Aicat-Scope": key,
+      "X-Aicat-Username": directRoom.username,
+      "X-Aicat-Account-Id": directRoom.accountId,
     });
     assert(fromDirectRes.result?.isError, "relay from direct room must be rejected");
     check("relay from direct room is rejected");

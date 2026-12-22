@@ -98,7 +98,7 @@ async function dispatch(method, params) {
     case "session/prompt": {
       assert.equal(params.sessionId, sessionId);
       const text = params.prompt[0].text;
-      const room = /^roomid: ([a-f0-9]{32})\n/.exec(text)[1];
+      const room = /^roomid: ([A-Za-z0-9_-]+)\n/.exec(text)[1];
       const messages = JSON.parse(text.split("\n\n").at(-1)).trigger_messages;
       const msg = messages.at(-1).msgid;
       trace({ method, sessionId, msg });

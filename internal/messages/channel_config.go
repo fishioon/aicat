@@ -70,7 +70,7 @@ func mergedSettings(values map[string]any, account AccountConfig) map[string]any
 }
 
 func (c *Channel) settings() (map[string]any, error) {
-	values, err := config.ReadExtension(c.home, c.Account.Key())
+	values, err := config.ReadExtension(c.home, c.Account.ExtensionID())
 	if err != nil {
 		return nil, err
 	}
@@ -121,11 +121,11 @@ func (c *Channel) validatePluginSettings(m channelplugin.Manifest, settings map[
 	return nil
 }
 
-func (c *Channel) SaveManaged(ctx context.Context, m channelplugin.Manifest, patch map[string]any, switching bool) error {
+func (c *Channel) SaveManaged(ctx context.Context, m channelplugin.Manifest, patch map[string]any, previous *Channel) error {
 	settings := map[string]any{}
-	if !switching {
+	if previous != nil && previous.managed {
 		var err error
-		settings, err = c.settings()
+		settings, err = previous.settings()
 		if err != nil {
 			return err
 		}
@@ -144,11 +144,12 @@ func (c *Channel) SaveManaged(ctx context.Context, m channelplugin.Manifest, pat
 	if err != nil {
 		return err
 	}
-	bound, err := db.accountID(c.Account)
-	if err != nil {
+	var info httpConnectResponse
+	var hasAccounts bool
+	if err = db.sql.QueryRow("SELECT EXISTS(SELECT 1 FROM channel_accounts WHERE channel_id=?)", c.id).Scan(&hasAccounts); err != nil {
 		return err
 	}
-	if bound != "" {
+	if hasAccounts {
 		proc, req, err := c.startManaged(ctx, maps.Clone(settings))
 		if err != nil {
 			return err
@@ -158,11 +159,8 @@ func (c *Channel) SaveManaged(ctx context.Context, m channelplugin.Manifest, pat
 		if err != nil {
 			return err
 		}
-		info, err := client.Connect(ctx, req)
+		info, err = client.Connect(ctx, req)
 		if err != nil {
-			return err
-		}
-		if err = c.checkIdentity(info); err != nil {
 			return err
 		}
 	}
@@ -175,31 +173,55 @@ func (c *Channel) SaveManaged(ctx context.Context, m channelplugin.Manifest, pat
 			}
 		}
 	}
-	return saveCredentials(c.Account.CredentialPath(c.home), AccountConfig{Values: secrets}, func() error { return config.SaveChannel(c.home, c.Account, settings) })
+	return c.saveAccount(info, AccountConfig{Values: secrets}, settings, previous)
 }
 
-func (c *Channel) checkIdentity(info httpConnectResponse) error {
-	if info.ChannelID != c.id || info.Username != c.Account.Username {
-		return errors.New("渠道返回的 channel_id 或 username 与绑定不一致")
+func (c *Channel) saveAccount(info httpConnectResponse, credentials AccountConfig, settings map[string]any, previous *Channel) error {
+	var prior string
+	if previous != nil {
+		prior = previous.Account.ExtensionID()
+		if bound := previous.BoundID(); bound != "" && bound != info.AccountID {
+			return errors.New("消息服务或账号已变化，请单独添加新账号")
+		}
+	}
+	err := saveCredentials(c.Account.CredentialPath(c.home), credentials, func() error {
+		save := func() error { return config.SaveChannel(c.home, c.Account, settings, prior) }
+		if info.AccountID == "" {
+			return save()
+		}
+		return c.bind(info, previous, save)
+	})
+	if err == nil && prior != "" && prior != c.Account.ExtensionID() {
+		_ = os.Remove(previous.Account.CredentialPath(c.home))
+	}
+	return err
+}
+
+func (c *Channel) checkIdentity(info httpConnectResponse) error { return c.bind(info, nil, nil) }
+
+func (c *Channel) bind(info httpConnectResponse, previous *Channel, save func() error) error {
+	if info.ChannelID != c.id || info.Username != c.Account.Username || info.AccountID == "" {
+		return errors.New("渠道返回的账号与绑定不一致")
 	}
 	db, err := openRoomDB(c.home)
 	if err != nil {
 		return err
 	}
-	if err = db.checkAccount(c.id, info.Username, info.Me.ID); err != nil {
+	var rename string
+	if previous != nil && previous.BoundID() == info.AccountID {
+		rename = previous.Account.Username
+	}
+	if err = db.checkAccount(c.id, info.Username, info.AccountID, rename, save); err != nil {
 		return err
 	}
 	c.mu.Lock()
-	c.state.AccountID = info.Me.ID
+	c.state.AccountID = info.AccountID
 	c.mu.Unlock()
 	return nil
 }
 
-func (c *Channel) RegisterHTTP(conn HTTPHandshake, password string) error {
-	if err := c.checkIdentity(conn.httpConnectResponse); err != nil {
-		return err
-	}
-	if err := saveCredentials(c.Account.CredentialPath(c.home), AccountConfig{Secret: password}, func() error { return config.SaveChannel(c.home, c.Account, nil) }); err != nil {
+func (c *Channel) RegisterHTTP(conn HTTPHandshake, password string, previous *Channel) error {
+	if err := c.saveAccount(conn.httpConnectResponse, AccountConfig{Secret: password}, nil, previous); err != nil {
 		return err
 	}
 	c.updateHTTPDisplay(conn.Name, conn.Icon)
@@ -207,14 +229,21 @@ func (c *Channel) RegisterHTTP(conn HTTPHandshake, password string) error {
 }
 
 func (c *Channel) RemoveConfig() error {
-	if err := config.RemoveChannel(c.home, c.Account.Key()); err != nil {
+	db, err := openRoomDB(c.home)
+	if err != nil {
 		return err
 	}
-	err := os.Remove(c.Account.CredentialPath(c.home))
+	if err := config.RemoveChannel(c.home, c.Account.ExtensionID()); err != nil {
+		return err
+	}
+	if _, err = db.sql.Exec("UPDATE channel_accounts SET username=NULL WHERE channel_id=? AND account_id=?", c.id, c.BoundID()); err != nil {
+		return err
+	}
+	err = os.Remove(c.Account.CredentialPath(c.home))
 	if err != nil && !os.IsNotExist(err) {
 		return err
 	}
-	_ = os.Remove(c.httpIconPath())
+
 	return nil
 }
 

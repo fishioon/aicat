@@ -3,7 +3,6 @@ const fs = require("node:fs");
 const http = require("node:http");
 const path = require("node:path");
 const { buildTarball } = require("./_helpers.cjs");
-const { accountKey } = require("../../fixtures/channel-control.cjs");
 
 async function accounts({home, root, rpc, wait, check, page, shot}) {
   const id="fixture-accounts";
@@ -19,8 +18,11 @@ async function accounts({home, root, rpc, wait, check, page, shot}) {
           const {username,password}=await req.json();
           if(req.headers.get("Authorization")!==auth||password!=="private-"+username)return new Response(null,{status:401});
           user=username;
-          fs.writeFileSync(process.env.AICAT_STATE_DIR+"/account",user);
-          return Response.json({channel_id:"fixture-accounts",username,name:"Accounts",me:{id:"platform"},token,capabilities:[]});
+          const accountId=username==="bob"?"platform-bob":"platform";
+          const dir=process.env.AICAT_STATE_DIR+"/"+accountId;
+          fs.mkdirSync(dir,{recursive:true});
+          fs.writeFileSync(dir+"/account",user);
+          return Response.json({channel_id:"fixture-accounts",username,name:"Accounts",account_id: accountId,token,capabilities:[]});
         }
         if(req.headers.get("Authorization")!=="Bearer "+token)return new Response(null,{status:401});
         const cursor=u.searchParams.get("cursor");
@@ -33,39 +35,39 @@ async function accounts({home, root, rpc, wait, check, page, shot}) {
   const enable=(key,on)=>rpc("SetExtensionEnabled",key,on);
   const state=async key=>(await rpc("State")).messageChannels[key];
   const connected=key=>wait(async()=>{const s=await state(key);return s.phase==="connected"&&s});
-  const alice=accountKey(id,"alice"),bob=accountKey(id,"bob");
+  const alice=id+":alice",bob=id+":bob";
   await rpc("SetPreferences",{language:"zh-Hans",theme:"light"});
   await rpc("InstallExtensionSource",{source:file});
   await assert.rejects(add(""));
   assert.equal((await add("alice")).id,alice);
   await page.locator("#nav-extensions").click();
-  const selectPlugin=page.locator("#extension-"+id);
+  const selectPlugin=page.locator(`[id="extension-${id}"]`);
   await selectPlugin.click();
-  await page.locator("#feature-"+alice).waitFor();
-  assert.equal(await page.locator("#extension-"+alice).count(),0);
+  await page.locator(`[id="feature-${alice}"]`).waitFor();
+  assert.equal(await page.locator(`[id="extension-${alice}"]`).count(),0);
   assert.equal(await page.locator(".account-row").count(),1);
   await page.locator("#add-account").click();
   await page.locator("#channel-username").fill("bob");
   await page.locator("#channel-password").fill("private-bob");
   await page.locator("#native-channel-settings .acts button").click();
-  await page.locator("#feature-"+bob).waitFor();
+  await page.locator(`[id="feature-${bob}"]`).waitFor();
   assert.equal(await page.locator(".account-row").count(),2);
   assert.equal(await page.locator(".xd-head-top .switch").count(),0);
   await page.locator("#extensions-all").click();
-  await page.locator("#directory-extension-"+id).waitFor();
-  for(const key of [alice,bob])assert.equal(await page.locator("#directory-extension-"+key).count(),0);
+  await page.locator(`[id="directory-extension-${id}"]`).waitFor();
+  for(const key of [alice,bob])assert.equal(await page.locator(`[id="directory-extension-${key}"]`).count(),0);
   await selectPlugin.click();
   check("添加第二个账号后只显示一个插件，开关移至各账号行");
-  await page.locator("#feature-"+alice).click();
+  await page.locator(`[id="feature-${alice}"]`).click();
   await connected(alice);
-  await page.locator("#feature-"+bob).click();
+  await page.locator(`[id="feature-${bob}"]`).click();
   const a=await connected(alice),b=await connected(bob);
   assert(a.pid && b.pid && a.pid!==b.pid);
   const rooms=await wait(async()=>{const list=await rpc("ListRooms");return list.length===2&&list});
-  const rid=rooms.find(r=>r.accountKey===alice).id;
+  const rid=rooms.find(r=>r.channel===id && r.username==="alice").id;
   assert.equal(new Set(rooms.map(r=>r.id)).size,2);
   const dirs=path.join(home,"state/channels",id);
-  const files=fs.readdirSync(dirs).map(key=>path.join(dirs,key));
+  const files=fs.readdirSync(dirs).filter(name=>!name.startsWith(".")).map(key=>path.join(dirs,key));
   assert.deepEqual(files.map(d=>fs.readFileSync(path.join(d,"account"),"utf8")).sort(),["alice","bob"]);
   assert(!fs.readFileSync(path.join(home,"aicat.yaml"),"utf8").includes("private-"));
   await selectPlugin.click();
@@ -84,7 +86,7 @@ async function accounts({home, root, rpc, wait, check, page, shot}) {
   const server=http.createServer(async(req,res)=>{
     if(req.url==="/v1/connect"){
       for await(const chunk of req){}
-      return res.end(JSON.stringify({channel_id:id,username:"alice",name:"Remote",me:{id:actual},token:"session",capabilities:[]}));
+      return res.end(JSON.stringify({channel_id:id,username:"alice",name:"Remote",account_id: actual,token:"session",capabilities:[]}));
     }
     assert.equal(req.headers.authorization,"Bearer session");
     seen.push(new URL(req.url,"http://localhost").searchParams.get("cursor"));
@@ -106,16 +108,16 @@ async function accounts({home, root, rpc, wait, check, page, shot}) {
     await enable(alice,false);
     await rpc("ConfigureMessageChannel",alice,{values:{password:"private-alice"}});
     await enable(alice,true);await connected(alice);
-    assert.equal((await rpc("ReadRoomByID",rid)).accountKey,alice);
+    assert.equal((await rpc("ReadRoomByID",rid)).username,"alice");
     check("跨部署重复添加、失败回退、双向切换和游标续传");
     await enable(alice,false);await enable(bob,false);
-    assert(files.every(d=>!fs.readdirSync(d).some(n=>n.startsWith(".run-"))));
+    assert(!fs.readdirSync(dirs).some(n=>n.startsWith(".run-")));
     check("停用清理进程临时目录");
     await selectPlugin.click();
     await page.locator('[data-account="'+bob+'"] .icon-btn').click();
     await page.getByText("移除账号",{exact:true}).click();
     await page.getByRole("button",{name:"确定",exact:true}).click();
-    await page.locator(".xd-head-top #feature-"+alice).waitFor();
+    await page.locator(`.xd-head-top [id="feature-${alice}"]`).waitFor();
     assert.equal(await page.locator(".account-row").count(),1);
     assert(!(await state(bob)));
     await shot("one-account");

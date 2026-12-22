@@ -466,11 +466,12 @@ async function checkRestart(a, b, p, before) {
  await emit('model-room','model-seed');
  await configure('model-room',{automatic:true,model:'fixture/room-a',prompt:'MODEL_PROMPT',context:{keep:'value'}});
  const modelRoom = await room('model-room');
- const currentHeaders = {'X-Aicat-Room':modelRoom.id,'X-Aicat-Channel':channel,'X-Aicat-Scope':key};
+ const currentHeaders = {'X-Aicat-Room':modelRoom.id,'X-Aicat-Channel':channel,'X-Aicat-Username':modelRoom.username,'X-Aicat-Account-Id':modelRoom.accountId};
  const beforeModelErrors = JSON.stringify(roomRecord(home,modelRoom.id));
  for (const [args,headers] of [
    [{model:'fixture/room-b'},{}],
-   [{model:'fixture/room-b'},{...currentHeaders,'X-Aicat-Scope':'wrong-account'}],
+   [{model:'fixture/room-b'},{...currentHeaders,'X-Aicat-Username':'wrong-account'}],
+   [{model:'fixture/room-b'},{...currentHeaders,'X-Aicat-Account-Id':'wrong-bot'}],
    [{model:'fixture/room-b'},{...currentHeaders,'X-Aicat-Channel':'wrong-channel'}],
    [{model:'fixture/room-b'},{...currentHeaders,'X-Aicat-Room':'not-a-room'}],
    [{model:'missing-model'},currentHeaders],

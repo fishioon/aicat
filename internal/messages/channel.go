@@ -3,7 +3,7 @@ package messages
 import (
 	"context"
 	"log/slog"
-	"os"
+
 	"sync"
 
 	"github.com/fishioon/aicat/internal/agent"
@@ -44,11 +44,12 @@ func New(home string, account config.Channel, runner *agent.Runner, changed, roo
 	}
 	if db, err := openRoomDB(home); err == nil {
 		c.state.AccountID, _ = db.accountID(account)
+		_ = db.sql.QueryRow("SELECT icon FROM channel_accounts WHERE channel_id=? AND account_id=?", c.id, c.state.AccountID).Scan(&c.state.Icon)
 	}
-	raw, _ := os.ReadFile(c.httpIconPath())
-	c.state.Icon = string(raw)
 	return c
 }
+
+func (c *Channel) BoundID() string { c.mu.Lock(); defer c.mu.Unlock(); return c.state.AccountID }
 
 func (c *Channel) connectedLocked() bool {
 	return c.httpSession != nil && c.state.Phase == "connected"

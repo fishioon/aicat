@@ -154,21 +154,22 @@ footer{padding:17px 0 28px;border-top:1px solid var(--line)}
       <div class="example">
         <p>请求中的 <code>username</code> 必填。<code>password</code> 和 <code>config</code> 按需提供。服务校验凭据，重复握手保留登录进度。</p>
         <pre data-json>{"username":"alice","password":"example-key","config":{}}</pre>
-        <p>响应必须提供稳定的 <code>channel_id</code>、与请求完全一致的 <code>username</code>、<code>name</code>、会话 <code>token</code>、平台原始 <code>me.id</code> 和字符串数组 <code>capabilities</code>。字符串均非空，能力数组可为空。</p>
-        <p>以 <code>(channel_id, username)</code> 唯一绑定。重复添加打开旧账号。更换凭据、地址或部署方式时，先停用再核验，原 Room、定时任务和游标继续使用。<code>me.id</code> 改变时拒绝连接。平台别名约束由渠道处理。</p>
+        <p>响应必须提供稳定的 <code>channel_id</code>、与请求完全一致的 <code>username</code>、<code>name</code>、会话 <code>token</code>、平台原始 <code>account_id</code> 和字符串数组 <code>capabilities</code>。字符串均非空，能力数组可为空。</p>
+        <p><code>username</code> 用于登录，可以是别名。连接后以 <code>(channel_id, account_id)</code> 识别账号，以平台会话 ID 区分 Room。同一账号不能重复添加。停用后编辑登录名、凭据或地址，核验账号一致后沿用原 Room、定时任务和游标。</p>
+        <p>宿主给托管插件提供渠道根目录 <code>AICAT_STATE_DIR</code>。插件根据已核验的 <code>account_id</code> 隔离账号状态。需要后台收消息时，在首次 <code>GET /v1/messages</code> 时启动。</p>
         <p>可选的 <code>icon</code> 为 PNG、JPEG 或 WebP 的 Base64 Data URL，解码后最多 256 KiB。AICat 缓存图标，缺失或无效时显示默认图标。</p>
         <div class="pair">
           <div><span class="caption">200 · 已登录的消息源</span><pre data-json>{
   "channel_id": "wechat-linux", "username": "alice", "token": "example-session",
   "name": "微信",
   "capabilities": ["rooms", "send", "media"],
-  "me": { "id": "u1", "name": "Fish" }
+  "account_id": "u1"
 }</pre></div>
           <div><span class="caption">200 · 只读通知服务</span><pre data-json>{
   "channel_id": "notifications", "username": "builds", "token": "example-session",
   "name": "系统通知",
   "capabilities": [],
-  "me": { "id": "builds" }
+  "account_id": "builds"
 }</pre></div>
         </div>
         <p>等待登录或初始化时返回 <code>503</code>，例如 <code>{"error":"请登录","url":"/login"}</code>，链接可省略，浏览器授权只使用短效一次性凭据。AICat 展示链接并重试，用户取消启用时停止等待。</p>
@@ -284,7 +285,7 @@ Content-Type: image/jpeg
   <p>消息格式以企业微信会话内容存档（解密后消息）为底座，统一使用 <code>snake_case</code>，单聊和群聊都需要 <code>roomid</code>，用 <code>media_id</code> 替代平台私有文件句柄。</p>
   <p class="note">消息、会话、用户、媒体 ID 和游标使用字符串。时间为 Unix 毫秒时间戳，时长按企微字段约定，文件大小用字节。<code>?</code> 表示可省略，<code>[]</code> 表示数组。</p>
   <dl>
-    <div><dt>Connect</dt><dd><code>channel_id, username, name, token, icon?, capabilities: string[], me: User</code></dd></div>
+    <div><dt>Connect</dt><dd><code>channel_id, username, name, token, icon?, capabilities: string[], account_id</code></dd></div>
     <div><dt>User</dt><dd><code>id, name?, avatar?, remark?</code>。登录身份与会话成员共用。</dd></div>
     <div><dt>Room</dt><dd><code>id, type, name, avatar?, members?: User[]</code>。<code>id</code> 为平台原始会话 ID，类型为 <code>direct</code> 单聊、<code>group</code> 群聊或 <code>system</code> 系统会话。</dd></div>
     <div><dt>Message</dt><dd><code>msgid, roomid, from?, msgtime, reply_to?, mention_ids?: string[], sender_identity?, msgtype</code> 加同名消息体。单聊和群聊均必填 <code>roomid</code>，且同一单聊双向消息的 <code>roomid</code> 必须一致。无明确发送者时省略 <code>from</code>（仅归档不触发 Agent）；<code>aicat</code> 为宿主内部消息保留值。</dd></div>
@@ -361,10 +362,10 @@ Content-Type: image/jpeg
   </details>
   <h3>仅在 AICat 内部使用</h3>
   <dl>
-    <div><dt>内部 Room ID</dt><dd>由宿主随机生成 16 字节并编码为 32 个小写十六进制字符，持久化后保持不变。用于存储、Agent 上下文、MCP 授权和定时任务。对外使用原始 <code>roomid</code>。</dd></div>
+    <div><dt>内部 Room ID</dt><dd>由宿主生成并持久化，调用方原样传递，不依赖长度或编码。用于存储、Agent 上下文、MCP 授权和定时任务。对外使用原始 <code>roomid</code>。</dd></div>
     <div><dt>Receipt</dt><dd>扁平回执结构 <code>id, status, msgid?, error?</code>。用 <code>id</code>（即 <code>request_id</code>）关联请求，记录 <code>sent</code>、<code>failed</code> 或 <code>unknown</code>，以及可选的平台 <code>msgid</code> 和错误说明。</dd></div>
     <div><dt>内部消息</dt><dd>由宿主构造，<code>from</code> 固定为 <code>aicat</code>，以 <code>msgtype</code> 和同名消息体表达业务：<code>schedule</code>（定时任务，默认触发但不写 Room Log）和 <code>relay</code>（内部转交，默认触发并写 Room Log）。外部渠道禁止伪造。</dd></div>
-    <div><dt>Trigger</dt><dd>调度器按 Room 规则和触发时间窗口（<code>TriggerMaxAge</code>）处理消息、定时任务和跨 Room 转交。本人身份由 <code>from == me.id</code> 判断。系统会话、无发送者消息、系统通知、事件、撤回和未知类型仅归档，不能作为私聊转交的发起消息。私聊中的独立图片等待用户后续指令，带提问的图片使用 <code>mixed</code>。合并转发 <code>chatrecord</code> 只属于消息内容。</dd></div>
+    <div><dt>Trigger</dt><dd>调度器按 Room 规则和触发时间窗口（<code>TriggerMaxAge</code>）处理消息、定时任务和跨 Room 转交。本人身份由 <code>from == account_id</code> 判断。系统会话、无发送者消息、系统通知、事件、撤回和未知类型仅归档，不能作为私聊转交的发起消息。私聊中的独立图片等待用户后续指令，带提问的图片使用 <code>mixed</code>。合并转发 <code>chatrecord</code> 只属于消息内容。</dd></div>
   </dl>
 </section>
 </main>

@@ -98,7 +98,7 @@ async function save() {
         :field="field"
         v-model="values[field.key]"
         :saved="saved(field.key)"
-        :disabled="busy || (field.key === 'username' && !!channel?.username)"
+        :disabled="busy"
       />
       <details v-if="optional.length" class="wide">
         <summary>{{ t("高级设置") }}</summary>
@@ -109,9 +109,7 @@ async function save() {
             :field="field"
             v-model="values[field.key]"
             :saved="saved(field.key)"
-            :disabled="
-              busy || (field.key === 'username' && !!channel?.username)
-            "
+            :disabled="busy"
           />
         </div>
       </details>

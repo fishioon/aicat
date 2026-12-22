@@ -21,7 +21,7 @@ function fixtureReply(body) {
     const trigger = text.match(/"msgid":"(real-[\w-]+-(?:one|two))"/);
     if (trigger) {
       tag = trigger[1];
-      room = text.match(/roomid: ([a-f0-9]{32})/)?.[1];
+      room = text.match(/roomid: ([A-Za-z0-9_-]+)/)?.[1];
       replied = false;
     }
     if (

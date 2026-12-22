@@ -6,7 +6,7 @@ import {
   channelName,
   navigate,
   shell,
-  state,
+  roomExtensionId,
 } from "../state/desktop";
 import { copy } from "../state/traffic";
 import {
@@ -108,11 +108,7 @@ const members = computed(() => {
   return map;
 });
 const memberCount = computed(() => Object.keys(members.value).length);
-const selfID = computed(() =>
-  room.value
-    ? (state.value?.messageChannels?.[room.value.accountKey]?.accountId ?? "")
-    : "",
-);
+const selfID = computed(() => room.value?.accountId ?? "");
 const isSelf = (msg: Message) =>
   Boolean(selfID.value && msg.from === selfID.value);
 
@@ -320,7 +316,7 @@ onBeforeUnmount(() => {
             })
           }}</span>
           <template v-else-if="room">
-            <span class="mh-sub">{{ channelName(room.accountKey) }}</span>
+            <span class="mh-sub">{{ channelName(roomExtensionId(room)) }}</span>
             <button
               v-if="room.conversation"
               id="room-conversation-copy"
@@ -505,7 +501,7 @@ onBeforeUnmount(() => {
                 : t("共 {n} 条消息", { n: messages.length })
             }}</span>
             <span>
-              {{ channelName(room.accountKey)
+              {{ channelName(roomExtensionId(room))
               }}<template v-if="memberCount">
                 · {{ t("{n} 位成员", { n: memberCount }) }}</template
               >

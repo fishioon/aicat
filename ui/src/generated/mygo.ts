@@ -555,10 +555,10 @@ export interface RoomSettings {
 }
 
 export interface RoomSummary {
-  accountKey: string;
   id: string;
   channel: string;
   username: string;
+  accountId: string;
   conversation: string;
   createdAt: string;
   messageBytes: number;

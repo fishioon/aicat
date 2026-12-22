@@ -40,7 +40,7 @@ Room 默认只列出 [Codex](#room-的-codex-运行时)。使用其他 Agent 时
 
 以下示例适用于 macOS 和 Linux。键名是 Room 中显示的 Agent ID，`codex` 保留。命令不在[上述搜索路径](#room-的-codex-运行时)中时请写绝对路径。使用 CodeBuddy 时请先替换下面的项目路径前缀，使用 Gemini 时请替换策略文件路径。
 
-`args` 用于每次启动。只有新建或恢复 Room 对话时才追加 `roomArgs`，查询模型列表时不追加。aicat 将 `roomArgs` 中的 `${roomDir}` 替换为当前 Room 工作目录的物理绝对路径，`${roomId}` 替换为当前 Room 的 64 位十六进制 ID。每一项作为一个参数直接传递，不执行 shell 展开。权限规则由 Agent 解释，不要把路径拼入 shell 命令。
+`args` 用于每次启动。只有新建或恢复 Room 对话时才追加 `roomArgs`，查询模型列表时不追加。aicat 将 `roomArgs` 中的 `${roomDir}` 替换为当前 Room 工作目录的物理绝对路径，`${roomId}` 替换为当前 Room 的原始 ID。每一项作为一个参数直接传递，不执行 shell 展开。权限规则由 Agent 解释，不要把路径拼入 shell 命令。
 
 ```yaml
 messageExecution:
@@ -240,7 +240,11 @@ python3 scripts/release-macos.py finish "$release" --wait 1800
 3. 将应用放到目标路径同一卷上的临时目录，复核签名。通过应用菜单正常退出，等系统代理恢复并确认进程结束。不要用 `kill -TERM` 代替正常退出。原子替换应用，保留旧包直至验收通过。不要覆盖 `~/.aicat/` 中的配置、凭据或业务数据。
 4. 在最终路径复核签名后启动，验证进程路径、网关 API、原生主页、渠道宿主、配置和系统代理状态。失败时正常退出并恢复原包。记录提交、摘要、签名及就绪检查结果，验收通过后清理临时安装副本。安装备份和验收工件不入库。
 
-## 渠道账号离线迁移
+## 渠道账号迁移
+
+`rooms.db` 版本 3 在首次启动时自动升级。升级前完整备份 Home。按既有登录名查找已核验的账号，保留 Room ID、历史和任务，将消费游标和图标导入数据库。账号重复或 Room 缺少归属时整笔回滚。所有消息服务须按 [Channel API v1](message-api.html) 返回 `account_id`。
+
+### 版本 1 和 2 离线迁移
 
 停止旧版和渠道写入，完整备份 Home。只在隔离副本上运行转换。用 `SELECT DISTINCT channel, source FROM rooms` 清点旧库，结合平台登录身份和旧配置逐一核实账号。在 Home 外准备映射清单，每个旧渠道一项。同一旧渠道存在多个来源时先核实归属，工具不会合并记录。
 
@@ -259,15 +263,15 @@ python3 scripts/release-macos.py finish "$release" --wait 1800
 go run ./cmd/migrate-rooms -home /backup/old -out /backup/new -accounts /backup/accounts.yaml
 ```
 
-输出必须是尚不存在的同级目录。转换失败时源目录保留，修正冲突后重新运行。成功后在新副本中更新托管插件至 API 4，按 `room-id-map.json` 核对账号、Room 数量、目录、历史、上下文、凭据、游标和定时任务。用隔离服务验证尚未收到新消息时的任务路由，确认无误后再整体切换。回退时停写并恢复原版本和完整旧 Home，勿混用两版的数据库、目录和配置。连接协议见 [Channel API v1](message-api.html)。
+输出必须是尚不存在的同级目录。转换失败时源目录保留，修正冲突后重新运行。成功后在新副本中更新托管插件至 API 4，原 Room ID 和目录保持不变。核对账号、Room 数量、目录、历史、上下文、凭据、游标和定时任务。用隔离服务验证尚未收到新消息时的任务路由，确认无误后再整体切换。回退时停写并恢复原版本和完整旧 Home，勿混用两版的数据库、目录和配置。连接协议见 [Channel API v1](message-api.html)。
 
 ## 渠道账号身份资料
 
 Agent 通过 Room ID 和 Room Token 连接本地 MCP 网关。网关在会话调用 HTTP 上游时自动发送由会话身份生成的 `X-Aicat-*` 请求头，请只接入可信的服务。上游使用自己的服务凭据，不接收 Room Token。连接测试、工具发现和 stdio 不发送会话身份头。
 
-私聊 MCP 的 `X-Aicat-Peer` 只取非本人入站消息的 `from`，不从 Room ID 反推。
+`X-Aicat-Channel` 是渠道 ID，`X-Aicat-Username` 和 `X-Aicat-Account-Id` 分别传递路径转义的登录名和平台账号 ID。私聊 MCP 的 `X-Aicat-Peer` 只取非本人入站消息的 `from`，不从 Room ID 反推。
 渠道可在 `GET /v1/room` 响应的 `members` 数组中按平台账号 ID 提供成员资料。
-宿主仅将 `members[from]` 编码为 UTF-8 JSON 的无填充 base64url，置于 `X-Aicat-Peer-Profile`；
+宿主仅将发送者的姓名和头像 编码为 UTF-8 JSON 的无填充 base64url，置于 `X-Aicat-Peer-Profile`；
 资料用于账户展示，不参与授权。会话资料和头像不能用来推断账号。
 同一私聊身份的资料变化会让 Codex 卸载并恢复原线程以应用最新头。私聊发送者或其渠道身份变化时，消息分批处理，不追加到旧回合，也不沿用旧身份的模型线程。群聊没有个人权限，多人仍可在同一个 Room 中连续对话。
 

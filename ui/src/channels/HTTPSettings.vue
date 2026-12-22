@@ -23,11 +23,20 @@ const channel = computed(() =>
 const name = ref("");
 const url = ref("");
 const token = ref("");
+const username = ref("");
+watch(
+  () => channel.value?.username,
+  (v) => (username.value = v ?? ""),
+  { immediate: true },
+);
 const nameChanged = computed(
   () => name.value.trim() !== (ext.value?.customName ?? ""),
 );
 const connectionChanged = computed(
-  () => url.value.trim() !== (channel.value?.endpoint ?? "") || !!token.value,
+  () =>
+    username.value.trim() !== channel.value?.username ||
+    url.value.trim() !== (channel.value?.endpoint ?? "") ||
+    !!token.value,
 );
 const dirty = computed(() => nameChanged.value || connectionChanged.value);
 const renameOnly = computed(
@@ -55,12 +64,12 @@ function save() {
     id,
     name.value.trim(),
     url.value.trim(),
-    channel.value?.username ?? "",
+    username.value.trim(),
     token.value,
-    () => {
+    (savedId) => {
       token.value = "";
       if (rename) say(t("渠道名称已保存"));
-      else emit("saved", id, true);
+      else emit("saved", savedId, true);
     },
   );
 }
@@ -106,6 +115,15 @@ function remove() {
         autocomplete="off"
       />
       <template v-if="!ext?.enabled">
+        <label for="http-channel-username">{{ t("账号") }}</label>
+        <input
+          id="http-channel-username"
+          class="field"
+          v-model="username"
+          :disabled="busy"
+          autocomplete="username"
+          required
+        />
         <label for="http-channel-url">{{ t("服务地址") }}</label>
         <input
           id="http-channel-url"

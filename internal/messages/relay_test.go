@@ -20,13 +20,14 @@ func setupRelayFixture(t *testing.T) (*Channel, string, string, RoomIdentity, Ro
 		direct   = "S:bot-1_user-alice"
 	)
 	ch := New(home, config.Channel{ID: chID, Username: username}, nil, func() {}, func() {})
-	ch.dispatcher = newDispatcher(context.Background(), ch, username, selfID)
+	ch.dispatcher = newDispatcher(context.Background(), ch, selfID)
 
+	ch.state.AccountID = selfID
 	ch.state.Phase = "connected"
-	ch.httpSession = &httpSession{username: username, selfID: selfID}
+	ch.httpSession = &httpSession{selfID: selfID}
 
 	now := time.Now().UTC().UnixMilli()
-	if err := ch.saveRooms(username, []Room{
+	if err := ch.saveRooms(selfID, []Room{
 		{
 			ID: group, RoomProfile: RoomProfile{Name: "测试群", Type: "group",
 				Members: []User{{ID: selfID, Name: "助手"}, {ID: peerID, Name: "Alice"}}},
@@ -44,7 +45,7 @@ func setupRelayFixture(t *testing.T) (*Channel, string, string, RoomIdentity, Ro
 		SenderIdentity: &SenderIdentity{Authority: "corp-1", Subject: "alice"}}, RoomID: direct,
 		Content: Content{Payload: Payload{Text: &Text{Content: "你好"}}},
 	}
-	if err := ch.receiveRoom(username, selfID, direct, []Message{directMsg}, nil); err != nil {
+	if err := ch.receiveRoom(selfID, direct, []Message{directMsg}, nil); err != nil {
 		t.Fatal(err)
 	}
 
@@ -57,11 +58,11 @@ func setupRelayFixture(t *testing.T) (*Channel, string, string, RoomIdentity, Ro
 		SenderIdentity: &SenderIdentity{Authority: "corp-1", Subject: "alice"}}, RoomID: group,
 		Content: Content{Payload: Payload{Text: &Text{Content: "@助手 帮我处理这个动图"}}},
 	}
-	if err := ch.receiveRoom(username, selfID, group, []Message{groupSeed, groupReq}, nil); err != nil {
+	if err := ch.receiveRoom(selfID, group, []Message{groupSeed, groupReq}, nil); err != nil {
 		t.Fatal(err)
 	}
 
-	groupID, err := ch.rooms.resolveID(username, group)
+	groupID, err := ch.rooms.resolveID(selfID, group)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -69,7 +70,7 @@ func setupRelayFixture(t *testing.T) (*Channel, string, string, RoomIdentity, Ro
 	if err != nil {
 		t.Fatal(err)
 	}
-	directID, err := ch.rooms.resolveID(username, direct)
+	directID, err := ch.rooms.resolveID(selfID, direct)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -81,7 +82,7 @@ func setupRelayFixture(t *testing.T) (*Channel, string, string, RoomIdentity, Ro
 	if err := UpdateRoomSettings(context.Background(), home, directRoom.ID, RoomPatch{RoomTemplate: config.RoomTemplate{Automatic: &auto}}); err != nil {
 		t.Fatal(err)
 	}
-	return ch, home, username, groupRoom, directRoom
+	return ch, home, selfID, groupRoom, directRoom
 }
 
 func TestScheduleHasNoPeer(t *testing.T) {
@@ -143,7 +144,7 @@ func TestRelayRejectsArchiveOnlySources(t *testing.T) {
 		if err := m.validateExternal(); err != nil {
 			t.Fatal(err)
 		}
-		if _, err := ch.rooms.appendRoom(username, group.Conversation, "bot-1", []Message{m}); err != nil {
+		if _, err := ch.rooms.appendRoom(username, group.Conversation, []Message{m}); err != nil {
 			t.Fatal(err)
 		}
 		if _, err := ch.ReceiveRelay(t.Context(), group, RelayRequest{SourceMessageID: m.MsgID}); err == nil {

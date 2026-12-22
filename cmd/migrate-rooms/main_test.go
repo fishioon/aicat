@@ -2,7 +2,7 @@ package main
 
 import (
 	"database/sql"
-	"encoding/json"
+
 	"fmt"
 	"io"
 	"net/http"
@@ -52,7 +52,7 @@ func TestOfflineMigration(t *testing.T) {
 	polls := make(chan string, 1)
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.URL.Path == "/v1/connect" {
-			io.WriteString(w, `{"channel_id":"inbox","username":"alice","me":{"id":"u1"},"token":"test","name":"Inbox","capabilities":[]}`)
+			io.WriteString(w, `{"channel_id":"inbox","username":"alice","account_id":"u1","token":"test","name":"Inbox","capabilities":[]}`)
 			return
 		}
 		polls <- r.URL.Query().Get("cursor")
@@ -82,19 +82,11 @@ func TestOfflineMigration(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	data, err := os.ReadFile(filepath.Join(out, "room-id-map.json"))
-	if err != nil {
-		t.Fatal(err)
+	id := old
+	if cfg.Schedules[id+"/daily"].Spec.Prompt != "Keep "+old {
+		t.Fatal("bad schedule", cfg.Schedules)
 	}
-	var ids map[string]string
-	if err = json.Unmarshal(data, &ids); err != nil {
-		t.Fatal(err)
-	}
-	id := ids[old]
-	if len(ids) != 2 || !config.ValidRoomID(id) || cfg.Schedules[id+"/daily"].Spec.Prompt != "Keep "+old {
-		t.Fatal("bad room mapping", ids, cfg.Schedules)
-	}
-	for _, file := range []string{filepath.Join(home, history), filepath.Join(out, strings.Replace(history, old, id, 1))} {
+	for _, file := range []string{filepath.Join(home, history), filepath.Join(out, history)} {
 		if b, err := os.ReadFile(file); err != nil || string(b) != old {
 			t.Fatal("history changed", err)
 		}
@@ -107,7 +99,7 @@ func TestOfflineMigration(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer host.Close()
-	if err = host.SetEnabled(ch.Key(), true, nil); err != nil {
+	if err = host.SetEnabled(ch.ExtensionID(), true, nil); err != nil {
 		t.Fatal(err)
 	}
 	select {

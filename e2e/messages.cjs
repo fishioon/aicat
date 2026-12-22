@@ -4,7 +4,7 @@ const fs = require("node:fs");
 const path = require("node:path");
 const { freePort, launchBrowser, sleep: pause } = require("./lib/harness.cjs");
 const { createMCPClient } = require("./lib/mocks.cjs");
-const { sendFixture,accountKey } = require("./fixtures/channel-control.cjs");
+const { sendFixture } = require("./fixtures/channel-control.cjs");
 const { roomRecord } = require("./fixtures/room.cjs");
 const { createRegistry } = require("./fixtures/channel-registry.cjs");
 const { roomScenario } = require("./fixtures/room.cjs");
@@ -105,7 +105,7 @@ async function checkChannelFilter() {
   await page.locator("#nav-overview").click();
   await page.locator("#nav-messages").click();
   const rows = page.locator(".room-item"), previews = () => rows.locator(".room-summary").allTextContents();
-  const toggle = page.locator("#room-channel-filter"), option = (id) => page.locator(`[role=menuitemcheckbox][data-channel="${id&&accountKey(id,'fixture-account')}"]`);
+  const toggle = page.locator("#room-channel-filter"), option = (id) => page.locator(`[role=menuitemcheckbox][data-channel="${id&&(id+':fixture-account')}"]`);
   await wait(async () => (await rows.count()) === 5);
   assert.deepEqual((await previews()).slice(0, 3), ["发布公告", "构建完成", "确认发货时间"]);
   assert.equal(await rows.nth(3).locator("time").innerText(), "昨天");
@@ -383,7 +383,7 @@ async function checkChannelFilter() {
     const cfg = path.join(home, "aicat.yaml");
     fs.writeFileSync(cfg, fs.readFileSync(cfg, "utf8").replace('"automatic": true', '"automatic": false'));
     preview = await start();
-    await wait(async () => (await rpc("State")).messageChannels[accountKey(channel,"fixture-account")].phase === "connected");
+    await wait(async () => (await rpc("State")).messageChannels[channel+":fixture-account"].phase === "connected");
     const yesterday = new Date(); yesterday.setDate(yesterday.getDate() - 1); yesterday.setHours(12, 0, 0, 0);
     await emit("opt-out", "opt-out-1", "遵循全局关闭设置", { msgtime: yesterday.getTime() });
     assert.equal((await room("opt-out")).settings.automatic, false);

@@ -150,11 +150,12 @@ def main():
         room_dir.mkdir(parents=True)
         import sqlite3
         with sqlite3.connect(home / 'rooms.db') as conn:
+            conn.execute("INSERT INTO channel_accounts(channel_id, username, account_id) VALUES ('image-test','account','bot')")
             conn.execute(
-                'INSERT INTO rooms (room_id, channel_id, username, conversation, registered) VALUES (?, ?, ?, ?, 1)',
-                (room_id, 'image-test', 'account', 'room'),
+                'INSERT INTO rooms (room_id, channel_id, account_id, conversation, registered) VALUES (?, ?, ?, ?, 1)',
+                (room_id, 'image-test', 'bot', 'room'),
             )
-        headers = {'X-Aicat-Room': room_id, 'X-Aicat-Channel': 'image-test', 'X-Aicat-Scope': 'ch-' + hashlib.sha256(b'image-test\0account').hexdigest()}
+        headers = {'X-Aicat-Room': room_id, 'X-Aicat-Channel': 'image-test', 'X-Aicat-Username': 'account', 'X-Aicat-Account-Id': 'bot'}
         check('only enabled GPT Image models are advertised with Sunburst first',
               tool('images_models_list', {}) == {'items': [sunburst, flare]})
         check('the local chat API lists only chat models',

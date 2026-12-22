@@ -65,7 +65,7 @@ func TestHTTPChannelEndToEnd(t *testing.T) {
 				Name:         "微信 HTTP",
 				Token:        "sess-" + token,
 				Capabilities: []string{"rooms", "send", "media"},
-				Me:           User{ID: "u1", Name: "Fish"},
+				AccountID:    "u1",
 			})
 			return
 		}
@@ -237,7 +237,7 @@ func TestHTTPChannelEndToEnd(t *testing.T) {
 	}
 	mu.Unlock()
 
-	username := ch.Account.Username
+	username := ch.BoundID()
 	internalID, err := ch.rooms.resolveID(username, extRoomID)
 	if err != nil || internalID == "" {
 		t.Fatalf("resolveID failed: %q %v", internalID, err)
@@ -308,6 +308,7 @@ func TestHTTPRejectsMessagesWithoutCursorProgress(t *testing.T) {
 	for _, next := range []string{"", "previous"} {
 		t.Run("cursor="+next, func(t *testing.T) {
 			ch := New(t.TempDir(), config.Channel{ID: "test", Username: "src"}, nil, func() {}, func() {})
+			bindTestAccount(t, ch, "src")
 			if err := ch.saveCursor("previous"); err != nil {
 				t.Fatal(err)
 			}
@@ -327,7 +328,7 @@ func TestHTTPRejectsMessagesWithoutCursorProgress(t *testing.T) {
 			}
 			ctx, cancel := context.WithTimeout(t.Context(), 2*time.Second)
 			defer cancel()
-			err = ch.pollHTTPLoop(ctx, &httpSession{client: client, username: "src"})
+			err = ch.pollHTTPLoop(ctx, &httpSession{client: client, selfID: "src"})
 			if err == nil || ctx.Err() != nil {
 				t.Fatalf("expected immediate cursor error, got %v", err)
 			}
@@ -358,7 +359,7 @@ func TestHTTPReconnectRejectsChangedAccount(t *testing.T) {
 				me = "u2"
 			}
 			_ = json.NewEncoder(w).Encode(httpConnectResponse{
-				ChannelID: "wechat-http", Username: req.Username, Name: "微信", Token: "sess-" + token, Capabilities: []string{}, Me: User{ID: me},
+				ChannelID: "wechat-http", Username: req.Username, Name: "微信", Token: "sess-" + token, Capabilities: []string{}, AccountID: me,
 			})
 			return
 		}
@@ -440,14 +441,14 @@ func TestHTTPAcceptedReceipt(t *testing.T) {
 }
 
 func TestConnectRequiresAccount(t *testing.T) {
-	for _, me := range []string{`null`, `{}`, `{"id":" "}`} {
+	for _, field := range []string{`"account_id":null`, `"account_id":""`, `"account_id":" "`, `"me":{"id":"wxid_legacy"}`} {
 		srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-			io.WriteString(w, `{"channel_id":"inbox","username":"alice","name":"Inbox","token":"sess-1","capabilities":[],"me":`+me+`}`)
+			io.WriteString(w, `{"channel_id":"wechat-linux","username":"alice","name":"Inbox","token":"sess-1","capabilities":[],`+field+`}`)
 		}))
 		_, err := ConnectHTTP(t.Context(), srv.URL, "alice", "")
 		srv.Close()
-		if err == nil || !strings.Contains(err.Error(), "me.id") {
-			t.Fatalf("me=%s err=%v", me, err)
+		if err == nil || !strings.Contains(err.Error(), "account_id") {
+			t.Fatalf("field=%s err=%v", field, err)
 		}
 	}
 }
@@ -456,7 +457,7 @@ func TestPartialBatchRetriesOnlyFailedRoom(t *testing.T) {
 	home := t.TempDir()
 	ch := New(home, config.Channel{ID: "inbox", Username: "alice"}, nil, func() {}, func() {})
 	src := "alice"
-	ch.dispatcher = newDispatcher(t.Context(), ch, src, "alice")
+	ch.dispatcher = newDispatcher(t.Context(), ch, src)
 	if err := ch.saveRooms(src, []Room{
 		{ID: "A", RoomProfile: RoomProfile{Type: "direct", Name: "A"}},
 		{ID: "B", RoomProfile: RoomProfile{Type: "direct", Name: "B"}},
@@ -496,7 +497,7 @@ func TestPartialBatchRetriesOnlyFailedRoom(t *testing.T) {
 	}
 	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
 	defer cancel()
-	if err = ch.receiveMessages(ctx, src, "alice", batch); err != nil || !blocked {
+	if err = ch.receiveMessages(ctx, src, batch); err != nil || !blocked {
 		t.Fatalf("storage retry: blocked=%t, err=%v", blocked, err)
 	}
 	for _, msg := range batch {
@@ -527,7 +528,7 @@ func TestCachedRoomRejectsAccountConflict(t *testing.T) {
 	if err := ch.saveRooms(src, []Room{{ID: "r", RoomProfile: RoomProfile{Type: "direct", Name: "Bob"}}}); err != nil {
 		t.Fatal(err)
 	}
-	sess := &httpSession{client: cl, username: src, roomRefreshed: map[string]time.Time{}}
+	sess := &httpSession{client: cl, selfID: src, roomRefreshed: map[string]time.Time{}}
 	err := ch.refreshHTTPRooms(t.Context(), sess, []Message{{MessageHeader: MessageHeader{From: "bob"}, RoomID: "r"}})
 	if err == nil {
 		t.Error("cached Room silently ignored 409")
@@ -536,7 +537,7 @@ func TestCachedRoomRejectsAccountConflict(t *testing.T) {
 
 func TestHTTPTriggerWindowAndReplay(t *testing.T) {
 	ch := New(t.TempDir(), config.Channel{ID: "inbox", Username: "alice"}, nil, func() {}, func() {})
-	if err := ch.saveRooms("alice", []Room{{ID: "chat", RoomProfile: RoomProfile{Type: "direct", Name: "Chat"}}}); err != nil {
+	if err := ch.saveRooms("platform", []Room{{ID: "chat", RoomProfile: RoomProfile{Type: "direct", Name: "Chat"}}}); err != nil {
 		t.Fatal(err)
 	}
 	recent, old := time.Now().Add(-5*time.Minute).UnixMilli(), time.Now().Add(-15*time.Minute).UnixMilli()
@@ -553,18 +554,18 @@ func TestHTTPTriggerWindowAndReplay(t *testing.T) {
 		}
 		batch = append(batch, m)
 	}
-	rowsRoomID, err := ch.rooms.resolveID("alice", "chat")
+	rowsRoomID, err := ch.rooms.resolveID("platform", "chat")
 	if err != nil {
 		t.Fatal(err)
 	}
 	for i, stage := range []string{"initial", "next", "reconnect"} {
 		if stage != "next" {
-			ch.dispatcher = newDispatcher(t.Context(), ch, "alice", "platform")
+			ch.dispatcher = newDispatcher(t.Context(), ch, "platform")
 		}
-		if err := ch.receiveMessages(t.Context(), "alice", "platform", batch); err != nil {
+		if err := ch.receiveMessages(t.Context(), "platform", batch); err != nil {
 			t.Fatal(err)
 		}
-		rows, err := ch.rooms.readMessages("alice", "chat", 40)
+		rows, err := ch.rooms.readMessages("platform", "chat", 40)
 		if err != nil || len(rows) != len(batch)*(i+1) {
 			t.Fatalf("%s: archived %d messages: %v", stage, len(rows), err)
 		}
@@ -586,13 +587,15 @@ func TestCursorWriteRetryDoesNotRepollBatch(t *testing.T) {
 	ctx, cancel := context.WithTimeout(t.Context(), 6*time.Second)
 	defer cancel()
 	var ch *Channel
+	var db *roomDB
 	ch = New(t.TempDir(), config.Channel{ID: "inbox", Username: "alice"}, nil, func() {
 		if ch.state.Error != "" {
-			if err := os.Remove(ch.cursorPath()); err != nil {
+			if _, err := db.sql.Exec("DROP TRIGGER deny_cursor"); err != nil {
 				t.Error(err)
 			}
 		}
 	}, func() {})
+	db = bindTestAccount(t, ch, "platform")
 	var calls atomic.Int32
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.URL.Path == "/v1/room" {
@@ -600,7 +603,7 @@ func TestCursorWriteRetryDoesNotRepollBatch(t *testing.T) {
 			return
 		}
 		if calls.Add(1) == 1 {
-			if err := os.MkdirAll(ch.cursorPath(), 0700); err != nil {
+			if _, err := db.sql.Exec("CREATE TRIGGER deny_cursor BEFORE UPDATE OF cursor ON channel_accounts BEGIN SELECT RAISE(FAIL,'blocked'); END"); err != nil {
 				t.Error(err)
 			}
 			_ = json.NewEncoder(w).Encode(map[string]any{
@@ -622,9 +625,9 @@ func TestCursorWriteRetryDoesNotRepollBatch(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	ch.pollHTTPLoop(ctx, &httpSession{client: client, username: "alice", selfID: "platform", roomRefreshed: map[string]time.Time{}})
+	ch.pollHTTPLoop(ctx, &httpSession{client: client, selfID: "platform", roomRefreshed: map[string]time.Time{}})
 	cur, err := ch.loadCursor()
-	rows, readErr := ch.rooms.readMessages("alice", "chat", 5)
+	rows, readErr := ch.rooms.readMessages("platform", "chat", 5)
 	if readErr != nil {
 		t.Fatal(readErr)
 	}
@@ -637,6 +640,7 @@ func TestPollSkipsInvalidMessagesWithoutRooms(t *testing.T) {
 	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
 	defer cancel()
 	ch := New(t.TempDir(), config.Channel{ID: "inbox", Username: "alice"}, nil, func() {}, func() {})
+	bindTestAccount(t, ch, "me")
 	var logs strings.Builder
 	prev := slog.Default()
 	slog.SetDefault(slog.New(slog.NewTextHandler(&logs, nil)))
@@ -678,18 +682,18 @@ func TestPollSkipsInvalidMessagesWithoutRooms(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	err = ch.pollHTTPLoop(ctx, &httpSession{client: client, username: "alice", selfID: "me"})
+	err = ch.pollHTTPLoop(ctx, &httpSession{client: client, selfID: "me"})
 	if err == nil || ctx.Err() != nil || polls.Load() != 3 {
 		t.Fatalf("expected invalid page error, got %v after %d polls", err, polls.Load())
 	}
 	if cur, err := ch.loadCursor(); err != nil || cur != "page/2" {
 		t.Fatalf("cursor after malformed page: %q, %v", cur, err)
 	}
-	rows, err := ch.rooms.readMessages("alice", "r", 10)
+	rows, err := ch.rooms.readMessages("me", "r", 10)
 	if err != nil || len(rows) != 3 || rows[0].MsgID != "a" || rows[1].MsgType != TypeUnknown || rows[2].MsgID != "g" {
 		t.Fatalf("history: %v %v", rows, err)
 	}
-	id, err := ch.rooms.resolveID("alice", "r")
+	id, err := ch.rooms.resolveID("me", "r")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -726,7 +730,8 @@ func TestInvalidExternalMessage(t *testing.T) {
 
 func TestFileDeliveryStopsWhenSessionChanges(t *testing.T) {
 	ch := New(t.TempDir(), config.Channel{ID: "inbox", Username: "alice"}, nil, func() {}, func() {})
-	room := RoomIdentity{ID: newID(), Channel: ch.id, Username: "alice", Conversation: "chat"}
+	bindTestAccount(t, ch, "alice")
+	room := RoomIdentity{ID: newID(), Channel: ch.id, AccountID: "alice", Username: "alice", Conversation: "chat"}
 	dir := ch.rooms.dirByID(room.ID)
 	if err := os.MkdirAll(dir, 0700); err != nil {
 		t.Fatal(err)
@@ -742,7 +747,7 @@ func TestFileDeliveryStopsWhenSessionChanges(t *testing.T) {
 		}
 		uploads.Add(1)
 		ch.mu.Lock()
-		ch.httpSession = &httpSession{username: "bob"}
+		ch.httpSession = &httpSession{selfID: "bob"}
 		ch.mu.Unlock()
 		io.WriteString(w, `{"media_id":"media"}`)
 	}))
@@ -752,8 +757,20 @@ func TestFileDeliveryStopsWhenSessionChanges(t *testing.T) {
 		t.Fatal(err)
 	}
 	ch.state.Phase = "connected"
-	ch.httpSession = &httpSession{username: "alice", client: client, info: httpConnectResponse{Capabilities: []string{"send", "media"}}}
+	ch.httpSession = &httpSession{selfID: "alice", client: client, info: httpConnectResponse{Capabilities: []string{"send", "media"}}}
 	if _, err := ch.Deliver(t.Context(), room, "", "test.txt", func() bool { return true }); err == nil || uploads.Load() != 1 {
 		t.Fatalf("session change during upload: %v, uploads=%d", err, uploads.Load())
 	}
+}
+
+func bindTestAccount(t *testing.T, ch *Channel, id string) *roomDB {
+	t.Helper()
+	if err := ch.checkIdentity(httpConnectResponse{ChannelID: ch.id, Username: ch.Account.Username, AccountID: id}); err != nil {
+		t.Fatal(err)
+	}
+	db, err := openRoomDB(ch.home)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return db
 }

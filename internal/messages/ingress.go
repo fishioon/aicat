@@ -12,11 +12,11 @@ import (
 	"github.com/fishioon/aicat/internal/scheduler"
 )
 
-func (c *Channel) receiveMessages(ctx context.Context, username, selfID string, msgs []Message) error {
+func (c *Channel) receiveMessages(ctx context.Context, selfID string, msgs []Message) error {
 	c.mu.Lock()
 	d := c.dispatcher
 	c.mu.Unlock()
-	if d != nil && d.username != username {
+	if d != nil && d.selfID != selfID {
 		return errors.New("渠道账号已变化，请重新启用")
 	}
 	var rooms []string
@@ -34,7 +34,7 @@ func (c *Channel) receiveMessages(ctx context.Context, username, selfID string, 
 			if err := ctx.Err(); err != nil {
 				return err
 			}
-			if err := c.receiveRoom(username, selfID, room, groups[room], d); err != nil {
+			if err := c.receiveRoom(selfID, room, groups[room], d); err != nil {
 				lastErr = err
 				failed = append(failed, room)
 			}
@@ -48,10 +48,10 @@ func (c *Channel) receiveMessages(ctx context.Context, username, selfID string, 
 	return nil
 }
 
-func (c *Channel) receiveRoom(username, selfID, room string, msgs []Message, d *Dispatcher) error {
+func (c *Channel) receiveRoom(selfID, room string, msgs []Message, d *Dispatcher) error {
 	c.ingressMu.Lock()
 	defer c.ingressMu.Unlock()
-	id, err := c.rooms.appendRoom(username, room, selfID, msgs)
+	id, err := c.rooms.appendRoom(selfID, room, msgs)
 	if err != nil || d == nil {
 		return err
 	}
@@ -65,7 +65,7 @@ func (c *Channel) receiveRoom(username, selfID, room string, msgs []Message, d *
 }
 
 func (c *Channel) Deliver(ctx context.Context, room RoomIdentity, text, filePath string, enabled func() bool) (Receipt, error) {
-	if room.Channel != c.id || room.Username != c.Account.Username || !config.ValidRoomID(room.ID) || !validDisplayText(room.Conversation, 256) || room.Conversation == "" {
+	if room.Channel != c.id || room.AccountID != c.BoundID() || !config.ValidRoomID(room.ID) || !validDisplayText(room.Conversation, 256) || room.Conversation == "" {
 		return Receipt{}, errors.New("发送绑定的 Room 或账号无效")
 	}
 	if (text == "") == (filePath == "") || (strings.TrimSpace(text) == "" && strings.TrimSpace(filePath) == "") || len(text) > MaxMessageBytes || !utf8.ValidString(text) {
@@ -76,7 +76,7 @@ func (c *Channel) Deliver(ctx context.Context, room RoomIdentity, text, filePath
 	c.mu.Lock()
 	session, connected := c.httpSession, c.connectedLocked()
 	c.mu.Unlock()
-	if !connected || session.username != room.Username || !enabled() {
+	if !connected || session.selfID != room.AccountID || !enabled() {
 		return Receipt{}, errors.New("消息渠道未连接或账号已变化")
 	}
 	if !session.has("send") {
@@ -120,7 +120,7 @@ func (c *Channel) receiveInternal(room RoomIdentity, snapshot *roomSnapshot, d *
 	c.ingressMu.Lock()
 	defer c.ingressMu.Unlock()
 	if msg.ShouldArchive() {
-		_, err := c.rooms.appendRoom(room.Username, room.Conversation, d.selfID, []Message{msg})
+		_, err := c.rooms.appendRoom(room.AccountID, room.Conversation, []Message{msg})
 		if err != nil {
 			return err
 		}
@@ -133,8 +133,8 @@ func (c *Channel) ReceiveScheduled(ctx context.Context, room RoomIdentity, occur
 	if err := ctx.Err(); err != nil {
 		return err
 	}
-	username := c.Account.Username
-	if room.Channel != c.id || room.Username != username {
+	accountID := c.BoundID()
+	if room.Channel != c.id || room.AccountID != accountID {
 		return errors.New("定时任务绑定的 Room 不属于当前渠道账号")
 	}
 	snapshot, err := loadRoom(c.home, room.ID)
@@ -146,7 +146,7 @@ func (c *Channel) ReceiveScheduled(ctx context.Context, room RoomIdentity, occur
 	}
 	c.mu.Lock()
 	d := c.dispatcher
-	ready := d != nil && d.username == username && c.connectedLocked()
+	ready := d != nil && d.selfID == accountID && c.connectedLocked()
 	c.mu.Unlock()
 	if !ready {
 		return errors.New("消息渠道未连接，跳过本次定时消息")

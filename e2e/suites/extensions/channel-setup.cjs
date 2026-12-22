@@ -21,7 +21,7 @@ async function channelSetup({ page, root, rpc, wait }) {
         async fetch(req) {
           const url = new URL(req.url);
           if (req.method === "POST" && url.pathname === "/v1/connect") {
-            return Response.json({ channel_id: ${JSON.stringify(id)}, username: "local", name: "Fixture", token: "sess-setup", me: { id: "fixture-user" }, capabilities: [] });
+            return Response.json({ channel_id: ${JSON.stringify(id)}, username: "local", name: "Fixture", token: "sess-setup", account_id: "fixture-user", capabilities: [] });
           }
           if (req.method === "GET" && url.pathname === "/v1/messages") {
             const cursor = url.searchParams.get("cursor") || "1";
@@ -57,7 +57,7 @@ async function channelSetup({ page, root, rpc, wait }) {
   await port.fill("6081");
   await form.locator(".acts button").click();
   const key=await wait(async ()=>(await rpc("State")).extensions.find(x=>x.channelId===id && x.packageSource==="managed")?.id);
-  toggle=page.locator("#feature-"+key);
+  toggle=page.locator(`[id="feature-${key}"]`);
   await wait(() => toggle.isEnabled());
   assert.equal(await token.inputValue(), "");
   assert.match(await token.getAttribute("placeholder"), /已保存/);
@@ -65,9 +65,9 @@ async function channelSetup({ page, root, rpc, wait }) {
   assert.deepEqual((await rpc("ReadExtensionConfig", key)).settings, { port: "6081" });
   await toggle.click();
   await page.locator(".xd-state-text").filter({hasText:"已连接"}).waitFor();
-  assert.equal(await page.locator("#extension-" + key + ", #add-account").count(),0);
+  assert.equal(await page.locator(`[id="extension-${key}"], #add-account`).count(),0);
   await page.locator("#extension-information summary").click();
-  await page.locator("#" + key + "-status").filter({ hasText: "fixture-user" }).waitFor();
+  await page.locator(`[id="${key}-status"]`).filter({ hasText: "fixture-user" }).waitFor();
   assert.equal(await form.count(), 0);
   assert.match(await page.locator(".extension-detail").innerText(), /接入完成/);
   return { passed: true, checks: ["API 4 托管 HTTP 插件必填凭据与高级设置独立展示，启用后只读显示账号"] };

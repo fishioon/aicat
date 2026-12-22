@@ -21,10 +21,10 @@ func main() {
 		panic(err)
 	}
 	ch := config.Channel{ID: d.ID, Username: "local"}
-	if err := config.SaveChannel(os.Args[1], ch, nil); err != nil {
+	if err := config.SaveChannel(os.Args[1], ch, nil, ""); err != nil {
 		panic(err)
 	}
-	if err := config.SetExtensionEnabled(os.Args[1], ch.Key(), true); err != nil {
+	if err := config.SetExtensionEnabled(os.Args[1], ch.ExtensionID(), true); err != nil {
 		panic(err)
 	}
 	if _, err := store.Resolve(d.ID); err != nil {

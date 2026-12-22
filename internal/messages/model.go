@@ -614,6 +614,7 @@ type RoomIdentity struct {
 	ID           string `json:"id"`
 	Channel      string `json:"channel"`
 	Username     string `json:"username"`
+	AccountID    string `json:"accountId"`
 	Conversation string `json:"conversation"`
 	CreatedAt    string `json:"createdAt"`
 }
@@ -625,7 +626,6 @@ type RoomRecord struct {
 }
 
 type RoomSummary struct {
-	AccountKey string `json:"accountKey"`
 	RoomIdentity
 	MessageBytes    int64               `json:"messageBytes"`
 	DisplayName     string              `json:"displayName"`

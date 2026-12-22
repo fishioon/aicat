@@ -139,7 +139,7 @@ func (c *Channel) GetRoomMedia(ctx context.Context, room RoomIdentity, mediaID s
 	c.mu.Lock()
 	session := c.httpSession
 	c.mu.Unlock()
-	if session == nil || session.username != room.Username || !session.has("media") {
+	if session == nil || session.selfID != room.AccountID || !session.has("media") {
 		return RoomMedia{Status: "unavailable"}, nil
 	}
 	data, filename, err := session.client.GetMedia(ctx, mediaID, limit)

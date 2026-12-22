@@ -15,20 +15,20 @@ import (
 
 var ErrNoDirectRoom = errors.New("发起人尚未建立私聊会话")
 
-func FindDirectRoom(ctx context.Context, home, channel, username, peerID string) (RoomIdentity, error) {
+func FindDirectRoom(ctx context.Context, home, channel, accountID, peerID string) (RoomIdentity, error) {
 	db, err := openRoomDB(home)
 	if err != nil {
 		return RoomIdentity{}, err
 	}
-	return db.findDirectRoom(ctx, channel, username, peerID)
+	return db.findDirectRoom(ctx, channel, accountID, peerID)
 }
 
 func (c *Channel) ReceiveRelay(ctx context.Context, sourceRoom RoomIdentity, req RelayRequest) (RelayResult, error) {
 	if err := ctx.Err(); err != nil {
 		return RelayResult{}, err
 	}
-	username := c.Account.Username
-	if sourceRoom.Channel != c.id || sourceRoom.Username != username {
+	accountID := c.BoundID()
+	if sourceRoom.Channel != c.id || sourceRoom.AccountID != accountID {
 		return RelayResult{}, errors.New("当前 Room 不属于已连接的渠道账号")
 	}
 	sourceMsgID, note := strings.TrimSpace(req.SourceMessageID), strings.TrimSpace(req.Message)
@@ -45,7 +45,7 @@ func (c *Channel) ReceiveRelay(ctx context.Context, sourceRoom RoomIdentity, req
 
 	c.mu.Lock()
 	d := c.dispatcher
-	ready := d != nil && d.username == username && c.connectedLocked()
+	ready := d != nil && d.selfID == accountID && c.connectedLocked()
 	c.mu.Unlock()
 	if !ready {
 		return RelayResult{}, errors.New("消息渠道未连接，无法转交")
@@ -71,7 +71,7 @@ func (c *Channel) ReceiveRelay(ctx context.Context, sourceRoom RoomIdentity, req
 		return RelayResult{}, errors.New("该消息已超出可转交的时间范围")
 	}
 
-	targetRoom, err := FindDirectRoom(ctx, c.home, c.id, username, srcMsg.From)
+	targetRoom, err := FindDirectRoom(ctx, c.home, c.id, accountID, srcMsg.From)
 	if errors.Is(err, ErrNoDirectRoom) {
 		return RelayResult{Status: "no_direct_room", Message: "发起人尚未建立私聊会话"}, nil
 	}

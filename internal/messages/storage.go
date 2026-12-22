@@ -150,35 +150,35 @@ func (s *roomStore) dirByID(id string) string {
 	return filepath.Join(s.home, "rooms", id)
 }
 
-func (s *roomStore) resolveID(username, room string) (string, error) {
+func (s *roomStore) resolveID(accountID, room string) (string, error) {
 	db, err := openRoomDB(s.home)
 	if err != nil {
 		return "", err
 	}
-	return db.resolveRoomID(s.channel, username, room)
+	return db.resolveRoomID(s.channel, accountID, room)
 }
 
-func (s *roomStore) ensureID(username, room string) (string, error) {
+func (s *roomStore) ensureID(accountID, room string) (string, error) {
 	db, err := openRoomDB(s.home)
 	if err != nil {
 		return "", err
 	}
-	return db.ensureRoomID(s.channel, username, room)
+	return db.ensureRoomID(s.channel, accountID, room)
 }
 
-func (s *roomStore) appendRoom(username, room, selfID string, msgs []Message) (string, error) {
+func (s *roomStore) appendRoom(accountID, room string, msgs []Message) (string, error) {
 	s.logMu.Lock()
 	defer s.logMu.Unlock()
 	db, err := openRoomDB(s.home)
 	if err != nil {
 		return "", err
 	}
-	id, err := db.ensureRoomID(s.channel, username, room)
+	id, err := db.ensureRoomID(s.channel, accountID, room)
 	if err != nil {
 		return "", err
 	}
 	err = appendJSONL(filepath.Join(s.dirByID(id), "context", "messages.log"), msgs, func(size int64) error {
-		return db.recordMessages(id, s.channel, username, room, selfID, time.Now().UTC().Format(time.RFC3339Nano), msgs, size)
+		return db.recordMessages(id, s.channel, accountID, room, time.Now().UTC().Format(time.RFC3339Nano), msgs, size)
 	})
 	if err != nil {
 		return "", err
@@ -186,7 +186,7 @@ func (s *roomStore) appendRoom(username, room, selfID string, msgs []Message) (s
 	return id, nil
 }
 
-func (s *roomStore) readMessages(username, room string, limit int) ([]Message, error) {
+func (s *roomStore) readMessages(accountID, room string, limit int) ([]Message, error) {
 	if room == "" || len(room) > 256 {
 		return nil, errors.New("无效 Room")
 	}
@@ -195,7 +195,7 @@ func (s *roomStore) readMessages(username, room string, limit int) ([]Message, e
 	}
 	s.logMu.Lock()
 	defer s.logMu.Unlock()
-	id, err := s.resolveID(username, room)
+	id, err := s.resolveID(accountID, room)
 	if err != nil || id == "" {
 		return []Message{}, err
 	}
@@ -265,8 +265,8 @@ func summaryFromRow(row roomRow, settings config.RoomSettings) RoomSummary {
 		}
 	}
 	return RoomSummary{
-		RoomIdentity:    row.RoomIdentity,
-		AccountKey:      config.ChannelKey(row.Channel, row.Username),
+		RoomIdentity: row.RoomIdentity,
+
 		MessageBytes:    row.MessageBytes,
 		DisplayName:     cmp.Or(row.Room.Name, row.Conversation),
 		Room:            row.Room.RoomProfile,

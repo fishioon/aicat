@@ -18,7 +18,7 @@ function upstream(req, res) {
           url: "/login#fixture",
         }));
       }
-      return res.end(JSON.stringify({ channel_id: "http-login", username: body.username, token: "sess-login", me: { id: "alice" }, name: "模拟服务", capabilities: [] }));
+      return res.end(JSON.stringify({ channel_id: "http-login", username: body.username, token: "sess-login", account_id: "alice", name: "模拟服务", capabilities: [] }));
     });
     return;
   }
@@ -31,7 +31,7 @@ function upstream(req, res) {
 
 async function httpLogin({ page, fixturePort, rpc, navigate, wait, check }) {
   const address = "http://127.0.0.1:" + fixturePort;
-  const id = "ch-"+require("node:crypto").createHash("sha256").update("http-login\0alice").digest("hex");
+  const id = "http-login:alice";
   const loginURL = address + "/login#fixture";
   const opens = [], resumes = [];
   await page.route("**/rpc", route => {
@@ -49,7 +49,7 @@ async function httpLogin({ page, fixturePort, rpc, navigate, wait, check }) {
   await page.locator("#http-add-url").fill(address);
   await page.locator("#http-add-username").fill("alice");
   await page.locator("#http-channel-add").click();
-  const toggle = page.locator("#feature-" + id);
+  const toggle = page.locator(`[id="feature-${id}"]`);
   const login = page.locator("#channel-initialization a").filter({ hasText: "打开登录页面" });
   const state = async () => (await rpc("State")).messageChannels[id];
   await login.waitFor({timeout:5000});
@@ -83,7 +83,7 @@ async function httpLogin({ page, fixturePort, rpc, navigate, wait, check }) {
   poll.writeHead(503).end(JSON.stringify({error:"请重新登录", url:"/login#fixture"}));
   poll = undefined;
   await login.waitFor({timeout:5000});
-  assert.equal(await page.locator("#" + id + "-status").count(), 0);
+  assert.equal(await page.locator(`[id="${id}-status"]`).count(), 0);
   await connect();
   assert.deepEqual(resumes,[id,id]);
   check("已启用渠道登录失效时可从详情页重新打开登录链接并恢复收取消息");

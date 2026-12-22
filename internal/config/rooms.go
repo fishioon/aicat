@@ -75,7 +75,7 @@ type Schedule struct {
 }
 
 func ValidRoomID(id string) bool {
-	return len(id) == 32 && strings.Trim(id, "0123456789abcdef") == ""
+	return len(id) > 0 && len(id) <= 255 && strings.Trim(id, "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789-_") == ""
 }
 
 func ValidScheduleID(id string) bool {

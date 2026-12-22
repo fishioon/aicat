@@ -20,7 +20,7 @@ function upstream(req, res) {
       const body = JSON.parse(raw || "{}");
       if (body.password !== "fixture-token" || body.username !== "fixture-user") return res.writeHead(401).end();
       res.end(JSON.stringify({
-        channel_id: "fixture", username: body.username, name: "服务名称", token: "sess-fixture", me: { id: "user" }, capabilities: [],
+        channel_id: "fixture", username: body.username, name: "服务名称", token: "sess-fixture", account_id: "user", capabilities: [],
         icon: iconAvailable ? "data:image/png;base64," + png.toString("base64") : undefined,
       }));
     });
@@ -67,13 +67,13 @@ async function httpChannelName({ page, fixturePort, rpc, navigate, wait, check, 
   assert.equal((await channel()).enabled, false);
   assert.equal(iconRequests, 0);
   await expectIcon(".extension-emblem");
-  await page.locator("#feature-" + id).click();
+  await page.locator(`[id="feature-${id}"]`).click();
   await wait(async () => (await title.innerText()) === "服务名称");
   await wait(async () => (await rpc("ListRooms")).length === 1);
   const [room] = await rpc("ListRooms");
   assert.equal((await channel()).channelId,"fixture");
   await expectIcon(".extension-emblem");
-  await expectIcon("#extension-" + id);
+  await expectIcon(`[id="extension-${id}"]`);
   assert.equal(iconRequests, 0);
   check("直接展示握手中的渠道图标");
   check("添加时保存渠道名称，清空后使用握手返回的服务名称");
@@ -102,7 +102,7 @@ async function httpChannelName({ page, fixturePort, rpc, navigate, wait, check, 
   await stop();
   await launch();
   await navigate("extensions");
-  await page.locator("#extension-" + id).click();
+  await page.locator(`[id="extension-${id}"]`).click();
   assert.equal(await name.inputValue(), "团队消息");
   await wait(async () => (await rpc("State")).messageChannels[id]?.phase === "connected");
   await name.fill("");
@@ -119,11 +119,11 @@ async function httpChannelName({ page, fixturePort, rpc, navigate, wait, check, 
   await name.fill("消息");
   await save.click();
   await wait(async () => (await title.innerText()) === "消息");
-  assert.equal(await page.locator("#extension-" + id).getAttribute("title"), "消息");
+  assert.equal(await page.locator(`[id="extension-${id}"]`).getAttribute("title"), "消息");
   await page.locator("#extensions-all").click();
   await page.locator("#extension-search").fill("消息");
-  assert.equal(await page.locator("#directory-extension-" + id + " .ext-dir-name").innerText(), "消息");
-  await expectIcon("#directory-extension-" + id);
+  assert.equal(await page.locator(`[id="directory-extension-${id}"]` + " .ext-dir-name").innerText(), "消息");
+  await expectIcon(`[id="directory-extension-${id}"]`);
   check("英文界面保留与翻译词条同名的自定义渠道名称");
 
   iconAvailable = false;
@@ -131,7 +131,7 @@ async function httpChannelName({ page, fixturePort, rpc, navigate, wait, check, 
   const duplicate = await rpc("RegisterHTTPChannel", "", "", url, "fixture-user", "fixture-token");
   assert.equal(duplicate.existing,true);
   assert.equal(duplicate.id,id);
-  await page.locator("#directory-extension-" + id).click();
+  await page.locator(`[id="directory-extension-${id}"]`).click();
   await name.fill("团队消息");
   await page.locator("#http-channel-url").fill(url + "/next");
   await page.locator("#http-channel-token").fill("fixture-token");
@@ -142,7 +142,7 @@ async function httpChannelName({ page, fixturePort, rpc, navigate, wait, check, 
   assert.equal((await rpc("State")).messageChannels[id].endpoint,url+"/next");
   assert.deepEqual((await rpc("ListRooms")).map(x=>x.id),[room.id]);
   assert.equal(iconRequests,0);
-  await page.locator("#extension-" + id + " svg").waitFor();
+  await page.locator(`[id="extension-${id}"]` + " svg").waitFor();
   assert.equal((await rpc("State")).messageChannels[id].phase, "connected");
   await navigate("messages");
   await wait(async () => (await badge.first().innerText()) === "团");

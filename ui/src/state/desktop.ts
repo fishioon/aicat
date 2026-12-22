@@ -1,5 +1,5 @@
 import { computed, reactive, shallowRef, watch } from "vue";
-import type { DesktopState, StateChange } from "../generated/mygo";
+import type { DesktopState, StateChange, RoomSummary } from "../generated/mygo";
 import { host } from "../host";
 import { language, t } from "../i18n";
 
@@ -63,6 +63,8 @@ export const shell = reactive({
   historyAt: -1,
   history: [] as Location[],
 });
+export const roomExtensionId = ({ channel, username }: RoomSummary) =>
+  username ? channel + ":" + username : channel;
 export const extensionOf = (id: string) =>
   state.value?.extensions.find((item) => item.id === id);
 export const currentExtension = computed(() => extensionOf(shell.extension));

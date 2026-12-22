@@ -121,6 +121,17 @@ func (h *Host) find(id string) *Item {
 	return nil
 }
 
+func (h *Host) findAccount(channel, accountID string) *Item {
+	h.itemsMu.RLock()
+	defer h.itemsMu.RUnlock()
+	for _, it := range h.items {
+		if it.channel != nil && it.channel.Account.ID == channel && accountID != "" && it.channel.BoundID() == accountID {
+			return it
+		}
+	}
+	return nil
+}
+
 func (h *Host) registered() []*Item {
 	h.itemsMu.RLock()
 	defer h.itemsMu.RUnlock()
@@ -533,7 +544,7 @@ func (h *Host) DeliverScheduled(ctx context.Context, id string, occurrence sched
 	if err != nil {
 		return err
 	}
-	it := h.find(config.ChannelKey(room.Channel, room.Username))
+	it := h.findAccount(room.Channel, room.AccountID)
 	if it == nil || !it.on.Load() {
 		return errors.New("消息渠道未启用，跳过本次定时消息")
 	}

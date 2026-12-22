@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed } from "vue";
-import { channelName, extensionOf } from "../state/desktop";
+import { roomExtensionId, channelName, extensionOf } from "../state/desktop";
 import { useRoomActions } from "../state/room-actions";
 import { shortDateTime } from "../state/format";
 import { t } from "../i18n";
@@ -18,7 +18,7 @@ const roomsByID = computed(
 function skipWarning(item: View, target?: RoomSummary) {
   if (!item.schedule.enabled) return "";
   if (!target) return t("所属 Room 不存在，到点将跳过。");
-  const ext = extensionOf(target.accountKey);
+  const ext = extensionOf(roomExtensionId(target));
   if (ext && !ext.enabled) return t("消息渠道未启用，到点将跳过。");
   if (!target.settings.automatic) return t("此会话未启用 Agent，到点将跳过。");
   return "";
@@ -68,7 +68,7 @@ const remove = (item: View) =>
             type="button"
             @click="emit('openRoom', item.room_id)"
           >
-            {{ room.displayName }} · {{ channelName(room.accountKey) }}
+            {{ room.displayName }} · {{ channelName(roomExtensionId(room)) }}
           </button>
           <span v-else class="room-schedule-room t11 ink3">{{
             item.room_id

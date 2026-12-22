@@ -28,7 +28,7 @@ async function channelWait({ page, root, rpc, wait, check }) {
                 url: ${JSON.stringify(link)},
               }, { status: 503 });
             }
-            return Response.json({ channel_id: ${JSON.stringify(id)}, username: "local", name: "WaitFixture", token: "sess-wait", me: { id: "fixture-user" }, capabilities: [] });
+            return Response.json({ channel_id: ${JSON.stringify(id)}, username: "local", name: "WaitFixture", token: "sess-wait", account_id: "fixture-user", capabilities: [] });
           }
           if (req.method === "GET" && url.pathname === "/v1/messages") {
             const cursor = url.searchParams.get("cursor") || "1";
@@ -43,11 +43,11 @@ async function channelWait({ page, root, rpc, wait, check }) {
   await rpc("SetPreferences", { language: "zh-Hans", theme: "light" });
   await rpc("InstallExtensionSource", { source: file });
   await page.locator("#nav-extensions").click();
-  await page.locator("#extension-" + id).click();
-  await page.locator("#feature-"+id).click();
+  await page.locator(`[id="extension-${id}"]`).click();
+  await page.locator(`[id="feature-${id}"]`).click();
   assert.equal(await page.locator("#native-channel-settings, #add-account").count(),0);
   const key=await wait(async ()=>(await rpc("State")).extensions.find(x=>x.channelId===id && x.packageSource==="managed")?.id);
-  const toggle = page.locator("#feature-" + key);
+  const toggle = page.locator(`[id="feature-${key}"]`);
   const guide = page.locator("#channel-initialization a").first();
   await guide.waitFor({ timeout: 5000 });
   assert.equal(await guide.getAttribute("href"), link);
@@ -82,9 +82,9 @@ async function channelWait({ page, root, rpc, wait, check }) {
   await guide.waitFor({ timeout: 5000 });
   fs.writeFileSync(login, "ok");
   await page.locator(".xd-state-text").filter({hasText:"已连接"}).waitFor();
-  assert.equal(await page.locator("#extension-" + key + ", #add-account").count(),0);
+  assert.equal(await page.locator(`[id="extension-${key}"]` + ", #add-account").count(),0);
   await page.locator("#extension-information summary").click();
-  await page.locator("#" + key + "-status").filter({ hasText: "fixture-user" }).waitFor({timeout:5000});
+  await page.locator(`[id="${key}-status"]`).filter({ hasText: "fixture-user" }).waitFor({timeout:5000});
   assert.equal(await guide.count(), 0);
   assert((await rpc("State")).extensions.find(x => x.id === key).enabled);
   check("再次启用后完成登录即可绑定账号");

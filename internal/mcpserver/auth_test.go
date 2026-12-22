@@ -130,9 +130,9 @@ func TestRoomTokenIsolationAndDefaultRoom(t *testing.T) {
 	roomA := "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
 	roomB := "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
 	roomAToken := roomTokens.Issue(map[string]string{
-		"X-Aicat-Room":    roomA,
-		"X-Aicat-Channel": "wecom-local",
-		"X-Aicat-Scope":   "acct-1",
+		"X-Aicat-Room":       roomA,
+		"X-Aicat-Channel":    "wecom-local",
+		"X-Aicat-Account-Id": "bot", "X-Aicat-Username": "acct-1",
 	})
 
 	connect := func(hdrs map[string]string) *mcp.ClientSession {
@@ -166,9 +166,9 @@ func TestRoomTokenIsolationAndDefaultRoom(t *testing.T) {
 
 	// Rotating caller on roomA replaces the single entry and invalidates the old token.
 	roomATokenRotated := roomTokens.Issue(map[string]string{
-		"X-Aicat-Room":          roomA,
-		"X-Aicat-Channel":       "wecom-local",
-		"X-Aicat-Scope":         "acct-1",
+		"X-Aicat-Room":       roomA,
+		"X-Aicat-Channel":    "wecom-local",
+		"X-Aicat-Account-Id": "bot", "X-Aicat-Username": "acct-1",
 		"X-Aicat-Peer":          "alice",
 		"X-Aicat-Peer-Identity": "corp/alice",
 	})

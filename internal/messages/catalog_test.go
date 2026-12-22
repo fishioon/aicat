@@ -14,7 +14,7 @@ func TestRoomPreviewFollowsLatestMessage(t *testing.T) {
 		t.Helper()
 		msg.RoomID = conv
 		var err error
-		if id, err = store.appendRoom(source, conv, "self", []Message{msg}); err != nil {
+		if id, err = store.appendRoom(source, conv, []Message{msg}); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -45,7 +45,7 @@ func TestRoomPreviewFollowsLatestMessage(t *testing.T) {
 func TestReadRoomMessages(t *testing.T) {
 	home := t.TempDir()
 	store := newRoomStore(home, "wecom-local")
-	source := "aicat-channel://wecom-local/test"
+	source := "bot-1"
 	conv := "R:100"
 	id, err := store.ensureID(source, conv)
 	if err != nil {
@@ -55,7 +55,7 @@ func TestReadRoomMessages(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := db.recordMessages(id, store.channel, source, conv, "self", "2026-12-03T10:00:00Z", nil, 0); err != nil {
+	if err := db.recordMessages(id, store.channel, source, conv, "2026-12-03T10:00:00Z", nil, 0); err != nil {
 		t.Fatalf("register room: %v", err)
 	}
 	empty, err := ReadRoomMessages(context.Background(), home, id, 50)
@@ -75,7 +75,7 @@ func TestReadRoomMessages(t *testing.T) {
 		{"m2", "u2", "second"},
 		{"m3", "u3", "third"},
 	} {
-		_, err := store.appendRoom(source, conv, "self", []Message{{MessageHeader: MessageHeader{MsgID: item.id,
+		_, err := store.appendRoom(source, conv, []Message{{MessageHeader: MessageHeader{MsgID: item.id,
 			From: item.from,
 
 			MsgTime: ts,

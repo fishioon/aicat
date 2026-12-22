@@ -2,7 +2,6 @@
 package main
 
 import (
-	"crypto/rand"
 	"crypto/sha256"
 	"database/sql"
 	"encoding/json"
@@ -161,18 +160,18 @@ func convert(home string, accounts []binding) error {
 	if version == 2 {
 		oldID, preview = "room_id", "last_message_type"
 	}
-	ids := map[string]string{}
+	ids := map[string]bool{}
 	used := map[string]bool{}
 	for _, a := range accounts {
 		ch := a.Channel
-		if !config.ValidChannelID(a.Old) || !config.ValidChannelID(ch.ID) || !config.ValidUsername(ch.Username) || strings.TrimSpace(a.Me) == "" || a.Source == "" || used[a.Old] || exts[ch.Key()] != nil {
+		if !config.ValidChannelID(a.Old) || !config.ValidChannelID(ch.ID) || !config.ValidUsername(ch.Username) || strings.TrimSpace(a.Me) == "" || a.Source == "" || used[a.Old] || exts[ch.ExtensionID()] != nil {
 			return fmt.Errorf("invalid or conflicting mapping %q / %q", a.Old, ch.Username)
 		}
 		used[a.Old] = true
-		if _, err = db.Exec("INSERT INTO channel_accounts VALUES(?,?,?)", ch.ID, ch.Username, a.Me); err != nil {
+		if _, err = db.Exec("INSERT INTO channel_accounts(channel_id,username,account_id) VALUES(?,?,?)", ch.ID, ch.Username, a.Me); err != nil {
 			return err
 		}
-		if err = moveAccount(home, exts, a); err != nil {
+		if err = moveAccount(db, home, exts, a); err != nil {
 			return fmt.Errorf("%s: %w", a.Old, err)
 		}
 		rows, err := db.Query("SELECT "+oldID+",registered FROM legacy_rooms WHERE channel=? AND source=?", a.Old, a.Source)
@@ -196,24 +195,20 @@ func convert(home string, accounts []binding) error {
 		}
 		for _, r := range list {
 			old := r.id
-			if (len(old) != 64 && !config.ValidRoomID(old)) || strings.Trim(old, "0123456789abcdef") != "" {
+			if !config.ValidRoomID(old) {
 				return fmt.Errorf("invalid room %s", old)
 			}
-			var b [16]byte
-			rand.Read(b[:])
-			id := fmt.Sprintf("%x", b)
-			_, err = db.Exec(`INSERT INTO rooms SELECT NULL,?,?,?,conversation,registered,kind,peer_id,name,avatar,last_message,`+preview+`,message_bytes,created_at,updated_at_ms,members_json,settings_json,runtime_json FROM legacy_rooms WHERE `+oldID+"=?", id, ch.ID, ch.Username, old)
+			_, err = db.Exec(`INSERT INTO rooms SELECT NULL,?,?,?,conversation,registered,kind,peer_id,name,avatar,last_message,`+preview+`,message_bytes,created_at,updated_at_ms,members_json,settings_json,runtime_json FROM legacy_rooms WHERE `+oldID+"=?", old, ch.ID, a.Me, old)
 			if err != nil {
 				return err
 			}
-			from, to := filepath.Join(home, "rooms", old), filepath.Join(home, "rooms", id)
-			if _, err = os.Lstat(to); !os.IsNotExist(err) {
-				return fmt.Errorf("room directory conflict: %s", id)
+			if r.registered {
+				dir, err := os.Lstat(filepath.Join(home, "rooms", old))
+				if err != nil || !dir.IsDir() {
+					return fmt.Errorf("missing room directory: %s", old)
+				}
 			}
-			if err = os.Rename(from, to); err != nil && (r.registered || !os.IsNotExist(err)) {
-				return err
-			}
-			ids[old] = id
+			ids[old] = true
 		}
 	}
 	var missing int
@@ -234,19 +229,12 @@ func convert(home string, accounts []binding) error {
 		delete(cfg, "httpChannels")
 	}
 	schedules, _ := cfg["schedules"].(document)
-	next := document{}
 	for key, v := range schedules {
 		item, _ := v.(document)
 		old, _ := item["roomId"].(string)
-		id := ids[old]
-		if id == "" || !strings.HasPrefix(key, old+"/") {
+		if !ids[old] || !strings.HasPrefix(key, old+"/") {
 			return fmt.Errorf("unresolved schedule %s", key)
 		}
-		item["roomId"] = id
-		next[id+key[len(old):]] = item
-	}
-	if len(next) != 0 {
-		cfg["schedules"] = next
 	}
 	data, err = yaml.Marshal(cfg)
 	if err != nil {
@@ -277,7 +265,7 @@ func convert(home string, accounts []binding) error {
 	if err = db.Close(); err != nil {
 		return err
 	}
-	return writeJSON(filepath.Join(home, "room-id-map.json"), ids)
+	return nil
 }
 
 func writeJSON(path string, v any) error {
@@ -294,7 +282,7 @@ func writeJSON(path string, v any) error {
 	return os.WriteFile(path, data, 0600)
 }
 
-func moveAccount(home string, exts document, a binding) error {
+func moveAccount(db *sql.DB, home string, exts document, a binding) error {
 	ch := a.Channel
 	old, _ := exts[a.Old].(document)
 	settings, _ := old["settings"].(document)
@@ -345,7 +333,7 @@ func moveAccount(home string, exts document, a binding) error {
 		if err = os.Remove(path); err != nil {
 			return err
 		}
-		if err = writeJSON(filepath.Join(state, "cursor.json"), map[string]string{"cursor": cur.Cursor}); err != nil {
+		if _, err = db.Exec("UPDATE channel_accounts SET cursor=? WHERE channel_id=? AND account_id=?", cur.Cursor, ch.ID, a.Me); err != nil {
 			return err
 		}
 	}
@@ -459,6 +447,6 @@ func moveAccount(home string, exts document, a binding) error {
 		ext["settings"] = settings
 	}
 	delete(exts, a.Old)
-	exts[ch.Key()] = ext
+	exts[ch.ExtensionID()] = ext
 	return nil
 }

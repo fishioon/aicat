@@ -2,28 +2,14 @@ const fs = require("node:fs");
 const path = require("node:path");
 const { randomUUID, createHash } = require("node:crypto");
 
-function accountKey(id, username) {
-  return (
-    "ch-" +
-    createHash("sha256")
-      .update(id + "\0" + username)
-      .digest("hex")
-  );
-}
-
 function fixtureChannel({ media, sent, me } = {}) {
   const { id } = require("./package.json").aicat;
-  const dir = process.env.AICAT_STATE_DIR;
-  const file = path.join(path.dirname(dir), "fixture-control.json");
+  const root = process.env.AICAT_STATE_DIR;
+  const file = path.join(root, "fixture-control.json");
   const token = randomUUID(),
     session = randomUUID();
-  const profileFile = path.join(dir, "profiles.json");
-  const profiles = new Map(
-      fs.existsSync(profileFile)
-        ? JSON.parse(fs.readFileSync(profileFile))
-        : [],
-    ),
-    uploads = new Map(),
+  let dir, profileFile, profiles;
+  const uploads = new Map(),
     queue = [];
   let waiting, username;
   const reply = Response.json;
@@ -57,6 +43,10 @@ function fixtureChannel({ media, sent, me } = {}) {
         auth === "Bearer " + process.env.AICAT_TOKEN
       ) {
         username = (await req.json()).username;
+        dir = path.join(root, createHash("sha256").update(me || username).digest("hex"));
+        fs.mkdirSync(dir, { recursive: true });
+        profileFile = path.join(dir, "profiles.json");
+        profiles = new Map(fs.existsSync(profileFile) ? JSON.parse(fs.readFileSync(profileFile)) : []);
         fs.writeFileSync(file, JSON.stringify({ port: server.port, token }), {
           mode: 0o600,
         });
@@ -66,7 +56,7 @@ function fixtureChannel({ media, sent, me } = {}) {
           name: id,
           token: session,
           capabilities: ["rooms", "send", "media"],
-          me: { id: me || username },
+          account_id: me || username,
         });
       }
       if (auth !== "Bearer " + session)
@@ -164,4 +154,4 @@ async function sendFixture(home, channel, query) {
   return result;
 }
 
-module.exports = { fixtureChannel, sendFixture, accountKey };
+module.exports = { fixtureChannel, sendFixture };

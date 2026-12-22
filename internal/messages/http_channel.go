@@ -13,7 +13,7 @@ import (
 	"net"
 	"net/http"
 	"net/url"
-	"os"
+
 	"path/filepath"
 	"slices"
 	"strconv"
@@ -24,7 +24,6 @@ import (
 	"github.com/fishioon/aicat/internal/channelplugin"
 	"github.com/fishioon/aicat/internal/config"
 	"github.com/fishioon/aicat/internal/favicon"
-	"github.com/fishioon/aicat/internal/fileio"
 )
 
 const roomPresentationTTL = 10 * time.Minute
@@ -41,7 +40,7 @@ type httpConnectResponse struct {
 	Name         string   `json:"name"`
 	Token        string   `json:"token"`
 	Capabilities []string `json:"capabilities"`
-	Me           User     `json:"me"`
+	AccountID    string   `json:"account_id"`
 	Icon         string   `json:"icon,omitempty"`
 }
 
@@ -93,8 +92,8 @@ type httpAPIError struct {
 func (e *httpAPIError) Error() string { return e.Message }
 
 type httpSession struct {
-	client        *httpSourceClient
-	username      string
+	client *httpSourceClient
+
 	selfID        string
 	info          httpConnectResponse
 	roomRefreshed map[string]time.Time
@@ -295,10 +294,10 @@ func (c *httpSourceClient) Connect(ctx context.Context, req httpConnectRequest) 
 
 	out.Name = strings.TrimSpace(out.Name)
 	out.Token = strings.TrimSpace(out.Token)
-	out.Me.ID = strings.TrimSpace(out.Me.ID)
+	out.AccountID = strings.TrimSpace(out.AccountID)
 	if !config.ValidChannelID(out.ChannelID) || out.Username == "" || out.Username != req.Username ||
-		out.Token == "" || out.Me.ID == "" || out.Me.ID == InternalFrom || strings.ContainsRune(out.Me.ID, 0) || out.Name == "" || out.Capabilities == nil {
-		return out, errors.New("消息服务必须提供有效的 channel_id、username、name、token、me.id 和 capabilities")
+		out.Token == "" || out.AccountID == "" || out.AccountID == InternalFrom || strings.ContainsRune(out.AccountID, 0) || out.Name == "" || out.Capabilities == nil {
+		return out, errors.New("消息服务必须提供有效的 channel_id、username、name、token、account_id 和 capabilities")
 	}
 	out.Icon = channelIcon(out.Icon)
 	c.sessionToken = out.Token
@@ -417,42 +416,35 @@ func channelIcon(data string) string {
 	return ""
 }
 
-func (c *Channel) httpIconPath() string {
-	return filepath.Join(c.Account.StateDir(c.home), "icon")
-}
-
 func (c *Channel) updateHTTPDisplay(name, icon string) {
 	c.mu.Lock()
 	changed := c.state.Icon != icon
 	c.state.ServiceName, c.state.Icon = name, icon
 	c.mu.Unlock()
 	if changed {
-		path := c.httpIconPath()
-		if icon == "" {
-			_ = os.Remove(path)
-		} else if os.MkdirAll(filepath.Dir(path), 0700) == nil {
-			_ = fileio.ReplaceCache(path, []byte(icon))
+		if db, err := openRoomDB(c.home); err == nil {
+			_, _ = db.sql.Exec("UPDATE channel_accounts SET icon=? WHERE channel_id=? AND account_id=?", icon, c.id, c.BoundID())
 		}
 	}
 }
 
-func (c *Channel) cursorPath() string {
-	return filepath.Join(c.Account.StateDir(c.home), "cursor.json")
-}
-
 func (c *Channel) loadCursor() (string, error) {
-	var state struct {
-		Cursor string `json:"cursor"`
+	db, err := openRoomDB(c.home)
+	if err != nil {
+		return "", err
 	}
-	err := readRegularJSON(c.cursorPath(), &state, "无效游标状态")
-	if os.IsNotExist(err) {
-		return "", nil
-	}
-	return state.Cursor, err
+	var cursor string
+	err = db.sql.QueryRow("SELECT cursor FROM channel_accounts WHERE channel_id=? AND account_id=?", c.id, c.BoundID()).Scan(&cursor)
+	return cursor, err
 }
 
 func (c *Channel) saveCursor(cursor string) error {
-	return writeJSON(c.cursorPath(), map[string]string{"cursor": cursor})
+	db, err := openRoomDB(c.home)
+	if err != nil {
+		return err
+	}
+	_, err = db.sql.Exec("UPDATE channel_accounts SET cursor=? WHERE channel_id=? AND account_id=?", cursor, c.id, c.BoundID())
+	return err
 }
 
 type HTTPHandshake struct {
@@ -557,7 +549,7 @@ func (c *Channel) startManaged(ctx context.Context, cfg map[string]any) (*channe
 	c.mu.Unlock()
 	extra := map[string]string{}
 	addNativeTestContext(extra)
-	proc, err := channelhost.Start(ctx, c.Account.StateDir(c.home), plugin, extra)
+	proc, err := channelhost.Start(ctx, filepath.Join(c.home, "state", "channels", c.id), plugin, extra)
 	return proc, httpConnectRequest{Username: c.Account.Username, Password: password, Config: cfg}, err
 }
 
@@ -651,16 +643,16 @@ func (c *Channel) runHTTP(ctx context.Context, first func(activate func() error)
 			continue
 		}
 
-		username, selfID := info.Username, info.Me.ID
+		selfID := info.AccountID
 		session := &httpSession{
-			client:        client,
-			username:      username,
+			client: client,
+
 			selfID:        selfID,
 			info:          info,
 			roomRefreshed: map[string]time.Time{},
 		}
 		if dispatcher == nil {
-			dispatcher = newDispatcher(ctx, c, username, selfID)
+			dispatcher = newDispatcher(ctx, c, selfID)
 			c.mu.Lock()
 
 			c.dispatcher = dispatcher
@@ -774,7 +766,7 @@ func (c *Channel) pollHTTPLoop(ctx context.Context, session *httpSession) error 
 					return err
 				}
 			}
-			if err := c.receiveMessages(ctx, session.username, session.selfID, msgs); err != nil {
+			if err := c.receiveMessages(ctx, session.selfID, msgs); err != nil {
 				return err
 			}
 			c.roomsChanged()
@@ -825,7 +817,7 @@ func (c *Channel) refreshHTTPRooms(ctx context.Context, session *httpSession, ms
 			continue
 		}
 		var meta Room
-		if id, err := c.rooms.resolveID(session.username, m.RoomID); err == nil && id != "" {
+		if id, err := c.rooms.resolveID(session.selfID, m.RoomID); err == nil && id != "" {
 			meta, _ = readRoomMeta(c.home, id)
 		}
 		lastRefreshed := session.roomRefreshed[m.RoomID]
@@ -849,7 +841,7 @@ func (c *Channel) refreshHTTPRooms(ctx context.Context, session *httpSession, ms
 		updates = append(updates, roomResp)
 	}
 	if len(updates) > 0 {
-		if err := c.saveRooms(session.username, updates); err != nil {
+		if err := c.saveRooms(session.selfID, updates); err != nil {
 			return err
 		}
 		for _, r := range updates {

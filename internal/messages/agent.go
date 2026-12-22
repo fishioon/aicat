@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"log/slog"
+	"net/url"
 	"reflect"
 	"regexp"
 	"slices"
@@ -37,21 +38,20 @@ type roomQueue struct {
 }
 
 type Dispatcher struct {
-	ctx      context.Context
-	rooms    *roomStore
-	channel  *Channel
-	selfID   string
-	username string
-	mu       sync.Mutex
-	queues   map[string]*roomQueue
-	wg       sync.WaitGroup
-	done     chan struct{}
-	wake     chan struct{}
+	ctx     context.Context
+	rooms   *roomStore
+	channel *Channel
+	selfID  string
+	mu      sync.Mutex
+	queues  map[string]*roomQueue
+	wg      sync.WaitGroup
+	done    chan struct{}
+	wake    chan struct{}
 }
 
-func newDispatcher(ctx context.Context, c *Channel, username, self string) *Dispatcher {
+func newDispatcher(ctx context.Context, c *Channel, self string) *Dispatcher {
 	return &Dispatcher{
-		ctx: ctx, channel: c, rooms: c.rooms, selfID: self, username: username,
+		ctx: ctx, channel: c, rooms: c.rooms, selfID: self,
 		queues: make(map[string]*roomQueue), done: make(chan struct{}), wake: make(chan struct{}, 1),
 	}
 }
@@ -340,13 +340,17 @@ func roomHeaders(record RoomRecord, trigger Message, roomMeta Room, selfID strin
 		"X-Aicat-Room":          record.ID,
 		"X-Aicat-Room-Kind":     c.kind,
 		"X-Aicat-Channel":       record.Channel,
-		"X-Aicat-Scope":         config.ChannelKey(record.Channel, record.Username),
+		"X-Aicat-Username":      url.PathEscape(record.Username),
+		"X-Aicat-Account-Id":    url.PathEscape(selfID),
 		"X-Aicat-Peer":          c.peer,
 		"X-Aicat-Peer-Identity": c.identity,
 		"X-Aicat-Peer-Profile":  "",
 	}
 	if person, ok := roomMeta.Member(c.peer); c.peer != "" && ok {
-		raw, _ := json.Marshal(person)
+		raw, _ := json.Marshal(struct {
+			Name   string `json:"name"`
+			Avatar string `json:"avatar"`
+		}{person.Name, person.Avatar})
 		headers["X-Aicat-Peer-Profile"] = base64.RawURLEncoding.EncodeToString(raw)
 	}
 	return headers

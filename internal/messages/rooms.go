@@ -312,7 +312,7 @@ func ListRooms(ctx context.Context, home string) ([]RoomSummary, error) {
 		if err = ctx.Err(); err != nil {
 			return nil, err
 		}
-		binding := [2]string{row.Channel, row.Username}
+		binding := [2]string{row.Channel, row.AccountID}
 		base, ok := defaults[binding]
 		if !ok {
 			if base, err = row.channelSettings(home, cfg.RoomDefaults.Settings()); err != nil {
@@ -356,7 +356,7 @@ func ReadRoomMessages(ctx context.Context, home, id string, limit int) ([]Messag
 	if err != nil {
 		return nil, err
 	}
-	return newRoomStore(home, identity.Channel).readMessages(identity.Username, identity.Conversation, limit)
+	return newRoomStore(home, identity.Channel).readMessages(identity.AccountID, identity.Conversation, limit)
 }
 
 func (r RoomIdentity) channelSettings(home string, settings config.RoomSettings) (config.RoomSettings, error) {
@@ -390,7 +390,7 @@ func (r Room) validate() error {
 	return nil
 }
 
-func (s *Channel) saveRooms(username string, rooms []Room) error {
+func (s *Channel) saveRooms(accountID string, rooms []Room) error {
 	seen := make(map[string]bool, len(rooms))
 	for _, room := range rooms {
 		if err := room.validate(); err != nil {
@@ -405,7 +405,7 @@ func (s *Channel) saveRooms(username string, rooms []Room) error {
 	if err != nil {
 		return err
 	}
-	return db.upsertRooms(s.id, username, rooms)
+	return db.upsertRooms(s.id, accountID, rooms)
 }
 
 func readRoomMeta(home, id string) (Room, error) {
