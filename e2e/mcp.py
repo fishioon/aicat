@@ -155,7 +155,7 @@ def main():
                 'INSERT INTO rooms (room_id, channel_id, account_id, conversation, registered) VALUES (?, ?, ?, ?, 1)',
                 (room_id, 'image-test', 'bot', 'room'),
             )
-        headers = {'X-Aicat-Room': room_id, 'X-Aicat-Channel': 'image-test', 'X-Aicat-Username': 'account', 'X-Aicat-Account-Id': 'bot'}
+        headers = {'X-Aicat-Room': room_id, 'X-Aicat-Channel': 'image-test', 'X-Aicat-Account-Id': 'bot'}
         check('only enabled GPT Image models are advertised with Sunburst first',
               tool('images_models_list', {}) == {'items': [sunburst, flare]})
         check('the local chat API lists only chat models',
@@ -178,7 +178,8 @@ def main():
         _, invalid = rpc('tools/call', {'name': 'images_generate', 'arguments': {'prompt': 'damaged'}}, extra=headers)
         check('invalid image response leaves no partial file',
               invalid['result']['isError'] and sorted(p.name for p in room_dir.iterdir()) == [generated_path])
-        _, fast = rpc('tools/call', {'name': 'images_generate', 'arguments': {'prompt': '画一只猫', 'model': flare}}, extra=headers)
+        _, fast = rpc('tools/call', {'name': 'images_generate', 'arguments': {'prompt': '画一只猫', 'model': flare}},
+                      extra={**headers, 'X-Aicat-Username': 'other-alias'})
         output = fast['result']['structuredContent']
         check('explicit Flare sends exactly one request and saves a second PNG in the Room',
               image_requests == [sunburst, sunburst, flare] and output['model'] == flare and

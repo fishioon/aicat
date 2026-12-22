@@ -189,14 +189,14 @@ func normalizeLimit(limit int) (int, error) {
 
 func currentRoomIdentity(ctx context.Context, home string) (messages.RoomIdentity, error) {
 	h := authScopeFromContext(ctx).room
-	if h.Room == "" || h.Channel == "" || h.Username == "" || h.AccountID == "" {
+	if h.Room == "" || h.Channel == "" || h.AccountID == "" {
 		return messages.RoomIdentity{}, errors.New("current Room context is required")
 	}
 	room, err := messages.RoomIdentityByID(home, h.Room)
 	if err != nil {
 		return messages.RoomIdentity{}, err
 	}
-	if room.Channel != h.Channel || url.PathEscape(room.Username) != h.Username || url.PathEscape(room.AccountID) != h.AccountID {
+	if room.Channel != h.Channel || url.PathEscape(room.AccountID) != h.AccountID {
 		return messages.RoomIdentity{}, errors.New("current Room context does not match its binding")
 	}
 	return room, nil

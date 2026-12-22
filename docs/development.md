@@ -269,7 +269,7 @@ go run ./cmd/migrate-rooms -home /backup/old -out /backup/new -accounts /backup/
 
 Agent 通过 Room ID 和 Room Token 连接本地 MCP 网关。网关在会话调用 HTTP 上游时自动发送由会话身份生成的 `X-Aicat-*` 请求头，请只接入可信的服务。上游使用自己的服务凭据，不接收 Room Token。连接测试、工具发现和 stdio 不发送会话身份头。
 
-`X-Aicat-Channel` 是渠道 ID，`X-Aicat-Username` 和 `X-Aicat-Account-Id` 分别传递路径转义的登录名和平台账号 ID。私聊 MCP 的 `X-Aicat-Peer` 只取非本人入站消息的 `from`，不从 Room ID 反推。
+`X-Aicat-Channel` 是渠道 ID，`X-Aicat-Account-Id` 传递路径转义的平台账号 ID。`X-Aicat-Username` 可附带路径转义的登录名，仅作为连接信息转发，不参与 MCP 鉴权或 Room 绑定校验。私聊 MCP 的 `X-Aicat-Peer` 只取非本人入站消息的 `from`，不从 Room ID 反推。
 渠道可在 `GET /v1/room` 响应的 `members` 数组中按平台账号 ID 提供成员资料。
 宿主仅将发送者的姓名和头像 编码为 UTF-8 JSON 的无填充 base64url，置于 `X-Aicat-Peer-Profile`；
 资料用于账户展示，不参与授权。会话资料和头像不能用来推断账号。

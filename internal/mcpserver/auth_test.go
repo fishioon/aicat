@@ -96,6 +96,31 @@ func TestShutdownEndsMCPEventStream(t *testing.T) {
 	}
 }
 
+func TestRoomUsernameIsOptionalMetadata(t *testing.T) {
+	tokens := NewRoomTokens()
+	headers := map[string]string{"X-Aicat-Room": "room", "X-Aicat-Channel": "test", "X-Aicat-Account-Id": "bot"}
+	token := tokens.Issue(headers)
+	for _, name := range []string{"alias", "other%20name", "%zz", ""} {
+		headers["X-Aicat-Username"] = name
+		if tokens.Issue(headers) != token {
+			t.Fatal("login alias changed room token")
+		}
+		req := http.Header{}
+		req.Set("Authorization", "Bearer "+token)
+		req.Set("X-Aicat-Room", "room")
+		req.Set("X-Aicat-Username", "client-supplied")
+		scope := resolveAuthScope(req, "", tokens)
+		forwarded := RoomHeadersFromContext(withAuthScope(t.Context(), scope))
+		if !scope.isRoom || forwarded["X-Aicat-Username"] != name || forwarded["X-Aicat-Account-Id"] != "bot" {
+			t.Fatalf("unexpected upstream context: %v", forwarded)
+		}
+	}
+	headers["X-Aicat-Account-Id"] = "other-bot"
+	if tokens.Issue(headers) == token {
+		t.Fatal("account change retained room token")
+	}
+}
+
 func TestRoomTokenIsolationAndDefaultRoom(t *testing.T) {
 	ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
 	defer cancel()
@@ -132,7 +157,7 @@ func TestRoomTokenIsolationAndDefaultRoom(t *testing.T) {
 	roomAToken := roomTokens.Issue(map[string]string{
 		"X-Aicat-Room":       roomA,
 		"X-Aicat-Channel":    "wecom-local",
-		"X-Aicat-Account-Id": "bot", "X-Aicat-Username": "acct-1",
+		"X-Aicat-Account-Id": "bot",
 	})
 
 	connect := func(hdrs map[string]string) *mcp.ClientSession {
@@ -166,9 +191,9 @@ func TestRoomTokenIsolationAndDefaultRoom(t *testing.T) {
 
 	// Rotating caller on roomA replaces the single entry and invalidates the old token.
 	roomATokenRotated := roomTokens.Issue(map[string]string{
-		"X-Aicat-Room":       roomA,
-		"X-Aicat-Channel":    "wecom-local",
-		"X-Aicat-Account-Id": "bot", "X-Aicat-Username": "acct-1",
+		"X-Aicat-Room":          roomA,
+		"X-Aicat-Channel":       "wecom-local",
+		"X-Aicat-Account-Id":    "bot",
 		"X-Aicat-Peer":          "alice",
 		"X-Aicat-Peer-Identity": "corp/alice",
 	})

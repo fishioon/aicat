@@ -14,7 +14,7 @@ type RoomContext struct {
 	Room         string `json:"room"`
 	RoomKind     string `json:"room_kind,omitempty"`
 	Channel      string `json:"channel"`
-	Username     string `json:"username"`
+	Username     string `json:"username,omitempty"`
 	AccountID    string `json:"account_id"`
 	Peer         string `json:"peer,omitempty"`
 	PeerIdentity string `json:"peer_identity,omitempty"`
@@ -83,7 +83,7 @@ func (rt *RoomTokens) Issue(headers map[string]string) string {
 	defer rt.mu.Unlock()
 	if existing, ok := rt.byRoom[ctx.Room]; ok {
 		sameCaller := existing.ctx.Channel == ctx.Channel &&
-			existing.ctx.Username == ctx.Username && existing.ctx.AccountID == ctx.AccountID &&
+			existing.ctx.AccountID == ctx.AccountID &&
 			existing.ctx.Peer == ctx.Peer &&
 			existing.ctx.PeerIdentity == ctx.PeerIdentity
 		if sameCaller {
