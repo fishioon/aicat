@@ -56,7 +56,7 @@ def main():
     def launch(publishing, log):
         config = f'gateway:\n  addr: 127.0.0.1:{port}\n'
         if publishing:
-            config += f'  publicFiles:\n    directory: {json.dumps(str(public))}\n'
+            config += f'  public:\n    directory: {json.dumps(str(public))}\n'
         (home / 'aicat.yaml').write_text(config)
         return start_cli(binary, home, log)
 
@@ -104,7 +104,7 @@ def main():
             process = launch(False, log)
             wait_for(ready)
             assert request(item)[0] == 404
-            report['checks'].append('static publication is disabled without gateway.publicFiles')
+            report['checks'].append('static publication is disabled without gateway.public')
         report['passed'] = True
     except Exception as error:
         report['error'] = repr(error)

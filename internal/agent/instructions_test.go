@@ -10,6 +10,8 @@ import (
 	"strconv"
 	"strings"
 	"testing"
+
+	"github.com/fishioon/aicat/internal/config"
 )
 
 func TestRoomInstructionBoundary(t *testing.T) {
@@ -32,6 +34,28 @@ func TestRoomInstructionBoundary(t *testing.T) {
 	room.Prompt = "私云 MCP / GitHub Issue\n  verbatim  "
 	if room.instructions() != active+"\nRoom prompt:\n"+room.Prompt {
 		t.Fatal("operator-supplied Room prompt must pass through unchanged")
+	}
+}
+
+func TestRoomPublicContent(t *testing.T) {
+	room := RoomSession{Workspace: "test-room"}
+	if strings.Contains(room.instructions(), "公开目录") {
+		t.Fatal("a Room without a publish directory should not advertise one")
+	}
+	room.public = &config.PublicContent{Directory: filepath.Join(t.TempDir(), "public files")}
+	if got := room.instructions(); !strings.Contains(got, strconv.Quote(room.public.Directory)) || strings.Contains(got, "index.html") {
+		t.Fatal("a directory alone should not imply a public URL")
+	}
+	room.public.BaseURL = "https://example.org/pages/"
+	got := room.instructions()
+	for _, want := range []string{replyInstructions, strconv.Quote(room.public.Directory), room.public.BaseURL, "明确授权"} {
+		if strings.Count(got, want) != 1 {
+			t.Errorf("expected %q once in %s", want, got)
+		}
+	}
+	room.Prompts.Reply = "custom reply"
+	if room.instructions() != strings.Replace(got, replyInstructions, room.Prompts.Reply, 1) {
+		t.Fatal("reply overrides must preserve the public file instructions")
 	}
 }
 

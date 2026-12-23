@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"maps"
 	"net"
+	"net/url"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -56,8 +57,9 @@ func (p Preferences) Validate() error {
 	return nil
 }
 
-type PublicFiles struct {
+type PublicContent struct {
 	Directory string `yaml:"directory"`
+	BaseURL   string `yaml:"baseUrl,omitempty"`
 }
 
 type Channel struct {
@@ -104,10 +106,10 @@ type Config struct {
 		Targets yaml.Node `yaml:"targets,omitempty"`
 	} `yaml:"mcp,omitempty"`
 	Gateway struct {
-		Addr              string       `yaml:"addr"`
-		InterceptHosts    []string     `yaml:"interceptHosts"`
-		BufferedBodyLimit int64        `yaml:"bufferedBodyLimit"`
-		PublicFiles       *PublicFiles `yaml:"publicFiles,omitempty"`
+		Addr              string         `yaml:"addr"`
+		InterceptHosts    []string       `yaml:"interceptHosts"`
+		BufferedBodyLimit int64          `yaml:"bufferedBodyLimit"`
+		Public            *PublicContent `yaml:"public,omitempty"`
 	} `yaml:"gateway"`
 	Traffic struct {
 		Recording         bool     `yaml:"recording"`
@@ -160,6 +162,14 @@ func Load(home string) (Config, error) {
 	}
 	if err := normalizeChannelExtensions(c.Extensions); err != nil {
 		return c, err
+	}
+	if files := c.Gateway.Public; files != nil && files.BaseURL != "" {
+		u, err := url.Parse(files.BaseURL)
+		if err != nil || (u.Scheme != "http" && u.Scheme != "https") || u.Hostname() == "" ||
+			u.User != nil || strings.ContainsAny(files.BaseURL, "?#") {
+			return c, fmt.Errorf("gateway.public.baseUrl must be an HTTP(S) URL without credentials, query or fragment")
+		}
+		files.BaseURL = strings.TrimRight(u.String(), "/") + "/"
 	}
 	if len(c.ExtraPaths) == 0 {
 		c.ExtraPaths = slices.Clone(defaultExtraPaths())

@@ -110,12 +110,10 @@ func start(ctx context.Context, o Options) (result *runtime, startErr error) {
 		cfg.Gateway.InterceptHosts = o.Intercept
 	}
 	var publishing *publicfiles.Addon
-	var publishDirectory string
-	if settings := cfg.Gateway.PublicFiles; settings != nil {
+	if settings := cfg.Gateway.Public; settings != nil {
 		if publishing, err = publicfiles.New(settings.Directory); err != nil {
 			return nil, err
 		}
-		publishDirectory = settings.Directory
 	}
 	caDir := filepath.Join(o.Home, "ca")
 	if err = os.MkdirAll(caDir, 0700); err != nil {
@@ -182,7 +180,7 @@ func start(ctx context.Context, o Options) (result *runtime, startErr error) {
 		MCPURL:           "http://" + clientAddr + "/mcp",
 		MCPTokenFile:     filepath.Join(o.Home, "mcp-token"),
 		IssueRoomToken:   roomTokens.Issue,
-		PublishDirectory: publishDirectory,
+		Public:           cfg.Gateway.Public,
 	})
 	mcpGateway := mcphub.New(o.Home)
 	mcpGateway.SetRoomHeaders(mcpserver.RoomHeadersFromContext)

@@ -22,11 +22,11 @@ type Addon struct {
 
 func New(directory string) (*Addon, error) {
 	if !filepath.IsAbs(directory) {
-		return nil, fmt.Errorf("gateway.publicFiles.directory must be an absolute directory path")
+		return nil, fmt.Errorf("gateway.public.directory must be an absolute directory path")
 	}
 	root, err := os.OpenRoot(directory)
 	if err != nil {
-		return nil, fmt.Errorf("gateway.publicFiles.directory: %w", err)
+		return nil, fmt.Errorf("gateway.public.directory: %w", err)
 	}
 	if err := root.Close(); err != nil {
 		return nil, err

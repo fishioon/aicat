@@ -12,6 +12,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/fishioon/aicat/internal/config"
 	"github.com/fishioon/aicat/internal/provider"
 )
 
@@ -44,7 +45,7 @@ type Options struct {
 	MCPURL           string
 	MCPTokenFile     string
 	IssueRoomToken   func(map[string]string) string
-	PublishDirectory string
+	Public           *config.PublicContent
 }
 
 func newCodex(o Options) *codexRunner {
@@ -136,8 +137,8 @@ func (r *codexRunner) thread(ctx context.Context, binary, threadID string, room 
 		return threadID, nil
 	}
 	roots := []string{workspace}
-	if r.options.PublishDirectory != "" {
-		roots = append(roots, r.options.PublishDirectory)
+	if room.public != nil {
+		roots = append(roots, room.public.Directory)
 	}
 	params := map[string]any{"cwd": workspace, "modelProvider": "aicat", "approvalPolicy": "never", "permissions": "aicat-room", "runtimeWorkspaceRoots": roots, "developerInstructions": room.instructions()}
 	if room.Model != "" {

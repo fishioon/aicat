@@ -34,6 +34,8 @@ type RoomSession struct {
 	Scene     string
 	Workspace string
 	Headers   map[string]string
+
+	public *config.PublicContent
 }
 
 type Session interface {
@@ -111,6 +113,7 @@ func (r *Runner) Open(ctx context.Context, execution config.MessageExecution, ro
 	role := ""
 	if room.Agent == config.DefaultMessageAgent {
 		role = r.options.CodexRole
+		room.public = r.options.Public
 	}
 	instructionsHash := shaHex([]string{role, room.instructions()})
 	headersHash := shaHex(room.Headers)

@@ -46,6 +46,8 @@ curl http://127.0.0.1:9981/api/traffic
 - `reply`、`tasks`、`proactive` 分别控制回复与交付、任务处理和群聊主动参与。单个 Room 的提示词仍追加在最后。生效的提示词变化后，下一轮会开启新模型线程，保留 Room 消息记录和上下文。
 - `codexRole`、`mcp` 和 `tools` 分别配置 Room 的 Codex 角色、内置 MCP 指引和按工具名指定的说明。修改后重启 aicat，工具权限不变。
 
+可选的 `gateway.public.directory` 是所有 Codex Room 都能写入的共享绝对路径，只用于公开成品。已有服务对外提供该目录时，可将对应的 HTTP(S) 网址前缀填入 `gateway.public.baseUrl`。重启后，Codex 会收到公开交付指引，无需覆盖 `prompts.reply`。配置前缀不会自动开通公网访问。
+
 ```yaml
 ui:
   language: system   # system / zh-Hans / en

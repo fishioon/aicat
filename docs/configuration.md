@@ -46,6 +46,8 @@ On first launch, aicat creates `aicat.yaml` in the data directory. Override indi
 - `reply`, `tasks` and `proactive` control replies and files, task handling and proactive group replies. Each Room’s own prompt comes last. When the effective instructions change, the next turn starts a new model thread with the Room’s history and context preserved.
 - `codexRole`, `mcp` and `tools` set the Room Codex role, built-in MCP instructions and descriptions keyed by built-in tool name. Restart aicat to apply these changes. Tool permissions stay the same.
 
+The optional `gateway.public.directory` is an absolute path writable by all Codex Rooms. Keep only public deliverables there. If a service already hosts this directory, set `gateway.public.baseUrl` to its HTTP(S) URL prefix. Restart aicat to include publishing instructions without overriding `prompts.reply`. Setting the prefix does not make the directory reachable from the internet.
+
 ```yaml
 ui:
   language: system   # system / zh-Hans / en

@@ -1,8 +1,40 @@
 package config
 
 import (
+	"os"
+	"path/filepath"
+	"strconv"
+	"strings"
 	"testing"
 )
+
+func TestPublicContentBaseURL(t *testing.T) {
+	home := t.TempDir()
+	load := func(base string) (*PublicContent, error) {
+		data := "gateway:\n  public:\n    directory: " + strconv.Quote(home) + "\n    baseUrl: " + strconv.Quote(base) + "\n"
+		if err := os.WriteFile(filepath.Join(home, "aicat.yaml"), []byte(data), 0600); err != nil {
+			t.Fatal(err)
+		}
+		cfg, err := Load(home)
+		return cfg.Gateway.Public, err
+	}
+	for base, want := range map[string]string{
+		"":                           "",
+		"https://example.org/pages":  "https://example.org/pages/",
+		"https://example.org/pages/": "https://example.org/pages/",
+		"http://localhost:8080":      "http://localhost:8080/",
+	} {
+		files, err := load(base)
+		if err != nil || files == nil || files.Directory != home || files.BaseURL != want {
+			t.Errorf("baseUrl %q: got %+v, %v", base, files, err)
+		}
+	}
+	for _, base := range []string{"/public", "file:///tmp", "https://", "https://user:pass@example.org", "https://example.org/?token=t", "https://example.org/#part"} {
+		if _, err := load(base); err == nil || !strings.Contains(err.Error(), "gateway.public.baseUrl") {
+			t.Errorf("expected invalid baseUrl %q to be rejected, got %v", base, err)
+		}
+	}
+}
 
 func TestInterceptHost(t *testing.T) {
 	for raw, want := range map[string]string{" *.Example.COM. ": "*.example.com", "例子.测试": "xn--fsqu00a.xn--0zwm56d", "[2001:db8::1]": "2001:db8::1", "127.0.0.1": "127.0.0.1"} {
