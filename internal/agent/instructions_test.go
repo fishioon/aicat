@@ -43,12 +43,13 @@ func TestRoomPublicContent(t *testing.T) {
 		t.Fatal("a Room without a publish directory should not advertise one")
 	}
 	room.public = &config.PublicContent{Directory: filepath.Join(t.TempDir(), "public files")}
-	if got := room.instructions(); !strings.Contains(got, strconv.Quote(room.public.Directory)) || strings.Contains(got, "index.html") {
+	if got := room.instructions(); !strings.Contains(got, strconv.Quote(room.public.Directory)) ||
+		strings.Contains(got, "可直接发布") || strings.Contains(got, "index.html") {
 		t.Fatal("a directory alone should not imply a public URL")
 	}
 	room.public.BaseURL = "https://example.org/pages/"
 	got := room.instructions()
-	for _, want := range []string{replyInstructions, strconv.Quote(room.public.Directory), room.public.BaseURL, "明确授权"} {
+	for _, want := range []string{replyInstructions, strconv.Quote(room.public.Directory), room.public.BaseURL, "非敏感内容可直接发布", "隐私和内部资料未经明确授权不得公开"} {
 		if strings.Count(got, want) != 1 {
 			t.Errorf("expected %q once in %s", want, got)
 		}

@@ -41,9 +41,9 @@ func (room RoomSession) instructions() string {
 		promptText(p.Tasks, taskInstructions),
 	}
 	if files := room.public; files != nil {
-		parts = append(parts, "公开目录："+strconv.Quote(files.Directory))
+		parts = append(parts, "公开目录："+strconv.Quote(files.Directory)+"。隐私和内部资料未经明确授权不得公开。")
 		if files.BaseURL != "" {
-			parts = append(parts, "仅在用户明确授权公开后，将本会话网页成品放入随机新子目录（入口 index.html）。排除私有文件和符号链接，勿访问其他子目录。"+
+			parts = append(parts, "非敏感内容可直接发布。仅将本会话网页成品放入随机新子目录（入口 index.html），排除符号链接，勿访问其他子目录。"+
 				"验证 "+files.BaseURL+"<子目录>/，成功回传公开链接，失败即告知。")
 		}
 	}
