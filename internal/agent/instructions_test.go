@@ -15,10 +15,10 @@ import (
 func TestRoomInstructionBoundary(t *testing.T) {
 	room := RoomSession{Workspace: filepath.Join("rooms", "room-a")}
 	room.Context = map[string]string{"source": "private-data"}
-	room.Headers = map[string]string{"X-Aicat-Peer": "private-peer"}
+	room.Headers = map[string]string{"X-Aicat-Peer": "private-peer", "X-Aicat-Room-Kind": "group"}
 	base := room.instructions()
 	if !strings.HasPrefix(base, "roomid: room-a\n") || !strings.Contains(base, "messages_send") ||
-		strings.Contains(base, "private-") || strings.Contains(base, "proactive: true") {
+		strings.Contains(base, "private-") || strings.Contains(base, "proactive: true") || strings.Contains(base, "target_room_id") {
 		t.Fatal("default instructions must identify the Room and keep context, headers and proactive mode separate")
 	}
 	if room.contextInput() != `{"room_context":{"source":"private-data"}}` {
@@ -26,12 +26,43 @@ func TestRoomInstructionBoundary(t *testing.T) {
 	}
 	room.Trigger.Proactive.Enabled = true
 	active := room.instructions()
-	if !strings.HasPrefix(active, base+"\n") || !strings.Contains(active, "proactive: true") {
+	if !strings.HasPrefix(active, base+"\n") || !strings.Contains(active, "proactive: true") || !strings.Contains(active, proactiveInstructions) {
 		t.Fatal("proactive instructions missing")
 	}
 	room.Prompt = "私云 MCP / GitHub Issue\n  verbatim  "
 	if room.instructions() != active+"\nRoom prompt:\n"+room.Prompt {
 		t.Fatal("operator-supplied Room prompt must pass through unchanged")
+	}
+}
+
+func TestProactiveInstructionsOnlyInGroups(t *testing.T) {
+	for _, kind := range []string{"direct", ""} {
+		room := RoomSession{Workspace: "test-room", Headers: map[string]string{"X-Aicat-Room-Kind": kind}}
+		base := room.instructions()
+		room.Trigger.Proactive.Enabled = true
+		room.Prompts.Proactive = "custom proactive"
+		if room.instructions() != base {
+			t.Errorf("proactive settings changed instructions for room kind %q", kind)
+		}
+	}
+}
+
+func TestRoomPromptOverrides(t *testing.T) {
+	room := RoomSession{Workspace: "test-room", Headers: map[string]string{"X-Aicat-Room-Kind": "group"}}
+	original := room.instructions()
+	room.Prompts.Reply = "  \n "
+	room.Prompts.Proactive = "custom proactive"
+	if room.instructions() != original {
+		t.Fatal("empty or inactive overrides should keep the default instructions")
+	}
+	room.Prompts.Reply = "custom reply"
+	room.Prompts.Tasks = "custom tasks"
+	room.Trigger.Proactive.Enabled = true
+	room.Prompt = "room specific"
+	got := room.instructions()
+	if !strings.HasPrefix(got, "roomid: test-room\n"+roomInstructions+"\ncustom reply\ncustom tasks\nroom_type: group\n") ||
+		!strings.Contains(got, "proactive: true") || !strings.HasSuffix(got, "\ncustom proactive\nRoom prompt:\nroom specific") {
+		t.Fatalf("unexpected instructions: %q", got)
 	}
 }
 
@@ -48,7 +79,7 @@ func TestHostMCPBoundary(t *testing.T) {
 			t.Errorf("AICAT-MSG-002: %s embeds %q. Publish workflows in the service's MCP Skill and discover operations via MCP. Keep RoomSession.instructions service-independent.", where, match)
 		}
 	}
-	room := RoomSession{Workspace: "test-room"}
+	room := RoomSession{Workspace: "test-room", Headers: map[string]string{"X-Aicat-Room-Kind": "group"}}
 	check("default Room instructions", room.instructions(), true)
 	room.Trigger.Proactive.Enabled = true
 	check("proactive Room instructions", room.instructions(), true)

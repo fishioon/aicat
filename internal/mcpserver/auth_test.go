@@ -10,6 +10,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/fishioon/aicat/internal/config"
 	"github.com/fishioon/aicat/internal/messages"
 	"github.com/fishioon/aicat/internal/provider"
 	"github.com/fishioon/aicat/internal/scheduler"
@@ -56,7 +57,7 @@ func TestShutdownEndsMCPEventStream(t *testing.T) {
 	runCtx, stop := context.WithCancel(t.Context())
 	defer stop()
 	home := t.TempDir()
-	handler, err := New(runCtx, home, nil, nil, nil, nil, NewRoomTokens(), nil, func(*mcp.Server, ...string) {})
+	handler, err := New(runCtx, home, nil, nil, nil, nil, NewRoomTokens(), config.Prompts{}, nil, func(*mcp.Server, ...string) {})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -141,7 +142,8 @@ func TestRoomTokenIsolationAndDefaultRoom(t *testing.T) {
 	rooms := &stubRooms{}
 	roomTokens := NewRoomTokens()
 
-	handler, err := New(ctx, home, flows, rooms, providers, sched, roomTokens, nil, func(*mcp.Server, ...string) {})
+	prompts := config.Prompts{MCP: "custom host", Tools: map[string]string{"messages_send": "custom send", "traffic_list": "hidden"}}
+	handler, err := New(ctx, home, flows, rooms, providers, sched, roomTokens, prompts, func() string { return "external instructions" }, func(*mcp.Server, ...string) {})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -217,8 +219,20 @@ func TestRoomTokenIsolationAndDefaultRoom(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	if roomClient.InitializeResult().Instructions != "custom host\n\nexternal instructions" {
+		t.Fatal("custom host and external MCP instructions must coexist")
+	}
 	var roomToolNames []string
 	for _, tool := range list.Tools {
+		if tool.Name == "messages_send" {
+			if tool.Description != "custom send" {
+				t.Fatal("custom tool description missing")
+			}
+			props := tool.InputSchema.(map[string]any)["properties"].(map[string]any)
+			if len(props) != 2 || props["text"] == nil || props["file"] == nil {
+				t.Fatalf("Room replies should only expose text and file: %v", props)
+			}
+		}
 		roomToolNames = append(roomToolNames, tool.Name)
 	}
 	for forbidden := range adminOnlyTools {
@@ -237,7 +251,7 @@ func TestRoomTokenIsolationAndDefaultRoom(t *testing.T) {
 		t.Fatalf("room session should not be able to call traffic_list: %+v", res)
 	}
 
-	// Omitting target_room_id defaults to roomA (ignoring forged X-Aicat-Room: roomB).
+	// The room token determines where replies go.
 	res, err := roomClient.CallTool(ctx, &mcp.CallToolParams{Name: "messages_send", Arguments: json.RawMessage(`{"text":"hello-self"}`)})
 	if err != nil || res.IsError {
 		t.Fatalf("messages_send without target_room_id failed: %v %+v", err, res)
@@ -277,6 +291,12 @@ func TestRoomTokenIsolationAndDefaultRoom(t *testing.T) {
 	}
 	var adminToolNames []string
 	for _, tool := range adminList.Tools {
+		if tool.Name == "messages_send" {
+			props := tool.InputSchema.(map[string]any)["properties"].(map[string]any)
+			if props["target_room_id"] == nil {
+				t.Fatal("admin sends require a destination")
+			}
+		}
 		adminToolNames = append(adminToolNames, tool.Name)
 	}
 	for expected := range adminOnlyTools {

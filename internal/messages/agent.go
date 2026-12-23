@@ -258,7 +258,9 @@ func (d *Dispatcher) process(roomID string, q *roomQueue) {
 					continue
 				}
 				current, loadErr := loadRoom(d.rooms.home, roomID)
-				if loadErr != nil || current.meta.Type != roomMeta.Type || !reflect.DeepEqual(current.settings, snapshot.settings) {
+				if loadErr != nil || current.meta.Type != roomMeta.Type ||
+					current.cfg.Prompts.RoomPrompts != snapshot.cfg.Prompts.RoomPrompts ||
+					!reflect.DeepEqual(current.settings, snapshot.settings) {
 					continue
 				}
 				d.mu.Lock()
@@ -303,8 +305,14 @@ func (d *Dispatcher) session(dir, roomID string, trigger Message, roomMeta Room,
 	if record.Runtime != nil {
 		previous = *record.Runtime
 	}
+	var scene string
+	d.channel.mu.Lock()
+	if m := d.channel.manifest; m != nil {
+		scene = m.Scenes[roomMeta.Type]
+	}
+	d.channel.mu.Unlock()
 	session, next, err := d.channel.runner.Open(d.ctx, cfg.MessageExecution, agent.RoomSession{
-		Workspace: dir, RoomSettings: snapshot.settings,
+		Workspace: dir, RoomSettings: snapshot.settings, Prompts: cfg.Prompts.RoomPrompts, Scene: scene,
 		Headers: roomHeaders(record, trigger, roomMeta, d.selfID),
 	}, previous)
 	if err != nil {

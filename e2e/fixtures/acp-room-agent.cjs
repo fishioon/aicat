@@ -82,7 +82,8 @@ async function dispatch(method, params) {
         );
         await mcp("notifications/initialized", {});
         const { tools: catalog } = await mcp("tools/list", {}, 2);
-        assert(catalog.some((tool) => tool.name === "messages_send"));
+        const send = catalog.find((tool) => tool.name === "messages_send");
+        assert.deepEqual(Object.keys(send.inputSchema.properties).sort(), ["file", "text"]);
         assert(
           catalog.every(
             (tool) => !tool.outputSchema || tool.outputSchema.type === "object",
@@ -98,7 +99,6 @@ async function dispatch(method, params) {
     case "session/prompt": {
       assert.equal(params.sessionId, sessionId);
       const text = params.prompt[0].text;
-      const room = /^roomid: ([A-Za-z0-9_-]+)\n/.exec(text)[1];
       const messages = JSON.parse(text.split("\n\n").at(-1)).trigger_messages;
       const msg = messages.at(-1).msgid;
       trace({ method, sessionId, msg });
@@ -122,7 +122,7 @@ async function dispatch(method, params) {
         "tools/call",
         {
           name: "messages_send",
-          arguments: { target_room_id: room, text: "ACP reply " + msg },
+          arguments: { text: "ACP reply " + msg },
         },
         3,
       );

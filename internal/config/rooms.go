@@ -2,6 +2,7 @@ package config
 
 import (
 	"errors"
+	"fmt"
 	"maps"
 	"regexp"
 	"strings"
@@ -10,6 +11,33 @@ import (
 
 	"github.com/robfig/cron/v3"
 )
+
+type RoomPrompts struct {
+	Reply     string `yaml:"reply,omitempty"`
+	Tasks     string `yaml:"tasks,omitempty"`
+	Proactive string `yaml:"proactive,omitempty"`
+}
+
+type Prompts struct {
+	RoomPrompts `yaml:",inline"`
+	CodexRole   string            `yaml:"codexRole,omitempty"`
+	MCP         string            `yaml:"mcp,omitempty"`
+	Tools       map[string]string `yaml:"tools,omitempty"`
+}
+
+func (p Prompts) Validate() error {
+	for _, text := range []string{p.Reply, p.Tasks, p.Proactive, p.CodexRole, p.MCP} {
+		if !validText(text, 64<<10, false) {
+			return errors.New("每项提示词必须是有效文本且不超过 64 KiB")
+		}
+	}
+	for name, text := range p.Tools {
+		if !validText(text, 64<<10, false) {
+			return fmt.Errorf("prompts.tools.%s 必须是有效文本且不超过 64 KiB", name)
+		}
+	}
+	return nil
+}
 
 type RoomSettings struct {
 	Name         string `yaml:"name,omitempty" json:"name"`

@@ -146,6 +146,7 @@ footer{padding:17px 0 28px;border-top:1px solid var(--line)}
 <section id="api">
   <div class="heading"><h2>HTTP 接口</h2><button type="button" id="toggle" hidden>展开全部示例</button></div>
   <p>托管插件使用 <code>api: 4</code>，清单的 <code>aicat.id</code> 必须与 <code>channel_id</code> 一致。清单提供必填文本字段 <code>username</code> 或显式声明固定的非空 <code>aicat.username</code>。每个账号独立运行 Bun 进程，监听 127.0.0.1 随机端口，将地址写入 <code>AICAT_PORT_FILE</code>。平台登录状态保存在私有的 <code>AICAT_STATE_DIR</code>。</p>
+  <p>托管插件可在清单的 <code>aicat.scenes</code> 中按 <code>direct</code> 和 <code>group</code> 描述会话场景，每项最多 4096 字节。宿主只向 Agent 传递匹配的描述，供回复和交付参考，不改变 Room 设置或授权。</p>
   <p>独立服务通过地址与 username 接入，远程使用 HTTPS。两种方式都先调用 <code>POST /v1/connect</code>，成功后轮询消息，按 <code>capabilities</code> 调用可选接口。</p>
   <p class="note">托管握手使用宿主提供的 <code>AICAT_TOKEN</code> 作 Bearer 凭据。握手成功后，所有业务请求（含媒体）均使用服务签发的 <code>Authorization: Bearer &lt;token&gt;</code>。会话 Token 仅保存在内存。查询参数使用 URL 编码，除媒体流外均为 JSON。</p>
   <div class="endpoints">

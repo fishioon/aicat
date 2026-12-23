@@ -23,7 +23,12 @@ const realModel = sub === "generate-image" || sub === "real-model";
 const backgroundTasks = sub === "background-tasks";
 const github = sub === "github";
 const githubURL = process.env.AICAT_TEST_GITHUB_URL;
-if (github) { assert.match(githubURL, /^http:\/\/127\.0\.0\.1:\d+\/mcp\/assistant$/); assert(process.env.AICAT_TEST_GITHUB_AUTH); }
+const githubToken = process.env.AICAT_TEST_GITHUB_AUTH;
+if (github) {
+  assert.match(githubURL, /^http:\/\/127\.0\.0\.1:\d+\/mcp\/assistant$/);
+  assert(githubToken);
+  delete process.env.AICAT_TEST_GITHUB_AUTH;
+}
 const upstreamModel = realModel ? process.env.AICAT_TEST_MODEL : "gpt-6.2-sol";
 if (realModel && (!upstreamModel || !process.env.AICAT_TEST_PROVIDER_URL || !process.env.AICAT_TEST_PROVIDER_KEY)) {
   throw Error("real-model requires AICAT_TEST_PROVIDER_URL, AICAT_TEST_PROVIDER_KEY and AICAT_TEST_MODEL");
@@ -158,7 +163,7 @@ function responseFixture(headers, body, res) {
       if (models.items.join() !== "${sunburst},${flare}") throw Error("unexpected image models");
       const result = await tools.mcp__aicat__images_generate({prompt: "橘猫", model: ${phase.fast ? "models.items[1]" : "undefined"}});
       const image = result.structuredContent ?? JSON.parse(result.content[0].text);
-      text(await tools.mcp__aicat__messages_send({target_room_id: "${phase.roomID}", file: {path: image.path}}));
+      text(await tools.mcp__aicat__messages_send({file: {path: image.path}}));
     `));
   }
   if (phase.background) {
@@ -169,7 +174,7 @@ function responseFixture(headers, body, res) {
   const reading = `识图结果（${phase.spawnCall}）：${phase.result}`;
   let output;
   if (phase.plainReply) {
-    output = !phase.sent ? (phase.sent = true, exec(`text(await tools.mcp__aicat__messages_send(${JSON.stringify({ target_room_id: phase.roomID, text: phase.plainReply })})); `)) : text("delivered");
+    output = !phase.sent ? (phase.sent = true, exec(`text(await tools.mcp__aicat__messages_send(${JSON.stringify({ text: phase.plainReply })})); `)) : text("delivered");
   } else if (child) {
     assert(phase.spawnCall && phase.result && rendered.includes(attachment));
     assert(!rendered.includes(imageSender));
@@ -195,7 +200,7 @@ function responseFixture(headers, body, res) {
     } else if (rendered.includes(reading)) {
       record.receivedReading = true;
       output = phase.pull && !phase.sent
-        ? (phase.sent = true, exec(`text(await tools.mcp__aicat__messages_send(${JSON.stringify({ target_room_id: phase.roomID, text: phase.result })}));`))
+        ? (phase.sent = true, exec(`text(await tools.mcp__aicat__messages_send(${JSON.stringify({ text: phase.result })}));`))
         : text(phase.result);
     } else {
       const args = { timeout_ms: 10000 };
@@ -265,16 +270,19 @@ fixtureChannel({sent:${JSON.stringify(sentLog)},async media(id){
   const { entry, isolated } = wrapCodex();
   if (!realModel || generateImage) {
     fs.mkdirSync(isolated, { mode: 0o700 });
-    fs.writeFileSync(path.join(isolated, "config.toml"), 'project_doc_max_bytes = 0\nmodel = "gpt-6.2-sol"\nmodel_provider = "fixture"\n[model_providers.fixture]\nname = "Loopback Responses fixture"\nbase_url = "http://127.0.0.1:1/v1"\nwire_api = "responses"\n[features]\ncode_mode = true\n');
+    fs.writeFileSync(path.join(isolated, "config.toml"), 'model = "gpt-6.2-sol"\nmodel_provider = "fixture"\n[model_providers.fixture]\nname = "Loopback Responses fixture"\nbase_url = "http://127.0.0.1:1/v1"\nwire_api = "responses"\n[features]\ncode_mode = true\n');
   }
   const port = await freePort();
   fs.writeFileSync(path.join(home, "aicat.yaml"), JSON.stringify({
     gateway: { addr: "127.0.0.1:" + port }, systemProxy: { enabled: false }, extensions: { traffic: { enabled: false } },
-    messageExecution: { codexBinary: entry, mcpServers: github ? { netcat: { url: githubURL, tokenEnv: "AICAT_TEST_GITHUB_AUTH" } } : undefined },
+    messageExecution: { codexBinary: entry },
     roomDefaults: { automatic: false },
   }));
   fs.writeFileSync(path.join(root, "os-state.json"), JSON.stringify({ services: [], trusted: true, recordProxyWrites: true }));
   preview = await startApp();
+  if (github) await rpc("SaveMCPService", {
+    name: "netcat", url: githubURL, token: githubToken, enabled: true, tools: ["netcat_api_desc", "netcat_api_call"],
+  });
   const providerID = await rpc("SaveProvider", {
     name: generateImage ? "netcat" : "Responses fixture",
     baseUrl: realModel ? process.env.AICAT_TEST_PROVIDER_URL : registry.url + "/v1",

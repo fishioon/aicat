@@ -355,13 +355,13 @@ func (h *Handler) entries(after int, forRoom bool) []entry {
 }
 
 // Room app-servers read this catalog directly, even when the Codex proxy extension is off.
-func (g *Gateway) CacheRoomModels(path string) {
+func (g *Gateway) CacheRoomModels(path, role string) {
 	var mu sync.Mutex
 	refresh := func() {
 		// Take the snapshot inside the lock so concurrent saves cannot publish an older list last.
 		mu.Lock()
 		defer mu.Unlock()
-		if err := g.h.writeRoomModels(path); err != nil {
+		if err := g.h.writeRoomModels(path, role); err != nil {
 			slog.Warn("write Room Codex model catalog failed", "path", path, "err", err)
 		}
 	}
@@ -369,10 +369,14 @@ func (g *Gateway) CacheRoomModels(path string) {
 	refresh()
 }
 
-func (h *Handler) writeRoomModels(path string) error {
+func (h *Handler) writeRoomModels(path, role string) error {
+	models := h.entries(0, true)
+	for i := range models {
+		models[i].Messages.Instructions = role
+	}
 	data, err := json.Marshal(struct {
 		Models []entry `json:"models"`
-	}{h.entries(0, true)})
+	}{models})
 	if err != nil {
 		return err
 	}

@@ -166,7 +166,8 @@ func start(ctx context.Context, o Options) (result *runtime, startErr error) {
 	}
 	endpoints.Handle(codex.Path+"/", codexGateway)
 	modelCatalogPath := filepath.Join(o.Home, "cache", "codex-models.json")
-	codexGateway.CacheRoomModels(modelCatalogPath)
+	role := agent.CodexRole(cfg.Prompts.CodexRole)
+	codexGateway.CacheRoomModels(modelCatalogPath, role)
 	if _, err = mcpserver.Token(o.Home); err != nil {
 		return nil, err
 	}
@@ -176,6 +177,7 @@ func start(ctx context.Context, o Options) (result *runtime, startErr error) {
 		Home:             o.Home,
 		ModelBaseURL:     "http://" + clientAddr + "/v1",
 		ModelCatalogPath: modelCatalogPath,
+		CodexRole:        role,
 		Providers:        providers,
 		MCPURL:           "http://" + clientAddr + "/mcp",
 		MCPTokenFile:     filepath.Join(o.Home, "mcp-token"),
@@ -193,7 +195,7 @@ func start(ctx context.Context, o Options) (result *runtime, startErr error) {
 	if err != nil {
 		return nil, err
 	}
-	tools, toolsErr := mcpserver.New(runCtx, o.Home, service, extensions, providers, schedules, roomTokens, mcpGateway.Instructions, mcpGateway.Attach)
+	tools, toolsErr := mcpserver.New(runCtx, o.Home, service, extensions, providers, schedules, roomTokens, cfg.Prompts, mcpGateway.Instructions, mcpGateway.Attach)
 	if toolsErr != nil {
 		slog.Warn("MCP unavailable", "err", toolsErr)
 		tools = http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
@@ -259,10 +261,11 @@ func (r *runtime) close() error {
 	defer r.closeLog()
 	restoreErr := r.connection.prepareQuit()
 	r.cancel()
+	// Stop background model requests before waiting for the gateway to drain.
+	r.messageRunner.Close()
 	<-r.done
 	r.background.Wait()
 	r.extensions.Close()
-	r.messageRunner.Close()
 	err := r.err
 	drained := make(chan struct{})
 	go func() { r.capture.Wait(); close(drained) }()

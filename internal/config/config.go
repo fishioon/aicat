@@ -92,6 +92,7 @@ type Extension struct {
 type Config struct {
 	ExtraPaths       []string            `yaml:"extraPaths,omitempty"`
 	MessageExecution MessageExecution    `yaml:"messageExecution,omitempty"`
+	Prompts          Prompts             `yaml:"prompts,omitempty"`
 	RoomDefaults     RoomDefaults        `yaml:"roomDefaults"`
 	Schedules        map[string]Schedule `yaml:"schedules,omitempty"`
 	UI               Preferences         `yaml:"ui"`
@@ -169,7 +170,7 @@ func Load(home string) (Config, error) {
 		}
 		c.Extensions["traffic"] = Extension{Enabled: true}
 	}
-	for _, err := range []error{c.UI.Validate(), c.RoomDefaults.Validate(), c.validateMessageAgents(), c.validateChannels()} {
+	for _, err := range []error{c.UI.Validate(), c.RoomDefaults.Validate(), c.Prompts.Validate(), c.validateMessageAgents(), c.validateChannels()} {
 		if err != nil {
 			return c, err
 		}

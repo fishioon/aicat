@@ -10,7 +10,6 @@ function fixtureReply(body) {
     : (body.tools ?? []);
   const tool = tools.find((t) => t.name?.endsWith("messages_send"));
   let tag,
-    room,
     replied = false;
   for (const message of history) {
     const content = message.parts ?? message.content;
@@ -21,7 +20,6 @@ function fixtureReply(body) {
     const trigger = text.match(/"msgid":"(real-[\w-]+-(?:one|two))"/);
     if (trigger) {
       tag = trigger[1];
-      room = text.match(/roomid: ([A-Za-z0-9_-]+)/)?.[1];
       replied = false;
     }
     if (
@@ -30,10 +28,10 @@ function fixtureReply(body) {
     )
       replied = true;
   }
-  if (tool && tag && room && !replied) {
+  if (tool && tag && !replied) {
     return {
       name: tool.name,
-      args: { target_room_id: room, text: "Real CLI " + tag },
+      args: { text: "Real CLI " + tag },
     };
   }
 }

@@ -30,6 +30,8 @@ type SessionState struct {
 
 type RoomSession struct {
 	config.RoomSettings
+	Prompts   config.RoomPrompts
+	Scene     string
 	Workspace string
 	Headers   map[string]string
 }
@@ -106,25 +108,24 @@ func (r *Runner) Open(ctx context.Context, execution config.MessageExecution, ro
 	if previous.Agent == "" {
 		previous.Agent = config.DefaultMessageAgent
 	}
-	if previous.Agent != room.Agent || previous.Model != room.Model {
-		if previous.Agent == config.DefaultMessageAgent && previous.ThreadID != "" {
-			if err := r.codex.Unsubscribe(ctx, previous.ThreadID); err != nil {
-				return nil, SessionState{}, err
-			}
-		}
-		previous = SessionState{}
+	role := ""
+	if room.Agent == config.DefaultMessageAgent {
+		role = r.options.CodexRole
 	}
+	instructionsHash := shaHex([]string{role, room.instructions()})
 	headersHash := shaHex(room.Headers)
 	callerHash := shaHex([]string{room.Headers["X-Aicat-Peer"], room.Headers["X-Aicat-Peer-Identity"]})
-	if previous.ThreadID != "" && previous.Agent == config.DefaultMessageAgent && previous.HeadersHash != headersHash {
+	// Injecting replacement instructions would leave the old rules in the thread.
+	reset := previous.Agent != room.Agent || previous.Model != room.Model || previous.InstructionsHash != instructionsHash
+	if previous.ThreadID != "" && previous.Agent == config.DefaultMessageAgent && (reset || previous.HeadersHash != headersHash) {
 		if err := r.codex.Unsubscribe(ctx, previous.ThreadID); err != nil {
 			return nil, SessionState{}, err
 		}
 	}
-	if previous.HeadersHash != headersHash && previous.CallerHash != callerHash {
+	if reset || previous.HeadersHash != headersHash && previous.CallerHash != callerHash {
 		previous = SessionState{}
 	}
-	next := SessionState{CallerHash: callerHash, HeadersHash: headersHash, Agent: room.Agent, Model: room.Model, InstructionsHash: shaHex(room.instructions()), ContextHash: shaHex(room.contextInput())}
+	next := SessionState{CallerHash: callerHash, HeadersHash: headersHash, Agent: room.Agent, Model: room.Model, InstructionsHash: instructionsHash, ContextHash: shaHex(room.contextInput())}
 	if room.Agent != config.DefaultMessageAgent {
 		cmd, err := execution.ACPCommand(room.Agent)
 		if err != nil {
@@ -164,13 +165,8 @@ func (r *codexRunner) openRoom(ctx context.Context, binary string, room RoomSess
 		return nil, err
 	}
 	resumed := previous.ThreadID != "" && id == previous.ThreadID
-	if resumed && previous.InstructionsHash != next.InstructionsHash {
-		if err = r.InjectText(ctx, id, "developer", room.instructions()); err != nil {
-			return nil, err
-		}
-	}
 	if (resumed && previous.ContextHash != next.ContextHash) || (!resumed && len(room.Context) > 0) {
-		if err = r.InjectText(ctx, id, "user", room.contextInput()); err != nil {
+		if err = r.injectContext(ctx, id, room.contextInput()); err != nil {
 			return nil, err
 		}
 	}

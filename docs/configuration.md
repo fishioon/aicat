@@ -41,7 +41,10 @@ curl http://127.0.0.1:9981/api/traffic
 
 After editing the listen address or port in Settings → Proxy, click Save. The proxy, API and MCP keep using the current address until you click Restart to apply or launch aicat again. Restarting interrupts running tasks. Update any external clients you configured manually.
 
-Behavior is configured in `aicat.yaml` under the data directory, created on first run. Node settings are saved here; each Room keeps its settings in its own room.json:
+On first launch, aicat creates `aicat.yaml` in the data directory. Override individual defaults under the top-level `prompts` key. Remove a value or leave it blank to restore its default. Use trusted text and keep secrets out of prompts.
+
+- `reply`, `tasks` and `proactive` control replies and files, task handling and proactive group replies. Each Room’s own prompt comes last. When the effective instructions change, the next turn starts a new model thread with the Room’s history and context preserved.
+- `codexRole`, `mcp` and `tools` set the Room Codex role, built-in MCP instructions and descriptions keyed by built-in tool name. Restart aicat to apply these changes. Tool permissions stay the same.
 
 ```yaml
 ui:

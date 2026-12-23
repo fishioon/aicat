@@ -73,7 +73,7 @@ const agentActions = async (conv, id, actions) => { await emit(conv, id, "schedu
 
     if (realAgent) {
       const pid = await rpc("SaveProvider", { name: "Schedule test provider", baseUrl: process.env.AICAT_TEST_PROVIDER_URL, key: process.env.AICAT_TEST_PROVIDER_KEY });
-      await configure("chat-a", { automatic: true, prompt: "这是隔离的定时工具验收。只使用 aicat MCP 的 schedules_set、schedules_list、schedules_delete 和 messages_send，不调用 shell 或其他工具，不访问外部消息渠道。发送时使用当前 thread 的 roomid 作为 target_room_id。按用户要求实际操作，不能只描述步骤。", model: pid + "/" + process.env.AICAT_TEST_MODEL });
+      await configure("chat-a", { automatic: true, prompt: "这是隔离的定时工具验收。只使用 aicat MCP 的 schedules_set、schedules_list、schedules_delete 和 messages_send，不调用 shell 或其他工具，不访问外部消息渠道。按用户要求实际操作，不能只描述步骤。", model: pid + "/" + process.env.AICAT_TEST_MODEL });
       const realDone = marker => wait(() => sent().some(x => x.roomid === "chat-a" && x.text.content.includes(marker)), 180000);
       await emit("chat-a", "real-create", "请为当前 Room 创建一条每日总结规则，id 固定为 real-daily，name 为每日总结，prompt 为总结本 Room 当天的讨论并通过 messages_send 发到当前 thread 的 roomid 指定的 Room，cron 为 0 18 * * *，timezone 为 Asia/Taipei，enabled 为 true。创建后调用 schedules_list 核对，保留规则，然后通过 messages_send 正式回复 REAL_SCHEDULE_CREATED。");
       await realDone("REAL_SCHEDULE_CREATED");

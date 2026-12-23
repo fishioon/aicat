@@ -15,6 +15,7 @@ import (
 const ChannelAPI = 4
 
 type Manifest struct {
+	Scenes         map[string]string            `json:"scenes,omitempty"`
 	StatusMessages map[string]map[string]string `json:"statusMessages,omitempty"`
 	API            int                          `json:"api"`
 	ID             string                       `json:"id"`
@@ -146,6 +147,11 @@ func inspectManifest(packageDir string, d Descriptor) (Manifest, string, error) 
 	}
 	if m.ID != d.ID || m.Entry == "" || len(m.Fields) > 64 {
 		return Manifest{}, "", errors.New("渠道 API 版本、标识或入口无效")
+	}
+	for kind, scene := range m.Scenes {
+		if (kind != "direct" && kind != "group") || len(scene) > 4096 || strings.ContainsRune(scene, 0) {
+			return Manifest{}, "", errors.New("渠道场景描述无效")
+		}
 	}
 	if m.Room != nil {
 		if err := m.Room.Validate(); err != nil {

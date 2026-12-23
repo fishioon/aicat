@@ -107,6 +107,7 @@ func startCodexClient(cli CodexRuntime, workspace string, o Options) (*rpcClient
 		"-c", fmt.Sprintf(`model_providers.aicat={name="aicat",base_url=%q,wire_api="responses",requires_openai_auth=false}`, o.ModelBaseURL),
 		"-c", fmt.Sprintf("model_catalog_json=%q", o.ModelCatalogPath),
 		"-c", "model_auto_compact_token_limit=150000",
+		"-c", "project_doc_max_bytes=0",
 	}
 	denied := map[string]bool{}
 	denyPath := func(p string) {

@@ -60,7 +60,7 @@ function completeTurn(thread) {
 async function replyRoom(thread, text) {
   const turn = active.get(thread);
   if (!turn) return;
-  await mcpTool("messages_send", { target_room_id: turn.roomID, text }, thread);
+  await mcpTool("messages_send", { text }, thread);
   completeTurn(thread);
 }
 
@@ -95,7 +95,7 @@ async function processRoom(thread) {
   if (text.includes("hold-agent")) return;
   if (text === "forged-target") {
     try {
-      await mcpTool("messages_send", { target_room_id: "not-a-room", text: "forged" });
+      await mcpTool("messages_send", { target_room_id: "not-a-room", text: "forged" }, thread);
       trace({ method: "forged_target_unexpectedly_accepted" });
     } catch (error) {
       trace({ method: "forged_target_rejected", error: error.message });
@@ -117,7 +117,7 @@ async function finishPlain(thread) {
       assert.match(original.subarray(0, 6).toString("ascii"), /^GIF8[79]a$/);
       text = "已收到 GIF 原件";
     }
-    await mcpTool("messages_send", { target_room_id: turn.roomID, text });
+    await mcpTool("messages_send", { text }, thread);
   }
   completeTurn(thread);
 }
@@ -193,7 +193,7 @@ readline.createInterface({ input: process.stdin }).on("line", async (line) => {
     }
     if (messages.some((m) => m.text.content.includes("tool-check"))) {
       try {
-        await mcpTool("messages_send", { target_room_id: "unauthorized-room", text: "forbidden" });
+        await mcpTool("messages_send", { target_room_id: "unauthorized-room", text: "forbidden" }, params.threadId);
       } catch (error) {
         trace({ method: "forbidden_send_rejected", error: error.message });
       }

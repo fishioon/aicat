@@ -73,6 +73,14 @@ async function checkRoomAgents() {
    for(const msg of [first,next]) assert.equal(sent.filter(x=>x.roomid===name&&x.text.content==='ACP reply '+msg).length,1);
    assert(!sent.some(x=>x.text.content==='ACP ordinary output'));
    check(agent+' Room selection, model reset, session continuity and explicit MCP delivery');
+   const edited = agent+'-edited';
+   await configure(name, {prompt:edited});
+   await emit(name, edited);
+   await wait(()=>channelSends().some(x=>x.roomid===name&&x.text.content==='ACP reply '+edited));
+   const fresh = frames().findLast(f=>f.agent===agent&&f.room===id);
+   assert.equal(fresh.method,'session/new');
+   assert.notEqual(fresh.sessionId,sessions[0].sessionId);
+   check(agent+' starts a fresh ACP session when Room instructions change');
  }
  await page.screenshot({path:path.join(root,'room-agents.png'),fullPage:true});
  await page.close();
@@ -129,7 +137,7 @@ async function installRoomChannel(p) {
  const archives={};
  for(const [name,api] of [['room-channel',4],['bad-channel',1],['bad-entry',4],['bad-template',4],['bad-field',4],['bad-status',4]]){
   const dir=path.join(root,name,'package');fs.mkdirSync(dir,{recursive:true});
-  fs.writeFileSync(path.join(dir,'package.json'),JSON.stringify({name:'@fixture/'+name,version:'1.0.0',type:'module',scripts:{postinstall:"touch INSTALL_SCRIPT_RAN"},aicat:{api,id:'fixture.'+name,entry:name==='bad-entry'?'../index.mjs':'index.mjs',fields:[{key:'username',type:'string',required:true,label:'账号'},...(name==='bad-field'?[{key:'a.b',type:'string'}]:[])],statusMessages:name==='bad-status'?{en:{INVALID:'x'.repeat(1025)}}:undefined,room:{automatic:name==='bad-template',trigger:{chat:{enabled:true},regex:{enabled:true,pattern:'.*'}}}}}));
+  fs.writeFileSync(path.join(dir,'package.json'),JSON.stringify({name:'@fixture/'+name,version:'1.0.0',type:'module',scripts:{postinstall:"touch INSTALL_SCRIPT_RAN"},aicat:{api,id:'fixture.'+name,scenes:{direct:'SCENE_DIRECT',group:'SCENE_GROUP'},entry:name==='bad-entry'?'../index.mjs':'index.mjs',fields:[{key:'username',type:'string',required:true,label:'账号'},...(name==='bad-field'?[{key:'a.b',type:'string'}]:[])],statusMessages:name==='bad-status'?{en:{INVALID:'x'.repeat(1025)}}:undefined,room:{automatic:name==='bad-template',trigger:{chat:{enabled:true},regex:{enabled:true,pattern:'.*'}}}}}));
   fs.copyFileSync(path.join(__dirname, "fixtures/channel-control.cjs"), path.join(dir, "channel-control.cjs"));
   fs.writeFileSync(path.join(dir,'index.mjs'),`import {fixtureChannel} from './channel-control.cjs';fixtureChannel()`);
   const tgz=path.join(root,name+'.tgz');execFileSync('tar',['-czf',tgz,'-C',path.dirname(dir),'package']);archives[name]=fs.readFileSync(tgz);
@@ -237,13 +245,10 @@ async function checkDispatchRules(a) {
  ] });
  await wait(async () => await completed(groupRoom, 'proactive-hold') && await completed(groupRoom, 'proactive-steer-plain') && await completed(groupRoom, 'proactive-steer-mention'));
  const proactiveFrames = trace();
- const proactiveTurn = proactiveFrames.find(frame => frame.method === 'turn/start' && frame.params.clientUserMessageId === 'proactive-quiet');
- const proactiveDev = proactiveFrames.filter(frame => frame.method === 'thread/inject_items' && frame.params.threadId === proactiveTurn.params.threadId)
-  .flatMap(frame => frame.params.items).filter(item => item.role === 'developer');
  const groupID = (await room(groupRoom)).id;
  const initialPolicy = proactiveFrames.find(frame => frame.method === 'thread/start' && frame.params.cwd.endsWith(groupID) &&
    frame.params.developerInstructions.includes('proactive: true'));
- assert(initialPolicy || proactiveDev.at(-1)?.content[0].text.includes('proactive: true'));
+ assert(initialPolicy);
  const proactiveTurnMsgs = proactiveFrames.filter(frame => ['turn/start', 'turn/steer'].includes(frame.method)).flatMap(frame => turnInput(frame).trigger_messages);
  assert.equal(proactiveTurnMsgs.find(m => m.msgid === 'proactive-quiet').proactive, true);
  assert.equal(proactiveTurnMsgs.find(m => m.msgid === 'proactive-reply').proactive, true);
@@ -301,7 +306,7 @@ async function checkRestart(a, b, p, before) {
  const sentBeforeRestart = sent().length;
  await stop();
  const savedB = roomRecord(home, b.id);
- const { threadId } = savedB.runtime;
+ const previousThread = savedB.runtime.threadId;
  preview = await start(cliFixture?.env);
  await wait(async()=> (await rpc('State')).messageChannels[key].phase === 'connected');
  check('restart restores account defaults without triggering or replacing explicit Room settings',(await room('profile-room')).settings.prompt==='PERSISTED_ACCOUNT_PROFILE');
@@ -317,18 +322,14 @@ async function checkRestart(a, b, p, before) {
  await emit(groupRoom, 'resume-follow');
  await wait(() => completed(groupRoom, 'resume-follow'));
  const resumed = trace().slice(beforeResume);
- const resume = resumed.find(frame => frame.method === 'thread/resume' && frame.params.threadId === threadId);
- assert.equal(resume.params.developerInstructions.split('\n')[0], 'roomid: ' + b.id);
- const firstResumedTurn = resumed.findIndex(frame => frame.method === 'turn/start' && frame.params.clientUserMessageId === 'resume-current-context');
- assert(firstResumedTurn >= 0);
- const beforeResumedTurn = resumed.slice(0, firstResumedTurn);
- const instructionUpdate = beforeResumedTurn.filter(frame => frame.method === 'thread/inject_items' && frame.params.threadId === threadId)
-   .flatMap(frame => frame.params.items).filter(item => item.role === 'developer');
- assert.equal(instructionUpdate.length, 1);
- assert(instructionUpdate[0].content[0].text.includes('UPDATED_ROOM_PROMPT'));
- assert.deepEqual(contexts(threadId, beforeResumedTurn), []);
- assert.deepEqual(contexts(threadId, resumed), []);
- check('resuming a Room updates changed instructions and preserves its saved context and stable ID');
+ const fresh = resumed.find(frame => frame.method === 'thread/start' && frame.params.cwd.endsWith(b.id));
+ assert(fresh.params.developerInstructions.includes('UPDATED_ROOM_PROMPT'));
+ const turns = resumed.filter(frame => frame.method === 'turn/start');
+ const { threadId } = turns[0].params;
+ assert.notEqual(threadId, previousThread);
+ assert.equal(turns[1].params.threadId, threadId);
+ assert.deepEqual(contexts(threadId, resumed), [{seat:'B'}]);
+ check('changed instructions start a new thread with current Room context once');
  await stop();
  preview = await start(cliFixture?.env);
  await wait(async()=> (await rpc('State')).messageChannels[key].phase === 'connected');
@@ -388,8 +389,13 @@ async function checkRestart(a, b, p, before) {
 
  if (process.argv[4] === 'details-live') {
    report.coverage = 'Real Codex model discovers Room MCP tools with unchanged production instructions; real host and fixture channel, no external chat delivery.';
+   await configure(groupRoom,{automatic:true,model:'fixture/room-b'});
+   await emit(groupRoom,'capture-instructions','seed',{room_type:'group'});
+   await wait(()=>completed(groupRoom,'capture-instructions'));
+   await configure(groupRoom,{automatic:false});
+   const thread = trace().find(frame => frame.method === 'thread/start' && frame.params.cwd.endsWith(b.id)).params;
    await require('./fixtures/room-details-live.cjs').checkRoomDetails({
-     base,home,root,room:b,checks:report.checks,
+     base,home,root,room:b,thread,checks:report.checks,
      emit:message => sendFixture(home,channel,{message:{...message,roomid:groupRoom,msgtime:Date.now()}}),
    });
    report.passed = true;
@@ -420,6 +426,12 @@ async function checkRestart(a, b, p, before) {
    frame.params.developerInstructions.split('\n')[0] === 'roomid: ' + room.id);
  assert.equal(initFor(a).params.model, 'fixture/room-a');
  assert.equal(initFor(b).params.model, 'fixture/room-b');
+ for (const [target, kind, own, other] of [[a,'direct','SCENE_DIRECT','SCENE_GROUP'],[b,'group','SCENE_GROUP','SCENE_DIRECT']]) {
+   const prompt = initFor(target).params.developerInstructions;
+   assert(prompt.includes('room_type: '+kind) && prompt.includes(own) && !prompt.includes(other));
+   assert(prompt.endsWith(target === a ? 'ROOM_PROMPT_A' : 'ROOM_PROMPT_B'));
+ }
+ check('only the matching plugin scene accompanies the custom Room prompt');
  const headerPrefix = 'mcp_servers.aicat.http_headers.';
  for (const target of [a,b]) {
    const config = initFor(target).params.config;
@@ -450,6 +462,25 @@ async function checkRestart(a, b, p, before) {
    storedA.id === a.id && storedA.settings.automatic && storedA.runtime.threadId &&
    !JSON.stringify(await messages('chat-a')).includes(storedA.runtime.threadId));
  const configFile=path.join(home,'aicat.yaml'),globalConfig=JSON.parse(execFileSync(path.join(path.dirname(binary),'channel-host/bun'),['-e','console.log(JSON.stringify(Bun.YAML.parse(await Bun.file(process.argv.at(-1)).text())))',configFile],{encoding:'utf8'}));
+ const initialPrompt = initFor(b).params.developerInstructions;
+ let lastThread = turnB.params.threadId;
+ const updatePrompts = async (prompts, msg) => {
+   fs.writeFileSync(configFile, JSON.stringify({...globalConfig, prompts}));
+   const offset = trace().length;
+   await emit(groupRoom, msg);
+   await wait(() => completed(groupRoom, msg));
+   const frames = trace().slice(offset);
+   const turn = frames.find(frame => frame.method === 'turn/start' && frame.params.clientUserMessageId === msg);
+   assert.notEqual(turn.params.threadId, lastThread);
+   lastThread = turn.params.threadId;
+   assert(!frames.some(frame => frame.method === 'thread/inject_items' && frame.params.items.some(i => i.role === 'developer')));
+   return frames.find(frame => frame.method === 'thread/start' && frame.params.cwd.endsWith(b.id)).params.developerInstructions;
+ };
+ const custom = await updatePrompts({reply:'CUSTOM_REPLY',proactive:'INACTIVE'}, 'custom-prompt');
+ assert(custom.includes('\nCUSTOM_REPLY\n') && !custom.includes('INACTIVE'));
+ assert.equal(custom.slice(custom.indexOf('\nroom_type:')), initialPrompt.slice(initialPrompt.indexOf('\nroom_type:')));
+ assert.equal(await updatePrompts(undefined, 'restore-prompt'), initialPrompt);
+ check('Room prompt edits and rollback take effect next turn without accumulating old instructions');
  globalConfig.roomDefaults={automatic:false,model:'fixture/room-a',prompt:'GLOBAL_PROFILE',context:{global:'profile'}};fs.writeFileSync(configFile,JSON.stringify(globalConfig));
  await emit('profile-room','profile-seed');const profileRoom=await room('profile-room');
  await configure('profile-room',{automatic:true});

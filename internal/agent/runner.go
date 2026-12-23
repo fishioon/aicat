@@ -39,6 +39,7 @@ type Options struct {
 	Home             string
 	ModelBaseURL     string
 	ModelCatalogPath string
+	CodexRole        string
 	Providers        *provider.Store
 	MCPURL           string
 	MCPTokenFile     string
@@ -208,7 +209,7 @@ func (r *codexRunner) Unsubscribe(ctx context.Context, threadID string) error {
 	return err
 }
 
-func (r *codexRunner) InjectText(ctx context.Context, threadID, role, text string) error {
+func (r *codexRunner) injectContext(ctx context.Context, threadID, text string) error {
 	r.mu.Lock()
 	client := r.client
 	r.mu.Unlock()
@@ -217,7 +218,7 @@ func (r *codexRunner) InjectText(ctx context.Context, threadID, role, text strin
 	}
 	callCtx, cancel := context.WithTimeout(ctx, 30*time.Second)
 	defer cancel()
-	_, err := client.request(callCtx, "thread/inject_items", map[string]any{"threadId": threadID, "items": []any{map[string]any{"type": "message", "role": role, "content": []any{map[string]string{"type": "input_text", "text": text}}}}})
+	_, err := client.request(callCtx, "thread/inject_items", map[string]any{"threadId": threadID, "items": []any{map[string]any{"type": "message", "role": "user", "content": []any{map[string]string{"type": "input_text", "text": text}}}}})
 	return err
 }
 

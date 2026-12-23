@@ -28,7 +28,7 @@ func TestRoomModelCatalog(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		gateway.CacheRoomModels(path)
+		gateway.CacheRoomModels(path, "Room role")
 		return store
 	}
 	check := func(want ...string) []entry {
@@ -46,6 +46,9 @@ func TestRoomModelCatalog(t *testing.T) {
 		}
 		var got []string
 		for _, m := range doc.Models {
+			if m.Messages.Instructions != "Room role" {
+				t.Fatal("custom Room role missing after catalog refresh")
+			}
 			got = append(got, m.Slug)
 		}
 		if !slices.Equal(got, want) {
