@@ -3,6 +3,7 @@ import argparse
 import fcntl
 from hashlib import sha256
 import json
+import re
 from pathlib import Path
 import subprocess
 import sys
@@ -22,58 +23,18 @@ def lint(request):
         raise ValueError("消息必须是非空的单条文本，最多 4000 字节")
 
 
-SCRIPT = f'property targetGroup : "{GROUP}"\n' + r'''
-on checkTarget()
-    tell application "System Events" to tell process "企业微信"
-        if bundle identifier is not "com.tencent.WeWorkMac" or not frontmost then error "NOT_WECOM"
-        if name of front window is not "企业微信" then error "WRONG_WINDOW"
-        set pane to last splitter group of splitter group 1 of front window
-        if value of text field 2 of pane is not my targetGroup then error "WRONG_GROUP"
-        if value of static text 1 of pane does not contain "群主" then error "NOT_GROUP"
-        set box to value of attribute "AXFocusedUIElement"
-        if role of box is not "AXTextArea" then error "NOT_COMPOSER"
-        return value of box as text
-    end tell
-end checkTarget
-
-on run argv
-    set msg to item 1 of argv
-    tell application id "com.tencent.WeWorkMac" to activate
-    delay 0.5
-    tell application "System Events" to tell process "企业微信"
-        if bundle identifier is not "com.tencent.WeWorkMac" or not frontmost then error "NOT_WECOM"
-        if name of front window is not "企业微信" then error "WRONG_WINDOW"
-        set pane to last splitter group of splitter group 1 of front window
-        if value of text field 2 of pane is not my targetGroup then
-            keystroke "f" using command down
-            delay 0.5
-            if not frontmost or name of front window is not "企业微信" or not focused of text field 1 of pane then error "NO_SEARCH_FOCUS"
-            set value of text field 1 of pane to my targetGroup
-            delay 1
-            if not frontmost or name of front window is not "企业微信" or not focused of text field 1 of pane or value of text field 1 of pane is not my targetGroup then error "SEARCH_MISMATCH"
-            key code 36
-            delay 1.5
-        end if
-    end tell
-    if my checkTarget() is not "" then error "EXISTING_DRAFT"
-    set previousClip to the clipboard
-    try
-        set the clipboard to msg
-        if my checkTarget() is not "" then error "EXISTING_DRAFT"
-        tell application "System Events" to tell process "企业微信" to keystroke "v" using command down
-        delay 0.6
-        considering case, diacriticals, punctuation and white space
-            if my checkTarget() is not msg then error "DRAFT_MISMATCH"
-        end considering
-        tell application "System Events" to tell process "企业微信" to key code 36
-    on error e
-        set the clipboard to previousClip
-        error e
-    end try
-    set the clipboard to previousClip
-    return "submitted"
-end run
-'''
+def plugin_request(text):
+    script = Path(__file__).resolve().parents[2] / "aicat-wecom-local/send.applescript"
+    if not script.is_file() or '"requireGroup"' not in script.read_text(encoding="utf-8"):
+        sys.exit(f"{RULE} 需要同级 aicat-wecom-local 仓库中支持群校验的 send.applescript。未发送。")
+    profiles = Path.home() / "Library/Containers/com.tencent.WeWorkMac/Data/Documents/Profiles"
+    selection = json.loads((profiles / "setting.json").read_text(encoding="utf-8")).get("CurrentProfile")
+    if not isinstance(selection, str) or not re.fullmatch(r"[0-9a-fA-F]{32}", selection):
+        sys.exit(f"{RULE} 无法确认企业微信当前账号。未发送。")
+    return script, json.dumps({
+        "searchName": GROUP, "text": text, "requireGroup": True,
+        "profile": {"profiles": str(profiles), "selection": selection},
+    }, ensure_ascii=False)
 
 
 def unique_fields(pairs):
@@ -83,13 +44,15 @@ def unique_fields(pairs):
     return result
 
 
-def checked_text(path, send):
+def checked_text(path, send, check_target=False):
     raw = path.read_bytes()
     request = json.loads(raw.decode("utf-8"), object_pairs_hook=unique_fields)
     lint(request)
 
     cache = Path.home() / "Library/Caches/aicat/mini-message"
     cache.mkdir(parents=True, mode=0o700, exist_ok=True)
+    if check_target:
+        return ""
     ticket = cache / sha256(bytes(path.resolve())).hexdigest()
     digest = sha256(raw).digest()
     # Rename before launching the client. Even a timeout must not make the same check reusable.
@@ -116,13 +79,15 @@ def main():
                "超时也会消耗本次预检。回执不明先核对 mini 入站记录，勿重发。",
     )
     parser.add_argument("request", type=Path, metavar="请求.json", help="UTF-8 JSON 文件")
-    parser.add_argument("--send", action="store_true", help="提交已预检且内容未变的消息")
+    action = parser.add_mutually_exclusive_group()
+    action.add_argument("--send", action="store_true", help="提交已预检且内容未变的消息")
+    action.add_argument("--check-target", action="store_true", help="通过插件打开并核对目标群和空输入框，不发送")
     args = parser.parse_args()
     try:
-        text = checked_text(args.request, args.send)
+        text = checked_text(args.request, args.send, args.check_target)
     except (ValueError, OSError) as exc:
         sys.exit(f"{RULE} {exc}")
-    if not args.send:
+    if not args.send and not args.check_target:
         print(f"{RULE} OK · 企业微信 / {GROUP} · 未发送")
         return
 
@@ -132,19 +97,29 @@ def main():
     except OSError:
         sys.exit(f"{RULE} 无法独占桌面，工作屏或其他脚本可能正在运行。未发送。")
     uncertain = f"{RULE} 未确认发送结果，先核对 mini 入站记录，勿重发或切换客户端"
+    if args.check_target:
+        uncertain = f"{RULE} 未能确认目标群或空输入框，未发送"
     try:
         with lock:
             try:
                 fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
             except OSError:
                 sys.exit(f"{RULE} 工作屏或其他脚本正在运行。未发送。")
-            result = subprocess.run(["/usr/bin/osascript", "-", text], input=SCRIPT,
+            try:
+                script, payload = plugin_request(text)
+            except (OSError, ValueError):
+                sys.exit(f"{RULE} 无法读取企业微信插件或账号配置。未发送。")
+            result = subprocess.run(["/usr/bin/osascript", str(script)], input=payload,
                                     text=True, capture_output=True, timeout=30)
     except (OSError, subprocess.TimeoutExpired):
         sys.exit(uncertain)
     if result.returncode != 0 or result.stdout.strip() != "submitted":
-        sys.exit(uncertain)
-    print(f"{RULE} 已提交给企业微信，送达以 mini 入站记录为准")
+        reason = re.search(r"\b[A-Z][A-Z_]{3,}\b|\(-?\d+\)", result.stderr or "")
+        sys.exit(f"{uncertain}（{reason[0]}）" if reason else uncertain)
+    if args.check_target:
+        print(f"{RULE} 已核对企业微信 / {GROUP} 和空输入框，未发送")
+    else:
+        print(f"{RULE} 已提交给企业微信，送达以 mini 入站记录为准")
 
 
 if __name__ == "__main__":

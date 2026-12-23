@@ -33,7 +33,8 @@ ALTERNATE = re.compile(r"""虾群|webox\.test|(?:searchName|search_name|--search
 
 def route_errors(path, source):
     for number, line in enumerate(source.splitlines(), 1):
-        if PERSONAL.search(line) or (path != SCRIPT and path.suffix != ".md" and ALTERNATE.search(line)):
+        if PERSONAL.search(line) or (path == SCRIPT and 'tell application "System Events"' in line) or (
+                path != SCRIPT and path.suffix != ".md" and ALTERNATE.search(line)):
             yield f"{RULE} {path}:{number} 请使用 scripts/mini-message.py 预检，禁止另写验收发送路径"
 
 
@@ -65,6 +66,15 @@ class MiniMessageLint(unittest.TestCase):
         tmp = tempfile.TemporaryDirectory()
         self.addCleanup(tmp.cleanup)
         self.path = Path(tmp.name) / "request.json"
+        self.script = self.path.parent / "aicat/scripts/mini-message.py"
+        self.script.parent.mkdir(parents=True)
+        self.script.write_bytes(SCRIPT.read_bytes())
+        self.plugin = self.path.parent / "aicat-wecom-local/send.applescript"
+        self.plugin.parent.mkdir()
+        self.plugin.write_text('"requireGroup"')
+        self.profiles = self.path.parent / "Library/Containers/com.tencent.WeWorkMac/Data/Documents/Profiles"
+        self.profiles.mkdir(parents=True)
+        (self.profiles / "setting.json").write_text(json.dumps({"CurrentProfile": "1" * 32}))
         self.path.write_text(json.dumps(VALID), encoding="utf-8")
         home = patch.object(Path, "home", return_value=self.path.parent)
         home.start()
@@ -75,7 +85,7 @@ class MiniMessageLint(unittest.TestCase):
 
     def invoke(self, *args):
         with patch.object(sys, "argv", [str(SCRIPT), str(self.path), *args]), contextlib.redirect_stdout(io.StringIO()):
-            runpy.run_path(str(SCRIPT), run_name="__main__")
+            runpy.run_path(str(self.script), run_name="__main__")
 
     def test_invalid_routes_are_rejected_at_preflight(self):
         for change in ({"channel": "wechat-linux"}, {"searchName": "webox.test"}, {"searchName": "测试群"},
@@ -115,8 +125,35 @@ class MiniMessageLint(unittest.TestCase):
         with self.assertRaisesRegex(SystemExit, RULE):
             self.invoke("--send")
         self.launch.assert_called_once()
-        self.assertEqual(self.launch.call_args.args[0], ["/usr/bin/osascript", "-", VALID["text"]])
-        self.assertIn("com.tencent.WeWorkMac", self.launch.call_args.kwargs["input"])
+        self.assertEqual(self.launch.call_args.args[0], ["/usr/bin/osascript", str(self.plugin.resolve())])
+        self.assertEqual(json.loads(self.launch.call_args.kwargs["input"]), {
+            "searchName": VALID["searchName"], "text": VALID["text"], "requireGroup": True,
+            "profile": {"profiles": str(self.profiles), "selection": "1" * 32},
+        })
+
+    def test_unprotected_plugin_is_rejected(self):
+        self.plugin.write_text("old version")
+        self.invoke()
+        with self.assertRaisesRegex(SystemExit, "未发送"):
+            self.invoke("--send")
+        self.launch.assert_not_called()
+
+    def test_draft_error_is_identifiable_without_disclosing_input(self):
+        self.invoke()
+        self.launch.return_value = subprocess.CompletedProcess([], 1, "", "EXISTING_DRAFT: private draft")
+        with self.assertRaisesRegex(SystemExit, "EXISTING_DRAFT") as result:
+            self.invoke("--send")
+        self.assertNotIn("private draft", str(result.exception))
+
+    def test_check_target_has_no_message(self):
+        self.invoke("--check-target")
+        payload = json.loads(self.launch.call_args.kwargs["input"])
+        self.assertEqual(payload["text"], "")
+        self.assertTrue(payload["requireGroup"])
+        self.assertNotIn("filePath", payload)
+        with self.assertRaisesRegex(SystemExit, "缺少有效检查"):
+            self.invoke("--send")
+        self.launch.assert_called_once()
 
     def test_concurrent_attempts_cannot_share_a_check(self):
         checked_text = runpy.run_path(str(SCRIPT))["checked_text"]
