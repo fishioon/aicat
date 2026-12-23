@@ -268,6 +268,7 @@ Content-Type: image/jpeg
 &lt;二进制数据&gt;</pre></div>
         </div>
         <p><code>media_id</code> 为不透明字符串，由消息源自行编码定位媒体所需的上下文。普通消息、混排和合并转发中的媒体共用此接口。宿主先确认媒体引用属于当前 Room 的授权范围。</p>
+        <p>图片暂时只有缩略图时，渠道通过 <code>Content-Disposition</code> 返回保留文件名 <code>image-preview.&lt;扩展名&gt;</code>。宿主下次读取时会重试，直到渠道用其他文件名返回大图。</p>
       </div>
     </details>
   </div>

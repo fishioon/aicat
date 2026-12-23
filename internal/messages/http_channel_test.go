@@ -774,3 +774,50 @@ func bindTestAccount(t *testing.T, ch *Channel, id string) *roomDB {
 	}
 	return db
 }
+
+func TestRoomImagePreviewUpgrade(t *testing.T) {
+	ch := New(t.TempDir(), config.Channel{ID: "inbox", Username: "alice"}, nil, func() {}, func() {})
+	room := RoomIdentity{ID: newID(), Channel: ch.id, AccountID: "alice", Conversation: "chat"}
+	dir := ch.rooms.dirByID(room.ID)
+	if err := os.MkdirAll(filepath.Join(dir, "context"), 0700); err != nil {
+		t.Fatal(err)
+	}
+	log := `{"msgid":"1","roomid":"chat","from":"bob","msgtype":"image","image":{"media_id":"photo"}}` + "\n"
+	if err := os.WriteFile(filepath.Join(dir, "context", "messages.log"), []byte(log), 0600); err != nil {
+		t.Fatal(err)
+	}
+	var calls atomic.Int32
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch calls.Add(1) {
+		case 1, 3:
+			w.Header().Set("Content-Disposition", `attachment; filename="image-preview.jpg"`)
+			io.WriteString(w, "preview")
+		case 2:
+			w.WriteHeader(http.StatusServiceUnavailable)
+		case 4:
+			w.Header().Set("Content-Disposition", `attachment; filename="image.png"`)
+			io.WriteString(w, "original")
+		default:
+			t.Error("retrieved cached original again")
+		}
+	}))
+	defer srv.Close()
+	client, err := newHTTPSourceClient(srv.URL, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	ch.httpSession = &httpSession{selfID: room.AccountID, client: client, info: httpConnectResponse{Capabilities: []string{"media"}}}
+	for i, want := range []string{"preview", "preview", "preview", "original", "original"} {
+		media, err := ch.GetRoomMedia(t.Context(), room, "photo")
+		if err != nil || media.Status != "available" {
+			t.Fatalf("read %d: %+v, %v", i, media, err)
+		}
+		got, err := os.ReadFile(filepath.Join(dir, media.Path))
+		if err != nil || string(got) != want {
+			t.Fatalf("read %d: got %q, %v, want %q", i, got, err, want)
+		}
+	}
+	if calls.Load() != 4 {
+		t.Fatalf("expected four downloads, got %d", calls.Load())
+	}
+}

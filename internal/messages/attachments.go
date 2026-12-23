@@ -133,26 +133,52 @@ func (c *Channel) GetRoomMedia(ctx context.Context, room RoomIdentity, mediaID s
 	if msgtype == TypeImage {
 		limit = maxImageBytes
 	}
-	if media, err := cachedRoomMedia(root, dir, limit); err != nil || media.Status == "available" {
-		return media, err
+	isPreview := func(name string) bool {
+		return msgtype == TypeImage && strings.HasPrefix(name, "image-preview.")
+	}
+	originalDir := dir + "-original"
+	lookup := func() (RoomMedia, error) {
+		media, err := cachedRoomMedia(root, dir, limit)
+		if err != nil || !isPreview(media.Filename) {
+			return media, err
+		}
+		original, err := cachedRoomMedia(root, originalDir, limit)
+		if err != nil || original.Status == "available" {
+			return original, err
+		}
+		return media, nil
+	}
+	cached, err := lookup()
+	if err != nil || cached.Status == "available" && !isPreview(cached.Filename) {
+		return cached, err
 	}
 	c.mu.Lock()
 	session := c.httpSession
 	c.mu.Unlock()
 	if session == nil || session.selfID != room.AccountID || !session.has("media") {
+		if cached.Status == "available" {
+			return cached, nil
+		}
 		return RoomMedia{Status: "unavailable"}, nil
 	}
-	data, filename, err := session.client.GetMedia(ctx, mediaID, limit)
-	if err != nil {
-		return RoomMedia{}, err
-	}
+	data, filename, downloadErr := session.client.GetMedia(ctx, mediaID, limit)
 	c.mediaMu.Lock()
 	defer c.mediaMu.Unlock()
 	if err := ctx.Err(); err != nil {
 		return RoomMedia{}, err
 	}
-	if media, err := cachedRoomMedia(root, dir, limit); err != nil || media.Status == "available" {
-		return media, err
+	cached, err = lookup()
+	if err != nil {
+		return RoomMedia{}, err
+	}
+	if cached.Status == "available" {
+		if !isPreview(cached.Filename) || downloadErr != nil || isPreview(filename) {
+			return cached, nil
+		}
+		return storeRoomMedia(root, originalDir, filename, data)
+	}
+	if downloadErr != nil {
+		return RoomMedia{}, downloadErr
 	}
 	return storeRoomMedia(root, dir, filename, data)
 }
