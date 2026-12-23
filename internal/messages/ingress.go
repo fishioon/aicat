@@ -84,7 +84,7 @@ func (c *Channel) Deliver(ctx context.Context, room RoomIdentity, text, filePath
 	}
 	req := SendRequest{RequestID: "agent-" + newID(), RoomID: room.Conversation}
 	if filePath != "" {
-		mediaID, err := session.client.UploadMedia(ctx, c.rooms.dirByID(room.ID), filePath)
+		mediaID, err := session.client.prepareMedia(ctx, c.rooms.dirByID(room.ID), filePath, c.managed && session.has("local_file"))
 		if err != nil {
 			return Receipt{ID: req.RequestID, Status: "failed", Error: err.Error()}, nil
 		}

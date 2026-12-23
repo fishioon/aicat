@@ -314,12 +314,23 @@ func (c *httpSourceClient) PollMessages(ctx context.Context, cursor string) (mes
 	return out, err
 }
 
-func (c *httpSourceClient) UploadMedia(ctx context.Context, roomDir, relPath string) (string, error) {
+func (c *httpSourceClient) prepareMedia(ctx context.Context, roomDir, relPath string, local bool) (string, error) {
 	input, info, err := openRoomFile(roomDir, relPath, 32<<20)
 	if err != nil {
 		return "", err
 	}
 	defer input.Close()
+	if local {
+		absolute, err := filepath.Abs(input.Name())
+		if err != nil {
+			return "", err
+		}
+		path := filepath.ToSlash(absolute)
+		if strings.HasPrefix(path, "//") {
+			return "", ErrInvalidAttachment
+		}
+		return (&url.URL{Scheme: "file", Path: "/" + strings.TrimPrefix(path, "/")}).String(), nil
+	}
 	contentType := mime.TypeByExtension(filepath.Ext(info.Name()))
 	if contentType == "" {
 		contentType = "application/octet-stream"
@@ -547,7 +558,11 @@ func (c *Channel) startManaged(ctx context.Context, cfg map[string]any) (*channe
 	c.mu.Lock()
 	c.manifest = m
 	c.mu.Unlock()
-	extra := map[string]string{}
+	roomsDir, err := filepath.Abs(filepath.Join(c.home, "rooms"))
+	if err != nil {
+		return nil, httpConnectRequest{}, err
+	}
+	extra := map[string]string{"AICAT_ROOMS_DIR": roomsDir}
 	addNativeTestContext(extra)
 	proc, err := channelhost.Start(ctx, filepath.Join(c.home, "state", "channels", c.id), plugin, extra)
 	return proc, httpConnectRequest{Username: c.Account.Username, Password: password, Config: cfg}, err

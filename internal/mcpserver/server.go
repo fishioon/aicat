@@ -104,7 +104,7 @@ type SendMessageInput struct {
 }
 
 type SendFileInput struct {
-	Path string `json:"path" jsonschema:"Path relative to the target Room directory. Keep the original file available until this call returns. The channel determines supported files."`
+	Path string `json:"path" jsonschema:"Path relative to the target Room. Save generated files under output/ with distinct paths for new versions. Keep the original available for asynchronous delivery."`
 }
 
 type GetMediaInput struct {

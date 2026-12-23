@@ -204,7 +204,8 @@ footer{padding:17px 0 28px;border-top:1px solid var(--line)}
     <details>
       <summary><b class="post">POST</b><code>/v1/messages</code><span>向一个 Room 发送消息</span><em>send</em></summary>
       <div class="example">
-        <p>每次指定一个原始 <code>roomid</code>，始终使用 <code>application/json</code>。客户端生成唯一的 <code>request_id</code>，服务端据此去重。发送文件前先调用 <code>POST /v1/media</code> 上传换取不透明 <code>media_id</code>，再填入纯 JSON 消息体。当前仅支持文本和文件。</p>
+        <p>每次指定一个原始 <code>roomid</code>，始终使用 <code>application/json</code>。客户端生成唯一的 <code>request_id</code>，服务端据此去重。文件统一用 <code>file.media_id</code> 发送。默认先调用 <code>POST /v1/media</code> 上传，再原样传回服务端提供的 ID，包括 HTTPS URL。</p>
+        <p>由宿主启动且能直接读取 Room 文件的本地插件可声明 <code>local_file</code>。宿主校验目标 Room 内的原件后跳过上传，将原件的绝对文件 URI 用作 <code>media_id</code>，例如 <code>file:///Users/me/.aicat/rooms/room123/output/report%201.html</code>。插件只读 <code>AICAT_ROOMS_DIR</code> 下的原件，不复制或清理。独立 HTTP 服务始终使用上传方式。</p>
         <div class="pair">
           <div><span class="caption">请求体 · 文本消息（application/json）</span><pre data-json>{
   "request_id": "req9",

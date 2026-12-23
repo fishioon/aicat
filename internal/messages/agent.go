@@ -293,6 +293,11 @@ func (d *Dispatcher) process(roomID string, q *roomQueue) {
 }
 
 func (d *Dispatcher) session(dir, roomID string, trigger Message, roomMeta Room, snapshot *roomSnapshot) (agent.Session, error) {
+	output, err := roomOutput(dir)
+	if err != nil {
+		return nil, err
+	}
+	output.Close()
 	cfg, record := &snapshot.cfg, snapshot.record
 	var previous agent.SessionState
 	if record.Runtime != nil {

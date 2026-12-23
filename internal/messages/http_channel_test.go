@@ -7,6 +7,7 @@ import (
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"os"
 	"path/filepath"
 	"strings"
@@ -27,6 +28,7 @@ func TestHTTPChannelEndToEnd(t *testing.T) {
 	home := t.TempDir()
 	const token = "secret-token-123"
 	const extRoomID = "123456@chatroom"
+	const remoteID = "https://cdn.example.test/spec%20v1.pdf?key=a%2Bb&part=2"
 
 	var (
 		connectCalls atomic.Int32
@@ -64,7 +66,7 @@ func TestHTTPChannelEndToEnd(t *testing.T) {
 				Username:     req.Username,
 				Name:         "微信 HTTP",
 				Token:        "sess-" + token,
-				Capabilities: []string{"rooms", "send", "media"},
+				Capabilities: []string{"rooms", "send", "media", "local_file"},
 				AccountID:    "u1",
 			})
 			return
@@ -143,7 +145,7 @@ func TestHTTPChannelEndToEnd(t *testing.T) {
 					w.WriteHeader(http.StatusBadRequest)
 					return
 				}
-				_ = json.NewEncoder(w).Encode(httpUploadMediaResponse{MediaID: "up-spec-pdf"})
+				_ = json.NewEncoder(w).Encode(httpUploadMediaResponse{MediaID: remoteID})
 				return
 			}
 			mediaCalls.Add(1)
@@ -175,7 +177,7 @@ func TestHTTPChannelEndToEnd(t *testing.T) {
 				return
 			}
 			if req.MsgType == TypeFile {
-				if req.File == nil || req.File.MediaID != "up-spec-pdf" || req.RoomID != extRoomID || req.RequestID == "" {
+				if req.File == nil || req.File.MediaID != remoteID || req.RoomID != extRoomID || req.RequestID == "" {
 					t.Errorf("invalid file send json %+v", req)
 				}
 			}
@@ -819,5 +821,88 @@ func TestRoomImagePreviewUpgrade(t *testing.T) {
 	}
 	if calls.Load() != 4 {
 		t.Fatalf("expected four downloads, got %d", calls.Load())
+	}
+}
+
+func TestManagedFileDeliveryUsesRoomOriginal(t *testing.T) {
+	ch := New(t.TempDir(), config.Channel{ID: "inbox", Username: "alice"}, nil, func() {}, func() {})
+	bindTestAccount(t, ch, "alice")
+	room := RoomIdentity{ID: newID(), Channel: ch.id, AccountID: "alice", Conversation: "chat"}
+	dir := ch.rooms.dirByID(room.ID)
+	if err := os.MkdirAll(dir, 0700); err != nil {
+		t.Fatal(err)
+	}
+	name, err := SaveGeneratedImage(ch.home, room, []byte("original"))
+	if err != nil || !strings.HasPrefix(name, "output/image-") {
+		t.Fatalf("generated path %q: %v", name, err)
+	}
+	original := filepath.Join(dir, name)
+	before, err := os.Stat(original)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var calls atomic.Int32
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		calls.Add(1)
+		var req SendRequest
+		if r.Method != "POST" || r.URL.Path != "/v1/messages" || json.NewDecoder(r.Body).Decode(&req) != nil ||
+			req.RoomID != room.Conversation || req.MsgType != TypeFile || req.File == nil ||
+			!strings.HasPrefix(req.File.MediaID, "file:///") {
+			t.Errorf("unexpected delivery: %s %+v", r.URL.Path, req.File)
+			return
+		}
+		u, err := url.Parse(req.File.MediaID)
+		if err != nil || u.Host != "" || u.RawQuery != "" || u.Fragment != "" ||
+			strings.TrimPrefix(u.Path, "/") != strings.TrimPrefix(filepath.ToSlash(original), "/") {
+			t.Errorf("file ID does not identify the original: %q", req.File.MediaID)
+		}
+		w.WriteHeader(http.StatusServiceUnavailable)
+	}))
+	defer srv.Close()
+	client, err := newHTTPSourceClient(srv.URL, "managed")
+	if err != nil {
+		t.Fatal(err)
+	}
+	ch.state.Phase = "connected"
+	ch.httpSession = &httpSession{selfID: "alice", client: client, info: httpConnectResponse{Capabilities: []string{"send", "local_file"}}}
+	send := func(path string) Receipt {
+		receipt, err := ch.Deliver(t.Context(), room, "", path, func() bool { return true })
+		if err != nil {
+			t.Fatal(err)
+		}
+		return receipt
+	}
+	if receipt := send(name); receipt.Status != "unknown" {
+		t.Fatalf("unconfirmed delivery: %+v", receipt)
+	}
+	if after, err := os.Stat(original); err != nil || !os.SameFile(before, after) {
+		t.Fatal("delivery replaced or removed the original")
+	}
+	for _, path := range []string{original, "file://" + original, "https://cdn.example.test/report", "../" + room.ID + "/" + name, "output/../" + name, "output/missing"} {
+		if receipt := send(path); receipt.Status != "failed" {
+			t.Fatalf("accepted %q", path)
+		}
+	}
+	if calls.Load() != 1 {
+		t.Fatalf("unexpected uploads or sends: %d", calls.Load())
+	}
+}
+
+func TestRoomOutputRejectsLinkedDirectory(t *testing.T) {
+	home := t.TempDir()
+	room := RoomIdentity{ID: newID()}
+	dir := filepath.Join(home, "rooms", room.ID)
+	other := t.TempDir()
+	if err := os.MkdirAll(dir, 0700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(other, filepath.Join(dir, "output")); err != nil {
+		t.Skip(err)
+	}
+	if _, err := SaveGeneratedImage(home, room, []byte("private")); err == nil {
+		t.Fatal("wrote through linked output directory")
+	}
+	if files, err := os.ReadDir(other); err != nil || len(files) != 0 {
+		t.Fatalf("unexpected output: %v %v", files, err)
 	}
 }

@@ -21,9 +21,43 @@ const (
 	maxFileBytes  = 50 << 20
 )
 
+func openRoomRoot(dir string) (*os.Root, error) {
+	info, err := os.Lstat(dir)
+	if err != nil || !info.IsDir() {
+		return nil, errors.New("无法打开目标 Room")
+	}
+	return os.OpenRoot(dir)
+}
+
+func roomOutput(dir string) (*os.Root, error) {
+	root, err := openRoomRoot(dir)
+	if err != nil {
+		return nil, err
+	}
+	defer root.Close()
+	if err := root.Mkdir("output", 0700); err != nil && !os.IsExist(err) {
+		return nil, err
+	}
+	if info, err := root.Lstat("output"); err != nil || !info.IsDir() {
+		return nil, errors.New("Room 输出目录不可用")
+	}
+	return root.OpenRoot("output")
+}
+
 func SaveGeneratedImage(home string, room RoomIdentity, data []byte) (string, error) {
+	if !config.ValidRoomID(room.ID) {
+		return "", ErrInvalidAttachment
+	}
+	output, err := roomOutput(filepath.Join(home, "rooms", room.ID))
+	if err != nil {
+		return "", err
+	}
+	defer output.Close()
 	name := "image-" + newID() + ".png"
-	return name, fileio.ReplaceSynced(filepath.Join(home, "rooms", room.ID, name), data)
+	if err := writeRoomFile(output, name, data); err != nil {
+		return "", err
+	}
+	return "output/" + name, nil
 }
 
 func validAttachmentName(name string) bool {
@@ -93,22 +127,30 @@ func storeRoomMedia(root *os.Root, dir, filename string, data []byte) (RoomMedia
 	if err := root.MkdirAll(dir, 0700); err != nil {
 		return RoomMedia{}, err
 	}
-	temp := "attachments/.download-" + newID()
-	f, err := root.OpenFile(temp, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0600)
-	if err != nil {
-		return RoomMedia{}, err
-	}
-	_, writeErr := f.Write(data)
-	if err := errors.Join(writeErr, f.Close()); err != nil {
-		root.Remove(temp)
-		return RoomMedia{}, err
-	}
 	target := dir + "/" + filename
-	if err := root.Rename(temp, target); err != nil {
-		root.Remove(temp)
+	if err := writeRoomFile(root, target, data); err != nil {
 		return RoomMedia{}, err
 	}
 	return RoomMedia{Status: "available", Path: target, Filename: filename}, nil
+}
+
+func writeRoomFile(root *os.Root, target string, data []byte) error {
+	temp := ".save-" + newID()
+	f, err := root.OpenFile(temp, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0600)
+	if err != nil {
+		return err
+	}
+	_, err = f.Write(data)
+	if err == nil {
+		err = f.Sync()
+	}
+	if err = errors.Join(err, f.Close()); err == nil {
+		err = root.Rename(temp, target)
+	}
+	if err != nil {
+		root.Remove(temp)
+	}
+	return err
 }
 
 func (c *Channel) GetRoomMedia(ctx context.Context, room RoomIdentity, mediaID string) (RoomMedia, error) {
@@ -123,7 +165,7 @@ func (c *Channel) GetRoomMedia(ctx context.Context, room RoomIdentity, mediaID s
 	if err != nil {
 		return RoomMedia{}, err
 	}
-	root, err := os.OpenRoot(roomDir)
+	root, err := openRoomRoot(roomDir)
 	if err != nil {
 		return RoomMedia{}, err
 	}
@@ -214,18 +256,27 @@ func findRoomMediaType(ctx context.Context, roomDir, mediaID string) (MessageTyp
 }
 
 func openRoomFile(roomDir, relPath string, maxBytes int64) (*os.File, os.FileInfo, error) {
-	if !fs.ValidPath(relPath) || relPath == "." ||
+	if !fs.ValidPath(relPath) || !filepath.IsLocal(relPath) || relPath == "." ||
 		strings.ContainsRune(relPath, '\\') || strings.ContainsFunc(relPath, unicode.IsControl) {
 		return nil, nil, errors.New("文件路径必须是目标 Room 内的相对路径")
 	}
-	root, err := os.OpenRoot(roomDir)
+	root, err := openRoomRoot(roomDir)
 	if err != nil {
 		return nil, nil, errors.New("无法打开目标 Room")
 	}
 	defer root.Close()
+	for dir := filepath.Dir(relPath); dir != "."; dir = filepath.Dir(dir) {
+		if info, err := root.Lstat(dir); err != nil || !info.IsDir() {
+			return nil, nil, ErrInvalidAttachment
+		}
+	}
 	input, info, err := openRegularRootFile(root, relPath, maxBytes)
 	if err != nil {
 		return nil, nil, errors.New("无法读取 Room 文件")
+	}
+	if info.Size() == 0 {
+		input.Close()
+		return nil, nil, ErrInvalidAttachment
 	}
 	return input, info, nil
 }

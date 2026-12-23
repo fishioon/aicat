@@ -174,16 +174,17 @@ def main():
         check('default generation requested Sunburst', image_requests == [sunburst] and
               generated['result']['structuredContent']['model'] == sunburst)
         check('generation returns a Room-relative PNG with the original provider bytes',
-              Path(generated_path).name == generated_path and (room_dir / generated_path).read_bytes() == image_png)
+              Path(generated_path).parent == Path('output') and (room_dir / generated_path).read_bytes() == image_png)
         _, invalid = rpc('tools/call', {'name': 'images_generate', 'arguments': {'prompt': 'damaged'}}, extra=headers)
         check('invalid image response leaves no partial file',
-              invalid['result']['isError'] and sorted(p.name for p in room_dir.iterdir()) == [generated_path])
+              invalid['result']['isError'] and list((room_dir/'output').iterdir()) == [room_dir/generated_path])
         _, fast = rpc('tools/call', {'name': 'images_generate', 'arguments': {'prompt': '画一只猫', 'model': flare}},
                       extra={**headers, 'X-Aicat-Username': 'other-alias'})
         output = fast['result']['structuredContent']
         check('explicit Flare sends exactly one request and saves a second PNG in the Room',
               image_requests == [sunburst, sunburst, flare] and output['model'] == flare and
-              output['path'] != generated_path and (room_dir / output['path']).read_bytes() == image_png)
+              Path(output['path']).parent == Path('output') and output['path'] != generated_path and
+              all((room_dir / path).read_bytes() == image_png for path in (output['path'], generated_path)))
         check('MCP without token is rejected', rpc('tools/list', authorized=False)[0] == 401)
         check('MCP with browser Origin is rejected', rpc('tools/list', extra={'Origin': 'http://localhost'})[0] == 403)
         body = bytes(range(256)) * 8
