@@ -69,21 +69,6 @@ func New(o Options) (*Handler, error) {
 	}, nil
 }
 
-func (h *Handler) Takes(r *http.Request) bool {
-	if !strings.HasPrefix(r.URL.Path, Path+"/") {
-		return false
-	}
-	rest := strings.TrimSuffix(strings.TrimPrefix(r.URL.Path, Path), "/")
-	switch {
-	case webSocket(r.Header), r.Method == http.MethodGet && rest == "/models":
-		return true
-	case r.Method == http.MethodPost && (rest == "/responses" || rest == "/responses/compact"):
-		_, body, err := readBody(r)
-		return err == nil && strings.Contains(modelOf(body), "/")
-	}
-	return false
-}
-
 func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	rest := strings.TrimSuffix(strings.TrimPrefix(r.URL.Path, Path), "/")
 	if webSocket(r.Header) {

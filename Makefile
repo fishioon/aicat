@@ -9,6 +9,16 @@ APP_ICON_NAME := aicat
 APP_ICON_SOURCE := packaging/darwin/$(APP_ICON_NAME).icon
 APP_ICON_OUTPUT := build/app-icon
 
+ifeq ($(shell uname -s),Darwin)
+# External cgo linking otherwise inherits the Mac build host's deployment target.
+export MACOSX_DEPLOYMENT_TARGET := $(shell $(GO) tool link -h 2>&1 | awk '$$1 == "-macos" {getline; print $$NF}' | tr -cd '0-9.')
+# Include the deployment target in cgo's cache key as well as the link step.
+MACOS_MIN_FLAG := -mmacosx-version-min=$(MACOSX_DEPLOYMENT_TARGET)
+export CGO_CFLAGS := $(or $(CGO_CFLAGS),-O2 -g) $(MACOS_MIN_FLAG) -Werror=unguarded-availability-new
+export CGO_CXXFLAGS := $(or $(CGO_CXXFLAGS),-O2 -g) $(MACOS_MIN_FLAG) -Werror=unguarded-availability-new
+export CGO_LDFLAGS := $(or $(CGO_LDFLAGS),-O2 -g) $(MACOS_MIN_FLAG)
+endif
+
 build/go.mod:
 	@mkdir -p build
 	@printf 'module aicat-build-artifacts\n' > $@
@@ -57,7 +67,7 @@ app-icon:
 	xcrun actool "$(APP_ICON_SOURCE)" \
 		--compile "$(APP_ICON_OUTPUT)" \
 		--platform macosx \
-		--minimum-deployment-target 13.0 \
+		--minimum-deployment-target "$(MACOSX_DEPLOYMENT_TARGET)" \
 		--app-icon "$(APP_ICON_NAME)" \
 		--standalone-icon-behavior all \
 		--output-partial-info-plist "$(APP_ICON_OUTPUT)/partial.plist" \
@@ -75,7 +85,7 @@ app: build app-icon
 	cp "$(APP_ICON_OUTPUT)/Assets.car" "build/desktop/aicat.app/Contents/Resources/Assets.car"
 	rm -rf "build/desktop/aicat.app/Contents/Resources/channel-host"
 	cp -R bin/channel-host "build/desktop/aicat.app/Contents/Resources/channel-host"
-	sed 's/@VERSION@/$(VERSION)/g' packaging/darwin/Info.plist > "build/desktop/aicat.app/Contents/Info.plist"
+	python3 scripts/release-macos.py bundle-info --version "$(VERSION)" build/desktop/aicat.app
 
 dist: tray-icons
 	@case "$(MYGO_BUILD_FLAGS)" in *windows/*) echo 'Use make windows (WINDOWS_BUILD_FLAGS="--arch arm64" for ARM64) to package the matching Windows runtime'; exit 1;; esac

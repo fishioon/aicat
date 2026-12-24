@@ -1,6 +1,6 @@
 # 开发说明
 
-Go、Node、Bun 和 UI 依赖版本分别以 `go.mod`、`ui/package.json`、`runtime/channel-host/bun.json` 和 lockfile 为准；当前需要 Go 1.27.4+、Node 22.12+、Bun 1.4.5。macOS 应用打包另需带 `actool` 的 Xcode 26+。
+Go、Bun 和 UI 依赖版本分别以 `go.mod`、`runtime/channel-host/bun.json` 和 lockfile 为准。前端构建需要 Node 22.12+。macOS 应用打包另需带 `actool` 的 Xcode 26+。
 
 ## 构建
 
@@ -16,7 +16,7 @@ Go、Node、Bun 和 UI 依赖版本分别以 `go.mod`、`ui/package.json`、`run
 | `make frontend` | 生成绑定、检查并构建前端 |
 | `make run` | 构建并启动开发版；验证时自行指定隔离 Home |
 
-直接使用标准 `go` 命令构建，依赖以 `go.mod` 和 `go.sum` 为准。构建宿主使用 `AICAT_BUILD_BUN` 或 PATH 中指定版本的 Bun；成品使用应用内运行时。
+直接使用标准 `go` 命令构建，依赖以 `go.mod` 和 `go.sum` 为准。Apple Silicon 构建默认下载 [bun.json](../runtime/channel-host/bun.json) 锁定的官方 Bun 并校验 SHA-256，其他本机构建使用 PATH 中的 Bun。可用 `AICAT_BUILD_BUN` 指定同版本可执行文件。发布构建固定使用官方 Bun。应用的最低 macOS 版本取主程序和 Bun 两个可执行文件要求的较高值。
 
 前端开发可分别运行 `npm --prefix ui run dev` 和 `MYGO_DEV_URL=http://127.0.0.1:5173 bin/aicat-dev --home <隔离目录>`；先生成绑定和开发二进制。生产构建忽略开发 URL。生成绑定不能启动服务、读取 Home 或操作 OS。
 
@@ -216,7 +216,18 @@ python3 scripts/release-macos.py submit --team "$TEAM_ID" --build "$BUILD_NUMBER
 python3 scripts/release-macos.py finish "$release" --wait 1800
 ```
 
-仅在票据验证和 Gatekeeper 检查通过后才生成 `notarized/aicat.app`、`release.zip` 和 `release.json`，新清单中 `notarized` 为 `true`。对外分发使用这个 ZIP。上传或导出失败时检查 Xcode Organizer 里的原归档，避免重复提交。
+仅在票据验证和 Gatekeeper 检查通过后才生成 `notarized/aicat.app`、`release.zip` 和 `release.json`，新清单中 `notarized` 为 `true`。上传或导出失败时检查 Xcode Organizer 里的原归档，避免重复提交。
+
+制作拖拽安装包需在 Python 环境中安装 `dmgbuild==2.0.0`。首次使用按[苹果说明](https://developer.apple.com/documentation/security/customizing-the-notarization-workflow)运行 `xcrun notarytool store-credentials aicat` 配置钥匙串。Xcode 登录只用于上面的 App 公证。
+
+```sh
+python3 scripts/release-macos.py dmg "$release"
+xcrun notarytool submit "$release"/pending/AICat-*.dmg --keychain-profile aicat --wait
+# 仅在 Apple 返回 Accepted 后执行
+python3 scripts/release-macos.py finish-dmg "$release"
+```
+
+保留提交 ID。等待中断时用 `xcrun notarytool wait "$SUBMISSION_ID" --keychain-profile aicat` 续查。只分发发布目录顶层的 DMG 和配套的 `.sha256` 文件，`pending/` 内的镜像尚未完成票据验证。
 
 #### 安装与验收
 

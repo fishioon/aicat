@@ -21,6 +21,7 @@ import (
 	"time"
 
 	"github.com/egoist/mygo"
+	"github.com/egoist/mygo/protocol"
 	"github.com/fishioon/aicat/internal/channelplugin"
 	"github.com/fishioon/aicat/internal/fileio"
 	"github.com/fishioon/aicat/internal/kit"
@@ -183,7 +184,7 @@ func desktopPreview(desktop *Desktop) (func(), error) {
 	desktop.app.previewNotify = events.Notify
 	mux := http.NewServeMux()
 	mux.HandleFunc("/tray", desktop.app.previewTray)
-	mux.Handle("/", mygo.FileServer(ui.Files()))
+	mux.Handle("/", protocol.FileServer(ui.Files()))
 	mux.HandleFunc("/diagnostics", func(w http.ResponseWriter, _ *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
 		_ = previewEncode(w, map[string]int32{"trafficSubscriptions": trafficViews.Load()})

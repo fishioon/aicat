@@ -67,6 +67,37 @@ class ReleaseTest(unittest.TestCase):
         with self.assertRaisesRegex(SystemExit, "public submission"):
             self.cli("finish")
 
+    def test_macos_target_follows_more_demanding_executable(self):
+        app = self.directory / 'aicat.app'
+        (app / 'Contents').mkdir(parents=True)
+        for main, bun, expected in [('13.0', '13.0.0', '13.0'), ('14.0', '13.0', '14.0'),
+                                    ('13.0', '14.1', '14.1'), ('15.2.1', '15.2', '15.2.1')]:
+            with self.subTest(main=main, bun=bun), patch.object(release, 'output', side_effect=[
+                    'arm64', f'platform MACOS\n minos {main}\n sdk 27.2',
+                    'arm64', f'platform MACOS\n minos {bun}\n sdk 26.5']):
+                release.bundle_info(app, '0.1.0')
+                info = release.plist(app / 'Contents/Info.plist')
+                self.assertEqual(info['LSMinimumSystemVersion'], expected)
+                self.assertEqual(info['CFBundleVersion'], '0.1.0')
+
+    def test_dmg_requires_ticket_before_export(self):
+        self.directory.mkdir()
+        (self.directory / "release.json").write_text(json.dumps(dict(self.metadata, notarized=True)))
+        pending = self.directory / "pending/AICat-0.1.0.dmg"
+        pending.parent.mkdir()
+        pending.write_bytes(b"signed")
+        final = self.directory / pending.name
+        with patch.object(release, "run", side_effect=[None, None, RuntimeError("invalid ticket")]):
+            with self.assertRaisesRegex(RuntimeError, "invalid ticket"):
+                release.disk_image(self.directory, True)
+        self.assertTrue(pending.exists())
+        self.assertFalse(final.exists())
+        with patch.object(release, "run") as command, redirect_stdout(io.StringIO()):
+            release.disk_image(self.directory, True)
+            self.assertEqual(command.call_args.args[0], 'spctl')
+        self.assertFalse(pending.exists())
+        self.assertEqual(final.with_suffix(".dmg.sha256").read_text().split()[0], release.digest(final))
+
     def test_public_requires_gatekeeper_and_resume_does_not_resubmit(self):
         self.assessment = "rejected"
         with self.assertRaisesRegex(SystemExit, "rejected"):

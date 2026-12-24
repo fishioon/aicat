@@ -15,7 +15,7 @@ import (
 
 	"github.com/fishioon/aicat/internal/config"
 	"github.com/fishioon/aicat/internal/messages"
-	"gopkg.in/yaml.v3"
+	"go.yaml.in/yaml/v4"
 )
 
 type binding struct {
@@ -44,9 +44,7 @@ func main() {
 	if err != nil {
 		log.Fatal(err)
 	}
-	decoder := yaml.NewDecoder(strings.NewReader(string(data)))
-	decoder.KnownFields(true)
-	if err = decoder.Decode(&accounts); err != nil {
+	if err = yaml.Load(data, &accounts, yaml.WithKnownFields()); err != nil {
 		log.Fatal(err)
 	}
 	if err = migrate(*home, *output, accounts); err != nil {
@@ -124,7 +122,7 @@ func convert(home string, accounts []binding) error {
 		return err
 	}
 	var cfg document
-	if err = yaml.Unmarshal(data, &cfg); err != nil {
+	if err = yaml.Load(data, &cfg); err != nil {
 		return err
 	}
 	exts, _ := cfg["extensions"].(document)
@@ -236,7 +234,7 @@ func convert(home string, accounts []binding) error {
 			return fmt.Errorf("unresolved schedule %s", key)
 		}
 	}
-	data, err = yaml.Marshal(cfg)
+	data, err = yaml.Dump(cfg)
 	if err != nil {
 		return err
 	}

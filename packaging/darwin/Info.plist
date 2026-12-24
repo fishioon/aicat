@@ -8,9 +8,6 @@
 <key>CFBundleIconFile</key><string>aicat</string>
 <key>CFBundleIconName</key><string>aicat</string>
 <key>CFBundlePackageType</key><string>APPL</string>
-<key>CFBundleShortVersionString</key><string>@VERSION@</string>
-<key>CFBundleVersion</key><string>@VERSION@</string>
-<key>LSMinimumSystemVersion</key><string>13.0</string>
 <key>NSHighResolutionCapable</key><true/>
 <key>NSAppDataUsageDescription</key><string>启用企业微信客户端扩展后，aicat 会读取本机企业微信的账号资料和会话消息，同步到 Room。</string>
 <key>NSAppleEventsUsageDescription</key><string>aicat 通过企业微信客户端发送你请求的消息。</string>

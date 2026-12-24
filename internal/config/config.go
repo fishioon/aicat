@@ -16,8 +16,8 @@ import (
 	"time"
 
 	"github.com/fishioon/aicat/internal/traffic"
+	"go.yaml.in/yaml/v4"
 	"golang.org/x/net/idna"
-	"gopkg.in/yaml.v3"
 )
 
 const DefaultMessageAgent = "codex"
@@ -151,11 +151,11 @@ func Load(home string) (Config, error) {
 	path := filepath.Join(home, "aicat.yaml")
 	data, err := os.ReadFile(path)
 	if os.IsNotExist(err) {
-		if data, err = yaml.Marshal(c); err == nil {
+		if data, err = yaml.Dump(c); err == nil {
 			err = os.WriteFile(path, data, 0600)
 		}
 	} else if err == nil {
-		err = yaml.Unmarshal(data, &c)
+		err = yaml.Load(data, &c)
 	}
 	if err != nil {
 		return c, fmt.Errorf("read %s: %w", path, err)

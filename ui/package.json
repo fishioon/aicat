@@ -13,17 +13,17 @@
     "build:assets": "vite build"
   },
   "dependencies": {
-    "@lucide/vue": "^1.88.0",
-    "mygo-runtime": "1.0.0-beta.11",
-    "vue": "3.5.47"
+    "@lucide/vue": "1.96.0",
+    "mygo-runtime": "1.0.0-beta.15",
+    "vue": "3.5.48"
   },
   "devDependencies": {
-    "@vitejs/plugin-vue": "6.1.1",
-    "@vue/compiler-dom": "3.5.47",
-    "prettier": "3.10.2",
-    "typescript": "npm:typescript-native-bridge@6.0.3-bridge.23.tsgo.7.0.2",
-    "vite": "8.4.1",
-    "vue-tsc": "3.4.0"
+    "@vitejs/plugin-vue": "6.1.2",
+    "@vue/compiler-dom": "3.5.48",
+    "prettier": "3.10.3",
+    "typescript": "npm:typescript-native-bridge@6.0.3-tsgo.7.1.2.bridge.2",
+    "vite": "8.4.6",
+    "vue-tsc": "3.4.4"
   },
   "overrides": {
     "typescript": "$typescript"

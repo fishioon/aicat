@@ -2,7 +2,7 @@
   "private": true,
   "description": "aicat WebView desktop acceptance tooling",
   "devDependencies": {
-    "playwright": "1.65.2",
-    "ws": "8.23.1"
+    "playwright": "1.66.1",
+    "ws": "8.23.4"
   }
 }

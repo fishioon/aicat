@@ -34,7 +34,8 @@ async function streamSSE(res, events) {
   res.end();
 }
 
-const collect = (resolve) => (res) => {
+const collect = (resolve, reject) => (res) => {
+  res.on("error", reject);
   const chunks = [];
   res.on("data", (b) => chunks.push({ at: Date.now(), text: String(b) }));
   res.on("end", () => resolve({ status: res.statusCode, headers: res.headers, chunks, text: chunks.map((c) => c.text).join("") }));
@@ -42,7 +43,7 @@ const collect = (resolve) => (res) => {
 
 function call(port, url, { method = "GET", body = "", headers = {} } = {}) {
   return new Promise((resolve, reject) => {
-    const r = http.request({ host: "127.0.0.1", port, path: url, method, headers }, collect(resolve));
+    const r = http.request({ host: "127.0.0.1", port, path: url, method, headers }, collect(resolve, reject));
     r.on("error", reject);
     r.end(body);
   });
@@ -144,7 +145,7 @@ function call(port, url, { method = "GET", body = "", headers = {} } = {}) {
         secure.on("secureConnect", () => {
           const issuer = secure.getPeerCertificate().issuer?.CN;
           const agent = new https.Agent(); agent.createConnection = () => secure;
-          const r = https.request({ host: "localhost", port: bp, path: url, method, headers, agent }, (res) => collect((v) => resolve({ ...v, issuer }))(res));
+          const r = https.request({ host: "localhost", port: bp, path: url, method, headers, agent }, (res) => collect((v) => resolve({ ...v, issuer }), reject)(res));
           r.on("error", reject); r.end(payload);
         });
       });
@@ -301,6 +302,8 @@ function call(port, url, { method = "GET", body = "", headers = {} } = {}) {
     assert.equal(vendorSeen.at(-1).headers.authorization, "Bearer " + KEY);
     const mitmNative = await viaGateway(aicatCA, "/backend-api/codex/responses", { method: "POST", headers: codexHeaders, body: nativeBody });
     assert.equal(mitmNative.status, 200);
+    assert.equal(mitmNative.text, native.text);
+    assert(mitmNative.chunks.at(-1).at - mitmNative.chunks[0].at >= 300);
     assert.equal(backendSeen.at(-1).body, nativeBody);
     assert.equal(mitmNative.headers["x-models-etag"], models.headers.etag);
     assert.equal((await viaGateway(aicatCA, "/backend-api/codex/responses", { headers: wsHeaders })).status, 426);

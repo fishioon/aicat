@@ -9,7 +9,7 @@ import (
 
 	"github.com/fishioon/aicat/internal/fileio"
 	"github.com/fishioon/aicat/internal/listenaddr"
-	"gopkg.in/yaml.v3"
+	"go.yaml.in/yaml/v4"
 )
 
 var updateMu sync.Mutex
@@ -23,7 +23,7 @@ func updateConfig(home string, edit func(*yaml.Node) error) error {
 		return err
 	}
 	var doc yaml.Node
-	if err = yaml.Unmarshal(data, &doc); err != nil {
+	if err = yaml.Load(data, &doc); err != nil {
 		return err
 	}
 	if len(doc.Content) != 1 || doc.Content[0].Kind != yaml.MappingNode {
@@ -51,7 +51,7 @@ func updateConfig(home string, edit func(*yaml.Node) error) error {
 	if err = edit(doc.Content[0]); err != nil {
 		return err
 	}
-	if data, err = yaml.Marshal(&doc); err != nil {
+	if data, err = yaml.Dump(&doc); err != nil {
 		return err
 	}
 	return fileio.ReplaceSynced(path, data)

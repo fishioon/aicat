@@ -10,6 +10,7 @@ import plistlib
 import re
 import subprocess
 import sys
+import tempfile
 import time
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -50,10 +51,31 @@ def digest(path):
     return hashlib.sha256(path.read_bytes()).hexdigest()
 
 
+def minimum_system(app):
+    versions = []
+    for relative in (MAIN, BUN):
+        binary = app / relative
+        check(output("lipo", "-archs", binary) == "arm64", f"Unexpected architecture: {relative}")
+        build = output("xcrun", "vtool", "-show-build", binary)
+        minimum = re.search(r"platform\s+MACOS\s+minos\s+([\d.]+)", build)
+        check(minimum, f"Missing macOS version on {relative}")
+        versions.append(tuple(map(int, minimum[1].split("."))))
+    major, minor, patch, *_ = (*max(versions), 0, 0)
+    return f"{major}.{minor}" + (f".{patch}" if patch else "")
+
+
+def bundle_info(app, version):
+    info = plist(ROOT / "packaging/darwin/Info.plist")
+    info.update(CFBundleVersion=version, CFBundleShortVersionString=version,
+                LSMinimumSystemVersion=minimum_system(app))
+    write_plist(app / "Contents/Info.plist", info)
+
+
 def verify_app(app, revision, team, build):
     info = plist(app / "Contents/Info.plist")
     check(info["CFBundleIdentifier"] == APP_ID and info["CFBundleVersion"] == build
           and info["AicatRevision"] == revision, "Unexpected app identity or revision")
+    check(info["LSMinimumSystemVersion"] == minimum_system(app), "Deployment target mismatch")
     result = {}
     for relative, expected in ENTITLEMENTS.items():
         binary = app / relative
@@ -89,6 +111,8 @@ def build_signed(directory, app, team, build):
     directory.mkdir(parents=True, exist_ok=False)
     print(f"Build directory: {directory}", flush=True)
     (directory / "revision.txt").write_text(revision + "\n")
+    # Rebuild even if an earlier developer build left a .ready stamp.
+    run("node", "runtime/channel-host/prepare.mjs", env={k: v for k, v in os.environ.items() if k != "AICAT_BUILD_BUN"})
     run("make", "verify")
     check(initial_status == output("git", "status", "--porcelain") and revision == output("git", "rev-parse", "HEAD"),
           "Sources changed during build")
@@ -196,6 +220,56 @@ def package(directory, app, metadata, *, notarized):
     print(f"{bundle}\nSHA-256 {metadata['archive']}")
 
 
+def disk_image(directory, finish):
+    release = json.loads((directory / "release.json").read_text())
+    check(release["notarized"] is True, "Expected a notarized app")
+    app = directory / "notarized/aicat.app"
+    metadata = verify_app(app, release["revision"], release["team"], release["build"])
+    check(all(release[k] == v for k, v in metadata.items()), "App differs from release.json")
+    version = metadata["version"]
+    check(re.fullmatch(r"\d+\.\d+\.\d+", version), "Unexpected version")
+    final = directory / f"AICat-{version}.dmg"
+    pending = directory / "pending" / final.name
+    check(not final.exists(), f"Already exported: {final}")
+    if finish:
+        check(pending.is_file(), "No signed image awaiting notarization")
+        run("codesign", "--verify", "--strict", pending)
+        run("xcrun", "stapler", "staple", pending)
+        run("xcrun", "stapler", "validate", pending)
+        run("codesign", "--verify", "--strict", pending)
+        run("spctl", "--assess", "-vv", "-t", "open", "--context", "context:primary-signature", pending)
+        pending.rename(final)
+        final.with_suffix(".dmg.sha256").write_text(f"{digest(final)}  {final.name}\n")
+        print(final)
+        return
+
+    import dmgbuild
+    check(not pending.exists(), f"Reuse the signed image: {pending}")
+    run("xcrun", "stapler", "validate", app)
+    signing = plist(directory / "Export.plist")
+    check(signing["teamID"] == metadata["team"], "Unexpected signing team")
+    pending.parent.mkdir(exist_ok=True)
+    with tempfile.TemporaryDirectory(dir=directory) as tmp:
+        work = Path(tmp)
+        copy = work / app.name
+        run("ditto", app, copy)
+        run("chmod", "-R", "u+rwX,go+rX,go-w", copy)
+        run("codesign", "--verify", "--deep", "--strict", copy)
+        run("xcrun", "swift", ROOT / "packaging/darwin/dmg-background.swift", cwd=work)
+        image = work / final.name
+        dmgbuild.build_dmg(str(image), "AICat", settings={
+            "format": "UDZO", "files": [str(copy)], "symlinks": {"Applications": "/Applications"},
+            "icon": str(copy / "Contents/Resources/aicat.icns"), "background": str(work / "drag.png"),
+            "window_rect": ((180, 150), (600, 340)), "icon_size": 120, "text_size": 14,
+            "icon_locations": {app.name: (146, 128), "Applications": (454, 128)},
+        })
+        run("codesign", "--sign", signing["signingCertificate"], "--timestamp",
+            "--identifier", APP_ID + ".dmg", image)
+        run("codesign", "--verify", "--strict", image)
+        image.rename(pending)
+    print(f"Submit this image to Apple for notarization: {pending}")
+
+
 def parse_args(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
     commands = parser.add_subparsers(dest="action", required=True)
@@ -205,7 +279,11 @@ def parse_args(argv=None):
     for command in (internal, public):
         command.add_argument("--team", required=True)
         command.add_argument("--build", required=True)
-    for command in (internal, public, resume):
+    bundle = commands.add_parser("bundle-info", help="Generate Info.plist from the built executables")
+    bundle.add_argument("--version", required=True)
+    dmg = commands.add_parser("dmg", help="Prepare a signed DMG from a notarized release")
+    export = commands.add_parser("finish-dmg", help="Staple and verify a DMG accepted by Apple")
+    for command in (internal, public, resume, bundle, dmg, export):
         command.add_argument("directory", type=Path)
     for command in (public, resume):
         command.add_argument("--wait", default=900, type=int, help="Maximum seconds to poll Apple")
@@ -216,6 +294,10 @@ def parse_args(argv=None):
 
 def execute(args):
     directory = args.directory
+    if args.action == "bundle-info":
+        return bundle_info(directory, args.version)
+    if args.action in ("dmg", "finish-dmg"):
+        return disk_image(directory, args.action == "finish-dmg")
     if args.action == "daily":
         return daily(directory, args.team, args.build)
     if args.action == "submit":

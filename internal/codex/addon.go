@@ -63,15 +63,18 @@ func (a *Gateway) Requestheaders(f *proxy.Flow) {
 		return
 	}
 	r := f.Request.Raw()
-	if !a.h.Takes(r) {
-		return
-	}
 	if webSocket(r.Header) {
 		f.Response = &proxy.Response{StatusCode: http.StatusUpgradeRequired,
 			Header: http.Header{"Content-Type": {"text/plain; charset=utf-8"}}, Body: []byte("aicat serves Codex over plain HTTP\n")}
 		return
 	}
-	f.Response = serve(f, a.h, r)
+	// Use the same streaming transport for native and provider turns. A
+	// closing upstream connection must not end the client stream early.
+	rest := strings.TrimSuffix(strings.TrimPrefix(r.URL.Path, Path), "/")
+	if (r.Method == http.MethodGet && rest == "/models") ||
+		(r.Method == http.MethodPost && (rest == "/responses" || rest == "/responses/compact")) {
+		f.Response = serve(f, a.h, r)
+	}
 }
 
 func (a *Gateway) Responseheaders(f *proxy.Flow) {
