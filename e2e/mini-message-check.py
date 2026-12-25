@@ -16,7 +16,7 @@ from unittest.mock import patch
 
 ROOT = Path(__file__).resolve().parents[1]
 SCRIPT = ROOT / "scripts/mini-message.py"
-VALID = {"channel": "wecom-local", "searchName": "虾群", "text": "验收"}
+VALID = {"channel": "wecom", "searchName": "虾群", "text": "验收"}
 RULE = "AICAT-MSG-001"
 
 

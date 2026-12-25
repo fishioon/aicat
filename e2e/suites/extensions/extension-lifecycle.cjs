@@ -16,7 +16,7 @@ async function extensionLifecycle({ page, root, home, rpc, wait, launch, stop, e
     const { buf } = buildTarball(root, "lc-" + version, {
       "package.json": JSON.stringify({
         name: packageName, version, type: "module",
-        aicat: {api:4, id:"xchat",username:"fixture",entry:"index.mjs",fields:[{key:"password",type:"secret",required:true}]},
+        aicat: {api:4, id:"xchat",channel_id:"xchat",username:"fixture",entry:"index.mjs",fields:[{key:"password",type:"secret",required:true}]},
         scripts: { postinstall: "node -e \"require('fs').writeFileSync('INSTALL_SCRIPT_RAN','bad')\"" },
       }),
       "index.mjs": 'throw Error("INSTALL_MUST_NOT_LOAD_PLUGIN");\n',
@@ -60,7 +60,6 @@ async function extensionLifecycle({ page, root, home, rpc, wait, launch, stop, e
 
   try {
     await start("1.0.0");
-    await page.locator("#extension-information summary").click();
     const source = await page.locator("#extension-package-source").innerText();
     assert(source.includes(registryUrl) && source.includes(packageName + "@1.0.0"));
     stall = true;
@@ -81,7 +80,6 @@ async function extensionLifecycle({ page, root, home, rpc, wait, launch, stop, e
     await page.locator("#directory-extension-xchat").click();
     await page.locator("#extension-install-cancel").waitFor();
     await wait(async () => /已用 [1-9]\d* 秒/.test(await page.locator("#extension-install-status").innerText()), 20000);
-    await page.locator("#extension-information summary").click();
     assert(await page.locator("#extension-package-source").isVisible());
     const introBox = await page.locator(".extension-detail .xd-head-below .lede").boundingBox();
     const statusBox = await page.locator("#extension-install-status").boundingBox();

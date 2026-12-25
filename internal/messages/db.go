@@ -16,7 +16,7 @@ import (
 	_ "modernc.org/sqlite"
 )
 
-const roomsSchemaVersion = 4
+const roomsSchemaVersion = 5
 
 var (
 	roomDBMu    sync.Mutex
@@ -69,7 +69,7 @@ func openRoomDB(home string) (*roomDB, error) {
 		return nil, err
 	}
 	db.SetMaxOpenConns(1)
-	if err := initSchema(db, key); err != nil {
+	if err := InitRoomSchema(db); err != nil {
 		_ = db.Close()
 		return nil, err
 	}
@@ -84,9 +84,7 @@ func openRoomDB(home string) (*roomDB, error) {
 	return handle, nil
 }
 
-func InitRoomSchema(db *sql.DB) error { return initSchema(db, "") }
-
-func initSchema(db *sql.DB, home string) error {
+func InitRoomSchema(db *sql.DB) error {
 	var version int
 	if err := db.QueryRow(`PRAGMA user_version`).Scan(&version); err != nil {
 		return err
@@ -95,7 +93,7 @@ func initSchema(db *sql.DB, home string) error {
 	if err := db.QueryRow("SELECT EXISTS(SELECT 1 FROM sqlite_master WHERE type='table' AND name='rooms')").Scan(&exists); err != nil {
 		return err
 	}
-	if exists && version < 3 {
+	if exists && version < roomsSchemaVersion {
 		return errors.New("请先离线迁移 rooms.db 再启动 AICat")
 	}
 	if version > roomsSchemaVersion {
@@ -106,10 +104,17 @@ CREATE TABLE IF NOT EXISTS channel_accounts (
  channel_id TEXT NOT NULL,
  username TEXT,
  account_id TEXT NOT NULL,
- cursor TEXT NOT NULL DEFAULT '',
+ plugin_id TEXT NOT NULL DEFAULT '',
  icon TEXT NOT NULL DEFAULT '',
  PRIMARY KEY(channel_id,account_id),
- UNIQUE(channel_id,username)
+ UNIQUE(channel_id,plugin_id,username)
+);
+CREATE TABLE IF NOT EXISTS channel_cursors (
+ channel_id TEXT NOT NULL,
+ account_id TEXT NOT NULL,
+ source TEXT NOT NULL,
+ cursor TEXT NOT NULL,
+ PRIMARY KEY(channel_id,account_id,source)
 );
 CREATE TABLE IF NOT EXISTS rooms (
 	id                INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -146,58 +151,8 @@ CREATE INDEX IF NOT EXISTS idx_rooms_list
 		return err
 	}
 	defer tx.Rollback()
-	if exists {
-		if _, err = tx.Exec(`
-ALTER TABLE channel_accounts RENAME TO old_accounts;
-ALTER TABLE rooms RENAME TO old_rooms;
-DROP INDEX IF EXISTS idx_rooms_direct_peer;
-DROP INDEX IF EXISTS idx_rooms_list;`); err != nil {
-			return err
-		}
-	}
 	if _, err = tx.Exec(ddl); err != nil {
 		return err
-	}
-	if exists {
-		if _, err = tx.Exec(`
-INSERT INTO channel_accounts(channel_id,username,account_id)
- SELECT channel_id,username,account_id FROM old_accounts;
-INSERT INTO rooms
- SELECT r.id,r.room_id,r.channel_id,a.account_id,r.conversation,r.registered,r.kind,r.peer_id,
- r.name,r.avatar,r.last_message,r.last_message_type,r.message_bytes,r.created_at,r.updated_at_ms,
- r.members_json,r.settings_json,r.runtime_json
- FROM old_rooms r LEFT JOIN old_accounts a USING(channel_id,username);
-DROP TABLE old_rooms;
-DROP TABLE old_accounts;`); err != nil {
-			return fmt.Errorf("迁移渠道账号失败，请检查重复账号或缺失的绑定: %w", err)
-		}
-	}
-	if exists && home != "" {
-		rows, err := tx.Query("SELECT channel_id,username FROM channel_accounts")
-		if err != nil {
-			return err
-		}
-		defer rows.Close()
-		for rows.Next() {
-			var ch config.Channel
-			if err := rows.Scan(&ch.ID, &ch.Username); err != nil {
-				return err
-			}
-			dir := ch.StateDir(home)
-			var state struct {
-				Cursor string `json:"cursor"`
-			}
-			if err := readRegularJSON(filepath.Join(dir, "cursor.json"), &state, "无效游标状态"); err != nil && !os.IsNotExist(err) {
-				return err
-			}
-			icon, _ := os.ReadFile(filepath.Join(dir, "icon"))
-			if _, err = tx.Exec("UPDATE channel_accounts SET cursor=?,icon=? WHERE channel_id=? AND username=?", state.Cursor, string(icon), ch.ID, ch.Username); err != nil {
-				return err
-			}
-		}
-		if err = rows.Err(); err != nil {
-			return err
-		}
 	}
 	if _, err = tx.Exec(fmt.Sprintf("PRAGMA user_version = %d", roomsSchemaVersion)); err != nil {
 		return err
@@ -274,7 +229,7 @@ func scanRoomRow(scanner interface{ Scan(...any) error }) (roomRow, error) {
 		runtimeJSON  string
 	)
 	err := scanner.Scan(
-		&row.ID, &row.Channel, &row.Username, &row.AccountID, &row.Conversation,
+		&row.ID, &row.Channel, &row.Username, &row.pluginID, &row.AccountID, &row.Conversation,
 		&row.Room.Type, &row.Room.Name, &row.Room.Avatar,
 		&row.LastMessage, &row.LastMessageType, &row.MessageBytes, &row.CreatedAt, &row.UpdatedAtMs,
 		&membersJSON, &settingsJSON, &runtimeJSON,
@@ -301,8 +256,8 @@ func scanRoomRow(scanner interface{ Scan(...any) error }) (roomRow, error) {
 	return row, nil
 }
 
-const roomUsername = `coalesce((select username from channel_accounts a where a.channel_id=rooms.channel_id and a.account_id=rooms.account_id),'')`
-const roomSelectCols = `room_id, channel_id, ` + roomUsername + `, account_id, conversation, kind, name, avatar, last_message, last_message_type, message_bytes, created_at, updated_at_ms, members_json, settings_json, runtime_json`
+const roomAccounts = ` FROM rooms LEFT JOIN channel_accounts USING(channel_id,account_id)`
+const roomSelect = `SELECT room_id, channel_id, coalesce(username,''), coalesce(plugin_id,''), account_id, conversation, kind, name, avatar, last_message, last_message_type, message_bytes, created_at, updated_at_ms, members_json, settings_json, runtime_json` + roomAccounts
 
 func (d *roomDB) getRegistered(id string) (roomRow, error) {
 	if !config.ValidRoomID(id) {
@@ -310,7 +265,7 @@ func (d *roomDB) getRegistered(id string) (roomRow, error) {
 	}
 	d.mu.Lock()
 	defer d.mu.Unlock()
-	row, err := scanRoomRow(d.sql.QueryRow(`SELECT `+roomSelectCols+` FROM rooms WHERE room_id = ? AND registered = 1`, id))
+	row, err := scanRoomRow(d.sql.QueryRow(roomSelect+` WHERE room_id = ? AND registered = 1`, id))
 	if errors.Is(err, sql.ErrNoRows) {
 		return roomRow{}, os.ErrNotExist
 	}
@@ -320,7 +275,7 @@ func (d *roomDB) getRegistered(id string) (roomRow, error) {
 func (d *roomDB) listRegistered(ctx context.Context) ([]roomRow, error) {
 	d.mu.Lock()
 	defer d.mu.Unlock()
-	rows, err := d.sql.QueryContext(ctx, `SELECT `+roomSelectCols+` FROM rooms WHERE registered = 1 ORDER BY updated_at_ms DESC, room_id ASC`)
+	rows, err := d.sql.QueryContext(ctx, roomSelect+` WHERE registered = 1 ORDER BY updated_at_ms DESC, room_id ASC`)
 	if err != nil {
 		return nil, err
 	}
@@ -479,7 +434,7 @@ func (d *roomDB) updateRecord(id string, edit func(*RoomRecord) error) error {
 		return err
 	}
 	defer tx.Rollback()
-	row, err := scanRoomRow(tx.QueryRow(`SELECT `+roomSelectCols+` FROM rooms WHERE room_id = ? AND registered = 1`, id))
+	row, err := scanRoomRow(tx.QueryRow(roomSelect+` WHERE room_id = ? AND registered = 1`, id))
 	if errors.Is(err, sql.ErrNoRows) {
 		return os.ErrNotExist
 	}
@@ -521,8 +476,7 @@ func (d *roomDB) findDirectRoom(ctx context.Context, channel, accountID, peerID 
 	d.mu.Lock()
 	defer d.mu.Unlock()
 	rows, err := d.sql.QueryContext(ctx, `
-SELECT room_id, channel_id, `+roomUsername+`, account_id, conversation, created_at
-FROM rooms
+SELECT room_id, channel_id, coalesce(username,''), account_id, conversation, created_at`+roomAccounts+`
 WHERE channel_id = ? AND account_id = ? AND registered = 1 AND kind = 'direct' AND peer_id = ?
 LIMIT 2
 `, channel, accountID, peerID)
@@ -550,20 +504,20 @@ LIMIT 2
 	return matched[0], nil
 }
 
-func (d *roomDB) checkAccount(channel, username, actual, previous string, save func() error) error {
+func (d *roomDB) checkAccount(ch config.Channel, actual, previous string, save func() error) error {
 	tx, err := d.sql.Begin()
 	if err != nil {
 		return err
 	}
 	defer tx.Rollback()
-	if _, err = tx.Exec(`INSERT INTO channel_accounts(channel_id,username,account_id) VALUES(?,?,?)
- ON CONFLICT(channel_id,account_id) DO UPDATE SET username=excluded.username
- WHERE channel_accounts.username IS NULL OR channel_accounts.username=?
- ON CONFLICT(channel_id,username) DO NOTHING`, channel, username, actual, previous); err != nil {
+	if _, err = tx.Exec(`INSERT INTO channel_accounts(channel_id,plugin_id,username,account_id) VALUES(?,?,?,?)
+ ON CONFLICT(channel_id,account_id) DO UPDATE SET username=excluded.username,plugin_id=excluded.plugin_id
+ WHERE channel_accounts.username IS NULL OR (channel_accounts.plugin_id=excluded.plugin_id AND channel_accounts.username=?)
+ ON CONFLICT(channel_id,plugin_id,username) DO NOTHING`, ch.ID, ch.PluginID, ch.Username, actual, previous); err != nil {
 		return err
 	}
 	var stored string
-	err = tx.QueryRow("SELECT account_id FROM channel_accounts WHERE channel_id=? AND username=?", channel, username).Scan(&stored)
+	err = tx.QueryRow("SELECT account_id FROM channel_accounts WHERE channel_id=? AND plugin_id=? AND username=?", ch.ID, ch.PluginID, ch.Username).Scan(&stored)
 	if errors.Is(err, sql.ErrNoRows) {
 		return errors.New("该渠道账号已添加，请勿重复添加")
 	}
@@ -583,7 +537,7 @@ func (d *roomDB) checkAccount(channel, username, actual, previous string, save f
 
 func (d *roomDB) accountID(ch config.Channel) (string, error) {
 	var id string
-	err := d.sql.QueryRow("SELECT account_id FROM channel_accounts WHERE channel_id=? AND username=?", ch.ID, ch.Username).Scan(&id)
+	err := d.sql.QueryRow("SELECT account_id FROM channel_accounts WHERE channel_id=? AND plugin_id=? AND username=?", ch.ID, ch.PluginID, ch.Username).Scan(&id)
 	if errors.Is(err, sql.ErrNoRows) {
 		return "", nil
 	}

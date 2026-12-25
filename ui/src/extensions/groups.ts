@@ -2,8 +2,7 @@ import { computed } from "vue";
 import { state } from "../state/desktop";
 import type { ExtensionState } from "../generated/mygo";
 
-export const pluginId = (x: ExtensionState) =>
-  x.packageSource === "managed" || x.managedAvailable ? x.channelId! : x.id;
+export const pluginId = (x: ExtensionState) => x.pluginId || x.id;
 
 const accountsByPlugin = computed(() => {
   const groups = new Map<string, ExtensionState[]>();

@@ -162,11 +162,11 @@ func convert(home string, accounts []binding) error {
 	used := map[string]bool{}
 	for _, a := range accounts {
 		ch := a.Channel
-		if !config.ValidChannelID(a.Old) || !config.ValidChannelID(ch.ID) || !config.ValidUsername(ch.Username) || strings.TrimSpace(a.Me) == "" || a.Source == "" || used[a.Old] || exts[ch.ExtensionID()] != nil {
+		if !config.ValidChannelID(a.Old) || !ch.Valid() || strings.TrimSpace(a.Me) == "" || a.Source == "" || used[a.Old] || exts[ch.ExtensionID()] != nil {
 			return fmt.Errorf("invalid or conflicting mapping %q / %q", a.Old, ch.Username)
 		}
 		used[a.Old] = true
-		if _, err = db.Exec("INSERT INTO channel_accounts(channel_id,username,account_id) VALUES(?,?,?)", ch.ID, ch.Username, a.Me); err != nil {
+		if _, err = db.Exec("INSERT INTO channel_accounts(channel_id,plugin_id,username,account_id) VALUES(?,?,?,?)", ch.ID, ch.PluginID, ch.Username, a.Me); err != nil {
 			return err
 		}
 		if err = moveAccount(db, home, exts, a); err != nil {
@@ -331,7 +331,7 @@ func moveAccount(db *sql.DB, home string, exts document, a binding) error {
 		if err = os.Remove(path); err != nil {
 			return err
 		}
-		if _, err = db.Exec("UPDATE channel_accounts SET cursor=? WHERE channel_id=? AND account_id=?", cur.Cursor, ch.ID, a.Me); err != nil {
+		if _, err = db.Exec("INSERT INTO channel_cursors(channel_id,account_id,source,cursor) VALUES(?,?,?,?)", ch.ID, a.Me, ch.CursorSource(), cur.Cursor); err != nil {
 			return err
 		}
 	}
@@ -402,7 +402,7 @@ func moveAccount(db *sql.DB, home string, exts document, a binding) error {
 			delete(settings, key)
 			delete(credentials.Values, key)
 		}
-		if ch.ID == "xchat" {
+		if ch.PluginID == "xchat" {
 			old := filepath.Join(state, fmt.Sprintf("oauth-%x.json", sha256.Sum256([]byte(a.Me))))
 			data, err := os.ReadFile(old)
 			if err == nil {
@@ -423,7 +423,7 @@ func moveAccount(db *sql.DB, home string, exts document, a binding) error {
 				return err
 			}
 		}
-		if ch.ID == "wecom-local" {
+		if ch.PluginID == "wecom-local" {
 			if ch.Username != "local" {
 				return errors.New("expected username local")
 			}

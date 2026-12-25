@@ -65,9 +65,8 @@ func (r RoomRecord) resolve(home string) (roomSnapshot, error) {
 		return roomSnapshot{}, err
 	}
 	s := roomSnapshot{record: r, cfg: cfg}
-	if s.defaults, err = r.channelSettings(home, cfg.RoomDefaults.Settings()); err == nil {
-		s.settings, err = effectiveRoomSettings(s.defaults, r.Settings)
-	}
+	s.defaults = r.channelSettings(home, cfg.RoomDefaults.Settings())
+	s.settings, err = effectiveRoomSettings(s.defaults, r.Settings)
 	return s, err
 }
 
@@ -315,9 +314,7 @@ func ListRooms(ctx context.Context, home string) ([]RoomSummary, error) {
 		binding := [2]string{row.Channel, row.AccountID}
 		base, ok := defaults[binding]
 		if !ok {
-			if base, err = row.channelSettings(home, cfg.RoomDefaults.Settings()); err != nil {
-				return nil, err
-			}
+			base = row.channelSettings(home, cfg.RoomDefaults.Settings())
 			defaults[binding] = base
 		}
 		settings, err := effectiveRoomSettings(base, row.Settings)
@@ -359,11 +356,13 @@ func ReadRoomMessages(ctx context.Context, home, id string, limit int) ([]Messag
 	return newRoomStore(home, identity.Channel).readMessages(identity.AccountID, identity.Conversation, limit)
 }
 
-func (r RoomIdentity) channelSettings(home string, settings config.RoomSettings) (config.RoomSettings, error) {
-	if manifest, err := channelplugin.New(home).Manifest(r.Channel); err == nil {
-		settings = config.ApplyRoomTemplate(settings, manifest.Room)
+func (r RoomRecord) channelSettings(home string, settings config.RoomSettings) config.RoomSettings {
+	if r.pluginID != "" {
+		if m, err := channelplugin.New(home).Manifest(r.pluginID); err == nil && m.ChannelID == r.Channel {
+			return config.ApplyRoomTemplate(settings, m.Room)
+		}
 	}
-	return settings, nil
+	return settings
 }
 
 func validDisplayText(value string, limit int) bool {

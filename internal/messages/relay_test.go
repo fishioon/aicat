@@ -12,14 +12,14 @@ func setupRelayFixture(t *testing.T) (*Channel, string, string, RoomIdentity, Ro
 	t.Helper()
 	home := t.TempDir()
 	const (
-		chID     = "wecom-local"
+		chID     = "wecom"
 		username = "local"
 		selfID   = "bot-1"
 		peerID   = "user-alice"
 		group    = "R:group-1"
 		direct   = "S:bot-1_user-alice"
 	)
-	ch := New(home, config.Channel{ID: chID, Username: username}, nil, func() {}, func() {})
+	ch := New(home, config.Channel{ID: chID, PluginID: "wecom-local", Username: username}, nil, func() {}, func() {})
 	ch.dispatcher = newDispatcher(context.Background(), ch, selfID)
 
 	ch.state.AccountID = selfID

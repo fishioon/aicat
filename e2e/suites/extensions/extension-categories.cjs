@@ -52,9 +52,7 @@ async function extensionCategories({ page, root, home, url, rpc, wait, errors })
       await page.locator(`.extension-detail[data-extension="${id}"]`).waitFor();
       assert.equal(await page.locator(".extension-detail [role=tablist]").count(), 0);
       const info = page.locator("#extension-information");
-      assert.equal(await info.getAttribute("open"), null);
-      assert.equal(await info.locator("dl").isVisible(), false);
-      await info.locator("summary").click();
+      assert(await info.locator("dl").isVisible());
       assert.equal(await info.locator("dd").nth(2).innerText(), "GitHub");
       const ext = all.find((x) => x.id === id);
       assert.equal(ext.packageOrigin, "https://github.com/fishioon/aicat-" + id);
@@ -84,7 +82,7 @@ async function extensionCategories({ page, root, home, url, rpc, wait, errors })
     await expectDirectory(["traffic"]);
     await search.fill("");
     await page.screenshot({ path: path.join(root, `extensions-${language}-${theme}.png`) });
-    checks.push(`${language} ${theme}: category tabs, search, reset, 1180/860px directory and collapsed info work`);
+    checks.push(`${language} ${theme}: category tabs, search, reset, 1180/860px directory and package info work`);
   }
   await installedSection.locator(".side-group-btn").click();
   assert.equal(await installedSection.locator(".xitem").count(), 0);

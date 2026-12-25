@@ -3,6 +3,7 @@ package messages
 import (
 	"bytes"
 	"context"
+	"database/sql"
 	"encoding/base64"
 	"encoding/json"
 	"errors"
@@ -14,6 +15,7 @@ import (
 	"net/http"
 	"net/url"
 
+	"path"
 	"path/filepath"
 	"slices"
 	"strconv"
@@ -35,6 +37,7 @@ type httpConnectRequest struct {
 }
 
 type httpConnectResponse struct {
+	URL          string   `json:"url,omitempty"`
 	ChannelID    string   `json:"channel_id"`
 	Username     string   `json:"username"`
 	Name         string   `json:"name"`
@@ -300,8 +303,45 @@ func (c *httpSourceClient) Connect(ctx context.Context, req httpConnectRequest) 
 		return out, errors.New("消息服务必须提供有效的 channel_id、username、name、token、account_id 和 capabilities")
 	}
 	out.Icon = channelIcon(out.Icon)
+	if !strings.HasPrefix(out.URL, "/") || out.URL == "/" || out.URL == "/v1/connect" ||
+		path.Clean(out.URL) != out.URL || strings.ContainsAny(out.URL, "\\%?# \r\n\t") {
+		out.URL = ""
+	}
 	c.sessionToken = out.Token
 	return out, nil
+}
+
+func (c *Channel) WebURL(ctx context.Context) (string, error) {
+	c.mu.Lock()
+	session := c.httpSession
+	available := c.connectedLocked() && session.info.URL != ""
+	c.mu.Unlock()
+	if !available {
+		return "", errors.New("当前渠道无法打开网页")
+	}
+	var result struct {
+		URL string `json:"url"`
+	}
+	client := session.client
+	_, err := client.doJSON(ctx, 10*time.Second, http.MethodPost, session.info.URL, nil, nil, &result)
+	if err != nil {
+		return "", errors.New("获取网页链接失败，请稍后重试")
+	}
+	target, err := url.Parse(result.URL)
+	if err != nil || result.URL == "" || strings.ContainsAny(result.URL, "\\ \r\n\t") || target.User != nil {
+		return "", errors.New("链接地址不受支持")
+	}
+	target = client.baseURL.ResolveReference(target)
+	if (!c.managed && (target.Scheme != client.baseURL.Scheme || target.Host != client.baseURL.Host)) ||
+		target.Hostname() == "" || (target.Scheme != "https" && !(target.Scheme == "http" && (target.Hostname() == "127.0.0.1" || target.Hostname() == "::1"))) {
+		return "", errors.New("链接地址不受支持")
+	}
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if !c.connectedLocked() || c.httpSession != session {
+		return "", errors.New("当前渠道无法打开网页")
+	}
+	return target.String(), nil
 }
 
 func (c *httpSourceClient) PollMessages(ctx context.Context, cursor string) (messagePage, error) {
@@ -445,7 +485,10 @@ func (c *Channel) loadCursor() (string, error) {
 		return "", err
 	}
 	var cursor string
-	err = db.sql.QueryRow("SELECT cursor FROM channel_accounts WHERE channel_id=? AND account_id=?", c.id, c.BoundID()).Scan(&cursor)
+	err = db.sql.QueryRow("SELECT cursor FROM channel_cursors WHERE channel_id=? AND account_id=? AND source=?", c.id, c.BoundID(), c.Account.CursorSource()).Scan(&cursor)
+	if errors.Is(err, sql.ErrNoRows) {
+		return "", nil
+	}
 	return cursor, err
 }
 
@@ -454,7 +497,7 @@ func (c *Channel) saveCursor(cursor string) error {
 	if err != nil {
 		return err
 	}
-	_, err = db.sql.Exec("UPDATE channel_accounts SET cursor=? WHERE channel_id=? AND account_id=?", cursor, c.id, c.BoundID())
+	_, err = db.sql.Exec("INSERT INTO channel_cursors(channel_id,account_id,source,cursor) VALUES(?,?,?,?) ON CONFLICT(channel_id,account_id,source) DO UPDATE SET cursor=excluded.cursor", c.id, c.BoundID(), c.Account.CursorSource(), cursor)
 	return err
 }
 
@@ -544,7 +587,7 @@ func (c *Channel) awaitHTTPConnect(ctx context.Context, client *httpSourceClient
 }
 
 func (c *Channel) startManaged(ctx context.Context, cfg map[string]any) (*channelhost.Process, httpConnectRequest, error) {
-	plugin, err := channelplugin.New(c.home).Resolve(c.id)
+	plugin, err := channelplugin.New(c.home).Resolve(c.Account.PluginID)
 	if err != nil || plugin.Manifest == nil {
 		return nil, httpConnectRequest{}, errors.New("请先安装渠道插件")
 	}
@@ -564,7 +607,7 @@ func (c *Channel) startManaged(ctx context.Context, cfg map[string]any) (*channe
 	}
 	extra := map[string]string{"AICAT_ROOMS_DIR": roomsDir}
 	addNativeTestContext(extra)
-	proc, err := channelhost.Start(ctx, filepath.Join(c.home, "state", "channels", c.id), plugin, extra)
+	proc, err := channelhost.Start(ctx, filepath.Join(c.home, "state", "channels", c.Account.PluginID), plugin, extra)
 	return proc, httpConnectRequest{Username: c.Account.Username, Password: password, Config: cfg}, err
 }
 

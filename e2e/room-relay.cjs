@@ -57,7 +57,7 @@ const turnInput = (frame) => JSON.parse(frame.params.input[0].text);
     registry = await createRegistry(root, {
       name: "@fixture/room-channel", version: "1.0.0", type: "module",
       aicat: {
-        api: 4, id: channel, entry: "index.mjs",
+        api: 4, id: channel, channel_id: channel, entry: "index.mjs",
 
         fields: [{ key: "username", type: "string", required: true, label: "账号" }],
 

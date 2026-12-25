@@ -7,7 +7,7 @@ async function channelSetup({ page, root, rpc, wait }) {
     "package.json": JSON.stringify({
       name: "@fixture/setup", version: "1.0.0", type: "module",
       aicat: {
-        id, api: 4, username: "local", entry: "index.mjs",
+        id, channel_id: id, api: 4, username: "local", entry: "index.mjs",
         fields: [
           { key: "token", label: "Token", type: "secret", required: true, hint: { "zh-Hans": "测试凭据" } },
           { key: "port", label: "端口", type: "string", input: "port", placeholder: "6080" },
@@ -66,7 +66,6 @@ async function channelSetup({ page, root, rpc, wait }) {
   await toggle.click();
   await page.locator(".xd-state-text").filter({hasText:"已连接"}).waitFor();
   assert.equal(await page.locator(`[id="extension-${key}"], #add-account`).count(),0);
-  await page.locator("#extension-information summary").click();
   await page.locator(`[id="${key}-status"]`).filter({ hasText: "fixture-user" }).waitFor();
   assert.equal(await form.count(), 0);
   assert.match(await page.locator(".extension-detail").innerText(), /接入完成/);

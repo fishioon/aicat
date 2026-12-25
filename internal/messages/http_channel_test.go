@@ -605,7 +605,7 @@ func TestCursorWriteRetryDoesNotRepollBatch(t *testing.T) {
 			return
 		}
 		if calls.Add(1) == 1 {
-			if _, err := db.sql.Exec("CREATE TRIGGER deny_cursor BEFORE UPDATE OF cursor ON channel_accounts BEGIN SELECT RAISE(FAIL,'blocked'); END"); err != nil {
+			if _, err := db.sql.Exec("CREATE TRIGGER deny_cursor BEFORE INSERT ON channel_cursors BEGIN SELECT RAISE(FAIL,'blocked'); END"); err != nil {
 				t.Error(err)
 			}
 			_ = json.NewEncoder(w).Encode(map[string]any{
@@ -825,7 +825,7 @@ func TestRoomImagePreviewUpgrade(t *testing.T) {
 }
 
 func TestManagedFileDeliveryUsesRoomOriginal(t *testing.T) {
-	ch := New(t.TempDir(), config.Channel{ID: "inbox", Username: "alice"}, nil, func() {}, func() {})
+	ch := New(t.TempDir(), config.Channel{ID: "inbox", PluginID: "inbox-local", Username: "alice"}, nil, func() {}, func() {})
 	bindTestAccount(t, ch, "alice")
 	room := RoomIdentity{ID: newID(), Channel: ch.id, AccountID: "alice", Conversation: "chat"}
 	dir := ch.rooms.dirByID(room.ID)
@@ -904,5 +904,77 @@ func TestRoomOutputRejectsLinkedDirectory(t *testing.T) {
 	}
 	if files, err := os.ReadDir(other); err != nil || len(files) != 0 {
 		t.Fatalf("unexpected output: %v %v", files, err)
+	}
+}
+
+func TestHTTPWebPage(t *testing.T) {
+	for _, tc := range []struct {
+		path, link, want string
+	}{
+		{"/desktop", "/login#ticket", "/login#ticket"},
+		{"/desktop", "//other.example/login", ""},
+		{"/desktop", "file:///tmp/page", ""},
+		{"/desktop", "https://user:password@other.example/", ""},
+		{"/desktop", "", ""},
+		{"/redirect", "", ""},
+		{"/invalid-session", "", ""},
+		{"", "", ""},
+		{"//other.example/desktop", "", ""},
+		{"https://other.example/desktop", "", ""},
+		{"/../outside", "", ""},
+		{"/v1/connect", "", ""},
+		{"/desktop?token=unsafe", "", ""},
+	} {
+		t.Run(tc.path+"-"+tc.link, func(t *testing.T) {
+			var calls atomic.Int32
+			srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				switch r.URL.Path {
+				case "/service/v1/connect":
+					if r.Header.Get("Authorization") != "Bearer host-token" {
+						t.Error("wrong handshake token")
+					}
+					json.NewEncoder(w).Encode(httpConnectResponse{ChannelID: "fixture", Username: "alice", Name: "Inbox", AccountID: "alice", Token: "session", Capabilities: []string{}, URL: tc.path})
+				case "/service/redirect":
+					http.Redirect(w, r, "/elsewhere", http.StatusFound)
+				case "/service/invalid-session":
+					w.WriteHeader(http.StatusUnauthorized)
+				case "/service/desktop":
+					calls.Add(1)
+					if r.Method != "POST" || r.Header.Get("Authorization") != "Bearer session" || r.URL.RawQuery != "" {
+						t.Error("wrong web request")
+					}
+					json.NewEncoder(w).Encode(map[string]string{"url": tc.link})
+				default:
+					t.Error("unexpected request", r.URL.Path)
+					w.WriteHeader(404)
+				}
+			}))
+			defer srv.Close()
+			client, err := newHTTPSourceClient(srv.URL+"/service", "host-token")
+			if err != nil {
+				t.Fatal(err)
+			}
+			info, err := client.Connect(t.Context(), httpConnectRequest{Username: "alice"})
+			if err != nil {
+				t.Fatal(err)
+			}
+			ch := &Channel{httpSession: &httpSession{client: client, info: info}, state: State{Phase: "connected"}}
+			advertised := tc.path == "/desktop" || tc.path == "/redirect" || tc.path == "/invalid-session"
+			if (info.URL != "") != advertised || calls.Load() != 0 {
+				t.Fatal("wrong web page advertisement")
+			}
+			got, err := ch.WebURL(t.Context())
+			if tc.want == "" {
+				if err == nil || got != "" {
+					t.Fatalf("unexpected link: %q", got)
+				}
+			} else if err != nil || got != srv.URL+tc.want || calls.Load() != 1 {
+				t.Fatalf("link=%q err=%v", got, err)
+			}
+			ch.state.Phase = "stopped"
+			if _, err := ch.WebURL(t.Context()); err == nil {
+				t.Fatal("opened while stopped")
+			}
+		})
 	}
 }

@@ -5,6 +5,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"slices"
 	"sync"
 	"sync/atomic"
 
@@ -16,25 +17,25 @@ import (
 )
 
 type Extension struct {
-	ManagedAvailable bool                         `json:"managedAvailable,omitempty"`
-	ChannelID        string                       `json:"channelId,omitempty"`
-	StatusMessages   map[string]map[string]string `json:"statusMessages,omitempty"`
-	CanSend          bool                         `json:"canSend"`
-	PackageSource    string                       `json:"packageSource,omitempty"`
-	PackageOrigin    string                       `json:"packageOrigin,omitempty"`
-	PackageFormat    string                       `json:"packageFormat,omitempty"`
-	ConfigFields     []channelplugin.Field        `json:"configFields"`
-	ID               string                       `json:"id"`
-	Package          string                       `json:"package"`
-	Registry         string                       `json:"registry"`
-	Version          string                       `json:"version"`
-	Publisher        string                       `json:"publisher"`
-	Name             string                       `json:"name"`
-	Summary          string                       `json:"summary"`
-	Lede             string                       `json:"lede"`
-	Categories       []string                     `json:"categories"`
-	NeedsTrust       bool                         `json:"needsTrust"`
-	Restart          string                       `json:"restart,omitempty"`
+	PluginID       string                       `json:"pluginId,omitempty"`
+	ChannelID      string                       `json:"channelId,omitempty"`
+	StatusMessages map[string]map[string]string `json:"statusMessages,omitempty"`
+	CanSend        bool                         `json:"canSend"`
+	PackageSource  string                       `json:"packageSource,omitempty"`
+	PackageOrigin  string                       `json:"packageOrigin,omitempty"`
+	PackageFormat  string                       `json:"packageFormat,omitempty"`
+	ConfigFields   []channelplugin.Field        `json:"configFields"`
+	ID             string                       `json:"id"`
+	Package        string                       `json:"package"`
+	Registry       string                       `json:"registry"`
+	Version        string                       `json:"version"`
+	Publisher      string                       `json:"publisher"`
+	Name           string                       `json:"name"`
+	Summary        string                       `json:"summary"`
+	Lede           string                       `json:"lede"`
+	Categories     []string                     `json:"categories"`
+	NeedsTrust     bool                         `json:"needsTrust"`
+	Restart        string                       `json:"restart,omitempty"`
 }
 
 type State struct {
@@ -143,8 +144,8 @@ func (h *Host) addChannel(d channelplugin.Descriptor) error {
 		return fmt.Errorf("扩展 ID 重复：%s", d.ID)
 	}
 	ext := Extension{PackageSource: "registry", PackageFormat: d.Format, ID: d.ID, Name: d.Name, Summary: d.Summary, Lede: d.Summary, Categories: []string{"消息渠道"}, Registry: d.Registry, Package: d.Package, Version: d.Version, Publisher: d.Publisher}
-	ext.ChannelID = d.ID
-	ch := messages.New(h.home, config.Channel{ID: d.ID}, h.runner, h.notifyChange, h.notifyRooms)
+	ext.PluginID = d.ID
+	ch := messages.New(h.home, config.Channel{PluginID: d.ID}, h.runner, h.notifyChange, h.notifyRooms)
 	h.itemsMu.Lock()
 	h.items = append(h.items, &Item{Extension: ext, channel: ch})
 	h.itemsMu.Unlock()
@@ -170,17 +171,15 @@ func (h *Host) RemoveHTTPChannel(id string) error {
 	if err := it.channel.RemoveConfig(); err != nil {
 		return err
 	}
-	h.itemsMu.Lock()
-	kept := make([]*Item, 0, len(h.items))
-	for _, existing := range h.items {
-		if existing.ID != id {
-			kept = append(kept, existing)
-		}
-	}
-	h.items = kept
-	h.itemsMu.Unlock()
+	h.removeItem(id)
 	h.notifyChange()
 	return nil
+}
+
+func (h *Host) removeItem(id string) {
+	h.itemsMu.Lock()
+	h.items = slices.DeleteFunc(h.items, func(it *Item) bool { return it.ID == id })
+	h.itemsMu.Unlock()
 }
 
 func (h *Host) Snapshot(cfg config.Config) ([]State, map[string]messages.State) {
@@ -195,10 +194,6 @@ func (h *Host) Snapshot(cfg config.Config) ([]State, map[string]messages.State) 
 			continue
 		}
 		if ext.PackageFormat == "http" {
-			if d, ok := packages[ext.ChannelID]; ok && d.Installed {
-				ext.ConfigFields = d.Manifest.Fields
-				ext.ManagedAvailable = true
-			}
 			ext.CanSend = it.channel.CanSend()
 			ch := it.channel.Snapshot(channelplugin.Status{Installed: true}, cfg.Extensions[it.ID])
 			channels[it.ID] = ch
@@ -210,11 +205,11 @@ func (h *Host) Snapshot(cfg config.Config) ([]State, map[string]messages.State) 
 			})
 			continue
 		}
-		d, ok := packages[ext.ChannelID]
+		d, ok := packages[ext.PluginID]
 		if ext.PackageSource == "managed" {
 			ch := it.channel.Snapshot(d, cfg.Extensions[it.ID])
 			channels[it.ID] = ch
-			ext.Name = cmp.Or(d.Name, ext.ChannelID) + " · " + ch.Username
+			ext.Name = cmp.Or(d.Name, ext.PluginID) + " · " + ch.Username
 			ext.Package = d.Package
 			ext.ConfigFields = d.Manifest.Fields
 			ext.StatusMessages = d.Manifest.StatusMessages
@@ -234,6 +229,7 @@ func (h *Host) Snapshot(cfg config.Config) ([]State, map[string]messages.State) 
 			}
 		}
 		if ext.PackageFormat == "aicat" {
+			ext.ChannelID = d.Manifest.ChannelID
 			ext.CanSend, ext.ConfigFields, ext.StatusMessages = it.channel.CanSend(), d.Manifest.Fields, d.Manifest.StatusMessages
 		} else {
 			ext.CanSend = true
@@ -267,6 +263,14 @@ func (h *Host) CancelEnable(id string) {
 			(*cancel)()
 		}
 	}
+}
+
+func (h *Host) ChannelWebURL(ctx context.Context, id string) (string, error) {
+	it := h.find(id)
+	if it == nil || it.channel == nil || !it.on.Load() {
+		return "", errors.New("当前渠道无法打开网页")
+	}
+	return it.channel.WebURL(ctx)
 }
 
 func (h *Host) ResumeHTTPLogin(id string) {
@@ -437,7 +441,7 @@ func (h *Host) OnChange(fn, activity func()) {
 
 func (h *Host) packageActive(id string) bool {
 	for _, it := range h.registered() {
-		if it.ChannelID == id && it.PackageFormat == "aicat" && (it.on.Load() || it.opening.Load() != nil) {
+		if it.PluginID == id && it.PackageFormat == "aicat" && (it.on.Load() || it.opening.Load() != nil) {
 			return true
 		}
 	}
@@ -451,7 +455,15 @@ func (h *Host) Update(ctx context.Context, id string) error {
 	return h.changePackage(ctx, id, h.plugins.Update)
 }
 func (h *Host) Uninstall(ctx context.Context, id string) error {
-	return h.changePackage(ctx, id, h.plugins.Uninstall)
+	return h.changePackage(ctx, id, func(ctx context.Context, id string) error {
+		if err := h.plugins.Uninstall(ctx, id); err != nil {
+			return err
+		}
+		if _, ok := h.plugins.Descriptor(id); !ok {
+			h.removeItem(id)
+		}
+		return nil
+	})
 }
 func (h *Host) CancelInstallation(id string) error { return h.plugins.Cancel(id) }
 func (h *Host) SourceInstallation() channelplugin.Operation {

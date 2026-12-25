@@ -15,7 +15,7 @@ async function extensionSource({ page, root, home, rpc, wait, launch, stop, erro
       "package.json": JSON.stringify({
         name, version, description: "通用来源安装夹具", type: "module",
         scripts: { postinstall: "touch INSTALL_SCRIPT_RAN", prepare: "touch PREPARE_SCRIPT_RAN" },
-        aicat: { api, id, entry, username:"fixture", fields: [], room: { trigger: { chat: { enabled: true } } } },
+        aicat: { api, id, channel_id: id, entry, username:"fixture", fields: [], room: { trigger: { chat: { enabled: true } } } },
       }),
       "index.mjs": 'throw Error("INSTALL_MUST_NOT_EXECUTE_EXTENSION");\n',
       "content.txt": marker,
@@ -33,6 +33,8 @@ async function extensionSource({ page, root, home, rpc, wait, launch, stop, erro
   makeArchive("identity", { id: "fixture.archive", name: "@fixture/different-package" });
   makeArchive("wecom-local", { id: "wecom-local", name: "@aicat/wecom-local", version: "0.1.0" });
 
+  makeArchive("recommended", { id: "wecom-local", name: "@aicat/wecom-local", version: "0.2.0" });
+  let recommendedAvailable = false;
   const malicious = path.join(root, "unsafe.tgz");
   execFileSync("python3", [
     "-c",
@@ -77,6 +79,11 @@ async function extensionSource({ page, root, home, rpc, wait, launch, stop, erro
     if (archives.has(key)) {
       if (key === "slow" && slow) { req.on("close", () => res.destroy()); return; }
       return res.end(archives.get(key));
+    }
+    if (decodeURIComponent(url.pathname) === "/@aicat/wecom-local" && recommendedAvailable) {
+      const name = "@aicat/wecom-local", version = "0.2.0";
+      const dist = { tarball: registry + "/recommended.tgz", integrity: "sha512-" + crypto.createHash("sha512").update(archives.get("recommended")).digest("base64") };
+      return json({ name, "dist-tags": { latest: version }, versions: { [version]: { name, version, dist } } });
     }
     if (url.pathname.includes("source-channel")) {
       const bad = url.pathname.includes("bad-source-channel");
@@ -201,10 +208,14 @@ async function extensionSource({ page, root, home, rpc, wait, launch, stop, erro
 
     const signed = registry + "/signed?signature=fixture-signed-secret";
     await install(signed, "fixture.archive");
-    await page.locator("#extension-information summary").click();
+    await page.locator("#extension-menu").click();
+    await page.locator('[data-action="extension-info"]').click();
+    await page.locator("#extension-information[open]").waitFor();
     assert(!(await page.locator("#extension-package-source").innerText()).includes("fixture-signed-secret"));
     assert.equal((await extension("fixture.archive")).packageSource, "custom");
     await page.screenshot({ path: path.join(root, "archive-installed.png") });
+    await page.keyboard.press("Escape");
+    await page.locator("#extension-information").waitFor({state:"hidden"});
     await openSource(signed);
     assert.equal(await page.locator("#custom-more-options").count(), 0);
     await page.screenshot({ path: path.join(root, "archive-recognized.png") });
@@ -264,18 +275,27 @@ async function extensionSource({ page, root, home, rpc, wait, launch, stop, erro
     assert.equal((await extension("wecom-local")).installed, true);
     assert.equal(await page.locator("#extension-install-status").count(), 0);
     assert.equal((await state()).extensions.filter((x) => x.id === "wecom-local").length, 1);
-    assert.equal((await extension("wecom-local")).name, "企业微信客户端");
+    assert.equal((await extension("wecom-local")).name, "企业微信");
+    for (const selector of ["#extension-wecom-local", "#breadcrumb .ext-crumb-cur", ".xd-page-title"]) {
+      assert.equal((await page.locator(selector).innerText()).trim(), "企业微信");
+    }
+    const catalogFile = path.join(home, "channel-catalog.json");
+    const readCatalog = () => JSON.parse(fs.readFileSync(catalogFile));
     const local = path.join(root, "企业微信 客户端.tgz");
     fs.copyFileSync(path.join(root, "wecom-local.tgz"), local);
     await rejection(malicious, /声明|安装失败/);
     await install(local, "wecom-local");
     assert.equal((await extension("wecom-local")).packageOrigin, local);
-
+    assert.equal((await extension("wecom-local")).packageSource, "custom");
+    assert.equal(readCatalog().find(x => x.id === "wecom-local").source, local);
+    await rpc("UninstallExtension", "wecom-local");
+    assert(!fs.existsSync(path.join(home, "plugins/wecom-local")));
+    assert(!readCatalog().some(x => x.id === "wecom-local"));
+    assert.equal((await extension("wecom-local")).packageOrigin, "@aicat/wecom-local");
     await stop();
     // Recreate an installation from the old downloader with a now-missing temporary tarball.
     const oldDir = installedPath("fixture.source");
-    const catalogFile = path.join(home, "channel-catalog.json");
-    const catalog = JSON.parse(fs.readFileSync(catalogFile));
+    const catalog = readCatalog();
     const legacy = catalog.find(x => x.id === "fixture.source");
     legacy.source = legacy.package;
     legacy.reference = "1.0.0";
@@ -295,24 +315,21 @@ async function extensionSource({ page, root, home, rpc, wait, launch, stop, erro
     await rpc("UpdateExtension", "fixture.source");
     assert.equal(installedPath("fixture.source"), migratedDir);
     checks.push("旧版的独立版本字段与临时安装包记录迁移为 Bun 依赖，后续检查不重装");
-    const installedIds = ["fixture.source", "fixture.directory", "fixture.git", "fixture.archive", "fixture.slow", "wecom-local"];
-    for (const id of installedIds) assert.equal((await extension(id)).installed, true, id);
-    assert.equal((await extension("wecom-local")).packageSource, "custom");
-    await rpc("UninstallExtension", "wecom-local");
+    assert.equal((await extension("wecom-local")).packageOrigin, "@aicat/wecom-local");
     fs.renameSync(local, local + ".bak");
-    await assert.rejects(rpc("InstallExtension", "wecom-local"), /插件安装失败/);
-    fs.renameSync(local + ".bak", local);
+    recommendedAvailable = true;
     await rpc("InstallExtension", "wecom-local");
-    assert.equal((await extension("wecom-local")).installed, true);
-    assert.equal((await extension("wecom-local")).packageOrigin, local);
+    assert.equal((await extension("wecom-local")).installedVersion, "0.2.0");
+    assert(!readCatalog().some(x => x.id === "wecom-local"));
     assert.equal((await state()).extensions.filter((x) => x.id === "wecom-local").length, 1);
-    assert.equal(fs.statSync(path.join(home, "channel-catalog.json")).mode & 0o777, 0o600);
+    assert.equal(fs.statSync(catalogFile).mode & 0o777, 0o600);
     await rpc("UninstallExtension", "fixture.archive");
-    assert.equal((await extension("fixture.archive")).installed, false);
-    await rpc("InstallExtension", "fixture.archive");
-    assert.equal((await extension("fixture.archive")).installed, true);
-    checks.push("本地归档与同身份推荐扩展、卸载重装、目录权限 0600 正常");
+    assert.equal(await extension("fixture.archive"), undefined);
+    assert(!readCatalog().some(x => x.id === "fixture.archive"));
+    await rpc("InstallExtensionSource", { source: signed });
+    checks.push("卸载清除安装包和来源，重启后从推荐源重装，纯自定义扩展可重新添加");
 
+    const installedIds = ["fixture.source", "fixture.directory", "fixture.git", "fixture.archive", "fixture.slow", "wecom-local"];
     for (const id of installedIds) {
       const files = execFileSync("find", [installedPath(id), "-name", "INSTALL_SCRIPT_RAN", "-o", "-name", "PREPARE_SCRIPT_RAN"], { encoding: "utf8" });
       assert.equal(files.trim(), "");

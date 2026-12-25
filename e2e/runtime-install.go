@@ -20,7 +20,11 @@ func main() {
 	if err != nil {
 		panic(err)
 	}
-	ch := config.Channel{ID: d.ID, Username: "local"}
+	m, err := store.Manifest(d.ID)
+	if err != nil {
+		panic(err)
+	}
+	ch := config.Channel{ID: m.ChannelID, PluginID: d.ID, Username: "local"}
 	if err := config.SaveChannel(os.Args[1], ch, nil, ""); err != nil {
 		panic(err)
 	}

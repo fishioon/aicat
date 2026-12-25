@@ -60,7 +60,7 @@ const agentActions = async (conv, id, actions) => { await emit(conv, id, "schedu
     fs.writeFileSync(path.join(home, "aicat.yaml"), JSON.stringify({ ui: { language: "zh-Hans", theme: "light" }, gateway: { addr: "127.0.0.1:" + portNum }, systemProxy: { enabled: false }, extensions: { traffic: { enabled: false } }, messageExecution: { codexBinary: codex } }));
     fs.writeFileSync(path.join(root, "os-state.json"), JSON.stringify({ services: [], trusted: true, recordProxyWrites: true }));
     registry = await createRegistry(root,
-      { name: "@fixture/room-channel", version: "1.0.0", type: "module", aicat: { api: 4, id: channel, entry: "index.mjs",  fields: [{ key: "username", type: "string", required: true, label: "账号" }],  room: { trigger: { chat: { enabled: true }, regex: { enabled: true, pattern: ".*" } } } } },
+      { name: "@fixture/room-channel", version: "1.0.0", type: "module", aicat: { api: 4, id: channel, channel_id: channel, entry: "index.mjs",  fields: [{ key: "username", type: "string", required: true, label: "账号" }],  room: { trigger: { chat: { enabled: true }, regex: { enabled: true, pattern: ".*" } } } } },
       `import {fixtureChannel} from './channel-control.cjs';fixtureChannel()`,
       { control: true });
     await start();

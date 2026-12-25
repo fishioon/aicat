@@ -116,9 +116,11 @@ async function save() {
 }
 </script>
 <template>
-  <section id="native-channel-settings">
+  <section id="native-channel-settings" :aria-busy="!ready && !error">
+    <p v-if="!ready && !error" class="ink2 t12">{{ t("加载中…") }}</p>
     <p v-if="error" role="alert">{{ error }}</p>
     <form v-if="ready" class="form" @submit.prevent="save">
+      <h2 v-if="required.length" class="wide">{{ t("连接设置") }}</h2>
       <ChannelField
         v-for="field in required"
         :key="field.key"
@@ -141,7 +143,7 @@ async function save() {
       <p v-if="sections.size && extension.enabled" class="wide ink2 t12">
         {{ t("请先停用渠道再修改配置。") }}
       </p>
-      <details v-if="optional.length" class="wide">
+      <details v-if="optional.length && !extension.enabled" class="wide">
         <summary>{{ t("高级设置") }}</summary>
         <div class="form">
           <ChannelField
@@ -178,12 +180,24 @@ async function save() {
   </section>
 </template>
 <style scoped>
+.form > h2:not(:first-child),
+details {
+  border-top: 1px solid var(--line);
+  margin-top: 4px;
+  padding-top: 16px;
+}
 summary {
   cursor: pointer;
   color: var(--ink-2);
   width: fit-content;
 }
-details[open] summary {
+details[open] .form > h2:not(:first-child),
+details {
+  border-top: 1px solid var(--line);
+  margin-top: 4px;
+  padding-top: 16px;
+}
+summary {
   margin-bottom: 12px;
 }
 .acts {

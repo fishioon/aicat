@@ -71,11 +71,13 @@ traffic:
 
 Traffic records are held in bounded memory. Records may be evicted or truncated when limits are reached and are cleared on exit. These limits do not affect forwarding. Provider keys are stored separately in `providers.json` under the data directory with permissions `0600`, rather than in `aicat.yaml`.
 
-In **Extensions**, select **Install** for the WeCom desktop or XChat extension. Each installs from the default branch of its GitHub repository. Your local Git setup needs read access to the private repository.
+In **Extensions**, select **Install** for the WeCom or XChat extension. Each installs from the default branch of its GitHub repository. Your local Git setup needs read access to the private repository.
 
 For [WeChat for Linux](https://github.com/fishioon/aicat-wechat-linux), start the container and install its managed plugin to configure message filters in AICat. Direct [HTTP connections](message-api.html) apply only server-side rules.
 
 For other sources, go to **Extensions → Add** and enter a trusted npm package, Git repository, archive URL, or local path. Include a version or branch in the same field, for example `@publisher/channel@^1.0.0` or `https://github.com/owner/repo#main`. Disable the extension and select **Check for updates** to have the bundled Bun update the saved dependency. Installation skips lifecycle scripts, so the repository must include a ready-to-load plugin entry point.
+
+Uninstalling removes the package and its custom source while preserving settings, credentials, and messages. Reinstall recommended extensions from the directory. For other extensions, add the source again.
 
 On macOS 27, if the extension needs file access, select **Open Files & Folders**, expand **aicat** with the cloud icon, and turn on **WeCom**. Return to AICat to retry once. After activation, the extension reconnects when AICat starts.
 

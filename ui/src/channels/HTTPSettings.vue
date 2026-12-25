@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import HTTPFields from "./HTTPFields.vue";
 import { computed, ref, watch } from "vue";
 import ChannelInitialization from "../components/ChannelInitialization.vue";
 import { useHTTPRegistration } from "./registration";
@@ -92,64 +93,31 @@ function remove() {
 
 <template>
   <div id="http-channel-settings">
-    <p v-if="!ext?.enabled">
-      {{
-        t(
-          "先在本机或远程服务器启动兼容 AICat HTTP v1 规范的消息服务，填写服务地址和服务要求的凭据。更换地址时请重新输入凭据。",
-        )
-      }}
-    </p>
+    <h2>{{ t("连接设置") }}</h2>
     <form
       class="form"
       id="http-channel-config"
       @input="cancel"
       @submit.prevent="save"
     >
-      <label for="http-channel-name">{{ t("渠道名称") }}</label>
-      <input
-        id="http-channel-name"
-        class="field"
-        v-model="name"
-        :disabled="busy"
-        :placeholder="t('留空自动使用服务名称')"
-        autocomplete="off"
+      <HTTPFields
+        prefix="http-channel"
+        :enabled="ext.enabled"
+        :endpoint="channel?.endpoint"
+        v-model:name="name"
+        v-model:url="url"
+        v-model:username="username"
+        v-model:token="token"
       />
-      <template v-if="!ext?.enabled">
-        <label for="http-channel-username">{{ t("账号") }}</label>
-        <input
-          id="http-channel-username"
-          class="field"
-          v-model="username"
-          :disabled="busy"
-          autocomplete="username"
-          required
-        />
-        <label for="http-channel-url">{{ t("服务地址") }}</label>
-        <input
-          id="http-channel-url"
-          class="field"
-          v-model="url"
-          :disabled="busy"
-          placeholder="http://127.0.0.1:8080"
-          autocomplete="off"
-          spellcheck="false"
-          required
-        />
-        <label for="http-channel-token">Password</label>
-        <input
-          id="http-channel-token"
-          class="field"
-          v-model="token"
-          :disabled="busy"
-          type="password"
-          autocomplete="new-password"
-          :placeholder="
-            channel?.endpoint && channel.endpoint === url.trim()
-              ? t('留空保留原凭据')
-              : t('密码或 API Key（可选）')
-          "
-        />
-      </template>
+      <p class="wide t12 ink2">
+        {{
+          t(
+            ext.enabled
+              ? "停用后可修改服务地址和登录凭据。"
+              : "更换服务地址后，请重新输入凭据。",
+          )
+        }}
+      </p>
       <div class="acts wide">
         <button
           id="http-channel-save"

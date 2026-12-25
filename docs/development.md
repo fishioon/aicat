@@ -248,12 +248,12 @@ python3 scripts/release-macos.py finish-dmg "$release"
    )
    ```
 
-3. 将应用放到目标路径同一卷上的临时目录，复核签名。通过应用菜单正常退出，等系统代理恢复并确认进程结束。不要用 `kill -TERM` 代替正常退出。原子替换应用，保留旧包直至验收通过。不要覆盖 `~/.aicat/` 中的配置、凭据或业务数据。
+3. 将应用放到目标路径同一卷上的临时目录，复核签名。通过应用菜单正常退出，等系统代理恢复并确认进程结束。不要用 `kill -TERM` 代替正常退出。原子替换应用，保留旧包直至验收通过。日常部署只替换应用，保留 `~/.aicat/`，不要从暂存目录复制 `plugins/` 或 `channel-catalog.json`。需要同步更新插件时，使用[扩展的推荐源](configuration_CN.md#配置)，不要指定版本或部署归档路径。
 4. 在最终路径复核签名后启动，验证进程路径、网关 API、原生主页、渠道宿主、配置和系统代理状态。失败时正常退出并恢复原包。记录提交、摘要、签名及就绪检查结果，验收通过后清理临时安装副本。安装备份和验收工件不入库。
 
 ## 渠道账号迁移
 
-`rooms.db` 版本 3 在首次启动时自动升级。升级前完整备份 Home。按既有登录名查找已核验的账号，保留 Room ID、历史和任务，将消费游标和图标导入数据库。账号重复或 Room 缺少归属时整笔回滚。所有消息服务须按 [Channel API v1](message-api.html) 返回 `account_id`。
+`rooms.db` 版本 5 按平台和账号保存 Room，按接入来源保存游标。旧库必须先停机备份并离线迁移，启动时不会改写旧库。托管插件的 `plugin_id` 对应清单的 `aicat.id`，平台与账号按 [Channel API v1](message-api.html) 核对。切勿仅根据登录名合并账号。
 
 ### 版本 1 和 2 离线迁移
 
@@ -262,13 +262,13 @@ python3 scripts/release-macos.py finish-dmg "$release"
 ```yaml
 - old_channel: wecom-local
   source: "从旧库原样复制的 source"
-  channel: {channel_id: wecom-local, username: local}
+  channel: {plugin_id: wecom-local, channel_id: wecom, username: local}
   me_id: "平台原始账号 ID"
   state_dir: state/wecom-local/旧账号目录
   cursor_file: state/wecom-local/旧账号目录/cursor-旧标识.json
 ```
 
-独立服务在 `channel` 中增加 `endpoint`。需要补充连接密码时，另用 `password_file` 指向仅当前用户可读的密钥文件。`state_dir` 和 `cursor_file` 使用相对旧 Home 的路径，仅在确实没有对应状态时省略。游标选用宿主的消费位置或旧渠道确认的读取位置，XChat 的上游事件记录随状态目录保留，不能用作宿主游标。
+独立 HTTP 服务在 `channel` 中用 `endpoint` 替换 `plugin_id`。需要补充连接密码时，另用 `password_file` 指向仅当前用户可读的密钥文件。`state_dir` 和 `cursor_file` 使用相对旧 Home 的路径，仅在确实没有对应状态时省略。游标选用宿主的消费位置或旧渠道确认的读取位置，XChat 的上游事件记录随状态目录保留，不能用作宿主游标。
 
 ```sh
 go run ./cmd/migrate-rooms -home /backup/old -out /backup/new -accounts /backup/accounts.yaml

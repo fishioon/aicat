@@ -10,6 +10,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -224,13 +225,22 @@ func (s *Store) Uninstall(ctx context.Context, id string) error {
 		if err := s.stage(ctx, id, "removing"); err != nil {
 			return err
 		}
-		if _, ok := s.Descriptor(id); !ok {
+		catalogMu.Lock()
+		defer catalogMu.Unlock()
+		all, added, err := s.readCatalog()
+		if err != nil {
+			return err
+		}
+		if !slices.ContainsFunc(all, func(d Descriptor) bool { return d.ID == id }) {
 			return errors.New("未知渠道插件")
 		}
 		if err := os.Remove(filepath.Join(s.root(id), "current.json")); err != nil && !os.IsNotExist(err) {
 			return err
 		}
-		return os.RemoveAll(s.root(id))
+		if err := os.RemoveAll(s.root(id)); err != nil {
+			return err
+		}
+		return s.removeSource(added, id)
 	})
 }
 

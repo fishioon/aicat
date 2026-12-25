@@ -40,7 +40,7 @@ export function uiOf(x?: ExtensionState): ExtensionUI {
         const id = x.id + "-status";
         if (channel?.error) return { id, text: channel.error };
         if (x.enabled && channel?.phase === "connected" && channel.accountId)
-          return { id, text: t("已连接 {id}", { id: channel.accountId }) };
+          return { id, text: t("当前账号 {id}", { id: channel.accountId }) };
         if (!x.enabled && x.canEnable)
           return { id, text: t("配置完成，可以启用") };
       },
@@ -55,11 +55,9 @@ export function uiOf(x?: ExtensionState): ExtensionUI {
   return {
     iconImage:
       channel?.icon ||
-      uis[x.channelId || x.id]?.iconImage ||
-      channelIcons[
-        `./${x.channelId || x.id}/assets/${x.channelId || x.id}.png`
-      ],
-    recovery: uis[x.channelId || x.id]?.recovery,
+      uis[x.pluginId || x.id]?.iconImage ||
+      channelIcons[`./${x.pluginId || x.id}/assets/${x.pluginId || x.id}.png`],
+    recovery: uis[x.pluginId || x.id]?.recovery,
     Settings:
       native && (!x.enabled || editable.some((field) => field.section))
         ? ChannelSettings

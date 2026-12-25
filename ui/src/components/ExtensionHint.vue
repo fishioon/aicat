@@ -53,6 +53,7 @@ const parts = computed(() =>
         v-if="part.href"
         :href="part.href"
         :title="part.href"
+        :class="{ login: part.named && url }"
         @click.prevent="openLink(part.href, part.named).catch(problem)"
         >{{ part.text
         }}<ArrowUpRight v-if="part.named" aria-hidden="true" :size="14"
@@ -70,6 +71,18 @@ a {
   text-underline-offset: 3px;
   cursor: pointer;
   overflow-wrap: anywhere;
+}
+.login {
+  display: inline-flex;
+  gap: 4px;
+  align-items: center;
+  text-decoration: none;
+  padding: 4px 9px;
+  border-radius: var(--r2);
+  background: var(--brand-soft);
+}
+.login:hover {
+  text-decoration: underline;
 }
 a svg {
   vertical-align: -2px;

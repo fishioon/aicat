@@ -41,7 +41,7 @@ func TestHostHTTPChannelLifecycle(t *testing.T) {
 				return
 			}
 			_ = json.NewEncoder(w).Encode(map[string]any{
-				"channel_id":   "wechat-linux",
+				"channel_id":   "wechat",
 				"username":     req.Username,
 				"name":         "微信",
 				"token":        sessionToken,
@@ -114,7 +114,7 @@ func TestHostHTTPChannelLifecycle(t *testing.T) {
 	if _, err := host.RegisterHTTPChannel(ctx, "", "test", srv.URL, "", password); err == nil {
 		t.Fatal("accepted empty username")
 	}
-	ch := config.Channel{ID: "wechat-linux", Username: "fish"}
+	ch := config.Channel{ID: "wechat", Username: "fish"}
 	if registration, err := host.RegisterHTTPChannel(ctx, "", "Linux 微信", srv.URL, "fish", password); err != nil || registration.ID != ch.ExtensionID() {
 		t.Fatalf("registration %+v, err=%v", registration, err)
 	}
@@ -213,7 +213,7 @@ func TestHTTPEndpointChangePreservesRoomAndSchedule(t *testing.T) {
 	defer host.Close()
 
 	reg, err := host.RegisterHTTPChannel(ctx, "", "", server.URL, username, "")
-	key := channelID + ":" + username
+	key := "http@" + channelID + ":" + username
 	if err != nil || reg.ID != key {
 		t.Fatalf("register failed: %+v %v", reg, err)
 	}
@@ -247,7 +247,7 @@ func TestHTTPEndpointChangePreservesRoomAndSchedule(t *testing.T) {
 		t.Fatalf("other username reg: %+v %v", other, err)
 	}
 	// Different channel_id with same username gets a separate channel.
-	if second, err := host.RegisterHTTPChannel(ctx, "", "", server.URL, username, "second"); err != nil || second.ID != "second:"+username || second.Existing {
+	if second, err := host.RegisterHTTPChannel(ctx, "", "", server.URL, username, "second"); err != nil || second.ID != "http@second:"+username || second.Existing {
 		t.Fatalf("second channel reg: %+v %v", second, err)
 	}
 

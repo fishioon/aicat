@@ -25,6 +25,7 @@ func (c *Channel) credentials() (AccountConfig, error) {
 func (c *Channel) Snapshot(pkg channelplugin.Status, cfg config.Extension) State {
 	c.mu.Lock()
 	s := c.state
+	s.CanOpenWeb = c.connectedLocked() && c.httpSession.info.URL != ""
 	c.mu.Unlock()
 	if !c.managed {
 		s.Configured = true
@@ -51,7 +52,7 @@ func (c *Channel) Snapshot(pkg channelplugin.Status, cfg config.Extension) State
 }
 
 func (c *Channel) Installed() bool {
-	_, err := channelplugin.New(c.home).Resolve(c.id)
+	_, err := channelplugin.New(c.home).Resolve(c.Account.PluginID)
 	return err == nil
 }
 
@@ -82,6 +83,9 @@ func (c *Channel) settings() (map[string]any, error) {
 }
 
 func (c *Channel) validatePluginSettings(m channelplugin.Manifest, settings map[string]any) error {
+	if m.ChannelID != c.id || m.ID != c.Account.PluginID {
+		return errors.New("插件与配置的消息平台不一致")
+	}
 	if m.Username != "" && c.Account.Username != m.Username {
 		return errors.New("渠道 username 与已保存的账号不一致")
 	}
@@ -214,7 +218,7 @@ func (c *Channel) bind(info httpConnectResponse, previous *Channel, save func() 
 	if previous != nil && previous.BoundID() == info.AccountID {
 		rename = previous.Account.Username
 	}
-	if err = db.checkAccount(c.id, info.Username, info.AccountID, rename, save); err != nil {
+	if err = db.checkAccount(c.Account, info.AccountID, rename, save); err != nil {
 		return err
 	}
 	c.mu.Lock()
@@ -239,7 +243,7 @@ func (c *Channel) RemoveConfig() error {
 	if err := config.RemoveChannel(c.home, c.Account.ExtensionID()); err != nil {
 		return err
 	}
-	if _, err = db.sql.Exec("UPDATE channel_accounts SET username=NULL WHERE channel_id=? AND account_id=?", c.id, c.BoundID()); err != nil {
+	if _, err = db.sql.Exec("UPDATE channel_accounts SET username=NULL,plugin_id='' WHERE channel_id=? AND account_id=? AND plugin_id=? AND username=?", c.id, c.BoundID(), c.Account.PluginID, c.Account.Username); err != nil {
 		return err
 	}
 	err = os.Remove(c.Account.CredentialPath(c.home))

@@ -63,8 +63,12 @@ export const shell = reactive({
   historyAt: -1,
   history: [] as Location[],
 });
-export const roomExtensionId = ({ channel, username }: RoomSummary) =>
-  username ? channel + ":" + username : channel;
+export const roomExtensionId = ({ channel, accountId }: RoomSummary) =>
+  state.value?.extensions.find(
+    (x) =>
+      x.channelId === channel &&
+      state.value?.messageChannels[x.id]?.accountId === accountId,
+  )?.id ?? channel;
 export const extensionOf = (id: string) =>
   state.value?.extensions.find((item) => item.id === id);
 export const currentExtension = computed(() => extensionOf(shell.extension));

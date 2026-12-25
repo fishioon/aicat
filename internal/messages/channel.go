@@ -35,7 +35,7 @@ type Channel struct {
 func New(home string, account config.Channel, runner *agent.Runner, changed, roomsChanged func()) *Channel {
 	rooms := newRoomStore(home, account.ID)
 	c := &Channel{
-		home: home, id: account.ID, Account: account, managed: account.Endpoint == "", runner: runner,
+		home: home, id: account.ID, Account: account, managed: account.PluginID != "", runner: runner,
 		changed: changed, roomsChanged: roomsChanged, rooms: rooms,
 		state: State{Phase: "stopped", Username: account.Username, Endpoint: account.Endpoint},
 	}

@@ -257,7 +257,7 @@ async function main() {
   report.codex = execFileSync(codex, ["--version"], { encoding: "utf8" }).trim();
   registry = await createRegistry(root, {
     name: "@fixture/room-attachments", version: "1.0.0", type: "module",
-    aicat: { api: 4, id: channel, entry: "index.mjs",   fields: [{ key: "username", type: "string", required: true, label: "测试账号" }] },
+    aicat: { api: 4, id: channel, channel_id: channel, entry: "index.mjs",   fields: [{ key: "username", type: "string", required: true, label: "测试账号" }] },
   }, `import { fixtureChannel } from "./channel-control.cjs"; import fs from "node:fs"; import path from "node:path"; import crypto from "node:crypto";
 fixtureChannel({sent:${JSON.stringify(sentLog)},async media(id){
   if(id==="image-probe")return new Response(Bun.file(${JSON.stringify(imageFile)}),{headers:{"content-type":"image/png","content-disposition":"attachment; filename*=UTF-8''"+encodeURIComponent(${JSON.stringify(eagerFilename)})}});

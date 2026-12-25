@@ -29,25 +29,6 @@ func updateConfig(home string, edit func(*yaml.Node) error) error {
 	if len(doc.Content) != 1 || doc.Content[0].Kind != yaml.MappingNode {
 		return fmt.Errorf("aicat.yaml must contain a mapping")
 	}
-	if exts := field(doc.Content[0], "extensions"); exts != nil && exts.Kind == yaml.MappingNode {
-		for i := 0; i < len(exts.Content); i += 2 {
-			k, v := exts.Content[i], exts.Content[i+1]
-			if v.Kind != yaml.MappingNode || field(v, "channel") == nil {
-				continue
-			}
-			var ext Extension
-			if err := v.Decode(&ext); err != nil {
-				return err
-			}
-			if ext.Channel == nil || k.Value == ext.Channel.ExtensionID() {
-				continue
-			}
-			if !legacyExtension(k.Value, *ext.Channel) || field(exts, ext.Channel.ExtensionID()) != nil {
-				return fmt.Errorf("渠道账号配置无效或重复 %s", k.Value)
-			}
-			k.Value = ext.Channel.ExtensionID()
-		}
-	}
 	if err = edit(doc.Content[0]); err != nil {
 		return err
 	}
@@ -223,6 +204,9 @@ func SetExtensionEnabled(home, id string, enabled bool) error {
 }
 
 func SaveChannel(home string, ch Channel, settings map[string]any, previous string) error {
+	if !ch.Valid() {
+		return errors.New("无效渠道账号配置")
+	}
 	return updateSection(home, "extensions", func(exts *yaml.Node) error {
 		if previous != "" && previous != ch.ExtensionID() {
 			removeField(exts, previous)

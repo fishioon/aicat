@@ -38,7 +38,7 @@ watch([returned, opening, () => props.disabled], () => {
 <template>
   <section id="extension-enable-error" class="extension-install-status col g8">
     <strong class="fx g6" role="alert">
-      <Icon name="lock" />{{ t("企业微信客户端需要文件访问权限") }}
+      <Icon name="lock" />{{ t("企业微信需要文件访问权限") }}
     </strong>
     <p class="ink2">
       {{

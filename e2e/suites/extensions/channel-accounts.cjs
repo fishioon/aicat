@@ -8,7 +8,7 @@ async function accounts({home, root, rpc, wait, check, page, shot}) {
   const id="fixture-accounts";
   const {file}=buildTarball(root,id,{
     "package.json":JSON.stringify({name:"@fixture/accounts",version:"1.0.0",type:"module",
-      aicat:{id,api:4,entry:"index.mjs",fields:[{key:"username",type:"string",required:true},{key:"password",type:"secret",required:true}]}}),
+      aicat:{id,channel_id:"fixture",api:4,entry:"index.mjs",fields:[{key:"username",type:"string",required:true},{key:"password",type:"secret",required:true}]}}),
     "index.mjs":`import fs from "node:fs";
       const token=crypto.randomUUID(), auth="Bearer "+process.env.AICAT_TOKEN;
       let user;
@@ -22,9 +22,10 @@ async function accounts({home, root, rpc, wait, check, page, shot}) {
           const dir=process.env.AICAT_STATE_DIR+"/"+accountId;
           fs.mkdirSync(dir,{recursive:true});
           fs.writeFileSync(dir+"/account",user);
-          return Response.json({channel_id:"fixture-accounts",username,name:"Accounts",account_id: accountId,token,capabilities:[]});
+          return Response.json({channel_id:"fixture",username,name:"Accounts",account_id: accountId,token,url:user==="alice"?"/open":undefined,capabilities:[]});
         }
         if(req.headers.get("Authorization")!=="Bearer "+token)return new Response(null,{status:401});
+        if(u.pathname==="/open")return Response.json({url:"https://example.org/view#"+user});
         const cursor=u.searchParams.get("cursor");
         if(cursor){await Bun.sleep(150);return Response.json({cursor,messages:[]})}
         return Response.json({cursor:"confirmed-"+user,messages:[{roomid:"same",msgid:"same",from:"peer",msgtype:"text",msgtime:1,text:{content:user}}]});
@@ -64,7 +65,7 @@ async function accounts({home, root, rpc, wait, check, page, shot}) {
   const a=await connected(alice),b=await connected(bob);
   assert(a.pid && b.pid && a.pid!==b.pid);
   const rooms=await wait(async()=>{const list=await rpc("ListRooms");return list.length===2&&list});
-  const rid=rooms.find(r=>r.channel===id && r.username==="alice").id;
+  const rid=rooms.find(r=>r.channel==="fixture" && r.username==="alice").id;
   assert.equal(new Set(rooms.map(r=>r.id)).size,2);
   const dirs=path.join(home,"state/channels",id);
   const files=fs.readdirSync(dirs).filter(name=>!name.startsWith(".")).map(key=>path.join(dirs,key));
@@ -73,6 +74,11 @@ async function accounts({home, root, rpc, wait, check, page, shot}) {
   await selectPlugin.click();
   await page.getByText("2 个账号，2 个已连接",{exact:true}).waitFor();
   await selectPlugin.locator(".ext-status-dot").waitFor();
+  await page.locator('[data-account="'+alice+'"] .open-web').waitFor();
+  assert.equal(await page.locator('[data-account="'+bob+'"] .open-web').count(),0);
+  assert.equal(await rpc("ChannelWebURL",alice),"https://example.org/view#alice");
+  await assert.rejects(rpc("ChannelWebURL",bob),/当前渠道无法打开网页/);
+  check("网页入口和授权按连接账号隔离");
   await shot("accounts");
   await page.locator("#extension-menu").click();
   assert(await page.locator('[data-action="extension-menu-uninstall"]').isDisabled());
@@ -82,34 +88,41 @@ async function accounts({home, root, rpc, wait, check, page, shot}) {
   await wait(async()=>{const s=await state(alice);return s.phase==="connected"&&s.pid&&s.pid!==a.pid},10000);
   assert.equal((await state(bob)).pid,b.pid);
   check("单账号进程退出后独立恢复");
-  let actual="platform",seen=[];
+  const seen=[];
   const server=http.createServer(async(req,res)=>{
     if(req.url==="/v1/connect"){
-      for await(const chunk of req){}
-      return res.end(JSON.stringify({channel_id:id,username:"alice",name:"Remote",account_id: actual,token:"session",capabilities:[]}));
+      let body="";for await(const chunk of req)body+=chunk;
+      return res.end(JSON.stringify({channel_id:"fixture",username:JSON.parse(body).username,name:"Remote",account_id:"platform",token:"session",capabilities:[]}));
     }
     assert.equal(req.headers.authorization,"Bearer session");
     seen.push(new URL(req.url,"http://localhost").searchParams.get("cursor"));
     res.on("close",()=>{});
   });
   await new Promise(resolve=>server.listen(0,"127.0.0.1",resolve));
-  const register=key=>rpc("RegisterHTTPChannel",key,"Remote","http://127.0.0.1:"+server.address().port,"alice","");
+  const register=(key,login="alice")=>rpc("RegisterHTTPChannel",key,"Remote","http://127.0.0.1:"+server.address().port,login,"");
   try{
-    assert.deepEqual(await register(""),{id:alice,existing:true});
+    await assert.rejects(register(""),/已添加/);
+    await assert.rejects(register("","alias"),/已添加/);
     assert((await add("alice","changed")).existing);
     await enable(alice,false);
     await assert.rejects(rpc("ConfigureMessageChannel",alice,{values:{password:"wrong"}}));
-    actual="other";await assert.rejects(register(alice));
+    await assert.rejects(register(alice));
     assert(!(await state(alice)).endpoint);
-    await enable(alice,true);await connected(alice);await enable(alice,false);
-    actual="platform";await register(alice);await enable(alice,true);
-    await wait(()=>seen.length);assert.deepEqual(seen,["confirmed-alice"]);
-    assert((await add("alice")).existing);
-    await enable(alice,false);
-    await rpc("ConfigureMessageChannel",alice,{values:{password:"private-alice"}});
+    await rpc("RemoveHTTPChannel",alice);
+    const remote=(await register("")).id;
+    assert.notEqual(remote,alice);
+    await assert.rejects(add("alice"),/已添加/);
+    await assert.rejects(add("alias"),/已添加/);
+    await assert.rejects(rpc("ConfigureMessageChannel",remote,{values:{username:"alice"}}));
+    await enable(remote,true);
+    await wait(()=>seen.length);assert.deepEqual(seen,[null]);
+    assert.equal((await rpc("ReadRoomByID",rid)).accountId,"platform");
+    await enable(remote,false);
+    await rpc("RemoveHTTPChannel",remote);
+    assert.equal((await add("alice")).id,alice);
     await enable(alice,true);await connected(alice);
     assert.equal((await rpc("ReadRoomByID",rid)).username,"alice");
-    check("跨部署重复添加、失败回退、双向切换和游标续传");
+    check("托管和 HTTP 分开添加，跨接入方式和登录别名判重，保留 Room 并隔离游标");
     await enable(alice,false);await enable(bob,false);
     assert(!fs.readdirSync(dirs).some(n=>n.startsWith(".run-")));
     check("停用清理进程临时目录");

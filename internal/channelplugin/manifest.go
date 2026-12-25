@@ -15,6 +15,7 @@ import (
 const ChannelAPI = 4
 
 type Manifest struct {
+	ChannelID      string                       `json:"channel_id"`
 	Scenes         map[string]string            `json:"scenes,omitempty"`
 	StatusMessages map[string]map[string]string `json:"statusMessages,omitempty"`
 	API            int                          `json:"api"`
@@ -145,7 +146,7 @@ func inspectManifest(packageDir string, d Descriptor) (Manifest, string, error) 
 	if m.API != ChannelAPI {
 		return Manifest{}, "", errors.New("渠道 API 版本不支持，请升级插件至 API 4")
 	}
-	if m.ID != d.ID || m.Entry == "" || len(m.Fields) > 64 {
+	if m.ID != d.ID || !config.ValidChannelID(m.ChannelID) || m.Entry == "" || len(m.Fields) > 64 {
 		return Manifest{}, "", errors.New("渠道 API 版本、标识或入口无效")
 	}
 	for kind, scene := range m.Scenes {

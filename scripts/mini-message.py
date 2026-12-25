@@ -10,7 +10,7 @@ import sys
 import tempfile
 
 RULE = "AICAT-MSG-001"
-CHANNEL = "wecom-local"
+CHANNEL = "wecom"
 GROUP = "虾群"
 
 

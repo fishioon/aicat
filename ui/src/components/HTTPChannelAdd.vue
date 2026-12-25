@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import HTTPFields from "../channels/HTTPFields.vue";
 import { ref } from "vue";
 import { ArrowUpRight } from "@lucide/vue";
 import { t } from "../i18n";
@@ -54,46 +55,12 @@ function addHTTPChannel() {
         @input="cancel"
         @submit.prevent="addHTTPChannel"
       >
-        <label for="http-add-name">{{ t("渠道名称") }}</label>
-        <input
-          id="http-add-name"
-          class="field"
-          v-model="name"
-          :disabled="busy"
-          :placeholder="t('留空自动使用服务名称')"
-          autocomplete="off"
-        />
-        <label for="http-add-url">{{ t("服务地址") }}</label>
-        <input
-          id="http-add-url"
-          class="field"
-          v-model="rawURL"
-          :disabled="busy"
-          placeholder="http://127.0.0.1:8080"
-          autocomplete="off"
-          spellcheck="false"
-          required
-        />
-        <label for="http-add-username">Username</label>
-        <input
-          id="http-add-username"
-          class="field"
-          v-model="username"
-          :disabled="busy"
-          placeholder="alice"
-          autocomplete="off"
-          spellcheck="false"
-          required
-        />
-        <label for="http-add-token">Password</label>
-        <input
-          id="http-add-token"
-          class="field"
-          v-model="token"
-          :disabled="busy"
-          type="password"
-          autocomplete="new-password"
-          :placeholder="t('密码或 API Key（可选）')"
+        <HTTPFields
+          prefix="http-add"
+          v-model:name="name"
+          v-model:url="rawURL"
+          v-model:username="username"
+          v-model:token="token"
         />
         <div class="acts wide">
           <button

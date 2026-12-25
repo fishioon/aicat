@@ -151,7 +151,7 @@ export interface EventItem {
 }
 
 export interface ExtensionState {
-  managedAvailable?: boolean;
+  pluginId?: string;
   channelId?: string;
   statusMessages?: Record<string, Record<string, string>>;
   canSend: boolean;
@@ -326,6 +326,7 @@ export interface MessageAgent {
 export type MessageType = "text" | "image" | "voice" | "video" | "file" | "link" | "card" | "location" | "emotion" | "weapp" | "revoke" | "redpacket" | "transfer" | "sphfeed" | "news" | "system" | "event" | "voip" | "mixed" | "chatrecord" | "schedule" | "relay" | "unknown";
 
 export interface MessagesState {
+  canOpenWeb?: boolean;
   endpoint?: string;
   username?: string;
   icon?: string;
@@ -766,6 +767,7 @@ export const Desktop = {
   cancelExtensionInstallation: bind<[string], void>("Desktop.CancelExtensionInstallation", (id: string) => [id]),
   cancelExtensionSourceInstallation: bind<[], void>("Desktop.CancelExtensionSourceInstallation", () => []),
   changeWorkScreen: bind<[string, string], void>("Desktop.ChangeWorkScreen", (operation: string, bundleID: string) => [operation, bundleID]),
+  channelWebURL: bind<[string], string>("Desktop.ChannelWebURL", (id: string) => [id]),
   clearTraffic: bind<[], void>("Desktop.ClearTraffic", () => []),
   codexRuntime: bind<[boolean], CodexRuntime>("Desktop.CodexRuntime", (readVersion: boolean) => [readVersion]),
   configureMessageChannel: bind<[string, AccountConfig], HTTPRegistration>("Desktop.ConfigureMessageChannel", (id: string, account: AccountConfig) => [id, account]),

@@ -11,7 +11,7 @@ async function channelWait({ page, root, rpc, wait, check }) {
     "package.json": JSON.stringify({
       name: "@fixture/wait", version: "1.0.0", type: "module",
       aicat: {
-        id, api: 4, username: "local", entry: "index.mjs",
+        id, channel_id: id, api: 4, username: "local", entry: "index.mjs",
         fields: [],
         statusMessages: { "zh-Hans": { SETUP: "模拟登录", CONNECTED: "接入完成" } },
       },
@@ -83,7 +83,6 @@ async function channelWait({ page, root, rpc, wait, check }) {
   fs.writeFileSync(login, "ok");
   await page.locator(".xd-state-text").filter({hasText:"已连接"}).waitFor();
   assert.equal(await page.locator(`[id="extension-${key}"]` + ", #add-account").count(),0);
-  await page.locator("#extension-information summary").click();
   await page.locator(`[id="${key}-status"]`).filter({ hasText: "fixture-user" }).waitFor({timeout:5000});
   assert.equal(await guide.count(), 0);
   assert((await rpc("State")).extensions.find(x => x.id === key).enabled);

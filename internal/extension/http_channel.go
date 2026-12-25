@@ -17,10 +17,11 @@ type HTTPRegistration struct {
 
 func (h *Host) accountItem(ch config.Channel) *Item {
 	ext := Extension{ID: ch.ExtensionID(), ChannelID: ch.ID, Name: ch.Name, PackageSource: "http", PackageFormat: "http", Summary: "HTTP 消息源", Lede: "通过 AICat HTTP 消息接口接入远程或本地消息服务。", Categories: []string{"消息渠道"}}
-	if ch.Endpoint == "" {
+	if ch.PluginID != "" {
+		ext.PluginID = ch.PluginID
 		ext.PackageFormat = "aicat"
 		ext.PackageSource = "managed"
-		ext.Name = ch.ID
+		ext.Name = ch.PluginID
 	}
 	return &Item{Extension: ext, channel: messages.New(h.home, ch, h.runner, h.notifyChange, h.notifyRooms)}
 }
@@ -38,7 +39,7 @@ func (h *Host) saveAccount(edit string, ch config.Channel, save func(*messages.C
 			return HTTPRegistration{}, errors.New("该登录名已添加")
 		}
 		old = h.find(edit)
-		if old == nil || old.channel == nil || old.channel.Account.ID != ch.ID {
+		if old == nil || old.channel == nil || old.channel.Account.ID != ch.ID || old.PluginID != ch.PluginID {
 			return HTTPRegistration{}, errors.New("消息服务或账号已变化，请单独添加新账号")
 		}
 	}
@@ -78,7 +79,7 @@ func (h *Host) RegisterHTTPChannel(ctx context.Context, id, name, endpoint, user
 	name, endpoint, username = strings.TrimSpace(name), strings.TrimSpace(endpoint), strings.TrimSpace(username)
 	if id != "" {
 		it := h.find(id)
-		if it == nil || it.channel == nil || it.channel.Account.Username == "" {
+		if it == nil || it.channel == nil || it.channel.Account.Username == "" || it.PluginID != "" {
 			return HTTPRegistration{}, errors.New("没有这个渠道账号")
 		}
 		old := it.channel.Account
@@ -116,11 +117,11 @@ func (h *Host) RegisterHTTPChannel(ctx context.Context, id, name, endpoint, user
 
 func (h *Host) ConfigureMessageChannel(ctx context.Context, id string, account messages.AccountConfig) (HTTPRegistration, error) {
 	it := h.find(id)
-	if it == nil || it.channel == nil {
+	if it == nil || it.channel == nil || it.PluginID == "" {
 		return HTTPRegistration{}, errors.New("没有这个消息渠道")
 	}
 	ch := it.channel.Account
-	m, err := h.plugins.Manifest(ch.ID)
+	m, err := h.plugins.Manifest(ch.PluginID)
 	if err != nil {
 		return HTTPRegistration{}, err
 	}
@@ -129,7 +130,7 @@ func (h *Host) ConfigureMessageChannel(ctx context.Context, id string, account m
 		edit = id
 	}
 
-	ch.Endpoint = ""
+	ch.ID = m.ChannelID
 	if ch.Username == "" {
 		ch.Username = m.Username
 		if ch.Username == "" {

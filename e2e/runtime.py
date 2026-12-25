@@ -84,7 +84,7 @@ def main():
         )
         package = {
             'name': '@fixture/runtime', 'version': '1.0.0', 'type': 'module',
-            'aicat': {'api': 4, 'id': CHANNEL, 'username': 'local', 'entry': 'index.mjs', 'fields': []},
+            'aicat': {'api': 4, 'id': CHANNEL, 'channel_id': CHANNEL, 'username': 'local', 'entry': 'index.mjs', 'fields': []},
         }
         entry = "import {fixtureChannel} from './control.cjs';fixtureChannel();"
         archive = io.BytesIO()

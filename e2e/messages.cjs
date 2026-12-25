@@ -35,7 +35,7 @@ async function installChannel(id, name) {
   const reg = await createRegistry(path.join(root, id), {
     name: pkg, version: "1.0.0", type: "module",
     aicat: {
-      api: 4, id, entry: "index.mjs",
+      api: 4, id, channel_id: id, entry: "index.mjs",
       fields: [{ key: "username", type: "string", required: true, label: "账号" }],
        room: { trigger: { chat: { enabled: true }, regex: { enabled: true, pattern: ".*" } } },
     },

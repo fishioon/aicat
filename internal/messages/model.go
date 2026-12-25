@@ -562,6 +562,7 @@ type AccountConfig struct {
 }
 
 type State struct {
+	CanOpenWeb   bool      `json:"canOpenWeb,omitempty"`
 	Endpoint     string    `json:"endpoint,omitempty"`
 	Username     string    `json:"username,omitempty"`
 	Icon         string    `json:"icon,omitempty"`
@@ -621,6 +622,7 @@ type RoomIdentity struct {
 
 type RoomRecord struct {
 	RoomIdentity
+	pluginID string
 	Settings *roomOverrides      `json:"settings,omitempty"`
 	Runtime  *agent.SessionState `json:"runtime,omitempty"`
 }

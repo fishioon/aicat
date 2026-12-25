@@ -29,7 +29,7 @@ type Descriptor struct {
 }
 
 var Catalog = []Descriptor{
-	{ID: "wecom-local", Name: "企业微信客户端", Summary: "读取客户端会话消息到 Room，经授权可通过客户端发送文本", Format: "aicat", Package: "@aicat/wecom-local", Source: "https://github.com/fishioon/aicat-wecom-local", Publisher: "aicat", Registry: registry()},
+	{ID: "wecom-local", Name: "企业微信", Summary: "读取客户端会话消息到 Room，经授权可通过客户端发送文本", Format: "aicat", Package: "@aicat/wecom-local", Source: "https://github.com/fishioon/aicat-wecom-local", Publisher: "aicat", Registry: registry()},
 	{ID: "xchat", Name: "XChat", Summary: "接收 X 的一对一加密私信，经授权回复文字消息", Format: "aicat", Package: "@aicat/xchat", Source: "https://github.com/fishioon/aicat-xchat", Publisher: "aicat", Registry: registry()},
 }
 
@@ -129,6 +129,14 @@ func validateDescriptor(d Descriptor) error {
 	return nil
 }
 
+func (s *Store) removeSource(added []Descriptor, id string) error {
+	i := slices.IndexFunc(added, func(d Descriptor) bool { return d.ID == id && d.Source != "" })
+	if i < 0 {
+		return nil
+	}
+	return fileio.WriteJSONAtomic(filepath.Join(s.home, "channel-catalog.json"), slices.Delete(added, i, i+1))
+}
+
 func (s *Store) register(d Descriptor, source bool) error {
 	if err := validateDescriptor(d); err != nil {
 		return err
@@ -145,12 +153,7 @@ func (s *Store) register(d Descriptor, source bool) error {
 				return errors.New("不能覆盖推荐渠道的包身份或格式")
 			}
 			if d.Source == b.Source {
-				// The catalog already supplies this source. Drop any previous override.
-				i := slices.IndexFunc(added, func(cur Descriptor) bool { return cur.ID == d.ID })
-				if i < 0 {
-					return nil
-				}
-				return fileio.WriteJSONAtomic(filepath.Join(s.home, "channel-catalog.json"), slices.Delete(added, i, i+1))
+				return s.removeSource(added, d.ID)
 			}
 		}
 	}

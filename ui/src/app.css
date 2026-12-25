@@ -300,8 +300,7 @@ dialog p {
 .field::placeholder,
 .state.idle,
 .ov .muted,
-.traffic-row .dim,
-.xd-status .icon {
+.traffic-row .dim {
   color: var(--ink-3);
 }
 .mt2,
@@ -2636,16 +2635,6 @@ pre.body {
 .xd-module-tag .icon {
   opacity: 0.78;
 }
-.xd-meta {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 8px;
-}
-.xd-meta span + span::before {
-  content: "·";
-  margin-right: 8px;
-  color: var(--ink-3);
-}
 .xd .lede {
   color: var(--ink-2);
   line-height: 1.6;
@@ -2665,10 +2654,12 @@ pre.body {
   overflow: auto;
 }
 .extension-panel,
-.extension-information {
+section.extension-information {
   margin-top: 24px;
 }
 .extension-panel .form {
+  margin: 0;
+  row-gap: 12px;
   grid-template-columns: minmax(100px, 140px) minmax(0, 1fr);
   max-width: 600px;
 }
@@ -2676,16 +2667,19 @@ pre.body {
 .hosts {
   grid-column: 1 / -1;
 }
-.extension-panel .form .form {
-  margin: 0;
-}
 .extension-panel .custom-install-form {
   max-width: 680px;
   row-gap: 16px;
 }
-.extension-information dl {
-  gap: 4px 12px;
-  margin: 8px 0;
+.xd > .extension-panel:not(:empty),
+section.extension-information {
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  padding: 16px 18px;
+}
+.extension-panel h2:first-child {
+  margin-top: 0;
+  margin-bottom: 10px;
 }
 
 #mcp-services > .btn,

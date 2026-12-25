@@ -7,7 +7,7 @@ const path = require("node:path");
 async function channelInstallFailure({ root,page, home, current, stop, launch, preview, shot }) {
   let available=false;
   const name="@aicat/xchat",version="1.0.0";
-  const {buf}=buildTarball(root,"retry",{"package.json":JSON.stringify({name,version,type:"module",aicat:{id:"xchat",api:4,fields:[{key:"username",type:"string",required:true}],entry:"index.mjs"}}),"index.mjs":"throw Error('should not run')"});
+  const {buf}=buildTarball(root,"retry",{"package.json":JSON.stringify({name,version,type:"module",aicat:{id:"xchat",channel_id:"xchat",api:4,fields:[{key:"username",type:"string",required:true}],entry:"index.mjs"}}),"index.mjs":"throw Error('should not run')"});
   const server = http.createServer((req, res) => {
     if(available){
       if(req.url==="/mock.tgz")return res.end(buf);

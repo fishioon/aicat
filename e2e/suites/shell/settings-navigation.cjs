@@ -13,7 +13,7 @@ module.exports = () => runE2E({
     const registry = await createRegistry(root, {
       name: "@fixture/navigation", version: "1.0.0", type: "module",
       aicat: {
-        api: 4,username:"local", id: "fixture-navigation", entry: "index.mjs",
+        api: 4,username:"local", id: "fixture-navigation", channel_id: "fixture-navigation", entry: "index.mjs",
         fields: [
           { key: "accountId", label: "账号", type: "string", required: true },
           { key: "dataDir", label: "目录", type: "directory", required: true },

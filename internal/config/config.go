@@ -63,22 +63,36 @@ type PublicContent struct {
 }
 
 type Channel struct {
+	PluginID string `yaml:"plugin_id,omitempty" json:"plugin_id,omitempty"`
 	ID       string `yaml:"channel_id" json:"channel_id"`
 	Username string `yaml:"username" json:"username"`
 	Endpoint string `yaml:"endpoint,omitempty" json:"endpoint,omitempty"`
 	Name     string `yaml:"name,omitempty" json:"name,omitempty"`
 }
 
-// The extensions map and desktop RPC use string IDs. A channel ID cannot contain ':'.
-func (c Channel) ExtensionID() string { return c.ID + ":" + c.Username }
+func (c Channel) SourceID() string {
+	if c.PluginID != "" {
+		return c.PluginID
+	}
+	return "http@" + c.ID
+}
+
+func (c Channel) CursorSource() string {
+	if c.PluginID != "" {
+		return c.PluginID
+	}
+	return c.Endpoint
+}
+
+func (c Channel) ExtensionID() string { return c.SourceID() + ":" + c.Username }
 
 func (c Channel) UsernameKey() string { return fmt.Sprintf("%x", sha256.Sum256([]byte(c.Username))) }
 
 func (c Channel) StateDir(home string) string {
-	return filepath.Join(home, "state", "channels", c.ID, c.UsernameKey())
+	return filepath.Join(home, "state", "channels", c.SourceID(), c.UsernameKey())
 }
 func (c Channel) CredentialPath(home string) string {
-	return filepath.Join(home, "credentials", "channels", c.ID, c.UsernameKey()+".json")
+	return filepath.Join(home, "credentials", "channels", c.SourceID(), c.UsernameKey()+".json")
 }
 
 func ValidUsername(u string) bool {
@@ -160,9 +174,6 @@ func Load(home string) (Config, error) {
 	if err != nil {
 		return c, fmt.Errorf("read %s: %w", path, err)
 	}
-	if err := normalizeChannelExtensions(c.Extensions); err != nil {
-		return c, err
-	}
 	if files := c.Gateway.Public; files != nil && files.BaseURL != "" {
 		u, err := url.Parse(files.BaseURL)
 		if err != nil || (u.Scheme != "http" && u.Scheme != "https") || u.Hostname() == "" ||
@@ -208,26 +219,15 @@ func ValidChannelID(id string) bool {
 	return id != "" && len(id) <= 128 && id != "." && id != ".." && strings.Trim(id, "abcdefghijklmnopqrstuvwxyz0123456789._-") == ""
 }
 
-func legacyExtension(key string, ch Channel) bool {
-	return key == fmt.Sprintf("ch-%x", sha256.Sum256([]byte(ch.ID+"\x00"+ch.Username)))
-}
-
-func normalizeChannelExtensions(exts map[string]Extension) error {
-	for key, ext := range exts {
-		if ch := ext.Channel; ch != nil && legacyExtension(key, *ch) {
-			if _, exists := exts[ch.ExtensionID()]; exists {
-				return fmt.Errorf("渠道账号配置重复 %s", ch.ID)
-			}
-			delete(exts, key)
-			exts[ch.ExtensionID()] = ext
-		}
-	}
-	return nil
+func (c Channel) Valid() bool {
+	managed := ValidChannelID(c.PluginID) && c.Endpoint == ""
+	http := c.PluginID == "" && c.Endpoint != ""
+	return (managed || http) && ValidChannelID(c.ID) && ValidUsername(c.Username)
 }
 
 func (c Config) validateChannels() error {
 	for key, ext := range c.Extensions {
-		if ch := ext.Channel; ch != nil && (!ValidChannelID(ch.ID) || !ValidUsername(ch.Username) || key != ch.ExtensionID()) {
+		if ch := ext.Channel; ch != nil && (!ch.Valid() || key != ch.ExtensionID()) {
 			return fmt.Errorf("无效渠道账号配置 %s", key)
 		}
 	}

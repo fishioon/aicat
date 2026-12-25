@@ -262,6 +262,10 @@ func (d *Desktop) CancelExtensionEnable(ctx context.Context, id string) error {
 	})
 }
 
+func (d *Desktop) ChannelWebURL(ctx context.Context, id string) (string, error) {
+	return withReadyCtx(d, ctx, func() (string, error) { return d.app.r.extensions.ChannelWebURL(ctx, id) })
+}
+
 func (d *Desktop) ResumeHTTPLogin(ctx context.Context, id string) error {
 	return d.readyVoid(func() error {
 		d.app.r.extensions.ResumeHTTPLogin(id)

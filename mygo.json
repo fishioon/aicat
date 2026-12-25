@@ -12,7 +12,7 @@
   "macos": {
     "icon": "packaging/darwin/aicat.icon",
     "infoPlist": {
-      "NSAppDataUsageDescription": "启用企业微信客户端扩展后，aicat 会读取本机企业微信的账号资料和会话消息，同步到 Room。",
+      "NSAppDataUsageDescription": "启用「企业微信」扩展后，aicat 会读取本机企业微信的账号资料和会话消息，同步到 Room。",
       "NSAppleEventsUsageDescription": "aicat 通过企业微信客户端发送你请求的消息。"
     }
   },

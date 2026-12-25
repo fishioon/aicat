@@ -32,8 +32,7 @@ import {
 import { extensionName, uiOf } from "../extensions";
 import type { ExtensionState } from "../generated/mygo";
 import { cancelInstall, installPackage, isInstalling } from "../state/packages";
-import ChannelSettings from "../channels/Settings.vue";
-import HTTPSettings from "../channels/HTTPSettings.vue";
+import ChannelWebButton from "./ChannelWebButton.vue";
 import ChannelInitialization from "./ChannelInitialization.vue";
 import ExtensionHint from "./ExtensionHint.vue";
 import MainHeader from "./MainHeader.vue";
@@ -49,6 +48,7 @@ import IconButton from "./IconButton.vue";
 import Icon from "./Icon.vue";
 import ExtensionIcon from "./ExtensionIcon.vue";
 
+const information = ref<HTMLDialogElement>();
 const adding = ref(false);
 watch(
   () => selected.value?.id,
@@ -61,6 +61,9 @@ const accounts = computed(() => (plugin.value ? accountsOf(plugin.value) : []));
 const multiple = computed(() => accounts.value.length > 1);
 const supportsAccounts = computed(() =>
   plugin.value?.configFields?.some((f) => f.key === "username"),
+);
+const accountList = computed(
+  () => !!accounts.value.length && (supportsAccounts.value || multiple.value),
 );
 const current = computed(() => {
   if (adding.value) return plugin.value;
@@ -78,11 +81,6 @@ const quickSetup = (x: ExtensionState) =>
   x.installed &&
   x.packageSource !== "managed" &&
   !x.configFields?.length;
-const switching = ref(false);
-watch(
-  () => current.value?.id,
-  () => (switching.value = false),
-);
 function removeAccount(id: string) {
   const parent = plugin.value!.id;
   confirmDestructive(
@@ -122,14 +120,6 @@ const lede = computed(() => {
   return guide || t(plugin.value?.lede ?? x.lede);
 });
 const status = computed(() => ui.value.status?.());
-const accountInfo = computed(() => {
-  const x = current.value;
-  return (
-    x?.packageSource === "managed" &&
-    x.enabled &&
-    !state.value?.messageChannels[x.id]?.error
-  );
-});
 const workArea = computed(() => ui.value.workArea?.());
 const recovery = computed(() => {
   const x = current.value;
@@ -174,7 +164,7 @@ function installLabel(x: ExtensionState) {
 function uninstall(x: ExtensionState) {
   confirmDestructive(
     "卸载扩展",
-    "删除扩展安装包，保留配置、凭据和消息数据。",
+    "删除扩展安装包和自定义安装来源，保留配置、凭据和消息数据。",
     async () => {
       if (await run(() => host.uninstallExtension(x.id))) {
         if (current.value?.id === x.id)
@@ -216,7 +206,6 @@ const toggleDisabled = (x: ExtensionState) =>
         (x.id === current.value?.id && !!settings.value?.dirty))));
 
 function saved(id: string, enable = false) {
-  switching.value = false;
   if (selected.value?.id !== id || adding.value) choose(id);
   enableErrors[id] = "";
   const x = extensionOf(id);
@@ -311,6 +300,12 @@ function openExtensionMenu(event: MouseEvent, x: ExtensionState) {
       label: target.enabling ? "取消启用" : target.enabled ? "停用" : "启用",
       disabled: toggleDisabled(target),
       run: () => toggle(target),
+    });
+  if (!inDir && x.installed && x.packageFormat !== "http")
+    entries.push({
+      id: "extension-info",
+      label: "扩展信息",
+      run: () => information.value?.showModal(),
     });
   if (x.packagePresent)
     entries.push({
@@ -524,6 +519,10 @@ function accountMenu(event: MouseEvent, account: ExtensionState) {
                 {{ t("取消启用") }}
               </button>
               <div v-else class="fx g8 flex-none">
+                <ChannelWebButton
+                  v-if="!accountList && current.enabled"
+                  :id="current.id"
+                />
                 <button
                   v-if="!plugin.installed || plugin.updateAvailable"
                   :id="
@@ -601,7 +600,9 @@ function accountMenu(event: MouseEvent, account: ExtensionState) {
             <p
               v-else-if="
                 showAccount &&
-                !accountInfo &&
+                (!accountList ||
+                  !enabled ||
+                  state.messageChannels[current.id]?.error) &&
                 status &&
                 current.installed &&
                 !installing &&
@@ -610,16 +611,12 @@ function accountMenu(event: MouseEvent, account: ExtensionState) {
               class="xd-status sel-text wrap fx g6 t12 ink2"
               :id="status.id"
             >
-              <Icon name="info" />{{ status.text }}
+              {{ status.text }}
             </p>
           </header>
 
           <section
-            v-if="
-              plugin.installed &&
-              accounts.length &&
-              (supportsAccounts || multiple)
-            "
+            v-if="plugin.installed && accountList"
             class="extension-panel"
           >
             <div class="fx between">
@@ -649,10 +646,27 @@ function accountMenu(event: MouseEvent, account: ExtensionState) {
                 }"
                 :data-account="a.id"
               >
-                <button class="trunc" @click="openAccount(a)">
-                  {{ state.messageChannels[a.id]?.username }}
-                </button>
-                <span class="flex-1"></span>
+                <span class="account-avatar" aria-hidden="true">{{
+                  Array.from(
+                    state.messageChannels[a.id]?.username || "?",
+                  )[0].toUpperCase()
+                }}</span>
+                <div class="col g4 flex-1 min0">
+                  <button class="trunc" @click="openAccount(a)">
+                    {{ state.messageChannels[a.id]?.username }}
+                  </button>
+                  <span
+                    class="ink2 t12 trunc"
+                    v-if="
+                      a.enabled &&
+                      state.messageChannels[a.id]?.accountId &&
+                      state.messageChannels[a.id]?.accountId !==
+                        state.messageChannels[a.id]?.username
+                    "
+                    >{{ state.messageChannels[a.id]?.accountId }}</span
+                  >
+                </div>
+                <ChannelWebButton v-if="a.enabled" :id="a.id" />
                 <template v-if="multiple">
                   <button
                     v-if="a.enabling"
@@ -663,7 +677,7 @@ function accountMenu(event: MouseEvent, account: ExtensionState) {
                     {{ t("取消启用") }}
                   </button>
                   <template v-else>
-                    <span class="ink2 t12">{{
+                    <span class="ink2 t12 flex-none">{{
                       a.enabled ? detailStateLabel(a) : t("已停用")
                     }}</span>
                     <ToggleSwitch
@@ -702,34 +716,30 @@ function accountMenu(event: MouseEvent, account: ExtensionState) {
             id="extension-settings-page"
             :data-extension="current.id"
           >
+            <component
+              ref="settings"
+              v-bind="
+                current.pluginId || current.channelId
+                  ? { extension: current }
+                  : {}
+              "
+              :is="ui.Settings"
+              :key="current.id"
+              v-on="
+                current.package || current.packageFormat === 'http'
+                  ? { saved }
+                  : {}
+              "
+            />
             <div
-              class="acts"
+              class="acts remove-account"
               v-if="
                 !enabled &&
-                (current.packageSource === 'managed' ||
-                  current.managedAvailable)
+                current.packageSource === 'managed' &&
+                !supportsAccounts
               "
             >
               <button
-                class="btn"
-                type="button"
-                :disabled="busy"
-                @click="switching = !switching"
-              >
-                {{
-                  switching
-                    ? t("取消")
-                    : current.packageFormat === "http"
-                      ? t("切换到托管插件")
-                      : t("切换到 HTTP 服务")
-                }}
-              </button>
-              <button
-                v-if="
-                  current.packageSource === 'managed' &&
-                  !supportsAccounts &&
-                  !switching
-                "
                 type="button"
                 class="btn"
                 :disabled="busy"
@@ -738,43 +748,33 @@ function accountMenu(event: MouseEvent, account: ExtensionState) {
                 {{ t("删除渠道") }}
               </button>
             </div>
-            <component
-              ref="settings"
-              v-bind="current.channelId ? { extension: current } : {}"
-              :is="
-                switching
-                  ? current.packageFormat === 'http'
-                    ? ChannelSettings
-                    : HTTPSettings
-                  : ui.Settings
-              "
-              :key="current.id"
-              v-on="
-                current.package || current.packageFormat === 'http'
-                  ? { saved }
-                  : {}
-              "
-            />
           </section>
           <section v-if="ui.Body" class="extension-panel">
             <component :is="ui.Body" :key="current.id" />
           </section>
-          <details
+          <component
+            :is="plugin.installed ? 'dialog' : 'section'"
+            ref="information"
+            aria-labelledby="extension-info-title"
             v-if="plugin.packageFormat !== 'http'"
             :key="plugin.id"
             id="extension-information"
             class="extension-information t12 ink2"
           >
-            <summary>{{ t("扩展信息") }}</summary>
+            <div class="fx between">
+              <h2 id="extension-info-title">{{ t("扩展信息") }}</h2>
+              <IconButton
+                v-if="plugin.installed"
+                icon="x"
+                :label="t('关闭')"
+                @click="information?.close()"
+              />
+            </div>
             <dl>
               <dt>{{ t("标识符") }}</dt>
               <dd>
                 <code>{{ plugin.id }}</code>
               </dd>
-              <template v-if="accountInfo && !multiple && status">
-                <dt>{{ t("账号详情") }}</dt>
-                <dd :id="status.id">{{ status.text }}</dd>
-              </template>
               <dt>{{ t("发布者") }}</dt>
               <dd>{{ plugin.publisher || "aicat" }}</dd>
               <dt>{{ t("来源") }}</dt>
@@ -801,25 +801,18 @@ function accountMenu(event: MouseEvent, account: ExtensionState) {
                     : t("随 aicat 发布"))
                 }}
               </dd>
+              <template v-if="plugin.package">
+                <dt>{{ t("下载来源") }}</dt>
+                <dd id="extension-package-source" class="col g4">
+                  <span>{{ plugin.packageOrigin || plugin.registry }}</span>
+                  <code
+                    >{{ plugin.package
+                    }}{{ plugin.version ? "@" + plugin.version : "" }}</code
+                  >
+                </dd>
+              </template>
             </dl>
-            <p
-              v-if="plugin.package"
-              id="extension-package-source"
-              class="xd-meta t12 ink2"
-            >
-              <span
-                >{{ t("下载来源") }}：{{
-                  plugin.packageOrigin || plugin.registry
-                }}</span
-              >
-              <span
-                ><code
-                  >{{ plugin.package
-                  }}{{ plugin.version ? "@" + plugin.version : "" }}</code
-                ></span
-              >
-            </p>
-          </details>
+          </component>
         </div>
       </div>
     </section>
@@ -827,6 +820,22 @@ function accountMenu(event: MouseEvent, account: ExtensionState) {
 </template>
 
 <style scoped>
+.extension-information h2 {
+  color: var(--ink);
+  font-size: var(--t14);
+}
+.extension-information dl {
+  gap: 12px;
+  margin-top: 16px;
+}
+.extension-information dd {
+  color: var(--ink);
+  overflow-wrap: anywhere;
+}
+
+.remove-account {
+  margin-top: 12px;
+}
 .account-heading {
   margin: 0;
 }
@@ -838,18 +847,30 @@ function accountMenu(event: MouseEvent, account: ExtensionState) {
   width: 15px;
   height: 15px;
 }
+.account-avatar {
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: 30px;
+  height: 30px;
+  border-radius: 50%;
+  color: var(--brand-ink);
+  background: var(--brand-soft);
+  font-weight: 550;
+}
 .account-row {
   min-height: 54px;
-  border-bottom: 1px solid var(--line);
 }
-.account-row:nth-child(2) {
+.account-row + .account-row {
   border-top: 1px solid var(--line);
 }
-.account-row.editing .trunc {
+.account-row.editing button.trunc {
   color: var(--brand-ink);
   font-weight: 550;
 }
-.account-row .trunc {
-  max-width: 65%;
+.account-row button.trunc {
+  width: fit-content;
+  max-width: 100%;
+  text-align: left;
 }
 </style>

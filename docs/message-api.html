@@ -145,9 +145,9 @@ footer{padding:17px 0 28px;border-top:1px solid var(--line)}
 </section>
 <section id="api">
   <div class="heading"><h2>HTTP 接口</h2><button type="button" id="toggle" hidden>展开全部示例</button></div>
-  <p>托管插件使用 <code>api: 4</code>，清单的 <code>aicat.id</code> 必须与 <code>channel_id</code> 一致。清单提供必填文本字段 <code>username</code> 或显式声明固定的非空 <code>aicat.username</code>。每个账号独立运行 Bun 进程，监听 127.0.0.1 随机端口，将地址写入 <code>AICAT_PORT_FILE</code>。平台登录状态保存在私有的 <code>AICAT_STATE_DIR</code>。</p>
+  <p>托管插件使用 <code>api: 4</code>，清单的 <code>aicat.id</code> 标识插件（如 <code>wechat-linux</code>），<code>aicat.channel_id</code> 标识平台（如 <code>wechat</code>），必须与连接响应的 <code>channel_id</code> 一致。同一账号通过不同插件或 HTTP 服务接入时，须返回一致的 <code>channel_id</code> 和 <code>account_id</code>。清单提供必填文本字段 <code>username</code> 或显式声明固定的非空 <code>aicat.username</code>。每个账号独立运行 Bun 进程，监听 127.0.0.1 随机端口，将地址写入 <code>AICAT_PORT_FILE</code>。平台登录状态保存在私有的 <code>AICAT_STATE_DIR</code>。</p>
   <p>托管插件可在清单的 <code>aicat.scenes</code> 中按 <code>direct</code> 和 <code>group</code> 描述会话场景，每项最多 4096 字节。宿主只向 Agent 传递匹配的描述，供回复和交付参考，不改变 Room 设置或授权。</p>
-  <p>独立服务通过地址与 username 接入，远程使用 HTTPS。两种方式都先调用 <code>POST /v1/connect</code>，成功后轮询消息，按 <code>capabilities</code> 调用可选接口。</p>
+  <p>独立服务通过地址与 username 接入，远程使用 HTTPS。两种方式都先调用 <code>POST /v1/connect</code>，成功后轮询消息，按 <code>capabilities</code> 调用可选消息接口。</p>
   <p class="note">托管握手使用宿主提供的 <code>AICAT_TOKEN</code> 作 Bearer 凭据。握手成功后，所有业务请求（含媒体）均使用服务签发的 <code>Authorization: Bearer &lt;token&gt;</code>。会话 Token 仅保存在内存。查询参数使用 URL 编码，除媒体流外均为 JSON。</p>
   <div class="endpoints">
     <details>
@@ -156,13 +156,14 @@ footer{padding:17px 0 28px;border-top:1px solid var(--line)}
         <p>请求中的 <code>username</code> 必填。<code>password</code> 和 <code>config</code> 按需提供。服务校验凭据，重复握手保留登录进度。</p>
         <pre data-json>{"username":"alice","password":"example-key","config":{}}</pre>
         <p>响应必须提供稳定的 <code>channel_id</code>、与请求完全一致的 <code>username</code>、<code>name</code>、会话 <code>token</code>、平台原始 <code>account_id</code> 和字符串数组 <code>capabilities</code>。字符串均非空，能力数组可为空。</p>
-        <p><code>username</code> 用于登录，可以是别名。连接后以 <code>(channel_id, account_id)</code> 识别账号，以平台会话 ID 区分 Room。同一账号不能重复添加。停用后编辑登录名、凭据或地址，核验账号一致后沿用原 Room、定时任务和游标。</p>
+        <p><code>username</code> 用于登录，可以是别名。连接后以 <code>(channel_id, account_id)</code> 识别账号，以平台会话 ID 区分 Room。同一账号不能重复添加。停用后编辑登录名、凭据或地址，核验账号一致后沿用原 Room 和定时任务。游标按插件 ID 或 HTTP 服务地址分别保存。</p>
         <p>宿主给托管插件提供渠道根目录 <code>AICAT_STATE_DIR</code>。插件根据已核验的 <code>account_id</code> 隔离账号状态。需要后台收消息时，在首次 <code>GET /v1/messages</code> 时启动。</p>
+        <p>成功响应可提供 <code>url</code>，表示当前账号支持<a href="#web-page">打开网页</a>。它是申请一次性网页地址的接口路径，无需增加 <code>capabilities</code>。省略时隐藏入口。</p>
         <p>可选的 <code>icon</code> 为 PNG、JPEG 或 WebP 的 Base64 Data URL，解码后最多 256 KiB。AICat 缓存图标，缺失或无效时显示默认图标。</p>
         <div class="pair">
           <div><span class="caption">200 · 已登录的消息源</span><pre data-json>{
-  "channel_id": "wechat-linux", "username": "alice", "token": "example-session",
-  "name": "微信",
+  "channel_id": "wechat", "username": "alice", "token": "example-session",
+  "name": "微信", "url": "/v1/desktop",
   "capabilities": ["rooms", "send", "media"],
   "account_id": "u1"
 }</pre></div>
@@ -174,6 +175,19 @@ footer{padding:17px 0 28px;border-top:1px solid var(--line)}
 }</pre></div>
         </div>
         <p>等待登录或初始化时返回 <code>503</code>，例如 <code>{"error":"请登录","url":"/login"}</code>，链接可省略，浏览器授权只使用短效一次性凭据。AICat 展示链接并重试，用户取消启用时停止等待。</p>
+      </div>
+    </details>
+    <details id="web-page">
+      <summary><b class="post">POST</b><code>{url}</code><span>打开网页</span><em>可选</em></summary>
+      <div class="example">
+        <p>仅在账号已连接且用户点击「打开网页」时调用。将握手成功返回的路径拼接到服务基址后，以当前账号的会话 Token 发起空体 POST 请求。路径以单个 <code>/</code> 开头，不含域名、查询参数、片段、转义或路径跳转。不能指向 <code>/v1/connect</code>。宿主不跟随重定向。</p>
+        <div class="pair">
+          <div><span class="caption">请求示例</span><pre>POST /v1/desktop
+Authorization: Bearer example-session</pre></div>
+          <div><span class="caption">200 · 本次打开使用的地址</span><pre data-json>{"url":"/login#one-time-ticket"}</pre></div>
+        </div>
+        <p>服务核对当前会话与账号，每次请求签发短效、单次有效的浏览器凭据，响应使用 <code>Cache-Control: no-store</code>。不要将消息会话 Token 放入网页地址。浏览器使用 HTTPS 或本机回环 HTTP 地址。</p>
+        <p>独立 HTTP 服务的网页须与服务同源，相对地址以服务地址解析。托管插件若代理上游服务，应使用上游会话请求授权，校验网页与上游同源，返回完整地址。握手返回 <code>503</code> 时的 <code>url</code> 是可直接打开的登录链接，不走此接口。</p>
       </div>
     </details>
     <details>
@@ -288,7 +302,7 @@ Content-Type: image/jpeg
   <p>消息格式以企业微信会话内容存档（解密后消息）为底座，统一使用 <code>snake_case</code>，单聊和群聊都需要 <code>roomid</code>，用 <code>media_id</code> 替代平台私有文件句柄。</p>
   <p class="note">消息、会话、用户、媒体 ID 和游标使用字符串。时间为 Unix 毫秒时间戳，时长按企微字段约定，文件大小用字节。<code>?</code> 表示可省略，<code>[]</code> 表示数组。</p>
   <dl>
-    <div><dt>Connect</dt><dd><code>channel_id, username, name, token, icon?, capabilities: string[], account_id</code></dd></div>
+    <div><dt>Connect</dt><dd><code>channel_id, username, name, token, icon?, url?, capabilities: string[], account_id</code></dd></div>
     <div><dt>User</dt><dd><code>id, name?, avatar?, remark?</code>。登录身份与会话成员共用。</dd></div>
     <div><dt>Room</dt><dd><code>id, type, name, avatar?, members?: User[]</code>。<code>id</code> 为平台原始会话 ID，类型为 <code>direct</code> 单聊、<code>group</code> 群聊或 <code>system</code> 系统会话。</dd></div>
     <div><dt>Message</dt><dd><code>msgid, roomid, from?, msgtime, reply_to?, mention_ids?: string[], sender_identity?, msgtype</code> 加同名消息体。单聊和群聊均必填 <code>roomid</code>，且同一单聊双向消息的 <code>roomid</code> 必须一致。无明确发送者时省略 <code>from</code>（仅归档不触发 Agent）；<code>aicat</code> 为宿主内部消息保留值。</dd></div>
