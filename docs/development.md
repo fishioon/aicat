@@ -70,7 +70,7 @@ messageExecution:
 
 ### Room 工具与文件权限
 
-aicat 为每个 Room 会话注入名为 `aicat` 的 MCP 服务和访问凭据，无需手动添加服务器。宿主会拒绝交互式授权请求。下列通配规则会预先允许该服务提供的所有工具，包括以后新增的工具。请确保没有其他同名服务，按需缩小授权范围。
+aicat 为每个 Room 会话注入名为 `aicat` 的 MCP 服务和访问凭据，无需手动添加服务器。宿主拒绝 ACP 的交互式工具权限请求。外部 MCP 工具通过 [URL Elicitation](https://modelcontextprotocol.io/specification/2026-07-28/client/elicitation) 请求授权时，宿主只在发起请求的本人私聊展示来源和完整 HTTPS 地址。用户自行打开链接并回复后再继续。下列通配规则会预先允许该服务提供的所有工具，包括以后新增的工具。请确保没有其他同名服务，按需缩小授权范围。
 
 **[CodeBuddy](https://www.codebuddy.ai/docs/cli/permissions)**（`@tencent-ai/codebuddy-code`）保留[自动记忆](https://www.codebuddy.ai/docs/cli/memory)。上例对应 `/Users/alex/.aicat/rooms/<Room ID>`。按实际数据目录修改三处 `Users-alex-.aicat-rooms-`，可在查询模型后核对 `~/.codebuddy/projects/` 下以该 Room ID 结尾的项目名。保留 `${roomId}`，不要用通配符覆盖其他项目。若 CLI 使用其他记忆路径，请按该路径配置，避免多个 Room 共用一个项目记忆目录。
 

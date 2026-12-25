@@ -55,9 +55,10 @@ type publishedTarget struct {
 }
 
 type upstreamConn struct {
-	pub     *publishedTarget
-	session *mcp.ClientSession
-	close   func()
+	allowURL bool
+	pub      *publishedTarget
+	session  *mcp.ClientSession
+	close    func()
 }
 
 type targetSlot struct {
@@ -72,6 +73,8 @@ type clientPool struct {
 }
 
 type Gateway struct {
+	// PresentURL is set before Start. Only authenticated private calls have a presenter.
+	PresentURL  func(context.Context) func(string) error
 	home        string
 	mu          sync.Mutex
 	ctx         context.Context
@@ -218,7 +221,7 @@ func (g *Gateway) Instructions() string {
 func connectAndDiscover(ctx context.Context, in MCPServiceInput) (*mcp.ClientSession, func(), map[string]*mcp.Tool, []*mcp.Resource, string, error) {
 	startupCtx, cancelStartup := context.WithTimeout(ctx, upstreamStartupTimeout)
 	defer cancelStartup()
-	session, closeSession, err := connect(startupCtx, in, nil)
+	session, closeSession, err := connect(startupCtx, in, nil, false)
 	if err != nil {
 		return nil, nil, nil, nil, "", fmt.Errorf("connect to MCP upstream: %w", err)
 	}
@@ -518,7 +521,11 @@ func (g *Gateway) publish(name string, next *publishedTarget) {
 			if err != nil {
 				return nil, err
 			}
-			return conn.session.CallTool(ctx, &mcp.CallToolParams{Name: original, Arguments: req.Params.Arguments})
+			result, err := conn.session.CallTool(ctx, &mcp.CallToolParams{Name: original, Arguments: req.Params.Arguments})
+			if err != nil || result == nil || (!result.NeedsInput() && result.InputRequests == nil) {
+				return result, err
+			}
+			return g.presentInput(ctx, name, result)
 		})
 		next.published = append(next.published, tool.Name)
 	}
@@ -572,8 +579,9 @@ func (g *Gateway) getOrConnect(callCtx context.Context, cs *mcp.ServerSession, n
 
 	slot.mu.Lock()
 	defer slot.mu.Unlock()
+	allowURL := g.PresentURL != nil && g.PresentURL(callCtx) != nil
 	if slot.conn != nil {
-		if slot.conn.pub == pub {
+		if slot.conn.pub == pub && slot.conn.allowURL == allowURL {
 			return slot.conn, nil
 		}
 		old := slot.conn
@@ -592,7 +600,7 @@ func (g *Gateway) getOrConnect(callCtx context.Context, cs *mcp.ServerSession, n
 		Command: target.Command,
 		Args:    target.Args,
 		Token:   token,
-	}, roomHeaders)
+	}, roomHeaders, allowURL)
 	if err != nil {
 		return nil, fmt.Errorf("connect to MCP upstream: %w", err)
 	}
@@ -605,7 +613,7 @@ func (g *Gateway) getOrConnect(callCtx context.Context, cs *mcp.ServerSession, n
 		closeFn()
 		return nil, errors.New("MCP target is disabled")
 	}
-	conn := &upstreamConn{pub: pub, session: session, close: closeFn}
+	conn := &upstreamConn{allowURL: allowURL, pub: pub, session: session, close: closeFn}
 	slot.conn = conn
 	go watchUpstream(slot, conn)
 	return conn, nil

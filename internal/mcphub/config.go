@@ -149,7 +149,7 @@ func validateConnection(in MCPServiceInput) error {
 	return nil
 }
 
-func connect(ctx context.Context, in MCPServiceInput, roomHeaders func(context.Context) map[string]string) (*mcp.ClientSession, func(), error) {
+func connect(ctx context.Context, in MCPServiceInput, roomHeaders func(context.Context) map[string]string, allowURL bool) (*mcp.ClientSession, func(), error) {
 	if err := validateConnection(in); err != nil {
 		return nil, nil, err
 	}
@@ -172,7 +172,14 @@ func connect(ctx context.Context, in MCPServiceInput, roomHeaders func(context.C
 		cmd.Env = []string{"PATH=" + os.Getenv("PATH"), "HOME=" + os.Getenv("HOME")}
 		transport = &mcp.CommandTransport{Command: cmd, TerminateDuration: time.Second}
 	}
-	s, err := mcp.NewClient(&mcp.Implementation{Name: "aicat", Version: "1"}, nil).Connect(ctx, transport, nil)
+	var opts mcp.ClientOptions
+	if allowURL {
+		// A Room user replies in a later turn. The SDK's automatic round trip
+		// would immediately resubmit the tool before the user could respond.
+		opts.Capabilities = &mcp.ClientCapabilities{Elicitation: &mcp.ElicitationCapabilities{URL: &mcp.URLElicitationCapabilities{}}}
+		opts.MultiRoundTrip = &mcp.MultiRoundTripOptions{Disabled: true}
+	}
+	s, err := mcp.NewClient(&mcp.Implementation{Name: "aicat", Version: "1"}, &opts).Connect(ctx, transport, nil)
 	if err != nil {
 		cleanup()
 		return nil, nil, err

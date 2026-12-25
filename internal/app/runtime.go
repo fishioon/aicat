@@ -189,6 +189,7 @@ func start(ctx context.Context, o Options) (result *runtime, startErr error) {
 		return nil, err
 	}
 	extensions.MountRooms(endpoints)
+	mcpGateway.PresentURL = mcpserver.PrivatePresenter(extensions)
 	schedules, err := scheduler.Open(o.Home, extensions.ScheduledRoomExists, extensions.DeliverScheduled)
 	if err != nil {
 		return nil, err
