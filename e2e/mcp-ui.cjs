@@ -3,7 +3,7 @@ const crypto = require("node:crypto");
 const fs = require("node:fs");
 const path = require("node:path");
 const readline = require("node:readline");
-const { execFileSync } = require("node:child_process");
+const http = require("node:http");
 const { runE2E, setLocale, expectClipboard } = require("./lib/harness.cjs");
 const { createMCPClient } = require("./lib/mocks.cjs");
 
@@ -135,72 +135,74 @@ const scenarios = {
     });
   },
 
-  connect: () => runE2E({ scenario: "connect" }, async ({ page, root, home, proxyPort, current, wait, stop, launch, check }) => {
+  connect: () => runE2E({ scenario: "connect" }, async ({ page, root, home, proxyPort, current, wait, stop, launch, check, rpc, shot }) => {
     await setLocale(page, "zh-Hans");
     await page.locator("#nav-overview").click();
-    await page.locator("#connect-agent").click();
-    const tokenPath = path.join(home, "mcp-token");
-    assert.equal((await current()).mcpTokenPath, tokenPath);
-    const token = fs.readFileSync(tokenPath, "utf8").trim();
-    const actualToken = (val) => assert.equal(val, token, "command reads only this instance's credential");
-    const snapshot = () => page.locator("#connect").innerText();
+    const base = `http://127.0.0.1:${proxyPort}`;
+    const token = fs.readFileSync(path.join(home, "mcp-token"), "utf8").trim();
+    const dialog = page.locator("#service-access");
     const noLeak = async () => {
-      assert(!(await snapshot()).includes(token), "credential is not rendered");
-      assert(!JSON.stringify(await current()).includes(token), "state contains path, not credential");
+      assert(!(await page.locator("body").textContent()).includes(token));
+      assert(!JSON.stringify(await current()).includes(token));
     };
-    const shot = async (name) => {
-      await page.locator("#notice").waitFor({ state: "hidden" });
-      await page.screenshot({ path: path.join(root, name + ".png") });
-    };
-    const cli = path.join(root, "stub-bin");
-    fs.mkdirSync(cli);
-    fs.writeFileSync(path.join(cli, "claude"), "#!/usr/bin/env node\nprocess.stdout.write(JSON.stringify(process.argv.slice(2)));\n", { mode: 0o700 });
-    const shell = (code) => execFileSync("/bin/zsh", ["-f", "-c", code], {
-      cwd: root, env: { ...process.env, PATH: cli + path.delimiter + process.env.PATH }, encoding: "utf8", timeout: 5000,
+    assert.equal(await page.locator("#home-connect, #connect-agent").count(), 0);
+    assert.equal(await dialog.isVisible(), false);
+    assert(!(await page.locator("#overview").innerText()).includes(base));
+    await page.locator("#access-guide").click();
+    await expectClipboard(page, "#copy-models-url", base + "/v1", wait);
+    assert.equal(await dialog.locator("#copy-mcp-url").count(), 0);
+    await page.locator("#service-models").press("ArrowRight");
+    assert.equal(await page.locator("#service-mcp").getAttribute("aria-checked"), "true");
+    await expectClipboard(page, "#copy-mcp-url", base + "/mcp", wait);
+    await page.locator("#service-mcp").press("ArrowLeft");
+    assert.equal(await page.locator("#service-models").getAttribute("aria-checked"), "true");
+    assert.match(await dialog.innerText(), /无需密钥/);
+    assert.equal(await dialog.locator("select").count(), 0);
+    await dialog.getByText("接入供应商").click();
+    await page.locator("#provider-name").waitFor();
+    await page.locator("#nav-overview").click();
+    const provider = http.createServer(async (req, res) => {
+      res.setHeader("Content-Type", "application/json");
+      if (req.url === "/v1/models") return res.end(JSON.stringify({data: [{id:"first"}, {id:"second"}, {id:"off"}]}));
+      if (req.method !== "POST" || req.url !== "/v1/responses") return res.writeHead(404).end();
+      let body = "";
+      for await (const part of req) body += part;
+      res.end(JSON.stringify({url:req.url, model: JSON.parse(body).model, authorized:req.headers.authorization === "Bearer fixture-key"}));
     });
-
-    const command = await page.locator("#snippet").innerText();
-    assert(command.includes("cat ") && !command.includes("~/.aicat/mcp-token"));
-    await expectClipboard(page, "#copy-snippet", command, wait);
-    const args = JSON.parse(shell(command));
-    assert.deepEqual(args.slice(0, 5), ["mcp", "add", "--transport", "http", "aicat"]);
-    const endpoint = args[5];
-    assert.equal(new URL(endpoint).pathname, "/mcp");
-    assert.equal(args[6], "--header");
-    actualToken(args[7].replace(/^Authorization: Bearer /, ""));
-    await noLeak(); await shot("claude-zh-light");
-    check("Claude snippet & stub execution");
-
-    await page.locator("#client-codex").click();
-    const config = await page.locator("#snippet").innerText();
-    assert(config.includes(`url = "${endpoint}"`) && config.includes('bearer_token_env_var = "AICAT_MCP_TOKEN"'));
-    await expectClipboard(page, "#copy-snippet", config, wait);
-    const envCmd = await page.locator("#token-command").innerText();
-    await expectClipboard(page, "#copy-token-command", envCmd, wait);
-    actualToken(shell(envCmd + '\nnode -e "process.stdout.write(process.env.AICAT_MCP_TOKEN)"'));
-    await noLeak(); await shot("codex-zh-light");
-    check("Codex config & token env command");
-
-    await page.locator("#client-cursor").click();
-    const cursor = await page.locator("#snippet").innerText();
-    await expectClipboard(page, "#copy-snippet", cursor, wait);
-    const data = JSON.parse(cursor).mcpServers.aicat;
-    assert.equal(data.url, endpoint);
-    assert.match(data.headers.Authorization, /^Bearer </);
-    const readToken = await page.locator("#token-command").innerText();
-    await expectClipboard(page, "#copy-token-command", readToken, wait);
-    actualToken(shell(readToken).trim());
+    await new Promise(resolve => provider.listen(0, "127.0.0.1", resolve));
+    try {
+      const id = await rpc("SaveProvider", { name: "Fixture", baseUrl: `http://127.0.0.1:${provider.address().port}/v1`, key: "fixture-key" });
+      await rpc("SetProviderModels", id, ["first","second"]);
+      await page.getByText("2 个可用模型").waitFor();
+      await page.locator("#notice").waitFor({state:"hidden"});
+      assert.equal(await page.locator("#usage-period-today").count(), 0);
+      await shot("home-services");
+      assert.equal(await page.locator(".ov-empty button").count(), 0);
+      await page.locator("#access-guide").click();
+      const models = page.locator("#api-model");
+      assert.deepEqual(await models.locator("option").allTextContents(), [id+"/first",id+"/second"]);
+      await models.selectOption(id+"/second");
+      await expectClipboard(page, "#copy-model", id+"/second", wait);
+      await dialog.locator("summary").click();
+      const sample = await dialog.locator("pre").innerText();
+      assert(sample.startsWith("POST "+base+"/v1/responses"));
+      assert(!sample.includes("fixture-key"));
+      const response = await fetch(base+"/v1/responses",{method:"POST",headers:{"Content-Type":"application/json"},body:sample.slice(sample.indexOf("{"))});
+      assert.deepEqual(await response.json(),{url:"/v1/responses",model:"second",authorized:true});
+      await shot("model-api");
+      await page.keyboard.press("Escape");
+      await page.locator("#usage-period-today[aria-checked=true]").waitFor();
+      check("Enabled models, copy controls and live Responses request via local gateway");
+    } finally { provider.close(); }
+    await page.locator("#access-guide").click();
+    await page.locator("#service-mcp").click();
+    await dialog.locator("summary").click();
+    assert.equal(await dialog.locator("pre").innerText(), "Authorization: Bearer <token>");
+    await expectClipboard(page, "#copy-mcp-token", token, wait);
     await noLeak();
-    check("Cursor JSON & token command");
-
-    await page.locator("#client-other").click();
-    assert((await page.locator("#snippet").innerText()).includes(endpoint));
-    actualToken(shell(await page.locator("#token-command").innerText()).trim());
-    for (const btn of await page.locator("#connect-endpoints button").all()) {
-      const expected = await btn.locator("..").locator("code").innerText();
-      await expectClipboard(page, btn, expected, wait);
-    }
-    check("Generic MCP endpoints copy");
+    await shot("mcp-access");
+    await page.keyboard.press("Escape");
+    check("MCP token copied natively without exposing it in the DOM or state");
 
     const mcp = createMCPClient(proxyPort, token);
     const init = await mcp.rpc("initialize", { protocolVersion: "2025-06-18", capabilities: {}, clientInfo: { name: "connect-e2e", version: "1" } });
@@ -222,15 +224,16 @@ const scenarios = {
 
     await setLocale(page, "en", "dark");
     await page.locator("#nav-overview").click();
-    await page.locator("#connect-agent").click();
-    await page.locator("#client-cursor").click();
-    assert((await snapshot()).includes("Read the token in a terminal"));
-    assert.match(JSON.parse(await page.locator("#snippet").innerText()).mcpServers.aicat.headers.Authorization, /contents of the token file/);
-    await noLeak(); await shot("cursor-en-dark");
+    await page.setViewportSize({width:860, height:700});
+    await page.locator("#access-guide").click();
+    await page.locator("#service-mcp").click();
+    assert((await dialog.innerText()).includes("Copy token"));
+    await noLeak(); await shot("mcp-en-dark");
     await stop(); await launch();
-    await page.locator("#connect-agent").click();
-    actualToken(JSON.parse(shell(await page.locator("#snippet").innerText()))[7].replace(/^Authorization: Bearer /, ""));
-    assert.equal((await current()).mcpTokenPath, tokenPath);
+    await page.locator("#access-guide").click();
+    await page.locator("#service-mcp").click();
+    await expectClipboard(page, "#copy-mcp-token", token, wait);
+    await noLeak();
     check("English/dark mode and token persistence across restart");
   }),
 };

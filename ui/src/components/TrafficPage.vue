@@ -328,10 +328,7 @@ async function key(event: KeyboardEvent) {
                     @click="copy('curl', curl)"
                   />
                 </div>
-                <button class="link" @click="navigate('connect')">
-                  {{ t("接入 Agent") }}
-                </button></template
-              >
+              </template>
             </div>
           </div>
         </section>

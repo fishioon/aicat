@@ -57,16 +57,16 @@ func TestShutdownEndsMCPEventStream(t *testing.T) {
 	runCtx, stop := context.WithCancel(t.Context())
 	defer stop()
 	home := t.TempDir()
-	handler, err := New(runCtx, home, nil, nil, nil, nil, NewRoomTokens(), config.Prompts{}, nil, func(*mcp.Server, ...string) {})
+	token, err := Token(home)
+	if err != nil {
+		t.Fatal(err)
+	}
+	handler, err := New(runCtx, home, token, nil, nil, nil, nil, NewRoomTokens(), config.Prompts{}, nil, func(*mcp.Server, ...string) {})
 	if err != nil {
 		t.Fatal(err)
 	}
 	srv := httptest.NewServer(handler)
 	defer srv.Close()
-	token, err := Token(home)
-	if err != nil {
-		t.Fatal(err)
-	}
 	client := &http.Client{Transport: headerTransport{base: http.DefaultTransport, headers: map[string]string{"Authorization": "Bearer " + token}}}
 	ctx, cancel := context.WithTimeout(t.Context(), 3*time.Second)
 	defer cancel()
@@ -143,11 +143,11 @@ func TestRoomTokenIsolationAndDefaultRoom(t *testing.T) {
 	roomTokens := NewRoomTokens()
 
 	prompts := config.Prompts{MCP: "custom host", Tools: map[string]string{"messages_send": "custom send", "traffic_list": "hidden"}}
-	handler, err := New(ctx, home, flows, rooms, providers, sched, roomTokens, prompts, func() string { return "external instructions" }, func(*mcp.Server, ...string) {})
+	adminToken, err := Token(home)
 	if err != nil {
 		t.Fatal(err)
 	}
-	adminToken, err := Token(home)
+	handler, err := New(ctx, home, adminToken, flows, rooms, providers, sched, roomTokens, prompts, func() string { return "external instructions" }, func(*mcp.Server, ...string) {})
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -9,7 +9,6 @@ import (
 	"io"
 	"net/url"
 	"os"
-	"path/filepath"
 	"strings"
 	"sync/atomic"
 	"time"
@@ -51,7 +50,6 @@ type DesktopState struct {
 	ProvidersRevision    uint64   `json:"providersRevision"`
 	StateChange
 	ExtensionInstallation channelplugin.Operation   `json:"extensionInstallation"`
-	MCPTokenPath          string                    `json:"mcpTokenPath"`
 	Preferences           config.Preferences        `json:"preferences"`
 	Language              string                    `json:"language"`
 	TrafficEnabled        bool                      `json:"trafficEnabled"`
@@ -191,7 +189,7 @@ func (d *Desktop) State(ctx context.Context) (DesktopState, error) {
 		CodexMirror:          cfg.MessageExecution.CodexMirror,
 		StateChange:          change, Preferences: cfg.UI, Language: mygo.App.Locale(), Production: !mygo.IsDev(),
 		Extensions: extensions, MessageChannels: channels, ExtensionInstallation: a.r.extensions.SourceInstallation(),
-		MCPTokenPath: filepath.Join(a.r.home, "mcp-token"), Providers: providers, ProvidersRevision: providersRevision,
+		Providers: providers, ProvidersRevision: providersRevision,
 		TrafficEnabled: a.r.extensions.Enabled(trafficID), Recording: a.recording, CaptureStarted: a.captureStarted,
 		PinnedDomains: cfg.Traffic.PinnedDomains, Domains: a.r.interception.list(),
 		Gateway: a.r.gateway.Status(), SavedAddress: a.r.connection.savedAddr, Addresses: addresses, Proxy: a.r.connection.status(),
@@ -387,6 +385,12 @@ func (d *Desktop) OpenLink(ctx context.Context, link string) error {
 	}
 	return mygo.Shell.OpenExternal(link)
 }
+
+// CopyMCPToken keeps the credential out of renderer state and RPC results.
+func (d *Desktop) CopyMCPToken(ctx context.Context) error {
+	return d.readyVoid(func() error { return d.CopyText(ctx, d.app.r.mcpToken) })
+}
+
 func (d *Desktop) CopyText(ctx context.Context, text string) error {
 	if err := ctx.Err(); err != nil {
 		return err

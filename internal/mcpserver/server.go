@@ -223,11 +223,7 @@ func resolveTargetRoom(ctx context.Context, provided, field string) (string, err
 	return provided, nil
 }
 
-func New(runCtx context.Context, home string, flows *traffic.Service, rooms AgentRooms, providers *provider.Store, schedules *scheduler.Service, roomTokens *RoomTokens, prompts config.Prompts, extraInstructions func() string, attach func(*mcp.Server, ...string)) (http.Handler, error) {
-	token, err := loadToken(home)
-	if err != nil {
-		return nil, err
-	}
+func New(runCtx context.Context, home, token string, flows *traffic.Service, rooms AgentRooms, providers *provider.Store, schedules *scheduler.Service, roomTokens *RoomTokens, prompts config.Prompts, extraInstructions func() string, attach func(*mcp.Server, ...string)) (http.Handler, error) {
 	roomSendSchema, err := jsonschema.For[SendMessageInput](nil)
 	if err != nil {
 		return nil, err
@@ -509,7 +505,7 @@ func New(runCtx context.Context, home string, flows *traffic.Service, rooms Agen
 	}), nil
 }
 
-func loadToken(home string) (string, error) {
+func Token(home string) (string, error) {
 	path := filepath.Join(home, "mcp-token")
 	if _, err := os.Lstat(path); errors.Is(err, os.ErrNotExist) {
 		raw := make([]byte, 32)
@@ -555,5 +551,3 @@ func loadToken(home string) (string, error) {
 	}
 	return token, nil
 }
-
-func Token(home string) (string, error) { return loadToken(home) }

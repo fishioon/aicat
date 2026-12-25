@@ -15,19 +15,24 @@ defineEmits<{ toggle: [event: MouseEvent] }>();
 
 <template>
   <section class="side-group">
-    <component
-      :is="expandable ? 'button' : 'div'"
-      :id="buttonId"
-      :type="expandable ? 'button' : undefined"
-      class="side-group-btn group-title"
-      :aria-expanded="expandable ? expanded : undefined"
-      :title="label"
-      @click="expandable && $emit('toggle', $event)"
-    >
-      <span class="label">{{ label }}</span>
-      <Icon name="chev" />
-      <span :id="countId" class="count num">{{ count }}</span>
-    </component>
+    <div class="fx">
+      <component
+        :is="expandable ? 'button' : 'div'"
+        :id="buttonId"
+        :type="expandable ? 'button' : undefined"
+        class="side-group-btn group-title"
+        :aria-expanded="expandable ? expanded : undefined"
+        :title="label"
+        @click="expandable && $emit('toggle', $event)"
+      >
+        <span class="label">{{ label }}</span>
+        <Icon name="chev" />
+        <span v-if="!$slots.actions" :id="countId" class="count num">{{
+          count
+        }}</span>
+      </component>
+      <slot name="actions" />
+    </div>
     <slot v-if="expandable && expanded" />
   </section>
 </template>

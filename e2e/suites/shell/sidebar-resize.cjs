@@ -93,7 +93,7 @@ module.exports = () => runE2E({
     await page.mouse.up();
     assert(!(await splitter.evaluate((el) => el.classList.contains("dragging"))));
     await dragTo(336); await verifyWidth(336);
-    for (const r of ["overview", "connect", "provider"]) { await page.evaluate((r) => window.desktop.navigate(r), r); await verifyWidth(336); }
+    for (const r of ["overview", "provider"]) { await page.evaluate((r) => window.desktop.navigate(r), r); await verifyWidth(336); }
     await setLocale(page, "en");
     assert.equal(await splitter.getAttribute("aria-label"), "Resize sidebar");
     await page.close();

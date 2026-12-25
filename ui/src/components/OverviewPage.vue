@@ -1,7 +1,8 @@
 <script setup lang="ts">
-import BrandMark from "./BrandMark.vue";
+import ServiceAccess from "./ServiceAccess.vue";
+import { chatModels, providerAction } from "../state/room-models";
 import MainHeader from "./MainHeader.vue";
-import { computed, onMounted, onUnmounted, watch } from "vue";
+import { computed, ref, onMounted, onUnmounted, watch } from "vue";
 import { state, navigate } from "../state/desktop";
 import {
   usage as latestUsage,
@@ -20,6 +21,7 @@ import ProviderIcon from "./ProviderIcon.vue";
 import Seg from "./Seg.vue";
 import UsageChart from "./UsageChart.vue";
 
+const guide = ref<InstanceType<typeof ServiceAccess>>();
 const usage = computed(() =>
   latestUsage.value?.period === period.value ? latestUsage.value : null,
 );
@@ -145,15 +147,23 @@ watch(period, () => void loadUsage());
         )
       "
     >
+      <template v-if="chatModels.size" #context>
+        <span class="mh-sub">{{
+          t("{n} 个可用模型", { n: chatModels.size })
+        }}</span>
+      </template>
       <template #actions>
-        <button id="connect-provider" class="btn" @click="openProvider()">
-          <Icon name="plus" />{{ t("接入供应商") }}
-        </button>
-        <button id="connect-agent" class="btn" @click="navigate('connect')">
-          <Icon name="plus" />{{ t("接入 Agent") }}
+        <button
+          id="access-guide"
+          class="btn ghost"
+          aria-haspopup="dialog"
+          @click="guide?.open()"
+        >
+          <Icon name="plug" />{{ t("接入指南") }}
         </button>
       </template>
     </MainHeader>
+    <ServiceAccess ref="guide" />
     <div class="main-scroll">
       <div class="ov">
         <ul v-if="todos.length" class="ov-todos" id="overview-todos">
@@ -167,16 +177,34 @@ watch(period, () => void loadUsage());
             </button>
           </li>
         </ul>
-        <div class="ov-bar">
+        <div v-if="latestUsage?.hasHistory" class="ov-bar">
           <Seg
             v-model="period"
             :options="periods"
             label="时间范围"
             id-prefix="usage-period-"
           />
-          <span class="muted">{{
-            t("统计经过 aicat 供应商入口的模型调用")
-          }}</span>
+          <div v-if="total && !empty" class="ov-total">
+            <h2>
+              <span
+                class="num"
+                id="usage-tokens"
+                :title="String(tokens(total))"
+                >{{ count(tokens(total)) }}</span
+              >
+              Token
+            </h2>
+            <div class="s">
+              {{ t("输入") }}
+              <span class="num">{{ count(total.input) }}</span> ·
+              {{ t("输出") }}
+              <span class="num">{{ count(total.output) }}</span> ·
+              {{ t("缓存") }}
+              <span class="num">{{
+                count(total.cacheRead + total.cacheWrite)
+              }}</span>
+            </div>
+          </div>
         </div>
         <ul v-if="usageError" class="ov-todos" id="usage-error" role="alert">
           <li class="warn">
@@ -200,7 +228,7 @@ watch(period, () => void loadUsage());
         </ul>
         <section
           v-else-if="!usage"
-          class="ov-card ov-empty"
+          class="ov-empty"
           id="usage-loading"
           role="status"
         >
@@ -212,57 +240,43 @@ watch(period, () => void loadUsage());
           v-if="total && !empty"
         >
           <div class="tile">
-            <h2>Token</h2>
-            <div class="v num" id="usage-tokens">
-              {{ count(tokens(total)) }}
-            </div>
-            <div class="s">
-              {{ t("输入") }}
-              <span class="num">{{ count(total.input) }}</span> ·
-              {{ t("输出") }}
-              <span class="num">{{ count(total.output) }}</span> ·
-              {{ t("缓存") }}
-              <span class="num">{{
-                count(total.cacheRead + total.cacheWrite)
-              }}</span>
-            </div>
-          </div>
-          <div class="tile">
             <h2>{{ t("请求") }}</h2>
             <div class="v num" id="usage-requests">{{ total.requests }}</div>
             <div class="s">
               <b v-if="total.failures" class="bad"
                 ><span class="num">{{ total.failures }}</span>
                 {{ t("次失败") }}</b
-              ><template v-else>{{ t("没有失败") }}</template>
+              ><template v-else>{{ t("全部成功") }}</template>
             </div>
           </div>
           <div class="tile">
             <h2>{{ t("缓存命中率") }}</h2>
             <div class="v num">{{ (hitRate(total) * 100).toFixed(1) }}%</div>
-            <div class="meter" aria-hidden="true">
-              <i :style="{ width: hitRate(total) * 100 + '%' }"></i>
+            <div class="s">
+              {{ t("缓存读取") }}
+              <span class="num">{{ count(total.cacheRead) }}</span> Token
             </div>
           </div>
           <div class="tile">
-            <h2>{{ t("响应") }}</h2>
+            <h2>{{ t("平均响应时间") }}</h2>
             <div class="v num">
-              {{ seconds(total.avgMs) }}<small>{{ t("平均耗时") }}</small>
+              {{ seconds(total.avgMs) }}
             </div>
             <div class="s">
-              {{ t("首字") }}
-              <span class="num">{{ seconds(total.ttftMs) }}</span>
-              <template v-if="total.speed">
+              <template v-if="total.ttftMs">
+                {{ t("首字") }}
+                <span class="num">{{ seconds(total.ttftMs) }}</span>
+              </template>
+              <span v-if="total.speed" class="ov-speed">
                 · {{ t("输出") }}
-                <span class="num">{{ Math.round(total.speed) }}</span>
-                token/s</template
-              >
+                <span class="num">{{ Math.round(total.speed) }}</span> token/s
+              </span>
             </div>
           </div>
         </section>
-        <section v-if="usage && !empty" class="ov-card ov-usage">
+        <section v-if="usage && !empty" class="ov-usage">
           <div class="ov-chart">
-            <h2>{{ t("Token 用量") }}</h2>
+            <h2>{{ t("用量趋势") }}</h2>
             <UsageChart
               :buckets="usage.buckets"
               :series="series"
@@ -300,29 +314,35 @@ watch(period, () => void loadUsage());
             </ul>
           </div>
         </section>
-        <section v-else-if="usage" class="ov-card ov-empty">
-          <BrandMark />
+        <section v-else-if="usage" class="ov-empty">
           <strong>{{
-            state!.providers.length
-              ? t("这段时间还没有模型调用")
-              : t("还没有接入供应商")
+            t(
+              !state!.providers.length
+                ? "还没有接入供应商"
+                : !chatModels.size
+                  ? "暂无可用的对话模型。"
+                  : usage.hasHistory
+                    ? "这段时间还没有模型调用"
+                    : "还没有模型调用",
+            )
           }}</strong>
-          <span>{{
-            state!.providers.length
-              ? t(
-                  "让 Agent 使用 aicat 的模型入口后，这里会显示 Token 与请求统计。",
-                )
-              : t(
-                  "接入供应商并让 Agent 使用 aicat 的模型入口后，这里会显示用量。",
-                )
-          }}</span>
+          <p>
+            {{
+              t(
+                !state!.providers.length
+                  ? "添加供应商后，就能在本机应用中使用它的模型。"
+                  : !chatModels.size
+                    ? "在供应商设置中启用对话模型。"
+                    : "应用发起请求后，这里会显示 Token 用量和响应时间。",
+              )
+            }}
+          </p>
           <button
+            v-if="!chatModels.size"
             class="btn primary"
-            @click="
-              state!.providers.length ? navigate('connect') : openProvider()
-            "
+            @click="providerAction.run"
           >
-            {{ state!.providers.length ? t("接入 Agent") : t("接入供应商") }}
+            {{ providerAction.label }}
           </button>
         </section>
         <div class="ov-cols" v-if="usage && !empty">

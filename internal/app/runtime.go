@@ -59,6 +59,7 @@ type runtime struct {
 	codexInstall       sync.Mutex
 	schedules          *scheduler.Service
 	mcpGateway         *mcphub.Gateway
+	mcpToken           string
 	background         sync.WaitGroup
 }
 
@@ -166,7 +167,8 @@ func start(ctx context.Context, o Options) (result *runtime, startErr error) {
 	modelCatalogPath := filepath.Join(o.Home, "cache", "codex-models.json")
 	role := agent.CodexRole(cfg.Prompts.CodexRole)
 	codexGateway.CacheRoomModels(modelCatalogPath, role)
-	if _, err = mcpserver.Token(o.Home); err != nil {
+	token, err := mcpserver.Token(o.Home)
+	if err != nil {
 		return nil, err
 	}
 	clientAddr := listenaddr.ClientAddress(cfg.Gateway.Addr)
@@ -197,7 +199,7 @@ func start(ctx context.Context, o Options) (result *runtime, startErr error) {
 	if err != nil {
 		return nil, err
 	}
-	tools, toolsErr := mcpserver.New(runCtx, o.Home, service, extensions, providers, schedules, roomTokens, cfg.Prompts, mcpGateway.Instructions, mcpGateway.Attach)
+	tools, toolsErr := mcpserver.New(runCtx, o.Home, token, service, extensions, providers, schedules, roomTokens, cfg.Prompts, mcpGateway.Instructions, mcpGateway.Attach)
 	if toolsErr != nil {
 		slog.Warn("MCP unavailable", "err", toolsErr)
 		tools = http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
@@ -225,7 +227,7 @@ func start(ctx context.Context, o Options) (result *runtime, startErr error) {
 	r := &runtime{
 		closeLog: closeLog, traffic: service, gateway: gw, capture: addon, cancel: cancel, done: make(chan struct{}),
 		home: o.Home, interception: policy, initialRecording: cfg.Traffic.Recording, initialPreferences: cfg.UI,
-		providers: providers, usage: calls, extensions: extensions, messageRunner: messageRunner, schedules: schedules, mcpGateway: mcpGateway,
+		providers: providers, usage: calls, extensions: extensions, messageRunner: messageRunner, schedules: schedules, mcpGateway: mcpGateway, mcpToken: token,
 		connection: &connection{proxy: systemproxy.New(o.Home), home: o.Home, addr: cfg.Gateway.Addr, savedAddr: cfg.Gateway.Addr, authority: ca, disconnect: gw.ResetConnections, desired: cfg.SystemProxy.Enabled},
 	}
 	go func() {

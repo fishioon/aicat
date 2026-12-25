@@ -12,14 +12,14 @@ curl --proxy http://127.0.0.1:9981 http://example.com
 
 - **System proxy:** Enable it in Settings → Proxy. It is off by default, and the original settings are restored when aicat quits.
 - **HTTPS decryption:** Install the certificate in Settings → Proxy, then add domains in Extensions → Traffic, including patterns such as `*.example.com`. You can also enable decryption for a domain from its CONNECT details. Other domains remain in passthrough mode.
-- **Model providers:** Add a provider and save its key in Home → Connect provider, then point your agent at aicat with `ANTHROPIC_BASE_URL=http://127.0.0.1:9981` or `OPENAI_BASE_URL=http://127.0.0.1:9981/v1`. Use model names in the form `provider-id/model`.
+- **Model providers:** On Home, click + next to Providers to add a provider and save its key, then point your agent at aicat with `ANTHROPIC_BASE_URL=http://127.0.0.1:9981` or `OPENAI_BASE_URL=http://127.0.0.1:9981/v1`. Copy the `provider-id/model` identifier from Home → Setup guide → Model API. Local requests need no key. Enter `aicat` if the client requires one.
 - **Codex runtime.** Open Settings → General to see the source, version, and path. If Codex is missing, choose Install Codex. The bundled Bun installs `@openai/codex` from npm for the current data directory. Use Check and update for this copy. Update external installations through their original installer. Enable “Prefer the mirror in China” to try npmmirror first and fall back to the official npm registry.
 - **Codex in Rooms:** Codex launched by aicat automatically uses its local model API. Set `roomDefaults.model` under **Settings → General → Default chat model** or choose `provider-id/model` in a Room. aicat supplies the provider key, so Codex sign-in is not required. The upstream must support the Responses API.
-- **MCP:** Use `http://127.0.0.1:9981/mcp` with Streamable HTTP and `Authorization: Bearer <token>`. The token is stored in `mcp-token` under the data directory. Client configuration snippets are available in Home → Connect Agent.
+- **MCP:** Use `http://127.0.0.1:9981/mcp` with Streamable HTTP and `Authorization: Bearer <token>`. The token is stored in `mcp-token` under the data directory. Copy the URL and token from Home → Setup guide → MCP server. Share the token only with trusted apps.
 
 MCP starts with aicat. To share external tools, open Settings → External MCP servers, add an HTTP or stdio server and select its tools. You can disable each server individually while keeping the built-in tools available.
 
-The provider page syncs the full model list. Codex and Room conversation pickers show only enabled chat models. After upgrading, resync the provider with ID `netcat` on the Home page. If you previously selected models manually, enable `gpt-image-2.6-sunburst` and `gpt-image-2.6-flare`.
+The provider page syncs the full model list. The model API and Room conversation pickers show only enabled chat models. After upgrading, resync the provider with ID `netcat` on the Home page. If you previously selected models manually, enable `gpt-image-2.6-sunburst` and `gpt-image-2.6-flare`.
 
 Room agents can call `images_models_list` to see enabled GPT Image models, with the default listed first. Pass a `prompt` to `images_generate` for the default, preferably Sunburst, or set `model` to `gpt-image-2.6-flare` for speed. The tool returns the requested model ID and a PNG path in the current Room. On channels that support file sharing, the agent can send the PNG with `messages_send` using the returned path as `file.path`.
 

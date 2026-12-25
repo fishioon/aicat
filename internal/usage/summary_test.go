@@ -72,6 +72,20 @@ func TestSummaryIncremental(t *testing.T) {
 	check(now)
 }
 
+func TestSummaryHistoryOutsidePeriod(t *testing.T) {
+	now := time.Now()
+	s := &Store{}
+	report, err := s.Summary("today", now)
+	if err != nil || report.HasHistory {
+		t.Fatal(report, err)
+	}
+	s.Append(Record{At: now.AddDate(0, 0, -1), Status: 200})
+	report, err = s.Summary("today", now)
+	if err != nil || !report.HasHistory || report.Total.Requests != 0 {
+		t.Fatal(report, err)
+	}
+}
+
 func TestSummaryPrunedPrefix(t *testing.T) {
 	now := time.Now()
 	s := &Store{records: []Record{{At: now.AddDate(0, 0, -40)}, {At: now, Input: 3}}}

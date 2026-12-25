@@ -22,7 +22,6 @@ type trayState struct {
 type TrayRoute string
 
 const (
-	TrayConnect     TrayRoute = "connect"
 	TrayExtensions  TrayRoute = "extensions"
 	TrayGeneral     TrayRoute = "general"
 	TrayProxy       TrayRoute = "proxy"
@@ -31,7 +30,7 @@ const (
 
 var trayMenuLabels = map[string]string{
 	"open": "打开 aicat", "proxy-settings": "代理设置…", "copy-address": "复制代理地址",
-	"listener-settings": "代理设置…", "connect": "接入 Agent…", "extensions": "扩展管理…",
+	"listener-settings": "代理设置…", "extensions": "扩展管理…",
 	"settings": "设置…", "help": "帮助", "manual": "使用文档…", "feedback": "反馈问题…", "quit": "退出 aicat",
 }
 
@@ -71,7 +70,6 @@ func (a *application) createTray() error {
 			{ID: "listener-settings", Label: tr("代理设置…"), Click: page(TrayProxy)},
 		}},
 		mygo.Separator(),
-		{ID: "connect", Label: tr("接入 Agent…"), Click: page(TrayConnect)},
 		{ID: "extensions", Label: tr("扩展管理…"), Click: page(TrayExtensions)},
 		{ID: "settings", Label: tr("设置…"), Accelerator: "CmdOrCtrl+,", Click: page(TrayGeneral)},
 		mygo.Separator(),

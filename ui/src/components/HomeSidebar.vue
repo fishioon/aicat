@@ -17,14 +17,6 @@ const providersOpen = ref(true);
     id="module-sidebar"
     :aria-label="t('主页')"
   >
-    <template #actions>
-      <IconButton
-        id="home-add-provider"
-        icon="plus"
-        :label="t('添加供应商')"
-        @click="navigate('provider', { provider: '' })"
-      />
-    </template>
     <SidebarItem
       id="home-overview"
       :current="shell.route === 'overview'"
@@ -33,20 +25,20 @@ const providersOpen = ref(true);
     >
       <template #icon> <Icon name="usage" /></template>
     </SidebarItem>
-    <SidebarItem
-      id="home-connect"
-      :current="shell.route === 'connect'"
-      @click="navigate('connect')"
-      :label="t('接入 Agent')"
-    >
-      <template #icon> <Icon name="plug" /></template>
-    </SidebarItem>
     <SidebarGroup
       :label="t('供应商')"
       :expanded="providersOpen"
       :count="state?.providers.length ?? 0"
       @toggle="providersOpen = !providersOpen"
     >
+      <template #actions>
+        <IconButton
+          id="connect-provider"
+          icon="plus"
+          :label="t('添加供应商')"
+          @click="navigate('provider', { provider: '' })"
+        />
+      </template>
       <div class="side-group-list">
         <SidebarItem
           v-for="p in state?.providers"

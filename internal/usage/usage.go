@@ -178,12 +178,13 @@ type Bucket struct {
 }
 
 type Report struct {
-	Period    string   `json:"period"`
-	Total     Group    `json:"total"`
-	Buckets   []Bucket `json:"buckets"`
-	Models    []Group  `json:"models"`
-	Providers []Group  `json:"providers"`
-	Agents    []Group  `json:"agents"`
+	HasHistory bool     `json:"hasHistory"`
+	Period     string   `json:"period"`
+	Total      Group    `json:"total"`
+	Buckets    []Bucket `json:"buckets"`
+	Models     []Group  `json:"models"`
+	Providers  []Group  `json:"providers"`
+	Agents     []Group  `json:"agents"`
 }
 
 func (s *Report) Name(name func(id string) string) {
@@ -335,7 +336,8 @@ func (s *Store) Summary(period string, now time.Time) (Report, error) {
 	w.next = pruned + int64(len(records))
 	// Reports are owned by callers. In particular, Name rewrites provider labels.
 	out := Report{
-		Period: period, Total: w.total, Buckets: slices.Clone(w.buckets),
+		HasHistory: len(records) > 0,
+		Period:     period, Total: w.total, Buckets: slices.Clone(w.buckets),
 		Models: w.models.list(), Providers: w.providers.list(), Agents: w.agents.list(),
 	}
 	for i := range out.Buckets {

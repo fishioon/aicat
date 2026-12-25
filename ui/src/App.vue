@@ -27,7 +27,6 @@ import SettingsPage from "./components/SettingsPage.vue";
 import ExtensionsPage from "./components/ExtensionsPage.vue";
 import HomeSidebar from "./components/HomeSidebar.vue";
 import OverviewPage from "./components/OverviewPage.vue";
-import ConnectPage from "./components/ConnectPage.vue";
 import MessagesPage from "./components/MessagesPage.vue";
 import ProviderPage from "./components/ProviderPage.vue";
 import Splitter from "./components/Splitter.vue";
@@ -53,9 +52,7 @@ const settings = computed(() =>
   settingsSections.find(({ route }) => route === shell.route),
 );
 const sidebarExpanded = computed(() => !shell.sidebarHidden);
-const overview = computed(() =>
-  ["overview", "connect", "provider"].includes(shell.route),
-);
+const overview = computed(() => ["overview", "provider"].includes(shell.route));
 const isExtensions = computed(() => shell.route === "extensions");
 
 const messagesLabel = computed(() =>
@@ -250,7 +247,6 @@ if (import.meta.env.MODE === "e2e")
       <div v-if="overview" class="split">
         <HomeSidebar />
         <OverviewPage v-if="shell.route === 'overview'" />
-        <ConnectPage v-else-if="shell.route === 'connect'" />
         <ProviderPage v-else-if="shell.route === 'provider'" />
       </div>
       <TrafficPage v-show="shell.route === 'traffic'" />

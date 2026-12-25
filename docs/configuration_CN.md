@@ -12,14 +12,14 @@ curl --proxy http://127.0.0.1:9981 http://example.com
 
 - **系统代理**：在「设置 → 代理」开启，默认关闭；退出时恢复原设置。
 - **HTTPS 解密**：在「设置 → 代理」安装证书，再到「扩展 → 流量」添加要解密的域名（支持 `*.example.com`）；也可在流量详情里对某个 CONNECT 记录直接启用。未列入的域名保持直通。
-- **模型供应商**：在「主页 → 接入供应商」选择供应商并保存密钥，然后让 Agent 指向 aicat（`ANTHROPIC_BASE_URL=http://127.0.0.1:9981` 或 `OPENAI_BASE_URL=http://127.0.0.1:9981/v1`），模型名写作 `供应商 ID/模型`。
+- **模型供应商**：在主页点击「供应商」旁的 +，添加供应商并保存密钥，然后让 Agent 指向 aicat（`ANTHROPIC_BASE_URL=http://127.0.0.1:9981` 或 `OPENAI_BASE_URL=http://127.0.0.1:9981/v1`），在「主页 → 接入指南 → 模型 API」选择并复制 `供应商ID/模型ID`。本机调用无需密钥，客户端强制要求填写时可用 `aicat` 占位。
 - **Codex 运行时**：在「设置 → 通用」查看来源、版本和路径。未检测到可用的 Codex 时，点击「安装 Codex」。aicat 使用内置 Bun 从 npm 安装 `@openai/codex`，只供当前数据目录使用。点击「检查并更新」可升级此副本。已有的系统安装由原渠道更新。下载较慢时可开启「优先使用国内镜像」，先尝试 npmmirror，失败后回退到 npm 官方源。
 - **Room 内的 Codex**：由 aicat 启动时自动连接本机模型 API；在「设置 → 通用 → 消息默认模型」设置 `roomDefaults.model`，也可在会话设置中单独选择 `供应商ID/模型ID`，使用供应商密钥，无须 Codex 登录。上游须兼容 Responses API。
-- **MCP**：地址为 `http://127.0.0.1:9981/mcp`（Streamable HTTP），`Authorization: Bearer <token>`，token 在数据目录的 `mcp-token`。各客户端的配置片段见「主页 → 接入 Agent」。
+- **MCP**：地址为 `http://127.0.0.1:9981/mcp`（Streamable HTTP），`Authorization: Bearer <token>`，token 在数据目录的 `mcp-token`。在「主页 → 接入指南 → MCP 服务」复制地址和令牌。只将令牌交给可信应用。
 
 MCP 随 aicat 启动。要接入外部工具，打开「设置 → 外部 MCP 服务」，添加 HTTP 或 stdio 服务并选择要共享的工具。每个服务都可以单独停用，内置工具仍然可用。
 
-供应商页面同步完整模型列表，Codex 和 Room 的会话模型选择器只列出已启用的对话模型。升级后，在「主页 → 供应商 → netcat」点击「重新同步」。如果之前手动选过模型，请勾选 `gpt-image-2.6-sunburst` 和 `gpt-image-2.6-flare`。
+供应商页面同步完整模型列表，模型 API 和 Room 的会话模型选择器只列出已启用的对话模型。升级后，在「主页 → 供应商 → netcat」点击「重新同步」。如果之前手动选过模型，请勾选 `gpt-image-2.6-sunburst` 和 `gpt-image-2.6-flare`。
 
 所有 Room Agent 都可以用 `images_models_list` 查看该供应商已启用的 GPT Image 模型，首项是默认值。`images_generate` 使用 `prompt` 绘图，默认优先选 Sunburst，快速出图可指定 `model` 为 `gpt-image-2.6-flare`。工具返回请求的模型 ID 和当前 Room 内的 PNG 路径。支持文件发送的渠道可用 `messages_send` 的 `file.path` 发回图片。
 

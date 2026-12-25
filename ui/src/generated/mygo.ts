@@ -110,7 +110,6 @@ export interface DesktopState {
   schedulesRevision: number;
   revision: number;
   extensionInstallation: Operation;
-  mcpTokenPath: string;
   preferences: Preferences;
   language: string;
   trafficEnabled: boolean;
@@ -493,6 +492,7 @@ export interface RelayMessage {
 }
 
 export interface Report {
+  hasHistory: boolean;
   period: string;
   total: Group;
   buckets: Bucket[];
@@ -712,7 +712,7 @@ export interface Transfer {
   status?: string;
 }
 
-export type TrayRoute = "connect" | "extensions" | "general" | "proxy" | "toggle-proxy";
+export type TrayRoute = "extensions" | "general" | "proxy" | "toggle-proxy";
 
 export interface Unknown {
   msgtype: string;
@@ -779,6 +779,8 @@ export const Desktop = {
   clearTraffic: bind<[], void>("Desktop.ClearTraffic", () => []),
   codexRuntime: bind<[boolean], CodexRuntime>("Desktop.CodexRuntime", (readVersion: boolean) => [readVersion]),
   configureMessageChannel: bind<[string, AccountConfig], HTTPRegistration>("Desktop.ConfigureMessageChannel", (id: string, account: AccountConfig) => [id, account]),
+  /** CopyMCPToken keeps the credential out of renderer state and RPC results. */
+  copyMCPToken: bind<[], void>("Desktop.CopyMCPToken", () => []),
   copyText: bind<[string], void>("Desktop.CopyText", (text: string) => [text]),
   deleteCertificate: bind<[], void>("Desktop.DeleteCertificate", () => []),
   deleteMCPService: bind<[string], void>("Desktop.DeleteMCPService", (name: string) => [name]),

@@ -12,7 +12,6 @@ export const settingsSections = [
 type Route =
   | "messages"
   | "overview"
-  | "connect"
   | "provider"
   | "traffic"
   | (typeof settingsSections)[number]["route"]

@@ -138,8 +138,6 @@ module.exports = () => runE2E({
         }
       }
       await page.locator("#nav-overview").click(); await expectSidebar("#module-sidebar");
-      await page.locator("#connect-agent").click(); await page.locator("#connect").waitFor(); await expectSidebar("#module-sidebar");
-      await page.locator("#nav-overview").click();
       await page.locator("#connect-provider").click(); await page.locator("#provider").waitFor(); await expectSidebar("#module-sidebar");
       await setLocale(page, "en");
       assert.equal(await page.locator("#sidebar-toggle").getAttribute("aria-label"), "Hide sidebar");

@@ -37,7 +37,7 @@ module.exports = () => runE2E({
     await setLocale(page, "zh-Hans");
     await wait(async () => (await menu()).items[0].label === "打开 aicat");
     const initial = await menu("refresh");
-    assert.deepEqual(initial.items.filter((x) => x.id).map((x) => x.id), ["open", "capture", "proxy", "listener", "connect", "extensions", "settings", "help", "quit"]);
+    assert.deepEqual(initial.items.filter((x) => x.id).map((x) => x.id), ["open", "capture", "proxy", "listener", "extensions", "settings", "help", "quit"]);
     assert.equal(item(initial, "capture").label, "采集流量");
     assert.equal(item(initial, "capture").type, "checkbox");
     assert.equal(item(initial, "capture").checked, false);
@@ -112,7 +112,6 @@ module.exports = () => runE2E({
     await wait(async () => item(await menu(), "capture").label === "Record Traffic");
     const english = await menu();
     assert.equal(item(english, "proxy").label, "System Proxy: Not Overridden");
-    assert.equal(item(english, "connect").label, "Connect Agent…");
     save("english-menu", english);
     assert.equal((await current()).recording, false);
     assert.equal(english.generation, released.generation);

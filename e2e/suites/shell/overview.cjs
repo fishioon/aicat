@@ -38,7 +38,10 @@ module.exports = () => runE2E({ scenario: "overview" }, async ({ page, root, hom
     mode = "pass"; held.release();
     await page.locator(".ov-empty strong").waitFor();
     assert.equal(await page.locator("#usage-error").count(), 0);
-    check("retry loading then real empty state");
+    await page.locator(".ov-empty").getByRole("button", {name: "接入供应商"}).click();
+    await page.locator("#provider-name").waitFor();
+    await page.locator("#home-overview").click();
+    check("retry loading then real empty state with provider setup");
 
     await stop();
     const ledger = [0, 1, 15].map((days, i) => {
@@ -48,6 +51,10 @@ module.exports = () => runE2E({ scenario: "overview" }, async ({ page, root, hom
     fs.writeFileSync(path.join(home, "usage.jsonl"), ledger, { mode: 0o600 });
     await launch();
     await wait(async () => (await page.locator("#usage-requests").innerText()) === "1");
+    assert.equal(await page.locator(".ov-empty").count(), 0);
+    assert.equal(await page.locator("#usage-tokens").innerText(), "100");
+    assert.equal(await page.locator("#service-access").isVisible(), false);
+    assert(!/https?:\/\//.test(await page.locator("#overview").innerText()));
     mode = "hold"; held = undefined;
     await page.locator("#usage-period-7d").click();
     await wait(() => held); await page.locator("#usage-loading").waitFor();

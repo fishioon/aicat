@@ -36,7 +36,7 @@ module.exports = () => runE2E({
     await openTunnel(proxyPort, `localhost:${fixturePort}`);
     await wait(async () => (await page.evaluate(() => window.trafficView.state().total)) >= 6);
     await page.locator(".ov-empty").getByText("还没有接入供应商").waitFor();
-    await page.locator("#usage-period-today[aria-checked=true]").waitFor();
+    assert.equal(await page.locator("#usage-period-today").count(), 0);
     await shot("overview-light"); check("overview");
 
     await page.locator("#nav-traffic").click();

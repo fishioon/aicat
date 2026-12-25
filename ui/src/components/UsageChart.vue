@@ -39,7 +39,9 @@ const top = computed(() => {
   const max = Math.max(0, ...columns.value.map((c) => c.total));
   if (!max) return 1;
   const step = 10 ** Math.floor(Math.log10(max));
-  return [1, 2, 5, 10].map((m) => m * step).find((v) => v >= max)!;
+  return [1, 1.5, 2, 2.5, 3, 4, 5, 6, 8, 10]
+    .map((m) => m * step)
+    .find((v) => v >= max)!;
 });
 const ticks = computed(() => [top.value, top.value / 2, 0]);
 const every = computed(() =>
