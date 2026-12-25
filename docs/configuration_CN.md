@@ -13,7 +13,7 @@ curl --proxy http://127.0.0.1:9981 http://example.com
 - **系统代理**：在「设置 → 代理」开启，默认关闭；退出时恢复原设置。
 - **HTTPS 解密**：在「设置 → 代理」安装证书，再到「扩展 → 流量」添加要解密的域名（支持 `*.example.com`）；也可在流量详情里对某个 CONNECT 记录直接启用。未列入的域名保持直通。
 - **模型供应商**：在主页点击「供应商」旁的 +，添加供应商并保存密钥，然后让 Agent 指向 aicat（`ANTHROPIC_BASE_URL=http://127.0.0.1:9981` 或 `OPENAI_BASE_URL=http://127.0.0.1:9981/v1`），在「主页 → 接入指南 → 模型 API」选择并复制 `供应商ID/模型ID`。本机调用无需密钥，客户端强制要求填写时可用 `aicat` 占位。
-- **Codex 运行时**：在「设置 → 通用」查看来源、版本和路径。未检测到可用的 Codex 时，点击「安装 Codex」。aicat 使用内置 Bun 从 npm 安装 `@openai/codex`，只供当前数据目录使用。点击「检查并更新」可升级此副本。已有的系统安装由原渠道更新。下载较慢时可开启「优先使用国内镜像」，先尝试 npmmirror，失败后回退到 npm 官方源。
+- **Codex Agent** 在「扩展 → Agent → Codex」查看来源、版本和路径。未检测到可用命令时，点击「安装」。aicat 用内置 Bun 从 npm 安装 `@openai/codex`。可在此检查更新或通过「更多操作」卸载私有副本。系统安装仍由原渠道管理。
 - **Room 内的 Codex**：由 aicat 启动时自动连接本机模型 API；在「设置 → 通用 → 消息默认模型」设置 `roomDefaults.model`，也可在会话设置中单独选择 `供应商ID/模型ID`，使用供应商密钥，无须 Codex 登录。上游须兼容 Responses API。
 - **MCP**：地址为 `http://127.0.0.1:9981/mcp`（Streamable HTTP），`Authorization: Bearer <token>`，token 在数据目录的 `mcp-token`。在「主页 → 接入指南 → MCP 服务」复制地址和令牌。只将令牌交给可信应用。
 

@@ -46,8 +46,20 @@ export function uiOf(x?: ExtensionState): ExtensionUI {
       },
     };
   }
-  if (x.packageFormat !== "aicat" && uis[x.id]) return uis[x.id];
-  if (!x.package) return {};
+
+  if (x.packageFormat === "agent")
+    return {
+      ...uis[x.id],
+      workArea: () =>
+        x.ready
+          ? {
+              label: "打开消息",
+              icon: "messages",
+              run: () => navigate("messages"),
+            }
+          : undefined,
+    };
+  if (!x.package) return uis[x.id] ?? {};
   const native = x.packageFormat === "aicat";
   const editable = x.configFields ?? [];
   const channel = state.value?.messageChannels[x.id];

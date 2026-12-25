@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"runtime"
 	"slices"
+	"sync"
 
 	"github.com/fishioon/aicat/internal/config"
 	"github.com/fishioon/aicat/internal/provider"
@@ -52,12 +53,19 @@ type Steerable interface {
 }
 
 type Runner struct {
+	mu      sync.Mutex
+	active  map[string]int
+	reload  bool
 	codex   *codexRunner
 	options Options
 }
 
-func New(options Options) *Runner { return &Runner{newCodex(options), options} }
-func (r *Runner) Close()          { r.codex.Close() }
+func New(options Options) *Runner {
+	return &Runner{codex: newCodex(options), options: options, active: map[string]int{}}
+}
+func (r *Runner) Close() {
+	r.codex.Close()
+}
 
 func providerModels(store *provider.Store) []Model {
 	models := []Model{}
@@ -79,7 +87,7 @@ func ListModels(ctx context.Context, home string, execution config.MessageExecut
 		}
 		return providerModels(store), nil
 	}
-	cmd, err := execution.ACPCommand(id)
+	cmd, err := ResolveACP(home, execution, id)
 	if err != nil {
 		return nil, err
 	}
@@ -102,7 +110,7 @@ func shaHex(v any) string {
 	return fmt.Sprintf("%x", sha256.Sum256(raw))
 }
 
-func (r *Runner) Open(ctx context.Context, execution config.MessageExecution, room RoomSession, previous SessionState) (Session, SessionState, error) {
+func (r *Runner) Open(ctx context.Context, execution config.MessageExecution, room RoomSession, previous SessionState) (session Session, state SessionState, err error) {
 	if room.Agent == config.DefaultMessageAgent {
 		if room.Model == "" {
 			return nil, SessionState{}, errors.New("请在 Room 或默认设置中选择 aicat 供应商模型")
@@ -111,6 +119,12 @@ func (r *Runner) Open(ctx context.Context, execution config.MessageExecution, ro
 			return nil, SessionState{}, fmt.Errorf("模型 %s 不可用，请在 aicat 接入供应商并选择已启用的模型", room.Model)
 		}
 	}
+	release := r.acquire(room.Agent)
+	defer func() {
+		if err != nil {
+			release()
+		}
+	}()
 	if previous.Agent == "" {
 		previous.Agent = config.DefaultMessageAgent
 	}
@@ -147,7 +161,7 @@ func (r *Runner) Open(ctx context.Context, execution config.MessageExecution, ro
 	}
 	next := SessionState{CallerHash: callerHash, HeadersHash: headersHash, Agent: room.Agent, Model: room.Model, InstructionsHash: instructionsHash, ContextHash: shaHex(room.contextInput())}
 	if room.Agent != config.DefaultMessageAgent {
-		cmd, err := execution.ACPCommand(room.Agent)
+		cmd, err := ResolveACP(r.options.Home, execution, room.Agent)
 		if err != nil {
 			return nil, SessionState{}, err
 		}
@@ -155,6 +169,7 @@ func (r *Runner) Open(ctx context.Context, execution config.MessageExecution, ro
 		if err != nil {
 			return nil, SessionState{}, err
 		}
+		s.release = release
 		next.ThreadID = s.id
 		return s, next, nil
 	}
@@ -162,14 +177,16 @@ func (r *Runner) Open(ctx context.Context, execution config.MessageExecution, ro
 	if err != nil {
 		return nil, SessionState{}, err
 	}
+	s.release = release
 	next.ThreadID = s.id
 	return s, next, nil
 }
 
 type codexSession struct {
-	runner *codexRunner
-	id     string
-	model  string
+	release func()
+	runner  *codexRunner
+	id      string
+	model   string
 }
 
 func (r *codexRunner) openRoom(ctx context.Context, binary string, room RoomSession, previous, next SessionState) (*codexSession, error) {
@@ -195,7 +212,7 @@ func (r *codexRunner) openRoom(ctx context.Context, binary string, room RoomSess
 			return nil, err
 		}
 	}
-	return &codexSession{r, id, room.Model}, nil
+	return &codexSession{runner: r, id: id, model: room.Model}, nil
 }
 
 func (s *codexSession) Turn(ctx context.Context, taskID, prompt string, started chan<- struct{}) error {
@@ -204,4 +221,4 @@ func (s *codexSession) Turn(ctx context.Context, taskID, prompt string, started 
 func (s *codexSession) Steer(ctx context.Context, prompt string) error {
 	return s.runner.Steer(ctx, s.id, prompt)
 }
-func (s *codexSession) Close() {}
+func (s *codexSession) Close() { s.release() }

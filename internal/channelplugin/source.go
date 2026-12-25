@@ -87,6 +87,9 @@ func sourceDescriptor(stage, spec, registry string) (Descriptor, error) {
 		return Descriptor{}, errors.New("安装包身份或简介无效")
 	}
 	d := Descriptor{Format: "aicat", ID: pkg.Aicat.ID, Name: name, Summary: pkg.Description, Package: name, Version: pkg.Version, Registry: registry, Source: spec}
+	if pkg.Aicat.Agent != nil {
+		d.Format = AgentFormat
+	}
 	if strings.HasPrefix(name, "@") {
 		d.Publisher, _, _ = strings.Cut(name[1:], "/")
 	}

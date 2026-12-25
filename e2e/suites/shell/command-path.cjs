@@ -37,7 +37,7 @@ module.exports = () => runE2E({
   const { extraPaths: defaults } = await rpc("State");
   assert(defaults.includes(localBin));
   await navigate("settings");
-  await page.locator("#codex-recheck:enabled").waitFor();
+  assert.equal(await page.locator("#codex-runtime").count(),0);
   assert(!await input.isVisible());
   await open();
   assert.equal(await input.inputValue(), defaults.join("\n"));
@@ -56,8 +56,12 @@ module.exports = () => runE2E({
   await stop();
   await start();
   await navigate("settings");
+  await page.locator("#nav-extensions").click();
+  await page.locator("#directory-extension-codex").click();
   await page.locator("#codex-path").waitFor();
   assert.equal(await page.locator("#codex-path").innerText(), path.join(bin, "codex"));
+  assert.equal(await page.locator("#extension-update, #extension-install").count(),0);
+  await navigate("settings");
   assert.equal((await rpc("ListRoomModels", ""))[0].model, "load-model");
   await page.locator("#load-default-models").click();
   await page.locator("#room-default-model").selectOption("load-model");

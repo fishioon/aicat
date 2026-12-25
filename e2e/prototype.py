@@ -70,7 +70,7 @@ def run_suite(args, root):
             ('overview-provider', 'overview-provider'), ('provider-lifecycle', 'lifecycle'), ('provider-model-state', 'model-state'),
         ):
             stages[name] = ['node', 'e2e/provider.cjs', args.binary, str(root / name), sub]
-        for name in ('codex', 'rooms', 'messages', 'schedules', 'room-relay', 'room-attachments'):
+        for name in ('rooms', 'messages', 'schedules', 'room-relay', 'room-attachments'):
             stages[name] = ['node', f'e2e/{name}.cjs', args.binary, str(root / name)]
         stages['room-background'] = ['node', 'e2e/room-attachments.cjs', args.binary, str(root / 'room-background'), 'background-tasks']
         stages['tray-assets'] = ['node', 'e2e/tray-assets.cjs', str(root / 'tray-assets')]

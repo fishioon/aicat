@@ -150,6 +150,7 @@ export interface EventItem {
 }
 
 export interface ExtensionState {
+  runtimeSource?: string;
   pluginId?: string;
   channelId?: string;
   statusMessages?: Record<string, Record<string, string>>;
@@ -167,8 +168,6 @@ export interface ExtensionState {
   summary: string;
   lede: string;
   categories: string[];
-  needsTrust: boolean;
-  restart?: string;
   customName?: string;
   enabling: boolean;
   enabled: boolean;
@@ -789,7 +788,6 @@ export const Desktop = {
   exportCertificate: bind<[], void>("Desktop.ExportCertificate", () => []),
   exportTraffic: bind<[ID[]], void>("Desktop.ExportTraffic", (ids: ID[]) => [ids]),
   installCertificate: bind<[], void>("Desktop.InstallCertificate", () => []),
-  installCodex: bind<[boolean], void>("Desktop.InstallCodex", (mirror: boolean) => [mirror]),
   installExtension: bind<[string], void>("Desktop.InstallExtension", (id: string) => [id]),
   installExtensionSource: bind<[SourceRequest], string>("Desktop.InstallExtensionSource", (request: SourceRequest) => [request]),
   listRoomAgents: bind<[], MessageAgent[]>("Desktop.ListRoomAgents", () => []),

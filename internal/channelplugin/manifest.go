@@ -1,6 +1,7 @@
 package channelplugin
 
 import (
+	"encoding/json"
 	"errors"
 	"os"
 	"path/filepath"
@@ -15,6 +16,7 @@ import (
 const ChannelAPI = 4
 
 type Manifest struct {
+	Agent          *AgentManifest               `json:"agent,omitempty"`
 	ChannelID      string                       `json:"channel_id"`
 	Scenes         map[string]string            `json:"scenes,omitempty"`
 	StatusMessages map[string]map[string]string `json:"statusMessages,omitempty"`
@@ -41,6 +43,7 @@ type Field struct {
 type pluginFiles struct {
 	dir, version, entry string
 	manifest            Manifest
+	agent               *AgentManifest
 }
 
 func withinDir(root, path string) bool {
@@ -80,7 +83,7 @@ func packageDirectory(dir, name string) (string, error) {
 		return "", err
 	}
 	if !withinDir(root, resolvedPkg) {
-		return "", errors.New("渠道包目录越界")
+		return "", errors.New("插件包目录越界")
 	}
 	return resolvedPkg, nil
 }
@@ -89,6 +92,11 @@ func inspect(dir string, d Descriptor) (pluginFiles, error) {
 	packageDir, err := packageDirectory(dir, d.Package)
 	if err != nil {
 		return pluginFiles{}, err
+	}
+	if d.Format == AgentFormat {
+		files, err := inspectAgent(packageDir, d)
+		files.dir = dir
+		return files, err
 	}
 	files := pluginFiles{dir: dir, version: d.Version}
 	if d.Format == "aicat" {
@@ -99,24 +107,35 @@ func inspect(dir string, d Descriptor) (pluginFiles, error) {
 	return files, err
 }
 
-type channelPackage struct {
-	Name        string    `json:"name"`
-	Version     string    `json:"version"`
-	Description string    `json:"description"`
-	Aicat       *Manifest `json:"aicat"`
+type npmPackage struct {
+	Bin         json.RawMessage `json:"bin"`
+	Name        string          `json:"name"`
+	Version     string          `json:"version"`
+	Description string          `json:"description"`
+	Aicat       *Manifest       `json:"aicat"`
 }
 
-func readManifest(packageDir string) (channelPackage, error) {
-	var pkg channelPackage
+func readPackage(packageDir string) (npmPackage, error) {
+	var pkg npmPackage
 	file, err := safeEntry(packageDir, "package.json")
 	if err != nil {
 		return pkg, err
 	}
 	if info, err := os.Stat(file); err != nil || info.Size() > 256<<10 {
-		return pkg, errors.New("渠道包声明文件无效或过大")
+		return pkg, errors.New("插件包声明文件无效或过大")
 	}
-	if kit.ReadJSON(file, &pkg) != nil || pkg.Aicat == nil {
-		return pkg, errors.New("安装包缺少匹配的 aicat 渠道声明")
+	if kit.ReadJSON(file, &pkg) != nil {
+		return pkg, errors.New("插件包声明文件无效")
+	}
+	return pkg, nil
+}
+func readManifest(packageDir string) (npmPackage, error) {
+	pkg, err := readPackage(packageDir)
+	if err != nil {
+		return pkg, err
+	}
+	if pkg.Aicat == nil {
+		return pkg, errors.New("安装包缺少 aicat 扩展声明")
 	}
 	return pkg, nil
 }
@@ -143,7 +162,7 @@ func inspectManifest(packageDir string, d Descriptor) (Manifest, string, error) 
 			}
 		}
 	}
-	if m.API != ChannelAPI {
+	if m.Agent != nil || m.API != ChannelAPI {
 		return Manifest{}, "", errors.New("渠道 API 版本不支持，请升级插件至 API 4")
 	}
 	if m.ID != d.ID || !config.ValidChannelID(m.ChannelID) || m.Entry == "" || len(m.Fields) > 64 {

@@ -71,3 +71,18 @@ func TestRejectACPPermission(t *testing.T) {
 		})
 	}
 }
+
+func TestActiveAgentUninstall(t *testing.T) {
+	runner := New(Options{})
+	defer runner.Close()
+	release := runner.acquire("example")
+	removed := false
+	remove := func() error { removed = true; return nil }
+	if runner.UninstallAgent("example", remove) == nil || removed {
+		t.Fatal("removed a running Agent")
+	}
+	release()
+	if err := runner.UninstallAgent("example", remove); err != nil || !removed {
+		t.Fatal("could not remove an idle Agent", err)
+	}
+}

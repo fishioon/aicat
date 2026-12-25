@@ -222,8 +222,8 @@ func (p RoomPatch) save(ctx context.Context, home, id string, pinModel bool) err
 		if err := next.Validate(); err != nil {
 			return err
 		}
-		if next.Agent != config.DefaultMessageAgent {
-			if _, err = room.cfg.MessageExecution.ACPCommand(next.Agent); err != nil {
+		if next.Agent != config.DefaultMessageAgent && (next.Agent != room.settings.Agent || p.Model != nil) {
+			if _, err = agent.ResolveACP(home, room.cfg.MessageExecution, next.Agent); err != nil {
 				return err
 			}
 		}

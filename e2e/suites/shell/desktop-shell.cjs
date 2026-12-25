@@ -6,24 +6,25 @@ const { runE2E, setLocale } = require("../../lib/harness.cjs");
 module.exports = () => runE2E({ scenario: "desktop-shell", upstream: true }, async ({ page, root, send, api, wait, shot, check }) => {
     await setLocale(page, "zh-Hans");
     await page.waitForFunction(() => !document.body.classList.contains("busy"));
-    await page.locator("#nav-extensions").click();
-    await page.locator("#extension-codex").click();
-    await page.locator("#feature-codex").click();
-    await page.locator("#dialog[open]").waitFor();
+    await page.locator("#nav-overview").click();
+    await page.locator("#access-guide").click();
+    await page.locator("#service-mcp").click();
+    await page.locator("#service-access[open]").waitFor();
     const breadcrumb = await page.locator("#breadcrumb").innerText();
     for (const key of ["Meta+,", "Meta+[", "Meta+]"]) {
       await page.keyboard.press(key);
       assert.equal(await page.locator("#breadcrumb").innerText(), breadcrumb, "modal must keep navigation behind it unchanged");
     }
-    await page.getByRole("dialog", { name: "需要先安装证书", exact: true }).waitFor();
+    await page.getByRole("dialog", { name: "接入指南", exact: true }).waitFor();
     await page.keyboard.press("Escape");
-    await page.locator("#dialog[open]").waitFor({ state: "hidden" });
-    assert.equal(await page.evaluate(() => document.activeElement?.id), "feature-codex");
+    await page.locator("#service-access[open]").waitFor({ state: "hidden" });
+    assert.equal(await page.evaluate(() => document.activeElement?.id), "access-guide");
     await page.keyboard.press("Meta+,"); await page.locator("#settings-general").waitFor();
-    await page.keyboard.press("Meta+["); await page.locator("#feature-codex").waitFor();
+    await page.keyboard.press("Meta+["); await page.locator("#access-guide").waitFor();
     assert.equal(await page.locator("#nav-more, #more-pop").count(), 0);
     await page.locator("#nav-extensions").click();
-    await page.locator("#extension-codex").click();
+    await page.locator("#extensions-all").click();
+    await page.locator("#directory-extension-codex").click();
     await page.locator("#extension-menu").click(); await page.locator("#popup").waitFor();
     await page.keyboard.press("Meta+,"); await page.locator("#settings-general").waitFor();
     assert.equal(await page.locator("#popup").count(), 0, "navigation must dismiss an old context menu");

@@ -99,7 +99,7 @@ func TestOfflineMigration(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer host.Close()
-	if err = host.SetEnabled(ch.ExtensionID(), true, nil); err != nil {
+	if err = host.SetEnabled(ch.ExtensionID(), true); err != nil {
 		t.Fatal(err)
 	}
 	select {

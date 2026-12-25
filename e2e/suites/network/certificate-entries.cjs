@@ -19,11 +19,9 @@ async function certificateEntries({ page, root, home, current, wait, fixture, st
   const savedEnv = {
     AICAT_E2E_ROOT: process.env.AICAT_E2E_ROOT,
     GODEBUG: process.env.GODEBUG,
-    AICAT_E2E_MODELS_DEV: process.env.AICAT_E2E_MODELS_DEV,
   };
   process.env.AICAT_E2E_ROOT = upstreamCert.path;
   process.env.GODEBUG = "x509usefallbackroots=1";
-  process.env.AICAT_E2E_MODELS_DEV = `https://localhost:${port}/catalog`;
 
   const probe = async (hostname, label, decrypted = false, inspect = false) => {
     const ca = inspect
@@ -45,14 +43,6 @@ async function certificateEntries({ page, root, home, current, wait, fixture, st
     if (!(await current()).recording) { await page.locator("#recording").click(); await settled(); }
   };
   const settings = async () => { await page.locator("#nav-settings").click(); await page.locator("#settings-proxy").click(); };
-  const enableCodex = async (title) => {
-    await page.locator("#nav-extensions").click();
-    await page.locator("#extension-codex").click();
-    await page.locator("#feature-codex").click();
-    await page.locator("#dialog").getByRole("heading", { name: title, exact: true }).waitFor();
-    assert.equal(await dialogBtn(page, "安装证书").count(), 0);
-    assert(!(await current()).extensions.find((i) => i.id === "codex").enabled);
-  };
   const backToTunnel = async (id) => {
     await page.locator("#nav-traffic").click();
     await page.locator(`.traffic-row[data-id="${id}"]`).click();
@@ -76,11 +66,6 @@ async function certificateEntries({ page, root, home, current, wait, fixture, st
     await wait(async () => (await api()).some((r) => r.tunnel && r.url.includes(`localhost:${port}`)));
     const tunnel = (await api()).find((r) => r.tunnel && r.url.includes(`localhost:${port}`));
 
-    await enableCodex("根证书已过期");
-    await dialogBtn(page, "代理设置").click();
-    await page.locator("#certificate-replace").waitFor();
-    await page.locator("#history-back").click();
-    await page.locator('#extension-codex[aria-current="true"]').waitFor();
     await backToTunnel(tunnel.id);
     await page.locator("#repair-certificate").click();
     await page.locator("#dialog").getByRole("heading", { name: "根证书已过期", exact: true }).waitFor();
@@ -97,7 +82,7 @@ async function certificateEntries({ page, root, home, current, wait, fixture, st
     assert.deepEqual((await current()).domains, ["localhost"]);
     await probe("localhost", "after-replacement", true);
     assert((await api()).find((r) => r.id === tunnel.id).tunnel);
-    checks.push("过期 CA 不再签发，新连接透传真实上游；扩展和历史 CONNECT 均引导到更换入口，返回后目标与历史保留，新的 TLS 请求可真实解密");
+    checks.push("过期 CA 不再签发，新连接透传真实上游；历史 CONNECT 引导到更换入口，返回后目标与历史保留，新的 TLS 请求可真实解密");
 
     await settings();
     await page.locator("#certificate-details > summary").click();
@@ -107,8 +92,6 @@ async function certificateEntries({ page, root, home, current, wait, fixture, st
     assert((await current()).certificate.pendingDeletion);
     await capture();
     await probe("localhost", "pending-root");
-    await enableCodex("根证书删除未完成");
-    await dialogBtn(page, "取消").click();
     await backToTunnel(tunnel.id);
     await page.locator("#repair-certificate").click();
     await page.locator("#dialog").getByRole("heading", { name: "根证书删除未完成", exact: true }).waitFor();

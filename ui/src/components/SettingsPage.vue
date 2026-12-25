@@ -15,7 +15,6 @@ import { host } from "../host";
 import { t } from "../i18n";
 import RoomDefaultModel from "./RoomDefaultModel.vue";
 import WorkScreen from "./WorkScreen.vue";
-import CodexRuntime from "./CodexRuntime.vue";
 import ToggleSwitch from "./ToggleSwitch.vue";
 import MainHeader from "./MainHeader.vue";
 import SidebarPanel from "./SidebarPanel.vue";
@@ -216,7 +215,6 @@ const day = (value: string) => (value ? value.slice(0, 10) : "");
             </div>
             <RoomDefaultModel />
             <WorkScreen />
-            <CodexRuntime />
             <details id="command-path" class="row">
               <summary>{{ t("命令搜索路径（PATH）") }}</summary>
               <textarea

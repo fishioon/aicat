@@ -24,21 +24,34 @@ Go、Bun 和 UI 依赖版本分别以 `go.mod`、`runtime/channel-host/bun.json`
 
 Room 启动 Codex app-server 时传入 `model_auto_compact_token_limit=150000`，将消息会话的自动压缩阈值设为 15 万 Token。模型上下文窗口更小时，Codex 仍会按窗口限制提前压缩。该参数仅作用于 Room 启动的进程，不修改全局 Codex 配置。
 
-aicat 启动时从本地供应商配置和 `provider-models.json` 生成 `cache/codex-models.json`，保存供应商、同步模型或调整启用范围后会更新这份缓存。Room 启动 Codex 时通过 `model_catalog_json` 传入文件路径，子代理可以用 `供应商 ID/模型 ID` 指定已启用的对话模型。已加载的会话会沿用原目录，直到重新加载。此功能不依赖 Codex 代理扩展。
+aicat 启动时从本地供应商配置和 `provider-models.json` 生成 `cache/codex-models.json`，保存供应商、同步模型或调整启用范围后会更新这份缓存。Room 启动 Codex 时通过 `model_catalog_json` 传入文件路径，子代理可以用 `供应商 ID/模型 ID` 指定已启用的对话模型。已加载的会话会沿用原目录，直到重新加载。
 
 所有 Agent 共用「设置 → 通用 → 命令搜索路径（PATH）」中的目录（`aicat.yaml` 顶层 `extraPaths`）。重启后按列表顺序优先查找，再查找继承的 `PATH`。未配置或清空列表时使用本机已有的常用目录。只添加可信目录，避免同名命令被替换。
 
-Room 优先使用 `messageExecution.codexBinary`，路径失效时会提示修正。未指定时，使用 `PATH` 中支持 Room 的 `codex` 命令。命令不可用时，使用 aicat 私有副本，尚未安装可在「设置 → 通用」点击「安装 Codex」。
-
-「设置 → 通用」里的安装和更新都运行内置 Bun 的 `bun add --global @openai/codex@latest --ignore-scripts`。aicat 将 `BUN_INSTALL` 和安装进程的主目录指向数据目录下的 `runtime/codex`，不修改系统安装。Room 用内置 Bun 运行包自带的入口，无需另装 Node。
-
-默认使用 npm 官方源。开启「优先使用国内镜像」（`messageExecution.codexMirror`）后，先尝试 npmmirror，失败再用官方源。取消会停止下载。安装失败可直接重试，更新后重启 aicat 让已有会话使用新版。
+Room 优先使用 `messageExecution.codexBinary`，路径失效时会提示修正。未指定时，使用 `PATH` 中支持 Room 的 `codex` 命令。命令不可用时，使用[扩展管理的私有副本](configuration_CN.md#接入)。更新扩展后，正在执行的任务结束时会切换到新版本。开启 `messageExecution.codexMirror` 时，优先从 npmmirror 下载，下载失败回退到 npm 官方源。
 
 ## Room 接入 ACP Agent
 
-Room 默认只列出 [Codex](#room-的-codex-运行时)。使用其他 Agent 时，先安装对应的 CLI 或 ACP 适配器，完成登录或配置模型凭据。退出 aicat，将需要的条目合并到数据目录的 `aicat.yaml`（默认 `~/.aicat/aicat.yaml`）中，保留已有的 `messageExecution` 设置。
+在「扩展 → 添加 → 自定义安装插件」安装可信的 ACP 包，然后在会话设置中选择 Agent。包的 `package.json` 示例见下方。
 
-以下示例适用于 macOS 和 Linux。键名是 Room 中显示的 Agent ID，`codex` 保留。命令不在[上述搜索路径](#room-的-codex-运行时)中时请写绝对路径。使用 CodeBuddy 时请先替换下面的项目路径前缀，使用 Gemini 时请替换策略文件路径。
+```json
+{
+  "name": "@example/assistant",
+  "version": "1.0.0",
+  "bin": { "assistant": "./bin/assistant.js" },
+  "aicat": {
+    "api": 1,
+    "id": "example-assistant",
+    "agent": { "protocol": "acp", "bin": "assistant", "args": ["--acp"] }
+  }
+}
+```
+
+`aicat.id` 在扩展与本地 Agent 中须唯一，`codex` 保留给官方包。`agent.bin` 选择包内可由 Bun 运行的 npm 入口。安装禁用生命周期脚本。查询模型和处理消息时会以当前用户身份运行入口，通过标准输入输出使用 ACP。卸载保留会话设置，恢复同一 ID 后可重新使用。
+
+已有本地 CLI 或 ACP 适配器也可以直接配置。完成登录或配置模型凭据后，退出 aicat，将需要的条目合并到数据目录的 `aicat.yaml`（默认 `~/.aicat/aicat.yaml`）中，保留已有的 `messageExecution` 设置。
+
+以下示例适用于 macOS 和 Linux。键名是 Room 中显示的 Agent ID。命令不在[上述搜索路径](#room-的-codex-运行时)中时请写绝对路径。使用 CodeBuddy 时请先替换下面的项目路径前缀，使用 Gemini 时请替换策略文件路径。
 
 `args` 用于每次启动。只有新建或恢复 Room 对话时才追加 `roomArgs`，查询模型列表时不追加。aicat 将 `roomArgs` 中的 `${roomDir}` 替换为当前 Room 工作目录的物理绝对路径，`${roomId}` 替换为当前 Room 的原始 ID。每一项作为一个参数直接传递，不执行 shell 展开。权限规则由 Agent 解释，不要把路径拼入 shell 命令。
 
@@ -108,7 +121,7 @@ priority = 900
 
 脚本从固定的官方 Bun release 下载目标架构的 ZIP，并校验 `bun.json` 中的 SHA-256。它独立准备 Windows 运行资源，不覆盖 `bin/channel-host` 的本机资源。产物位于 `build/windows-<arch>/aicat-<version>-windows-<arch>.zip`，同目录保存构建命令、日志和文件摘要。不要用 `GOOS=windows make build` 或 MyGo 的跨平台 `dist` 命令代替此入口，后者的资源列表仍用于本机打包。
 
-解压后保留整个 `aicat/` 目录：`aicat.exe` 是嵌入前端的桌面程序，`aicat-cli.exe serve` 是控制台入口，`channel-host/` 包含同架构的 `bun.exe` 和渠道脚本。桌面运行需要 WebView2 Runtime。用户不必安装 Node.js、Bun 或 Go；Room 的 Codex 可在「设置 → 通用」按需安装，其他 Agent 仍需单独提供。当前交付便携 ZIP，不包含安装器或 Windows 签名。
+解压后保留整个 `aicat/` 目录：`aicat.exe` 是嵌入前端的桌面程序，`aicat-cli.exe serve` 是控制台入口，`channel-host/` 包含同架构的 `bun.exe` 和渠道脚本。桌面运行需要 WebView2 Runtime。用户不必安装 Node.js、Bun 或 Go；可在「扩展」中按需安装 Agent。当前交付便携 ZIP，不包含安装器或 Windows 签名。
 
 Windows 文件读取沿用 `os.Root` 的目录边界，并校验普通文件及打开前后身份。文件内容仍在重命名前同步；Windows 不对目录句柄执行 `fsync`，不能承诺与 Unix 目录同步相同的断电持久性。OpenClaw 兼容层在 Windows 复制包内文件并校验内容，避免要求管理员或开发者模式来创建符号链接。
 
@@ -158,7 +171,7 @@ node e2e/rooms.cjs bin/aicat-e2e build/room-details-live-<run> details-live
 
 第二条命令使用本机已登录的 Codex 和真实模型，沿用生产 Room 指引，让两位同名成员分别请求自己的头像链接。渠道与头像资料使用夹具，回复只进入隔离渠道；输出包含模型记录、MCP 调用及报告，不向真实聊天发送消息。可用 `AICAT_LIVE_CODEX` 指定 Codex 可执行文件。
 
-常用场景名：`provider`、`codex`、`mcp-aggregate`、`extension-lifecycle`、`extension-source`、`rooms`、`messages`、`schedules`、`traffic-browse`、`traffic-content`、`certificate`、`system-proxy`、`sidebar-resize`。完整列表和命令映射在 `e2e/prototype.py`，单场景也可直接运行对应脚本并指定全新输出目录。
+常用场景名：`provider`、`connect`、`mcp-aggregate`、`extension-lifecycle`、`extension-source`、`rooms`、`messages`、`schedules`、`traffic-browse`、`traffic-content`、`certificate`、`system-proxy`、`sidebar-resize`。完整列表和命令映射在 `e2e/prototype.py`，单场景也可直接运行对应脚本并指定全新输出目录。
 
 ACP 的定向入口为 `node e2e/rooms.cjs bin/aicat-e2e build/agents-<run> agents`；`agents-cli` 使用已安装的真实 CLI、隔离认证配置和本地模型夹具。附件入口为 `node e2e/room-attachments.cjs bin/aicat-e2e build/attachments-<run>`，验证真实 Codex app-server 和本地模型夹具的图片读取与显式回复，同时验证供应商 API 接入、无登录运行、多 Room 模型及重启恢复；其中无历史子线程是测试场景指定的读取方式，不是产品强制策略。
 
@@ -188,7 +201,7 @@ aicat 可能承载当前聊天的网络。先准备构建产物、启动和检�
 
 ### macOS 日常更新与对外发布
 
-本地和 mini 的日常更新默认使用 `daily`。只有明确对外发布时才用 `submit` 和 `finish`。两条流程都在 Apple Silicon 开发机上构建，运行 `make verify`，在副本中写入构建号和 Git 提交号，先签内置 Bun，再签整个 App。两者都保留安全时间戳、Hardened Runtime 和签名校验。时间戳服务需要联网，与提交公证是两个步骤。
+本地和 mini 的日常更新使用 `daily`。执行 App 或 DMG 公证前，遵循[公证授权约定](../AGENTS.md#分支与发布)。两条流程都在 Apple Silicon 开发机上构建，运行 `make verify`，在副本中写入构建号和 Git 提交号，先签内置 Bun，再签整个 App。两者都保留安全时间戳、Hardened Runtime 和签名校验。时间戳服务需要联网，与提交公证是两个步骤。
 
 开发机的登录钥匙串需要公司团队 Shenzhen Siyun Technology Co., Ltd. 的 `Developer ID Application` 证书及配对私钥。用 `security find-identity -v -p codesigning` 核对身份，将 `TEAM_ID` 设为证书名称末尾括号中的团队编号，`BUILD_NUMBER` 设为本次构建号，例如 `2612.14.2`。每次构建用新目录。钥匙串授权由用户在系统弹窗中完成，私钥留在开发机。身份缺失或不唯一时停止，不回退到本地自签或 ad-hoc。
 

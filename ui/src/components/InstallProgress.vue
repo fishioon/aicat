@@ -3,7 +3,11 @@ import { computed, onUnmounted, ref } from "vue";
 import { t } from "../i18n";
 import type { Operation } from "../generated/mygo";
 
-const props = defineProps<{ operation?: Operation; custom?: boolean }>();
+const props = defineProps<{
+  operation?: Operation;
+  custom?: boolean;
+  agent?: boolean;
+}>();
 defineEmits<{ cancel: [] }>();
 
 const now = ref(Date.now());
@@ -41,7 +45,7 @@ const phase = computed(() =>
   <progress :aria-label="phase"></progress>
   <p :class="{ muted: !custom }">
     {{ t("已用 {seconds} 秒", { seconds: elapsed }) }}
-    <template v-if="!custom && operation?.stage === 'downloading'">
+    <template v-if="!custom && !agent && operation?.stage === 'downloading'">
       · {{ t("下载受网络影响，最长等待 3 分钟。") }}
     </template>
   </p>

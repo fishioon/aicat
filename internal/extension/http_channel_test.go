@@ -118,7 +118,7 @@ func TestHostHTTPChannelLifecycle(t *testing.T) {
 	if registration, err := host.RegisterHTTPChannel(ctx, "", "Linux 微信", srv.URL, "fish", password); err != nil || registration.ID != ch.ExtensionID() {
 		t.Fatalf("registration %+v, err=%v", registration, err)
 	}
-	if err := host.SetEnabled(ch.ExtensionID(), true, nil); err != nil {
+	if err := host.SetEnabled(ch.ExtensionID(), true); err != nil {
 		t.Fatalf("SetEnabled failed: %v", err)
 	}
 
@@ -146,7 +146,7 @@ func TestHostHTTPChannelLifecycle(t *testing.T) {
 	}
 	mu.Unlock()
 
-	if err := host.SetEnabled(ch.ExtensionID(), false, nil); err != nil {
+	if err := host.SetEnabled(ch.ExtensionID(), false); err != nil {
 		t.Fatalf("disable failed: %v", err)
 	}
 	if err := host.RemoveHTTPChannel(ch.ExtensionID()); err != nil {
@@ -217,7 +217,7 @@ func TestHTTPEndpointChangePreservesRoomAndSchedule(t *testing.T) {
 	if err != nil || reg.ID != key {
 		t.Fatalf("register failed: %+v %v", reg, err)
 	}
-	if err := host.SetEnabled(key, true, nil); err != nil {
+	if err := host.SetEnabled(key, true); err != nil {
 		t.Fatal(err)
 	}
 	var roomID string
@@ -252,13 +252,13 @@ func TestHTTPEndpointChangePreservesRoomAndSchedule(t *testing.T) {
 	}
 
 	// Edit existing channel to new URL preserves room_id and schedule.
-	if err := host.SetEnabled(key, false, nil); err != nil {
+	if err := host.SetEnabled(key, false); err != nil {
 		t.Fatal(err)
 	}
 	if edited, err := host.RegisterHTTPChannel(ctx, key, "", server.URL+"/moved", username, ""); err != nil || edited.ID != key {
 		t.Fatalf("edit endpoint failed: %+v %v", edited, err)
 	}
-	if err := host.SetEnabled(key, true, nil); err != nil {
+	if err := host.SetEnabled(key, true); err != nil {
 		t.Fatal(err)
 	}
 	rooms, err := host.ListRooms(ctx)
@@ -331,7 +331,7 @@ func TestChannelIdentityContinuity(t *testing.T) {
 			if e != nil {
 				t.Fatal(e)
 			}
-			if err = h.SetEnabled(one.ID, true, nil); err != nil {
+			if err = h.SetEnabled(one.ID, true); err != nil {
 				t.Fatal(err)
 			}
 			if poll() != "43" {
@@ -354,7 +354,7 @@ func TestChannelIdentityContinuity(t *testing.T) {
 				}
 				return
 			}
-			if err = h.SetEnabled(one.ID, false, nil); err != nil {
+			if err = h.SetEnabled(one.ID, false); err != nil {
 				t.Fatal(err)
 			}
 			if mode == "rename" {
@@ -362,7 +362,7 @@ func TestChannelIdentityContinuity(t *testing.T) {
 				if err != nil {
 					t.Fatal(err)
 				}
-				if err = h.SetEnabled(renamed.ID, true, nil); err != nil {
+				if err = h.SetEnabled(renamed.ID, true); err != nil {
 					t.Fatal(err)
 				}
 				rooms, err = h.ListRooms(ctx)
@@ -393,7 +393,7 @@ func TestChannelIdentityContinuity(t *testing.T) {
 			if next.ID != one.ID {
 				t.Fatal("unexpected binding", next)
 			}
-			if err = h.SetEnabled(next.ID, true, nil); err != nil {
+			if err = h.SetEnabled(next.ID, true); err != nil {
 				t.Fatal(err)
 			}
 			cur := poll()

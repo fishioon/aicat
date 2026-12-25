@@ -9,6 +9,9 @@ import (
 
 func TestUninstallRestoresRecommendedSource(t *testing.T) {
 	for _, d := range Catalog {
+		if d.officialCodex() {
+			continue
+		}
 		if d.Version != "" || d.Source == "" || strings.Contains(d.Source, "#") {
 			t.Fatalf("%s must follow the repository default branch", d.ID)
 		}

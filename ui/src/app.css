@@ -2493,6 +2493,43 @@ pre.body {
   margin: 0 auto;
   padding: 12px 36px 56px;
 }
+.agent-detail {
+  container-type: inline-size;
+  padding-top: 30px;
+}
+.agent-detail .xd-head-below {
+  gap: 18px;
+}
+.agent-detail .xd-identity .xicon {
+  width: 64px;
+  height: 64px;
+}
+.agent-detail .xd-page-title {
+  font-size: 23px;
+  overflow-wrap: anywhere;
+}
+.agent-detail .xd-meta-row {
+  margin-top: 4px;
+}
+.agent-detail .xd-actions .btn {
+  height: var(--control-md);
+  padding-inline: 14px;
+}
+.xd.agent-detail > .extension-panel:not(:empty) {
+  border: none;
+  border-top: 1px solid var(--line-strong);
+  border-radius: 0;
+  padding: 0;
+}
+@container (max-width: 435px) {
+  .agent-detail .xd-head-top {
+    flex-wrap: wrap;
+    gap: 14px;
+  }
+  .agent-detail .xd-identity {
+    flex-basis: 100%;
+  }
+}
 .xd-head-below {
   gap: 12px;
 }

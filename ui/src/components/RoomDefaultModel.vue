@@ -21,6 +21,9 @@ const { items, loading, error, reload } = useList(
 const models = computed(() =>
   codex.value ? chatModels.value : new Set(items.value.map((m) => m.model)),
 );
+const needsProvider = computed(
+  () => codex.value && !models.value.size && !selected.value,
+);
 const unavailable = computed(
   () => selected.value && !models.value.has(selected.value),
 );
@@ -40,14 +43,28 @@ async function change(event: Event) {
       <h2>
         <label for="room-default-model">{{ t("消息默认模型") }}</label>
       </h2>
-      <p>{{ t("渠道或会话未单独指定模型时使用。") }}</p>
+      <p>
+        {{
+          needsProvider
+            ? t("暂无可用的对话模型。")
+            : t("渠道或会话未单独指定模型时使用。")
+        }}
+      </p>
       <p v-if="!codex && requested !== agent && selected" class="wrap">
         {{ selected }}
       </p>
     </div>
     <div class="ctl">
       <button
-        v-if="!codex && requested !== agent"
+        v-if="needsProvider"
+        id="room-default-model"
+        class="btn"
+        @click="providerAction.run"
+      >
+        {{ providerAction.label }}
+      </button>
+      <button
+        v-else-if="!codex && requested !== agent"
         id="load-default-models"
         class="btn"
         @click="requested = agent"
@@ -81,7 +98,7 @@ async function change(event: Event) {
         <option v-for="id in models" :key="id" :value="id">{{ id }}</option>
       </select>
     </div>
-    <p v-if="codex && !models.size" class="wide">
+    <p v-if="codex && !models.size && selected" class="wide">
       {{ t("暂无可用的对话模型。") }}
       <button class="link" @click="providerAction.run">
         {{ providerAction.label }}
@@ -91,7 +108,7 @@ async function change(event: Event) {
 </template>
 
 <style scoped>
-#room-default-model {
+select#room-default-model {
   width: min(240px, 32vw);
   text-overflow: ellipsis;
 }

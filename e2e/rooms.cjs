@@ -19,6 +19,18 @@ const sendArgs=(target,text)=>({target_room_id:target,text});
 const receipt=r=>r.result?.structuredContent||JSON.parse(r.result.content[0].text);
 async function checkRoomAgents() {
  const name = 'acp-room';
+ const agentPackage = require("./suites/extensions/_helpers.cjs").buildTarball(root,"agent",{
+   "package.json": JSON.stringify({
+     name:"@fixture/agent", version:"1.0.0", bin:{agent:"index.cjs"},
+     aicat:{api:1,id:"packaged",agent:{protocol:"acp",bin:"agent",args:[root,"resume"],roomArgs:["${roomDir}","room=${roomId}"]}},
+   }),
+   "index.cjs": fs.readFileSync("e2e/fixtures/acp-room-agent.cjs"),
+ });
+ assert.equal(await rpc("InstallExtensionSource",{source:agentPackage.file}),"packaged");
+ const state=await rpc("State");
+ assert.equal(state.extensions.find(x=>x.id==="packaged").packageFormat,"agent");
+ assert(!state.messageChannels.packaged);
+ assert(!fs.existsSync(path.join(root,"acp.jsonl")));
  await emit(name, 'acp-seed');
  const id = await configure(name, {automatic:true,agent:'codex',model:'fixture/room-b'});
  await emit(name,'acp-old-codex');
@@ -37,7 +49,7 @@ async function checkRoomAgents() {
    await page.locator('#codex-recheck:enabled').waitFor();
    assert.equal(await page.locator('#codex-path').innerText(),fixtureCLI);
    assert.match(await page.locator('#codex-runtime').innerText(), /codexBinary/);
-   assert.equal(await page.locator('#codex-install').count(),0);
+   assert.equal(await page.locator('#extension-install').count(),0);
  } finally {
    fs.renameSync(fixtureCLI+'.offline',fixtureCLI);
  }
@@ -46,9 +58,9 @@ async function checkRoomAgents() {
  if(await page.locator('#room-drawer-toggle').getAttribute('aria-expanded')==='false') await page.locator('#room-drawer-toggle').click();
  await page.locator('#room-agent').waitFor();
  await page.locator('#room-codex-settings').waitFor({state:'hidden'});
- check('missing configured Codex links to settings, preserves the override and detects its return');
+ check('missing configured Codex links to the extension, preserves the override and detects its return');
  const select = page.locator('#room-agent'), models=page.locator('#room-model');
- assert.deepEqual(await rpc('ListRoomAgents').then(items=>items.map(x=>x.id)),['codex','load','resume']);
+ assert.deepEqual(await rpc('ListRoomAgents').then(items=>items.map(x=>x.id)),['codex','load','packaged','resume']);
  const frames=()=>rows(path.join(root,'acp.jsonl'));
  for(const agent of ['load','resume']) {
    await select.selectOption(agent);
@@ -82,6 +94,18 @@ async function checkRoomAgents() {
    assert.notEqual(fresh.sessionId,sessions[0].sessionId);
    check(agent+' starts a fresh ACP session when Room instructions change');
  }
+ await select.selectOption("packaged");
+ await models.locator('option[value="resume-model"]').waitFor({state:'attached'});
+ await models.selectOption("resume-model");
+ await wait(async()=> (await room(name)).settings.model==="resume-model");
+ await emit(name,"packaged-turn");
+ await wait(()=>channelSends().some(x=>x.roomid===name&&x.text.content==="ACP reply packaged-turn"));
+ await rpc("UninstallExtension","packaged");
+ assert(!(await rpc("ListRoomAgents")).some(x=>x.id==="packaged"));
+ await assert.rejects(rpc("ListRoomModels",id));
+ assert.equal((await room(name)).settings.agent,"packaged");
+ await configure(name,{agent:"codex",model:"fixture/room-b"});
+ check("An installed ACP package lists models, handles a Room turn and unregisters while preserving Room data");
  await page.screenshot({path:path.join(root,'room-agents.png'),fullPage:true});
  await page.close();
  page=undefined;

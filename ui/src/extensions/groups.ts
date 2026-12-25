@@ -24,6 +24,7 @@ export function accountsOf(x: ExtensionState) {
 export const connected = (x: ExtensionState) =>
   state.value?.messageChannels[x.id]?.phase === "connected";
 export function active(x: ExtensionState) {
+  if (x.packageFormat === "agent") return x.ready;
   const accounts = accountsOf(x);
   return accounts.length
     ? accounts.some(connected)

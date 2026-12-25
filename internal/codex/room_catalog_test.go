@@ -24,11 +24,7 @@ func TestRoomModelCatalog(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		gateway, err := NewGateway(home, Options{Providers: store})
-		if err != nil {
-			t.Fatal(err)
-		}
-		gateway.CacheRoomModels(path, "Room role")
+		CacheRoomModels(store, path, "Room role")
 		return store
 	}
 	check := func(want ...string) []entry {

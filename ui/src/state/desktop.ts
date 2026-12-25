@@ -20,7 +20,7 @@ export type TrafficFilter = {
   group: "pins" | "domains" | "apps";
   key: string;
 } | null;
-type ExtensionCategory = "all" | "core" | "channel";
+type ExtensionCategory = "agent" | "all" | "core" | "channel";
 export type ExtensionSourceFilter =
   "all" | "builtin" | "recommended" | "custom";
 

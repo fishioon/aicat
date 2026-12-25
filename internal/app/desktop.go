@@ -228,18 +228,7 @@ func (d *Desktop) SetExtensionEnabled(ctx context.Context, id string, enabled bo
 		return err
 	}
 	a := d.app
-	set := func() error {
-		return a.r.extensions.SetEnabled(id, enabled, func() error {
-			status, err := a.r.connection.inspect(ctx)
-			if err != nil {
-				return err
-			}
-			if !status.Trusted {
-				return errors.New("请先安装并信任本机证书")
-			}
-			return nil
-		})
-	}
+	set := func() error { return a.r.extensions.SetEnabled(id, enabled) }
 	if a.r.extensions.IsChannel(id) {
 		defer a.notifyState()
 		return set()
@@ -518,26 +507,13 @@ func (d *Desktop) CodexRuntime(ctx context.Context, readVersion bool) (agent.Cod
 		if err != nil {
 			return agent.CodexRuntime{}, err
 		}
-		return agent.ResolveCodex(ctx, home, cfg.MessageExecution.CodexBinary, readVersion), nil
+		cli := d.app.r.extensions.CheckCodex(ctx, cfg.MessageExecution.CodexBinary, readVersion)
+		return cli, nil
 	})
 }
 
 func (d *Desktop) SetCodexMirror(ctx context.Context, enabled bool) error {
 	return d.mutate(ctx, func() error { return config.SetCodexMirror(d.app.r.home, enabled) })
-}
-
-func (d *Desktop) InstallCodex(ctx context.Context, mirror bool) error {
-	cli, err := d.CodexRuntime(ctx, false)
-	if err != nil {
-		return err
-	}
-	if !d.app.r.codexInstall.TryLock() {
-		return errors.New("Codex 正在安装中")
-	}
-	defer d.app.r.codexInstall.Unlock()
-	ctx, cancel := context.WithTimeout(ctx, 10*time.Minute)
-	defer cancel()
-	return cli.Install(ctx, mirror)
 }
 
 func (d *Desktop) ListRoomModels(ctx context.Context, id string) ([]agent.Model, error) {
@@ -552,7 +528,7 @@ func (d *Desktop) ListRoomAgents(ctx context.Context) ([]config.MessageAgent, er
 		if err != nil {
 			return nil, err
 		}
-		return cfg.MessageExecution.Agents(), nil
+		return agent.RoomAgents(d.app.r.home, cfg.MessageExecution), nil
 	})
 }
 func (d *Desktop) ListRooms(ctx context.Context) ([]messages.RoomSummary, error) {

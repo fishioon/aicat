@@ -25,6 +25,7 @@ type codexRunner struct {
 	options  Options
 	mu       sync.Mutex
 	client   *rpcClient
+	managed  bool
 	sessions map[string]*turnSession
 	closed   bool
 	loaded   map[string]bool
@@ -65,6 +66,7 @@ func (r *codexRunner) connect(ctx context.Context, binary, workspace string) (*r
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
+	r.managed = false
 	client, err := startCodexClient(CodexRuntime{Path: cmp.Or(binary, "codex")}, workspace, r.options)
 	if err != nil && ctx.Err() == nil {
 		cli := ResolveCodex(ctx, r.options.Home, binary, false)
@@ -72,9 +74,10 @@ func (r *codexRunner) connect(ctx context.Context, binary, workspace string) (*r
 			return nil, fmt.Errorf("请检查 aicat.yaml 中的 messageExecution.codexBinary，找不到可执行文件 %q", binary)
 		}
 		if !cli.Available {
-			return nil, errors.New("未找到可用的 Codex，请在「设置 → 通用」安装 Codex 运行时，或配置 messageExecution.codexBinary")
+			return nil, errors.New("未找到可用的 Codex，请在「扩展 → Codex」安装 Agent，或配置 messageExecution.codexBinary")
 		}
 		if cli.Source == "managed" {
+			r.managed = true
 			client, err = startCodexClient(cli, workspace, r.options)
 		}
 	}

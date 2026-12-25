@@ -70,8 +70,11 @@ module.exports = () => runE2E({
       assert(await page.locator('[data-action="extension-menu-uninstall"]').isEnabled());
       assert.equal(await page.locator("#popup").getByRole("menuitem", { name: "诊断" }).count(), 0);
       await page.keyboard.press("Escape");
-      await page.locator("#extension-codex").click();
+      await page.locator("#extensions-all").click();
+      await page.locator("#directory-extension-codex").click();
       assert.equal(await page.locator("#extension-settings-page").count(), 0);
+      await page.locator("#history-back").click();
+      await page.locator("#extension-search").waitFor();
       await page.locator("#history-back").click(); await openNative();
       assert.equal(await page.locator("#channel-accountId").inputValue(), "navigation-fixture");
       await page.locator("#nav-settings").click(); await page.locator("#settings-general[aria-current=true]").waitFor();

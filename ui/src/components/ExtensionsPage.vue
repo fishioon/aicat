@@ -13,7 +13,6 @@ import {
   say,
   modal,
   closeDialog,
-  showCertificateRecovery,
   busy,
   errorMessage,
   type MenuEntry,
@@ -73,6 +72,7 @@ const showAccount = computed(
   () => !multiple.value || adding.value || current.value !== plugin.value,
 );
 const inUse = (x: ExtensionState) =>
+  x.packageFormat !== "agent" &&
   [x, ...accountsOf(x)].some(
     (a) => a.enabled || a.enabling || pending.has(a.id),
   );
@@ -156,7 +156,7 @@ function installLabel(x: ExtensionState) {
         ? "重新安装"
         : "安装",
     );
-  return x.packageSource === "registry"
+  return x.packageSource === "registry" && x.version
     ? t("更新至 {version}", { version: x.version })
     : t("检查更新");
 }
@@ -243,13 +243,10 @@ async function set(x: ExtensionState, on: boolean) {
     if (!extensionOf(x.id)?.enabled) return;
   } else if (!(await run(apply))) return;
   if (enableErrors[x.id]) return;
-  const done = t(on ? "已启用 {name}" : "已停用 {name}", {
-    name: extensionName(extensionOf(pluginId(x)) ?? x),
-  });
   say(
-    x.restart
-      ? t("{action}，{restart}", { action: done, restart: t(x.restart) })
-      : done,
+    t(on ? "已启用 {name}" : "已停用 {name}", {
+      name: extensionName(extensionOf(pluginId(x)) ?? x),
+    }),
   );
 }
 
@@ -266,26 +263,7 @@ async function toggle(x: ExtensionState) {
   }
   if (multiple.value && !x.enabled && !x.enabling) choose(x.id);
   if (x.enabling) return host.cancelExtensionEnable(x.id).catch(problem);
-  if (x.enabled) return set(x, false);
-  if (!x.needsTrust || state.value?.certificate.trusted) return set(x, true);
-  if (showCertificateRecovery()) return;
-  modal.value = {
-    title: "需要先安装证书",
-    message: t(
-      "启用后，aicat 会解密这个扩展需要的 HTTPS 连接，需要先安装并信任本机根证书。安装后自动启用这个扩展。",
-    ),
-    actions: [
-      { label: "取消", run: closeDialog },
-      {
-        label: "安装证书",
-        tone: "primary",
-        run: async () => {
-          closeDialog();
-          if (await run(() => host.installCertificate())) await set(x, true);
-        },
-      },
-    ],
-  };
+  return set(x, !x.enabled);
 }
 
 function openExtensionMenu(event: MouseEvent, x: ExtensionState) {
@@ -295,7 +273,12 @@ function openExtensionMenu(event: MouseEvent, x: ExtensionState) {
   const target = accounts[0] ?? x;
   const entries: MenuEntry[] = [];
   if (inDir) entries.push({ label: "配置与详情", run: () => choose(x.id) });
-  if (inDir && x.installed && accounts.length < 2)
+  if (
+    inDir &&
+    x.installed &&
+    x.packageFormat !== "agent" &&
+    accounts.length < 2
+  )
     entries.push({
       label: target.enabling ? "取消启用" : target.enabled ? "停用" : "启用",
       disabled: toggleDisabled(target),
@@ -306,6 +289,19 @@ function openExtensionMenu(event: MouseEvent, x: ExtensionState) {
       id: "extension-info",
       label: "扩展信息",
       run: () => information.value?.showModal(),
+    });
+  const account = current.value;
+  if (
+    !inDir &&
+    account?.packageSource === "managed" &&
+    !account.enabled &&
+    !supportsAccounts.value
+  )
+    entries.push({
+      id: "extension-menu-remove-channel",
+      label: "删除渠道",
+      disabled: busy.value || account.enabling || pending.has(account.id),
+      run: () => removeAccount(account.id),
     });
   if (x.packagePresent)
     entries.push({
@@ -450,6 +446,7 @@ function accountMenu(event: MouseEvent, account: ExtensionState) {
         <div
           v-else-if="current && plugin"
           class="xd extension-detail"
+          :class="{ 'agent-detail': current.packageFormat === 'agent' }"
           :data-extension="current.id"
         >
           <header class="xd-head-below col">
@@ -475,6 +472,23 @@ function accountMenu(event: MouseEvent, account: ExtensionState) {
                         {{ progress.steps.length }}</template
                       >
                     </span>
+                    <span
+                      v-else-if="current.packageFormat === 'agent'"
+                      class="ink2"
+                    >
+                      <template v-if="current.publisher"
+                        >{{ current.publisher }} ·
+                      </template>
+                      {{
+                        current.runtimeSource === "configured" &&
+                        !current.installed
+                          ? t("自定义路径不可用")
+                          : t(current.installed ? "已安装" : "未安装")
+                      }}
+                      <template v-if="current.installedVersion">
+                        · {{ current.installedVersion }}</template
+                      >
+                    </span>
                     <div v-else-if="current.installed" class="xd-switch-wrap">
                       <ToggleSwitch
                         :id="'feature-' + current.id"
@@ -494,7 +508,13 @@ function accountMenu(event: MouseEvent, account: ExtensionState) {
                       </button>
                     </div>
                     <span v-else class="ink3">{{ t("未安装") }}</span>
-                    <template v-if="workArea && !multiple">
+                    <template
+                      v-if="
+                        workArea &&
+                        !multiple &&
+                        current.packageFormat !== 'agent'
+                      "
+                    >
                       <span class="ink3" aria-hidden="true">·</span>
                       <button
                         type="button"
@@ -518,13 +538,24 @@ function accountMenu(event: MouseEvent, account: ExtensionState) {
               >
                 {{ t("取消启用") }}
               </button>
-              <div v-else class="fx g8 flex-none">
+              <div v-else class="fx g8 flex-none xd-actions">
+                <button
+                  v-if="workArea && current.packageFormat === 'agent'"
+                  class="btn primary"
+                  @click="workArea.run()"
+                >
+                  <Icon :name="workArea.icon" />{{ t(workArea.label) }}
+                </button>
                 <ChannelWebButton
                   v-if="!accountList && current.enabled"
                   :id="current.id"
                 />
                 <button
-                  v-if="!plugin.installed || plugin.updateAvailable"
+                  v-if="
+                    (!plugin.installed &&
+                      plugin.runtimeSource !== 'configured') ||
+                    plugin.updateAvailable
+                  "
                   :id="
                     plugin.installed ? 'extension-update' : 'extension-install'
                   "
@@ -539,7 +570,11 @@ function accountMenu(event: MouseEvent, account: ExtensionState) {
                   {{ installLabel(plugin) }}
                 </button>
                 <IconButton
-                  v-if="plugin.installed || plugin.packagePresent"
+                  v-if="
+                    plugin.installed ||
+                    plugin.packagePresent ||
+                    plugin.packageFormat === 'agent'
+                  "
                   id="extension-menu"
                   aria-haspopup="menu"
                   icon="more"
@@ -562,6 +597,7 @@ function accountMenu(event: MouseEvent, account: ExtensionState) {
               <InstallProgress
                 v-if="installing"
                 :operation="operation"
+                :agent="plugin.packageFormat === 'agent'"
                 @cancel="cancelInstall(plugin.id)"
               />
               <p v-else role="status" aria-live="polite">{{ result }}</p>
@@ -731,23 +767,6 @@ function accountMenu(event: MouseEvent, account: ExtensionState) {
                   : {}
               "
             />
-            <div
-              class="acts remove-account"
-              v-if="
-                !enabled &&
-                current.packageSource === 'managed' &&
-                !supportsAccounts
-              "
-            >
-              <button
-                type="button"
-                class="btn"
-                :disabled="busy"
-                @click="removeAccount(current.id)"
-              >
-                {{ t("删除渠道") }}
-              </button>
-            </div>
           </section>
           <section v-if="ui.Body" class="extension-panel">
             <component :is="ui.Body" :key="current.id" />
@@ -786,7 +805,7 @@ function accountMenu(event: MouseEvent, account: ExtensionState) {
                       ? "GitHub"
                       : plugin.packageSource === "custom"
                         ? t("自定义")
-                        : plugin.packageFormat === "aicat"
+                        : plugin.packageFormat !== "openclaw"
                           ? "NPM"
                           : "OpenClaw"
                 }}
@@ -798,7 +817,9 @@ function accountMenu(event: MouseEvent, account: ExtensionState) {
                   plugin.version ||
                   (plugin.packageSource === "github"
                     ? t("默认分支")
-                    : t("随 aicat 发布"))
+                    : plugin.packageFormat === "agent"
+                      ? "latest"
+                      : t("随 aicat 发布"))
                 }}
               </dd>
               <template v-if="plugin.package">
@@ -833,9 +854,6 @@ function accountMenu(event: MouseEvent, account: ExtensionState) {
   overflow-wrap: anywhere;
 }
 
-.remove-account {
-  margin-top: 12px;
-}
 .account-heading {
   margin: 0;
 }

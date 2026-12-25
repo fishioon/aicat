@@ -15,6 +15,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/fishioon/aicat/internal/config"
 	"github.com/fishioon/aicat/internal/fileio"
 	"github.com/fishioon/aicat/internal/kit"
 )
@@ -36,6 +37,7 @@ type Status struct {
 }
 
 type Resolved struct {
+	Agent    *AgentManifest
 	Version  string
 	Entry    string
 	Manifest *Manifest
@@ -66,12 +68,12 @@ func (s *Store) current(d Descriptor) (Installation, error) {
 	if err := kit.ReadJSON(filepath.Join(s.root(d.ID), "current.json"), &inst); err != nil {
 		var pe *os.PathError
 		if errors.As(err, &pe) {
-			return inst, errors.New("请先安装渠道插件")
+			return inst, errors.New("请先安装插件")
 		}
-		return Installation{}, errors.New("渠道安装记录无效，请重新安装")
+		return Installation{}, errors.New("插件安装记录无效，请重新安装")
 	}
 	if inst.Package != d.Package || !validVersion(inst.Version) || (inst.Directory != "" && (!strings.HasPrefix(inst.Directory, inst.Version+"-") || len(inst.Directory) > 200 || strings.Trim(inst.Directory, "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789.+_-") != "")) {
-		return Installation{}, errors.New("渠道安装记录无效，请重新安装")
+		return Installation{}, errors.New("插件安装记录无效，请重新安装")
 	}
 	return inst, nil
 }
@@ -116,14 +118,14 @@ func (s *Store) verifyFiles(d Descriptor, inst Installation) (pluginFiles, error
 	dir := filepath.Join(s.root(d.ID), installDir(inst))
 	var stamp Installation
 	if kit.ReadJSON(filepath.Join(dir, "installation.json"), &stamp) != nil || stamp != inst {
-		return pluginFiles{}, errors.New("渠道插件安装记录不一致，请重新安装")
+		return pluginFiles{}, errors.New("插件安装记录不一致，请重新安装")
 	}
 	hash, err := lockHash(dir)
 	if err != nil {
 		return pluginFiles{}, err
 	}
 	if hash != inst.LockSHA256 {
-		return pluginFiles{}, errors.New("渠道插件依赖锁已变更，请重新安装")
+		return pluginFiles{}, errors.New("插件依赖锁已变更，请重新安装")
 	}
 	d.Version = inst.Version
 	return inspect(dir, d)
@@ -141,7 +143,7 @@ func (s *Store) Manifest(id string) (Manifest, error) {
 func (s *Store) Resolve(id string) (Resolved, error) {
 	d, ok := s.Descriptor(id)
 	if !ok {
-		return Resolved{}, errors.New("未知渠道插件")
+		return Resolved{}, errors.New("未知插件")
 	}
 	files, err := s.verified(d)
 	if err != nil {
@@ -150,7 +152,7 @@ func (s *Store) Resolve(id string) (Resolved, error) {
 	if err := files.checkRuntime(d.Format); err != nil {
 		return Resolved{}, err
 	}
-	res := Resolved{Entry: files.entry, Version: files.version}
+	res := Resolved{Agent: files.agent, Entry: files.entry, Version: files.version}
 	if d.Format == "aicat" {
 		res.Manifest = &files.manifest
 	}
@@ -188,16 +190,16 @@ func (s *Store) Install(ctx context.Context, id string) error {
 	return s.operate(ctx, id, "install", func(ctx context.Context) error {
 		d, ok := s.Descriptor(id)
 		if !ok {
-			return errors.New("未知渠道插件")
+			return errors.New("未知插件")
 		}
 		if files, err := s.verified(d); err == nil {
 			rt, err := RuntimeDir()
-			if err != nil || d.Format == "aicat" {
+			if err != nil || d.Format != "openclaw" {
 				return err
 			}
 			return bindRuntime(files.dir, rt)
 		}
-		_, err := s.prepare(ctx, d, nil, nil)
+		_, err := s.prepareRegistry(ctx, d, nil)
 		return err
 	})
 }
@@ -206,7 +208,7 @@ func (s *Store) Update(ctx context.Context, id string) error {
 	return s.operate(ctx, id, "update", func(ctx context.Context) error {
 		d, ok := s.Descriptor(id)
 		if !ok {
-			return errors.New("未知渠道插件")
+			return errors.New("未知插件")
 		}
 		current, err := s.current(d)
 		if err != nil {
@@ -215,7 +217,7 @@ func (s *Store) Update(ctx context.Context, id string) error {
 		if _, err = s.verifyFiles(d, current); err != nil {
 			return err
 		}
-		_, err = s.prepare(ctx, d, &current, nil)
+		_, err = s.prepareRegistry(ctx, d, &current)
 		return err
 	})
 }
@@ -232,7 +234,7 @@ func (s *Store) Uninstall(ctx context.Context, id string) error {
 			return err
 		}
 		if !slices.ContainsFunc(all, func(d Descriptor) bool { return d.ID == id }) {
-			return errors.New("未知渠道插件")
+			return errors.New("未知插件")
 		}
 		if err := os.Remove(filepath.Join(s.root(id), "current.json")); err != nil && !os.IsNotExist(err) {
 			return err
@@ -244,6 +246,26 @@ func (s *Store) Uninstall(ctx context.Context, id string) error {
 	})
 }
 
+func (s *Store) prepareRegistry(ctx context.Context, d Descriptor, current *Installation) (Descriptor, error) {
+	if d.officialCodex() && d.Registry == "https://registry.npmjs.org" {
+		cfg, err := config.Load(s.home)
+		if err != nil {
+			return Descriptor{}, err
+		}
+		if cfg.MessageExecution.CodexMirror {
+			mirror := d
+			mirror.Registry = "https://registry.npmmirror.com"
+			first, cancel := context.WithTimeout(ctx, 2*time.Minute)
+			defer cancel()
+			result, err := s.prepare(first, mirror, current, nil)
+			if err == nil || ctx.Err() != nil || errors.Is(err, errUnchanged) || s.Operation(d.ID).Stage != "downloading" {
+				return result, err
+			}
+		}
+	}
+	return s.prepare(ctx, d, current, nil)
+}
+
 func (s *Store) prepare(ctx context.Context, d Descriptor, current *Installation, guard func(Descriptor) error) (Descriptor, error) {
 	op, parent, prefix := d.ID, s.root(d.ID), ".install-"
 	if d.Source != "" {
@@ -252,7 +274,11 @@ func (s *Store) prepare(ctx context.Context, d Descriptor, current *Installation
 	if guard != nil {
 		op = SourceOperationID
 	}
-	ctx, cancel := context.WithTimeout(ctx, 3*time.Minute)
+	timeout := 3 * time.Minute
+	if d.Format == AgentFormat {
+		timeout = 10 * time.Minute
+	}
+	ctx, cancel := context.WithTimeout(ctx, timeout)
 	defer cancel()
 	if err := os.MkdirAll(parent, 0700); err != nil {
 		return Descriptor{}, err
@@ -291,14 +317,17 @@ func (s *Store) prepare(ctx context.Context, d Descriptor, current *Installation
 		}
 		d = next
 	}
-	installed, err := inspectInstallation(stage, d)
+	installed, err := inspectInstallation(ctx, stage, d)
 	if err != nil {
 		return Descriptor{}, err
 	}
-	if d.Source != "" {
+	if d.officialCodex() && current != nil && current.Version == installed.Version {
+		return d, errUnchanged
+	}
+	if d.Source != "" || d.Format == AgentFormat {
 		installed.Directory = installed.Version + "-" + strings.TrimPrefix(filepath.Base(stage), prefix)
 	}
-	if d.Format != "aicat" {
+	if d.Format == "openclaw" {
 		rt, err := RuntimeDir()
 		if err != nil {
 			return Descriptor{}, err
@@ -310,21 +339,28 @@ func (s *Store) prepare(ctx context.Context, d Descriptor, current *Installation
 	return d, s.commitInstallation(ctx, d, op, stage, installed)
 }
 
+func (d Descriptor) npmTarget() string {
+	if d.Version == "" {
+		return d.Package + "@latest"
+	}
+	return d.Package + "@" + d.Version
+}
+
 func (s *Store) addPackage(ctx context.Context, stage string, d Descriptor) error {
 	deps := map[string]string{}
-	if d.Source == "" && d.Format != "aicat" {
+	if d.Source == "" && d.Format == "openclaw" {
 		rt, err := RuntimeDir()
 		if err != nil {
 			return err
 		}
 		deps["openclaw"] = "file:" + filepath.Join(rt, "shim")
 	}
-	raw, _ := json.Marshal(map[string]any{"name": "aicat-channel-package", "private": true, "type": "module", "dependencies": deps})
+	raw, _ := json.Marshal(map[string]any{"name": "aicat-extension-package", "private": true, "type": "module", "dependencies": deps})
 	if err := os.WriteFile(filepath.Join(stage, "package.json"), raw, 0600); err != nil {
 		return err
 	}
 	if d.Source == "" {
-		return s.bun(ctx, stage, d, "add", d.Package+"@"+d.Version)
+		return s.bun(ctx, stage, d, "add", d.npmTarget())
 	}
 	err := s.bun(ctx, stage, d, "add", d.Source)
 	if repo := githubRepo.FindStringSubmatch(d.Source); err != nil && repo != nil && strings.Contains(err.Error(), "404") {
@@ -347,7 +383,7 @@ func (s *Store) updatePackage(ctx context.Context, stage string, d Descriptor, c
 	}
 	target := d.Package
 	if d.Source == "" {
-		target += "@" + d.Version
+		target = d.npmTarget()
 	}
 	if err := s.bun(ctx, stage, d, "update", "--lockfile-only", target); err != nil {
 		return err
@@ -397,7 +433,7 @@ func (s *Store) bun(ctx context.Context, stage string, d Descriptor, args ...str
 	cmd.Env = append(env, "BUN_INSTALL_CACHE_DIR="+filepath.Join(s.home, "cache", "channel-packages"))
 	output, err := cmd.CombinedOutput()
 	if errors.Is(ctx.Err(), context.DeadlineExceeded) {
-		return errors.New("下载插件超时，请检查网络后重试（最长等待 3 分钟）")
+		return errors.New("下载插件超时，请检查网络后重试")
 	}
 	if ctx.Err() != nil {
 		return ctx.Err()
@@ -418,21 +454,28 @@ func (s *Store) bun(ctx context.Context, stage string, d Descriptor, args ...str
 func lockHash(dir string) (string, error) {
 	lock, err := os.ReadFile(filepath.Join(dir, "bun.lock"))
 	if err != nil {
-		return "", errors.New("渠道插件依赖锁缺失，请重新安装")
+		return "", errors.New("插件依赖锁缺失，请重新安装")
 	}
 	sum := sha256.Sum256(lock)
 	return hex.EncodeToString(sum[:]), nil
 }
 
-func inspectInstallation(stage string, d Descriptor) (Installation, error) {
-	if _, err := inspect(stage, d); err != nil {
+func inspectInstallation(ctx context.Context, stage string, d Descriptor) (Installation, error) {
+	files, err := inspect(stage, d)
+	if err != nil {
+		return Installation{}, err
+	}
+	if d.officialCodex() {
+		err = verifyCodex(ctx, stage, files)
+	}
+	if err != nil {
 		return Installation{}, err
 	}
 	hash, err := lockHash(stage)
 	if err != nil {
 		return Installation{}, err
 	}
-	return Installation{Package: d.Package, Version: d.Version, InstalledAt: time.Now().UTC().Format(time.RFC3339Nano), LockSHA256: hash}, nil
+	return Installation{Package: d.Package, Version: files.version, InstalledAt: time.Now().UTC().Format(time.RFC3339Nano), LockSHA256: hash}, nil
 }
 
 func (s *Store) commitInstallation(ctx context.Context, d Descriptor, operation, stage string, installed Installation) error {

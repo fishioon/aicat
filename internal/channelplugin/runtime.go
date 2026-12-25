@@ -44,7 +44,7 @@ func RuntimeDir() (string, error) {
 }
 
 func (files pluginFiles) checkRuntime(format string) error {
-	if format == "aicat" {
+	if format != "openclaw" {
 		return nil
 	}
 	rt, err := RuntimeDir()
@@ -59,7 +59,7 @@ func (files pluginFiles) checkRuntime(format string) error {
 
 func (s *Store) RefreshRuntime(id string) error {
 	d, ok := s.Descriptor(id)
-	if !ok || d.Format == "aicat" {
+	if !ok || d.Format != "openclaw" {
 		return nil
 	}
 	files, err := s.verified(d)

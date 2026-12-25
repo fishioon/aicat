@@ -1,76 +1,45 @@
-<script lang="ts">
-import { computed, onMounted, ref, shallowRef } from "vue";
+<script setup lang="ts">
+import { computed, ref, shallowRef, watch } from "vue";
 import { host } from "../host";
 import {
   busy,
   errorMessage,
+  extensionOf,
   navigate,
   run,
-  say,
   state,
 } from "../state/desktop";
+import { isInstalling } from "../state/packages";
 import { t } from "../i18n";
 import type { CodexRuntime } from "../generated/mygo";
+import ToggleSwitch from "./ToggleSwitch.vue";
 
-// A download belongs to the app and can outlive the settings view.
+const props = defineProps<{ room?: boolean }>();
 const runtime = shallowRef<CodexRuntime>();
-const transfer = shallowRef<AbortController>();
 const failure = ref("");
 const checking = ref(false);
-let request = 0;
-
-async function refresh(readVersion: boolean) {
-  if (transfer.value) return;
-  const id = ++request;
+const plugin = computed(() => extensionOf("codex"));
+const transfer = computed(() => isInstalling(plugin.value));
+async function refresh() {
   checking.value = true;
   failure.value = "";
   try {
-    const result = await host.codexRuntime(readVersion);
-    if (id !== request) return;
-    runtime.value = result;
-    return result;
+    runtime.value = await host.codexRuntime(!props.room);
   } catch (error) {
-    if (id === request) failure.value = errorMessage(error);
+    failure.value = errorMessage(error);
   } finally {
-    if (id === request) checking.value = false;
+    checking.value = false;
   }
 }
-
-async function install() {
-  const previous = runtime.value?.version;
-  transfer.value = new AbortController();
-  const { signal } = transfer.value;
-  failure.value = "";
-  try {
-    await host.installCodex.with({ signal })(!!state.value?.codexMirror);
-  } catch (error) {
-    if (!signal.aborted) {
-      failure.value = errorMessage(error);
-      return;
-    }
-  } finally {
-    transfer.value = undefined;
-  }
-  const current = await refresh(true);
-  if (!current || signal.aborted) return;
-  if (!current.available) failure.value = t("安装失败，请重试。");
-  else if (!previous) say(t("Codex 已安装"));
-  else if (current.version === previous) say(t("已是最新版本"));
-  else say(t("Codex 已更新，重启 aicat 后生效"));
-}
-</script>
-<script setup lang="ts">
-import ToggleSwitch from "./ToggleSwitch.vue";
-const props = defineProps<{ room?: boolean }>();
-const missing = computed(() => runtime.value?.available === false);
-const canInstall = computed(() => runtime.value?.source === "managed");
-const path = computed(() =>
-  missing.value && canInstall.value ? "" : runtime.value?.path,
+watch(
+  [transfer, () => plugin.value?.operation.finishedAt],
+  ([pending]) => {
+    if (!pending) void refresh();
+  },
+  { immediate: true },
 );
 const status = computed(() => {
   const cli = runtime.value;
-  if (transfer.value)
-    return cli?.available ? t("正在检查并更新…") : t("正在安装 Codex…");
   if (checking.value) return t("正在检测…");
   if (!cli) return "";
   if (!cli.available)
@@ -82,13 +51,15 @@ const status = computed(() => {
     system: t("系统安装"),
     managed: t("由 aicat 管理"),
   }[cli.source];
-  return [source, cli.version].join(" ").trim();
+  return source;
 });
-onMounted(() => refresh(!props.room));
 </script>
 <template>
   <template v-if="room">
-    <div v-if="missing || transfer" class="room-drawer-row fx between">
+    <div
+      v-if="runtime?.available === false || transfer || failure"
+      class="room-drawer-row fx between"
+    >
       <span class="t11 ink3">{{
         transfer ? t("正在安装 Codex…") : t("Codex 运行时不可用")
       }}</span>
@@ -96,52 +67,36 @@ onMounted(() => refresh(!props.room));
         id="room-codex-settings"
         type="button"
         class="btn"
-        @click="navigate('general')"
+        @click="navigate('extensions', { extension: 'codex' })"
       >
-        {{ t("前往设置") }}
+        {{ t("查看扩展") }}
       </button>
     </div>
   </template>
   <div v-else id="codex-runtime" class="row">
-    <div>
-      <h2>{{ t("Codex 运行时") }}</h2>
-      <p role="status" :class="{ waiting: transfer }">
-        <i v-if="transfer" class="spin"></i>{{ status }}
+    <div class="min0">
+      <h2>{{ t("运行环境") }}</h2>
+      <p role="status">
+        {{ status }}
+        <code
+          v-if="runtime?.path"
+          id="codex-path"
+          :title="runtime.path"
+          class="trunc sel-text"
+          >{{ runtime.path }}</code
+        >
       </p>
     </div>
-    <div class="ctl">
-      <button v-if="transfer" class="btn" @click="transfer.abort()">
-        {{ t("取消") }}
-      </button>
-      <template v-else>
-        <button
-          id="codex-recheck"
-          class="btn"
-          :disabled="checking || busy"
-          @click="refresh(true)"
-        >
-          {{ t("重新检测") }}
-        </button>
-        <button
-          v-if="canInstall"
-          id="codex-install"
-          class="btn"
-          :class="{ primary: missing }"
-          :disabled="checking || busy"
-          @click="install"
-        >
-          {{ missing ? t("安装 Codex") : t("检查并更新") }}
-        </button>
-      </template>
-    </div>
-    <div v-if="path" id="codex-path" class="wide t12 ink2 wrap sel-text">
-      {{ path }}
-    </div>
-    <div v-if="canInstall" class="wide between">
-      <div>
-        <h2>{{ t("优先使用国内镜像") }}</h2>
-        <p>{{ t("先从 npmmirror 下载 Codex，失败后改用 npm 官方源。") }}</p>
-      </div>
+    <button
+      id="codex-recheck"
+      class="btn"
+      :disabled="checking || busy || transfer"
+      @click="refresh"
+    >
+      {{ t("重新检测") }}
+    </button>
+    <div v-if="runtime?.source === 'managed'" class="wide between">
+      <label for="codex-mirror">{{ t("优先使用国内镜像") }}</label>
       <ToggleSwitch
         id="codex-mirror"
         :label="t('优先使用国内镜像')"
@@ -155,3 +110,13 @@ onMounted(() => refresh(!props.room));
     </p>
   </div>
 </template>
+
+<style scoped>
+#codex-path {
+  display: inline-block;
+  max-width: calc(100% - 6px);
+  vertical-align: bottom;
+  margin-inline-start: 6px;
+  font: var(--t12)/1.5 var(--code);
+}
+</style>

@@ -70,6 +70,7 @@ function openSourceFilter(event: MouseEvent) {
 const categories = computed(() => {
   const terms = shell.extensionQuery.toLowerCase().split(/\s+/).filter(Boolean);
   const core: ExtensionState[] = [];
+  const agents: ExtensionState[] = [];
   const channel: ExtensionState[] = [];
   for (const x of extensionList.value) {
     if (
@@ -77,6 +78,7 @@ const categories = computed(() => {
       sourceOf(x) !== shell.extensionSource
     )
       continue;
+    const isAgent = x.packageFormat === "agent";
     const isChannel = x.categories.includes("消息渠道");
     const text = [
       extensionName(x),
@@ -90,15 +92,17 @@ const categories = computed(() => {
     if (
       terms.every((term) =>
         term.startsWith("tag:")
-          ? term === "tag:channel" && isChannel
+          ? (term === "tag:channel" && isChannel) ||
+            (term === "tag:agent" && isAgent)
           : text.includes(term),
       )
     )
-      (isChannel ? channel : core).push(x);
+      (isAgent ? agents : isChannel ? channel : core).push(x);
   }
   return [
-    { key: "all", title: t("全部"), items: [...core, ...channel] },
+    { key: "all", title: t("全部"), items: [...core, ...agents, ...channel] },
     { key: "core", title: t("核心能力"), items: core },
+    { key: "agent", title: "Agent", items: agents },
     { key: "channel", title: t("消息渠道"), items: channel },
   ] as const;
 });
@@ -124,7 +128,7 @@ function resetFilters() {
       <div>
         <h1 class="ext-dir-title">{{ t("扩展") }}</h1>
         <p class="ext-dir-sub">
-          {{ t("连接核心能力与消息渠道，扩展你的 aicat 网关") }}
+          {{ t("管理 Agent、消息渠道和核心功能") }}
         </p>
       </div>
       <div class="ext-dir-toolbar fx g8">
@@ -208,14 +212,22 @@ function resetFilters() {
                   class="ext-badge t11 ink3"
                   :class="{ on: active(x) }"
                 >
-                  {{ t(active(x) ? "已启用" : "未开启") }}
+                  {{
+                    t(
+                      x.packageFormat === "agent"
+                        ? "已安装"
+                        : active(x)
+                          ? "已启用"
+                          : "未开启",
+                    )
+                  }}
                 </span>
               </div>
               <p class="t12 ink2 trunc mt2">{{ t(x.summary) }}</p>
             </div>
             <div class="fx flex-none" @click.stop>
               <IconButton
-                v-if="!x.installed"
+                v-if="!x.installed && x.runtimeSource !== 'configured'"
                 :id="'directory-install-' + x.id"
                 :disabled="busy || isInstalling(x)"
                 icon="plus"

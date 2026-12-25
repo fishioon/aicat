@@ -34,7 +34,7 @@ async function extensionCategories({ page, root, home, url, rpc, wait, errors })
     await checkInstalled();
     await page.locator("#extension-source-filter").click();
     await page.getByRole("menuitem", { name: language === "en" ? "Recommended" : "官方推荐" }).click();
-    await expectDirectory(channels);
+    await expectDirectory([...channels,"codex"]);
     await page.locator("#extension-source-filter").click();
     await page.getByRole("menuitem").first().click();
     await page.locator("#extension-cat-channel").click();
@@ -64,8 +64,10 @@ async function extensionCategories({ page, root, home, url, rpc, wait, errors })
       await expectDirectory(channels);
     }
     await page.locator("#extension-cat-core").click();
-    await expectDirectory(["traffic", "codex"]);
-    assert.equal(await page.locator("#extension-cat-core .num").innerText(), "2");
+    await expectDirectory(["traffic"]);
+    assert.equal(await page.locator("#extension-cat-core .num").innerText(), "1");
+    await page.locator("#extension-cat-agent").click();
+    await expectDirectory(["codex"]);
     assert.equal(await page.locator("#extensions-all .num").innerText(), String(all.length));
     await page.locator("#extension-cat-all").click();
     await search.fill(language === "en" ? "  mEsSaGe ChAnNeLs  " : "  消息渠道  ");
@@ -88,9 +90,9 @@ async function extensionCategories({ page, root, home, url, rpc, wait, errors })
   assert.equal(await installedSection.locator(".xitem").count(), 0);
   await installedSection.locator(".side-group-btn").click();
   await checkInstalled();
-  await page.locator("#extension-codex").click();
-  assert((await page.locator("#codex-snippet").innerText()).includes("/backend-api/codex"));
-  assert(await page.locator("#codex-copy").isEnabled());
+  await page.locator("#directory-extension-codex").click();
+  await page.locator("#codex-runtime").waitFor();
+  assert.equal(await page.locator("#feature-codex").count(), 0);
   await page.locator("#extension-traffic").click();
   await page.locator("#feature-traffic").click();
   await wait(async () => !(await rpc("State")).extensions.find((i) => i.id === "traffic").enabled);

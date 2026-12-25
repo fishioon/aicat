@@ -416,6 +416,15 @@ onMounted(async () => {
             :disabled="saving"
             @change="changeAgent"
           >
+            <option
+              v-if="
+                agents.length && !agents.some((a) => a.id === settings.agent)
+              "
+              :value="settings.agent"
+              disabled
+            >
+              {{ t("{model}（不可用）", { model: settings.agent }) }}
+            </option>
             <option v-for="agent in agents" :key="agent.id" :value="agent.id">
               {{ agent.name }}
             </option>

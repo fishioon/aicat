@@ -208,9 +208,9 @@ func (c Config) validateMessageAgents() error {
 			return fmt.Errorf("messageExecution.acpAgents.%s 配置无效", id)
 		}
 	}
-	if id := c.RoomDefaults.Settings().Agent; id != DefaultMessageAgent {
-		_, err := c.MessageExecution.ACPCommand(id)
-		return err
+	// Package-backed defaults may be temporarily unavailable after uninstall.
+	if id := c.RoomDefaults.Settings().Agent; !validAgentName.MatchString(id) && !ValidChannelID(id) {
+		return fmt.Errorf("无效的消息 Agent 标识 %q", id)
 	}
 	return nil
 }

@@ -15,6 +15,7 @@ import (
 )
 
 type acpSession struct {
+	release   func()
 	client    *rpcClient
 	id        string
 	room      RoomSession
@@ -234,7 +235,12 @@ func (s *acpSession) Turn(ctx context.Context, _ string, prompt string, _ chan<-
 	return nil
 }
 
-func (s *acpSession) Close() { s.client.stop() }
+func (s *acpSession) Close() {
+	s.client.stop()
+	if s.release != nil {
+		s.release()
+	}
+}
 
 func handleACPRequests(client *rpcClient) {
 	for {

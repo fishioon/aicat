@@ -57,7 +57,6 @@ type Provider struct {
 type ResponsesModel struct {
 	Provider     string
 	ProviderName string
-	OpenAI       bool
 	Model
 }
 
@@ -386,10 +385,9 @@ func (s *Store) ResponsesModels() []ResponsesModel {
 	defer s.mu.RUnlock()
 	var out []ResponsesModel
 	for _, e := range s.entries {
-		u, _ := url.Parse(e.BaseURL)
 		for _, m := range s.models[e.ID].Models {
 			if e.offers(m.ID) && modelKind(m.ID) == "chat" {
-				out = append(out, ResponsesModel{Provider: e.ID, ProviderName: e.Name, OpenAI: u != nil && u.Hostname() == "api.openai.com", Model: m})
+				out = append(out, ResponsesModel{Provider: e.ID, ProviderName: e.Name, Model: m})
 			}
 		}
 	}

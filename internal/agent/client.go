@@ -32,7 +32,7 @@ type CodexRuntime struct {
 	Path      string `json:"path"`
 	Version   string `json:"version"`
 	Available bool   `json:"available"`
-	bun, dir  string
+	bun       string
 }
 
 func ResolveCodex(ctx context.Context, home, configured string, readVersion bool) CodexRuntime {
@@ -49,17 +49,16 @@ func ResolveCodex(ctx context.Context, home, configured string, readVersion bool
 		if err != nil {
 			return c
 		}
-		c = CodexRuntime{Source: "managed", bun: channelplugin.BunPath(rt), dir: filepath.Join(home, "runtime", "codex")}
-		c.Path = filepath.Join(c.dir, "install/global/node_modules/@openai/codex/bin/codex.js")
-		info, err := os.Stat(c.Path)
-		c.Available = err == nil && info.Mode().IsRegular()
+		c = CodexRuntime{Source: "managed", bun: channelplugin.BunPath(rt)}
+		if plugin, err := channelplugin.New(home).ResolveAgent("codex"); err == nil {
+			c.Path, c.Available, c.Version = plugin.Entry, true, plugin.Version
+		}
 	}
-	if readVersion && c.Available {
+	if readVersion && c.Available && c.Source != "managed" {
 		out, err := c.command(ctx, "--version").Output()
 		if v, ok := strings.CutPrefix(strings.TrimSpace(string(out)), "codex-cli "); err == nil && ok {
 			c.Version = v
 		}
-		c.Available = c.bun == "" || c.Version != ""
 	}
 	return c
 }
@@ -69,33 +68,6 @@ func (c CodexRuntime) command(ctx context.Context, args ...string) *exec.Cmd {
 		return exec.CommandContext(ctx, c.bun, append([]string{"--no-install", "--no-env-file", c.Path}, args...)...)
 	}
 	return exec.CommandContext(ctx, c.Path, args...)
-}
-
-func (c CodexRuntime) Install(ctx context.Context, mirror bool) error {
-	if c.bun == "" {
-		return errors.New("请通过原安装渠道更新 Codex")
-	}
-	if err := os.MkdirAll(c.dir, 0700); err != nil {
-		return err
-	}
-	add := func(run context.Context, registry string) error {
-		cmd := exec.CommandContext(run, c.bun, "add", "--global", "@openai/codex@latest",
-			"--ignore-scripts", "--no-progress", "--no-cache", "--registry", registry)
-		cmd.Dir = c.dir
-		cmd.Env = append(channelplugin.RuntimeEnv(filepath.Dir(c.bun), c.dir, os.TempDir()), "BUN_INSTALL="+c.dir)
-		if out, err := cmd.CombinedOutput(); err != nil {
-			return cmp.Or(run.Err(), fmt.Errorf("bun add: %w %s", err, strings.TrimSpace(string(out))))
-		}
-		return nil
-	}
-	if mirror {
-		first, cancel := context.WithTimeout(ctx, 2*time.Minute)
-		defer cancel()
-		if err := add(first, "https://registry.npmmirror.com"); err == nil || ctx.Err() != nil {
-			return err
-		}
-	}
-	return add(ctx, "https://registry.npmjs.org")
 }
 
 func roomFilesystem(o Options, sshDir string) map[string]string {

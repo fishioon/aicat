@@ -56,7 +56,6 @@ type runtime struct {
 	usage              *usage.Store
 	extensions         *extension.Host
 	messageRunner      *agent.Runner
-	codexInstall       sync.Mutex
 	schedules          *scheduler.Service
 	mcpGateway         *mcphub.Gateway
 	mcpToken           string
@@ -79,10 +78,9 @@ func openRuntimeLog(home string) (func(), error) {
 	return func() { slog.SetDefault(prevSlog); logrus.SetOutput(prevLogrus); _ = file.Close() }, nil
 }
 
-func builtinExtensions(codex *extension.Item) []*extension.Item {
+func builtinExtensions() []*extension.Item {
 	return []*extension.Item{
 		{Extension: extension.Extension{ID: trafficID, Name: "流量", Summary: "检查经过网关的 HTTP 和 HTTPS 请求与响应", Lede: "检查经过网关的 HTTP 和 HTTPS 请求与响应。", Categories: []string{"网络", "调试"}}},
-		codex,
 	}
 }
 
@@ -159,14 +157,9 @@ func start(ctx context.Context, o Options) (result *runtime, startErr error) {
 	models := provider.NewHandler(providers, service.Recorder(), addon.Recording, calls)
 	endpoints.Handle(provider.Path, models)
 	endpoints.Handle(usage.Path, usage.Handler(calls, providers.Name))
-	codexGateway, err := codex.NewGateway(o.Home, codex.Options{Providers: providers, Forward: models, Recorder: service.Recorder(), Recording: addon.Recording})
-	if err != nil {
-		return nil, err
-	}
-	endpoints.Handle(codex.Path+"/", codexGateway)
 	modelCatalogPath := filepath.Join(o.Home, "cache", "codex-models.json")
 	role := agent.CodexRole(cfg.Prompts.CodexRole)
-	codexGateway.CacheRoomModels(modelCatalogPath, role)
+	codex.CacheRoomModels(providers, modelCatalogPath, role)
 	token, err := mcpserver.Token(o.Home)
 	if err != nil {
 		return nil, err
@@ -189,7 +182,7 @@ func start(ctx context.Context, o Options) (result *runtime, startErr error) {
 		Public:           cfg.Gateway.Public,
 	})
 	mcpGateway.SetRoomHeaders(mcpserver.RoomHeadersFromContext)
-	extensions, err := extension.New(runCtx, o.Home, messageRunner, builtinExtensions(codexGateway.Extension))
+	extensions, err := extension.New(runCtx, o.Home, messageRunner, builtinExtensions())
 	if err != nil {
 		return nil, err
 	}
@@ -215,10 +208,10 @@ func start(ctx context.Context, o Options) (result *runtime, startErr error) {
 	}
 	gw, err := gateway.New(gateway.Options{
 		HandleConnect: mcpGateway.HandleConnect(roomTokens.ProxyHeaders),
-		Addons:        append(addons, api.New(cfg.Gateway.Addr, endpoints), codexGateway, addon),
+		Addons:        append(addons, api.New(cfg.Gateway.Addr, endpoints), addon),
 		Addr:          cfg.Gateway.Addr, CA: ca, BufferedBodyLimit: cfg.Gateway.BufferedBodyLimit,
 		ShouldIntercept: func(req *http.Request) bool {
-			return ca.Available() && (policy.shouldIntercept(req) || codexGateway.Intercepts(req))
+			return ca.Available() && policy.shouldIntercept(req)
 		},
 	})
 	if err != nil {

@@ -35,7 +35,7 @@ func (h *Host) InstallChannelPackage(ctx context.Context, d channelplugin.Descri
 		}
 		return h.Install(ctx, d.ID)
 	}
-	if err := h.addChannel(d); err != nil {
+	if err := h.addPackage(d); err != nil {
 		return err
 	}
 	h.notifyChange()

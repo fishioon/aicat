@@ -34,11 +34,10 @@ type Extension struct {
 	Summary        string                       `json:"summary"`
 	Lede           string                       `json:"lede"`
 	Categories     []string                     `json:"categories"`
-	NeedsTrust     bool                         `json:"needsTrust"`
-	Restart        string                       `json:"restart,omitempty"`
 }
 
 type State struct {
+	RuntimeSource string `json:"runtimeSource,omitempty"`
 	Extension
 	CustomName       string                  `json:"customName,omitempty"`
 	Enabling         bool                    `json:"enabling"`
@@ -54,6 +53,7 @@ type State struct {
 }
 
 type Host struct {
+	checkedCodex      atomic.Pointer[agent.CodexRuntime]
 	runner            *agent.Runner
 	itemsMu           sync.RWMutex
 	packageMu         sync.Mutex
@@ -67,7 +67,6 @@ type Host struct {
 
 type Item struct {
 	Extension
-	Run     func(context.Context)
 	channel *messages.Channel
 	on      atomic.Bool
 	opening atomic.Pointer[context.CancelFunc]
@@ -75,8 +74,6 @@ type Item struct {
 	cancel  context.CancelFunc
 	done    chan struct{}
 }
-
-func (it *Item) Enabled() bool { return it.on.Load() }
 
 func New(ctx context.Context, home string, runner *agent.Runner, builtins []*Item) (*Host, error) {
 	h := &Host{runner: runner, ctx: ctx, home: home, plugins: channelplugin.New(home)}
@@ -104,7 +101,7 @@ func New(ctx context.Context, home string, runner *agent.Runner, builtins []*Ite
 		if err := h.plugins.RefreshRuntime(d.ID); err != nil {
 			return nil, fmt.Errorf("渠道兼容层更新失败：%w", err)
 		}
-		if err := h.addChannel(d); err != nil {
+		if err := h.addPackage(d); err != nil {
 			return nil, err
 		}
 	}
@@ -139,15 +136,20 @@ func (h *Host) registered() []*Item {
 	return append([]*Item{}, h.items...)
 }
 
-func (h *Host) addChannel(d channelplugin.Descriptor) error {
+func (h *Host) addPackage(d channelplugin.Descriptor) error {
+	ext := Extension{PackageSource: "registry", PackageFormat: d.Format, ID: d.ID, Name: d.Name, Summary: d.Summary, Lede: d.Summary, Categories: []string{"消息渠道"}, Registry: d.Registry, Package: d.Package, Version: d.Version, Publisher: d.Publisher}
+	ext.PluginID = d.ID
+	item := &Item{Extension: ext}
 	if h.find(d.ID) != nil {
 		return fmt.Errorf("扩展 ID 重复：%s", d.ID)
 	}
-	ext := Extension{PackageSource: "registry", PackageFormat: d.Format, ID: d.ID, Name: d.Name, Summary: d.Summary, Lede: d.Summary, Categories: []string{"消息渠道"}, Registry: d.Registry, Package: d.Package, Version: d.Version, Publisher: d.Publisher}
-	ext.PluginID = d.ID
-	ch := messages.New(h.home, config.Channel{PluginID: d.ID}, h.runner, h.notifyChange, h.notifyRooms)
+	if d.Format == channelplugin.AgentFormat {
+		item.Categories = []string{"Agent"}
+	} else {
+		item.channel = messages.New(h.home, config.Channel{PluginID: d.ID}, h.runner, h.notifyChange, h.notifyRooms)
+	}
 	h.itemsMu.Lock()
-	h.items = append(h.items, &Item{Extension: ext, channel: ch})
+	h.items = append(h.items, item)
 	h.itemsMu.Unlock()
 	return nil
 }
@@ -228,6 +230,10 @@ func (h *Host) Snapshot(cfg config.Config) ([]State, map[string]messages.State) 
 				}
 			}
 		}
+		if ext.PackageFormat == channelplugin.AgentFormat {
+			out = append(out, h.agentState(it, ext, d, cfg.MessageExecution))
+			continue
+		}
 		if ext.PackageFormat == "aicat" {
 			ext.ChannelID = d.Manifest.ChannelID
 			ext.CanSend, ext.ConfigFields, ext.StatusMessages = it.channel.CanSend(), d.Manifest.Fields, d.Manifest.StatusMessages
@@ -246,10 +252,10 @@ func (h *Host) Snapshot(cfg config.Config) ([]State, map[string]messages.State) 
 	return out, channels
 }
 
-func (h *Host) Set(id string, on bool) error { return h.set(id, on, false, nil) }
+func (h *Host) Set(id string, on bool) error { return h.set(id, on, false) }
 
-func (h *Host) SetEnabled(id string, on bool, requireTrust func() error) error {
-	return h.set(id, on, true, requireTrust)
+func (h *Host) SetEnabled(id string, on bool) error {
+	return h.set(id, on, true)
 }
 
 func (h *Host) IsChannel(id string) bool {
@@ -284,10 +290,16 @@ func (h *Host) Enabled(id string) bool {
 	return it != nil && it.on.Load()
 }
 
-func (h *Host) set(id string, on, persist bool, requireTrust func() error) error {
+func (h *Host) set(id string, on, persist bool) error {
 	it := h.find(id)
 	if it == nil {
 		return fmt.Errorf("没有这个扩展：%s", id)
+	}
+	if it.PackageFormat == channelplugin.AgentFormat {
+		if persist {
+			return errors.New("请在会话中选择 Agent")
+		}
+		return nil
 	}
 	if persist {
 		if !it.mu.TryLock() {
@@ -297,11 +309,6 @@ func (h *Host) set(id string, on, persist bool, requireTrust func() error) error
 		it.mu.Lock()
 	}
 	defer it.mu.Unlock()
-	if on && persist && it.NeedsTrust {
-		if err := requireTrust(); err != nil {
-			return err
-		}
-	}
 	if on && it.channel != nil && (persist || !it.on.Load()) {
 		if it.channel.Account.Username == "" {
 			return errors.New("请先添加渠道账号")
@@ -330,8 +337,6 @@ func (h *Host) set(id string, on, persist bool, requireTrust func() error) error
 		it.stop()
 	} else if it.channel != nil {
 		it.start(h.ctx, func(ctx context.Context) { it.channel.Run(ctx, nil) })
-	} else if it.Run != nil {
-		it.start(h.ctx, it.Run)
 	}
 	return nil
 }
@@ -449,13 +454,13 @@ func (h *Host) packageActive(id string) bool {
 }
 
 func (h *Host) Install(ctx context.Context, id string) error {
-	return h.changePackage(ctx, id, h.plugins.Install)
+	return h.changePackage(ctx, id, "install", h.plugins.Install)
 }
 func (h *Host) Update(ctx context.Context, id string) error {
-	return h.changePackage(ctx, id, h.plugins.Update)
+	return h.changePackage(ctx, id, "update", h.plugins.Update)
 }
 func (h *Host) Uninstall(ctx context.Context, id string) error {
-	return h.changePackage(ctx, id, func(ctx context.Context, id string) error {
+	return h.changePackage(ctx, id, "uninstall", func(ctx context.Context, id string) error {
 		if err := h.plugins.Uninstall(ctx, id); err != nil {
 			return err
 		}
@@ -479,10 +484,10 @@ func (h *Host) withHostCancel(ctx context.Context) (context.Context, func()) {
 	return opCtx, func() { stop(); cancel() }
 }
 
-func (h *Host) changePackage(ctx context.Context, id string, op func(context.Context, string) error) error {
+func (h *Host) changePackage(ctx context.Context, id, action string, op func(context.Context, string) error) error {
 	it := h.find(id)
 	if it == nil || it.Package == "" {
-		return fmt.Errorf("没有可安装的渠道插件：%s", id)
+		return fmt.Errorf("没有可安装的插件：%s", id)
 	}
 	if !it.mu.TryLock() {
 		return fmt.Errorf("扩展正在执行其他操作")
@@ -494,13 +499,25 @@ func (h *Host) changePackage(ctx context.Context, id string, op func(context.Con
 	if err := ctx.Err(); err != nil {
 		return err
 	}
-	if err := config.SetExtensionEnabled(h.home, id, false); err != nil {
+	if it.PackageFormat == channelplugin.AgentFormat {
+		if err := h.checkAgentPackage(ctx, id, action); err != nil {
+			return err
+		}
+	} else if err := config.SetExtensionEnabled(h.home, id, false); err != nil {
 		return err
 	}
 	opCtx, done := h.withHostCancel(ctx)
 	defer done()
-	err := op(opCtx, id)
+	var err error
+	if it.PackageFormat == channelplugin.AgentFormat && h.runner != nil && action == "uninstall" {
+		err = h.runner.UninstallAgent(id, func() error { return op(opCtx, id) })
+	} else {
+		err = op(opCtx, id)
+	}
 	if err == nil {
+		if h.runner != nil && id == config.DefaultMessageAgent && action == "update" && !h.plugins.Operation(id).Unchanged {
+			h.runner.ReloadCodex()
+		}
 		h.notifyRooms()
 	}
 	return err
@@ -520,6 +537,15 @@ func (h *Host) InstallSource(ctx context.Context, request channelplugin.SourceRe
 	opCtx, done := h.withHostCancel(ctx)
 	defer done()
 	d, err := h.plugins.InstallSource(opCtx, request, func(d channelplugin.Descriptor) error {
+		if d.Format == channelplugin.AgentFormat {
+			cfg, err := config.Load(h.home)
+			if err != nil {
+				return err
+			}
+			if _, ok := cfg.MessageExecution.ACPAgents[d.ID]; ok {
+				return errors.New("Agent 标识已由本地命令使用")
+			}
+		}
 		if it := h.find(d.ID); it != nil {
 			if it.Package == "" || it.Package != d.Package || it.PackageFormat != d.Format {
 				return errors.New("扩展标识已被其他包或内置扩展占用")
@@ -538,7 +564,7 @@ func (h *Host) InstallSource(ctx context.Context, request channelplugin.SourceRe
 		return "", err
 	}
 	if h.find(d.ID) == nil {
-		if err := h.addChannel(d); err != nil {
+		if err := h.addPackage(d); err != nil {
 			return "", err
 		}
 	}
