@@ -98,18 +98,8 @@ func (c CodexRuntime) Install(ctx context.Context, mirror bool) error {
 	return add(ctx, "https://registry.npmjs.org")
 }
 
-func startCodexClient(cli CodexRuntime, workspace string, o Options) (*rpcClient, error) {
-	if o.ModelBaseURL == "" {
-		return nil, errors.New("未配置 aicat 模型 API 地址")
-	}
-	args := []string{"app-server", "--stdio",
-		"-c", `model_provider="aicat"`,
-		"-c", fmt.Sprintf(`model_providers.aicat={name="aicat",base_url=%q,wire_api="responses",requires_openai_auth=false}`, o.ModelBaseURL),
-		"-c", fmt.Sprintf("model_catalog_json=%q", o.ModelCatalogPath),
-		"-c", "model_auto_compact_token_limit=150000",
-		"-c", "project_doc_max_bytes=0",
-	}
-	denied := map[string]bool{}
+func roomFilesystem(o Options, sshDir string) map[string]string {
+	rules := map[string]string{":project_roots": "write", ":root": "read", ":tmpdir": "write", ":slash_tmp": "write"}
 	denyPath := func(p string) {
 		if p == "" {
 			return
@@ -118,7 +108,7 @@ func startCodexClient(cli CodexRuntime, workspace string, o Options) (*rpcClient
 			if resolved, err := filepath.EvalSymlinks(abs); err == nil {
 				abs = resolved
 			}
-			denied[abs] = true
+			rules[abs] = "deny"
 		}
 	}
 	switch runtime.GOOS {
@@ -133,19 +123,35 @@ func startCodexClient(cli CodexRuntime, workspace string, o Options) (*rpcClient
 	}
 	denyPath(o.Home)
 	if o.MCPURL != "" {
-		args = append(args, "-c", fmt.Sprintf("mcp_servers.aicat.url=%q", o.MCPURL), "-c", `mcp_servers.aicat.tool_timeout_sec=200`, "-c", `mcp_servers.aicat.default_tools_approval_mode="approve"`)
 		denyPath(o.MCPTokenFile)
 	}
-	deniedList := make([]string, 0, len(denied))
-	for p := range denied {
-		deniedList = append(deniedList, p)
+	if sshDir != "" {
+		rules[sshDir] = "read"
 	}
-	sort.Strings(deniedList)
-	fs := `":project_roots"="write",":root"="read",":tmpdir"="write",":slash_tmp"="write"`
-	for _, p := range deniedList {
-		fs += fmt.Sprintf(`,%q="deny"`, p)
+	return rules
+}
+
+func startCodexClient(cli CodexRuntime, workspace string, o Options) (*rpcClient, error) {
+	if o.ModelBaseURL == "" {
+		return nil, errors.New("未配置 aicat 模型 API 地址")
 	}
-	args = append(args, "-c", "permissions.aicat-room={filesystem={"+fs+"},network={enabled=true}}", "-c", `default_permissions="aicat-room"`)
+	args := []string{"app-server", "--stdio",
+		"-c", `model_provider="aicat"`,
+		"-c", fmt.Sprintf(`model_providers.aicat={name="aicat",base_url=%q,wire_api="responses",requires_openai_auth=false}`, o.ModelBaseURL),
+		"-c", fmt.Sprintf("model_catalog_json=%q", o.ModelCatalogPath),
+		"-c", "model_auto_compact_token_limit=150000",
+		"-c", "project_doc_max_bytes=0",
+	}
+	if o.MCPURL != "" {
+		args = append(args, "-c", fmt.Sprintf("mcp_servers.aicat.url=%q", o.MCPURL), "-c", `mcp_servers.aicat.tool_timeout_sec=200`, "-c", `mcp_servers.aicat.default_tools_approval_mode="approve"`)
+	}
+	rules := roomFilesystem(o, "")
+	var fs []string
+	for path, access := range rules {
+		fs = append(fs, fmt.Sprintf(`%q=%q`, path, access))
+	}
+	sort.Strings(fs)
+	args = append(args, "-c", "permissions.aicat-room={filesystem={"+strings.Join(fs, ",")+"},network={enabled=true}}", "-c", `default_permissions="aicat-room"`)
 	cmd := cli.command(context.Background(), args...)
 	cmd.Dir, cmd.Stderr = workspace, io.Discard
 	if o.Home != "" {

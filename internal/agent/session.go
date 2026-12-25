@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"runtime"
 	"slices"
 
 	"github.com/fishioon/aicat/internal/config"
@@ -35,7 +36,10 @@ type RoomSession struct {
 	Workspace string
 	Headers   map[string]string
 
-	public *config.PublicContent
+	public     *config.PublicContent
+	sshDir     string
+	sshDomains []string
+	token      string
 }
 
 type Session interface {
@@ -115,8 +119,21 @@ func (r *Runner) Open(ctx context.Context, execution config.MessageExecution, ro
 		role = r.options.CodexRole
 		room.public = r.options.Public
 	}
-	instructionsHash := shaHex([]string{role, room.instructions()})
 	headersHash := shaHex(room.Headers)
+	if room.Agent == config.DefaultMessageAgent && r.options.IssueRoomToken != nil {
+		room.token = r.options.IssueRoomToken(room.Headers)
+		if runtime.GOOS == "darwin" && r.options.SSHConfig != nil && room.Headers["X-Aicat-Room-Kind"] == "direct" && room.token != "" {
+			dir, domains, err := r.options.SSHConfig(room.Headers["X-Aicat-Room"], room.token)
+			if err != nil {
+				return nil, SessionState{}, err
+			}
+			room.sshDir, room.sshDomains = dir, domains
+			if dir != "" {
+				headersHash = shaHex([]string{headersHash, dir})
+			}
+		}
+	}
+	instructionsHash := shaHex([]string{role, room.instructions()})
 	callerHash := shaHex([]string{room.Headers["X-Aicat-Peer"], room.Headers["X-Aicat-Peer-Identity"]})
 	// Injecting replacement instructions would leave the old rules in the thread.
 	reset := previous.Agent != room.Agent || previous.Model != room.Model || previous.InstructionsHash != instructionsHash
@@ -157,11 +174,16 @@ type codexSession struct {
 
 func (r *codexRunner) openRoom(ctx context.Context, binary string, room RoomSession, previous, next SessionState) (*codexSession, error) {
 	headers := map[string]any{}
-	if r.options.IssueRoomToken != nil {
-		headers["mcp_servers.aicat.http_headers.Authorization"] = "Bearer " + r.options.IssueRoomToken(room.Headers)
+	if room.token != "" {
+		headers["mcp_servers.aicat.http_headers.Authorization"] = "Bearer " + room.token
 	}
 	if roomID := room.Headers["X-Aicat-Room"]; roomID != "" {
 		headers["mcp_servers.aicat.http_headers.X-Aicat-Room"] = roomID
+	}
+	if room.sshDir != "" {
+		headers["permissions.aicat-room.filesystem"] = roomFilesystem(r.options, room.sshDir)
+		headers["allow_login_shell"] = false
+		headers["shell_environment_policy.set"] = map[string]string{"PATH": room.sshDir + ":/usr/bin:/bin:/usr/sbin:/sbin:/opt/homebrew/bin"}
 	}
 	id, err := r.thread(ctx, binary, previous.ThreadID, room, headers)
 	if err != nil {

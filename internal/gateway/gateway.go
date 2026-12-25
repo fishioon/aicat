@@ -19,6 +19,7 @@ import (
 )
 
 type Options struct {
+	HandleConnect     func(http.ResponseWriter, *http.Request) bool
 	Addr              string
 	CA                cert.CA
 	ShouldIntercept   func(*http.Request) bool
@@ -53,9 +54,14 @@ func New(o Options) (*Gateway, error) {
 		return nil, err
 	}
 	p.SetShouldInterceptRule(func(r *http.Request) bool { return o.ShouldIntercept != nil && o.ShouldIntercept(r) })
-	p.SetAuthProxy(func(_ http.ResponseWriter, r *http.Request) (bool, error) {
+	p.SetAuthProxy(func(w http.ResponseWriter, r *http.Request) (bool, error) {
 		if r.Method == http.MethodConnect && requestmeta.IsLocalAuthority(r.Host) {
 			return false, errors.New("ai.cat uses local HTTP")
+		}
+		if r.Method == http.MethodConnect && o.HandleConnect != nil && o.HandleConnect(w, r) {
+			// The handler took ownership of the stream. Neither the default
+			// forwarding path nor the proxy's automatic 407 may run.
+			panic(http.ErrAbortHandler)
 		}
 		if r.URL.IsAbs() && requestmeta.IsLocalAuthority(r.URL.Host) {
 			if r.URL.Scheme != "http" || r.URL.User != nil {

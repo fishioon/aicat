@@ -17,23 +17,25 @@ import (
 )
 
 type Target struct {
-	Name    string   `json:"name" yaml:"name"`
-	URL     string   `json:"url" yaml:"url,omitempty"`
-	Command string   `json:"command" yaml:"command,omitempty"`
-	Args    []string `json:"args" yaml:"args,omitempty"`
-	Tools   []string `json:"tools" yaml:"tools"`
-	Enabled bool     `json:"enabled" yaml:"enabled"`
+	Tailnet *TailnetRoute `json:"tailnet,omitempty" yaml:"tailnet,omitempty"`
+	Name    string        `json:"name" yaml:"name"`
+	URL     string        `json:"url" yaml:"url,omitempty"`
+	Command string        `json:"command" yaml:"command,omitempty"`
+	Args    []string      `json:"args" yaml:"args,omitempty"`
+	Tools   []string      `json:"tools" yaml:"tools"`
+	Enabled bool          `json:"enabled" yaml:"enabled"`
 }
 
 type MCPServiceInput struct {
-	Name     string   `json:"name"`
-	Previous string   `json:"previous"`
-	URL      string   `json:"url"`
-	Command  string   `json:"command"`
-	Args     []string `json:"args"`
-	Tools    []string `json:"tools"`
-	Enabled  bool     `json:"enabled"`
-	Token    string   `json:"token"`
+	Tailnet  *TailnetRoute `json:"tailnet,omitempty"`
+	Name     string        `json:"name"`
+	Previous string        `json:"previous"`
+	URL      string        `json:"url"`
+	Command  string        `json:"command"`
+	Args     []string      `json:"args"`
+	Tools    []string      `json:"tools"`
+	Enabled  bool          `json:"enabled"`
+	Token    string        `json:"token"`
 }
 
 type savedTarget struct {
@@ -73,10 +75,13 @@ func readTargets(home string) ([]savedTarget, error) {
 		}
 		seen[t.Name] = true
 	}
-	return targets, nil
+	return targets, validateRoutes(targets)
 }
 
 func writeTargets(home string, targets []savedTarget) error {
+	if err := validateRoutes(targets); err != nil {
+		return err
+	}
 	return config.SetMCPTargets(home, targets)
 }
 
@@ -179,7 +184,19 @@ func connect(ctx context.Context, in MCPServiceInput, roomHeaders func(context.C
 		opts.Capabilities = &mcp.ClientCapabilities{Elicitation: &mcp.ElicitationCapabilities{URL: &mcp.URLElicitationCapabilities{}}}
 		opts.MultiRoundTrip = &mcp.MultiRoundTripOptions{Disabled: true}
 	}
-	s, err := mcp.NewClient(&mcp.Implementation{Name: "aicat", Version: "1"}, &opts).Connect(ctx, transport, nil)
+	if in.URL != "" {
+		if opts.Capabilities == nil {
+			opts.Capabilities = &mcp.ClientCapabilities{}
+		}
+		opts.Capabilities.Extensions = map[string]any{tailnetExtension: map[string]any{}}
+	}
+	client := mcp.NewClient(&mcp.Implementation{Name: "aicat", Version: "1"}, &opts)
+	if in.URL != "" {
+		if err := mcp.AddSendingCustomMethod[*mcp.ParamsBase, *enrollment](client, enrollMethod); err != nil {
+			return nil, nil, err
+		}
+	}
+	s, err := client.Connect(ctx, transport, nil)
 	if err != nil {
 		cleanup()
 		return nil, nil, err

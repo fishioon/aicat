@@ -35,6 +35,7 @@ async function act(action: () => Promise<void>) {
 function edit(target?: MCPServiceState) {
   problem.value = "";
   draft.value = {
+    tailnet: target?.tailnet,
     name: target?.name ?? "",
     previous: target?.name ?? "",
     url: target?.url ?? "",
@@ -49,9 +50,10 @@ function edit(target?: MCPServiceState) {
   probe.value = undefined;
 }
 
-function changeEndpoint(input: MCPServiceInput) {
+function changeEndpoint(input: MCPServiceInput, clearToken = true) {
   probe.value = undefined;
-  input.token = "";
+  if (clearToken) input.token = "";
+  input.tailnet = undefined;
 }
 
 function request(input: MCPServiceInput): MCPServiceInput {
@@ -70,6 +72,8 @@ function test(input: MCPServiceInput) {
   void act(async () => {
     const result = await host.testMCPService(request(input));
     probe.value = result;
+    if (JSON.stringify(input.tailnet) !== JSON.stringify(result.tailnet))
+      input.tailnet = undefined;
     if (!input.name.trim()) input.name = result.name;
     input.tools = input.tools.filter((tool) => result.tools.includes(tool));
   });
@@ -128,6 +132,10 @@ onMounted(() => act(refresh));
                   ? t("未连接")
                   : t("已停用")
             }}
+          </p>
+          <p v-if="target.tailnet">
+            SSH · {{ target.tailnet.domains.join(", ") }} →
+            {{ target.tailnet.controlURL }}
           </p>
           <p v-if="target.error" class="error" role="status">
             {{ target.error }}
@@ -207,7 +215,7 @@ onMounted(() => act(refresh));
           autocomplete="new-password"
           class="field"
           :disabled="busy"
-          @input="probe = undefined"
+          @input="changeEndpoint(draft, false)"
         />
         <small class="wide">{{
           t("会话调用此服务时会发送会话和成员身份信息。请只添加可信服务。")
@@ -221,7 +229,7 @@ onMounted(() => act(refresh));
           class="field"
           :disabled="busy"
           required
-          @input="probe = undefined"
+          @input="changeEndpoint(draft, false)"
         />
         <label for="mcp-service-args">{{ t("参数（每行一个）") }}</label>
         <textarea
@@ -229,7 +237,7 @@ onMounted(() => act(refresh));
           v-model="args"
           class="field"
           :disabled="busy"
-          @input="probe = undefined"
+          @input="changeEndpoint(draft, false)"
         ></textarea>
       </template>
       <div class="acts wide">
@@ -259,6 +267,19 @@ onMounted(() => act(refresh));
       }}</small>
       <fieldset v-if="probe" class="wide">
         <legend>{{ t("开放给已接入此 aicat 的 Agent") }}</legend>
+        <label v-if="probe.tailnet">
+          <input
+            type="checkbox"
+            :disabled="busy"
+            :checked="!!draft.tailnet"
+            @change="draft.tailnet = draft.tailnet ? undefined : probe.tailnet"
+          />
+          {{ t("允许私聊通过此 Tailnet 连接 SSH") }}
+          <code
+            >{{ probe.tailnet.controlURL }} →
+            {{ probe.tailnet.domains.join(", ") }}</code
+          >
+        </label>
         <div v-for="tool in probe.tools" :key="tool">
           <label>
             <input
@@ -270,14 +291,19 @@ onMounted(() => act(refresh));
             <code>{{ draft.name ? draft.name + "_" + tool : tool }}</code>
           </label>
         </div>
-        <p v-if="probe.tools.length === 0">{{ t("服务没有提供工具。") }}</p>
+        <p v-if="!probe.tailnet && probe.tools.length === 0">
+          {{ t("服务没有提供工具。") }}
+        </p>
       </fieldset>
       <div class="acts wide">
         <button
           type="submit"
           class="btn primary"
           :disabled="
-            busy || !probe || !draft.tools.length || !draft.name.trim()
+            busy ||
+            !probe ||
+            (!draft.tools.length && !draft.tailnet) ||
+            !draft.name.trim()
           "
         >
           {{ t("保存服务") }}

@@ -256,6 +256,7 @@ export interface Location {
 }
 
 export interface MCPServiceInput {
+  tailnet?: TailnetRoute;
   name: string;
   previous: string;
   url: string;
@@ -267,12 +268,14 @@ export interface MCPServiceInput {
 }
 
 export interface MCPServiceProbe {
+  tailnet?: TailnetRoute;
   name: string;
   title: string;
   tools: string[];
 }
 
 export interface MCPServiceState {
+  tailnet?: TailnetRoute;
   name: string;
   url: string;
   command: string;
@@ -666,6 +669,11 @@ export interface SystemproxyStatus {
   services: string[];
   problem?: string;
   ownedElsewhere?: boolean;
+}
+
+export interface TailnetRoute {
+  controlURL: string;
+  domains: string[];
 }
 
 export interface Text {

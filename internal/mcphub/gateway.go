@@ -2,10 +2,14 @@ package mcphub
 
 import (
 	"context"
+	"crypto/rand"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"maps"
+	"os"
+	"path/filepath"
+	"reflect"
 	"regexp"
 	"slices"
 	"strings"
@@ -32,9 +36,10 @@ func validTargetName(name string) bool {
 }
 
 type MCPServiceProbe struct {
-	Name  string   `json:"name"`
-	Title string   `json:"title"`
-	Tools []string `json:"tools"`
+	Tailnet *TailnetRoute `json:"tailnet,omitempty"`
+	Name    string        `json:"name"`
+	Title   string        `json:"title"`
+	Tools   []string      `json:"tools"`
 }
 
 type MCPServiceState struct {
@@ -45,6 +50,10 @@ type MCPServiceState struct {
 }
 
 type publishedTarget struct {
+	network *tailnetPool
+
+	lifetime           context.Context
+	cancel             context.CancelFunc
 	target             savedTarget
 	tools              map[string]*mcp.Tool
 	resources          []*mcp.Resource
@@ -76,6 +85,7 @@ type Gateway struct {
 	// PresentURL is set before Start. Only authenticated private calls have a presenter.
 	PresentURL  func(context.Context) func(string) error
 	home        string
+	sshRoot     string
 	mu          sync.Mutex
 	ctx         context.Context
 	server      *mcp.Server
@@ -95,6 +105,7 @@ func (g *Gateway) SetRoomHeaders(fn func(context.Context) map[string]string) {
 func New(home string) *Gateway {
 	return &Gateway{
 		home:      home,
+		sshRoot:   filepath.Join(home, "cache", "ssh-"+rand.Text()),
 		published: map[string]*publishedTarget{},
 		clients:   map[*mcp.ServerSession]*clientPool{},
 		failures:  map[string]string{},
@@ -141,9 +152,11 @@ func (g *Gateway) Start(ctx context.Context) {
 			g.mu.Unlock()
 
 			next, err := g.prepare(ctx, ctx, t, "")
+			defer next.discard()
 			g.mu.Lock()
 			defer g.mu.Unlock()
-			if g.ctx != ctx || g.published[name] != nil {
+			latest, idx, readErr := g.targetsFor(name)
+			if readErr != nil || idx < 0 || !reflect.DeepEqual(latest[idx], t) || g.ctx != ctx || g.published[name] != nil {
 				return
 			}
 			if err != nil {
@@ -169,6 +182,7 @@ func (g *Gateway) Stop() {
 	}
 	clear(g.failures)
 	g.mu.Unlock()
+	_ = os.RemoveAll(g.sshRoot)
 	for _, pool := range pools {
 		closeClientPool(pool)
 	}
@@ -221,7 +235,7 @@ func (g *Gateway) Instructions() string {
 func connectAndDiscover(ctx context.Context, in MCPServiceInput) (*mcp.ClientSession, func(), map[string]*mcp.Tool, []*mcp.Resource, string, error) {
 	startupCtx, cancelStartup := context.WithTimeout(ctx, upstreamStartupTimeout)
 	defer cancelStartup()
-	session, closeSession, err := connect(startupCtx, in, nil, false)
+	session, closeSession, err := connect(startupCtx, in, enrollmentHeaders, false)
 	if err != nil {
 		return nil, nil, nil, nil, "", fmt.Errorf("connect to MCP upstream: %w", err)
 	}
@@ -281,7 +295,11 @@ func (g *Gateway) Probe(ctx context.Context, in MCPServiceInput) (MCPServiceProb
 	if toolsList == nil {
 		toolsList = []string{}
 	}
-	result := MCPServiceProbe{Tools: toolsList}
+	route, err := discoverRoute(in.URL, session)
+	if err != nil {
+		return MCPServiceProbe{}, err
+	}
+	result := MCPServiceProbe{Tools: toolsList, Tailnet: route}
 	if info := session.InitializeResult().ServerInfo; info != nil {
 		if result.Title = info.Title; result.Title == "" {
 			result.Title = info.Name
@@ -306,7 +324,7 @@ func (g *Gateway) Save(ctx context.Context, in MCPServiceInput) error {
 	if !validTargetName(in.Name) {
 		return errors.New("invalid MCP target name")
 	}
-	if len(in.Tools) == 0 && in.Enabled {
+	if len(in.Tools) == 0 && in.Tailnet == nil && in.Enabled {
 		return errors.New("select at least one MCP tool")
 	}
 	g.mu.Lock()
@@ -322,7 +340,7 @@ func (g *Gateway) Save(ctx context.Context, in MCPServiceInput) error {
 	if i := targetIndex(targets, in.Name); i >= 0 && i != index {
 		return errors.New("MCP target name is already in use")
 	}
-	target := savedTarget{Target: Target{Name: in.Name, URL: in.URL, Command: in.Command, Args: in.Args, Tools: in.Tools, Enabled: in.Enabled}}
+	target := savedTarget{Target: Target{Name: in.Name, URL: in.URL, Command: in.Command, Args: in.Args, Tools: in.Tools, Tailnet: in.Tailnet, Enabled: in.Enabled}}
 	if index >= 0 && targets[index].URL == in.URL {
 		target.Credential = targets[index].Credential
 	}
@@ -332,6 +350,7 @@ func (g *Gateway) Save(ctx context.Context, in MCPServiceInput) error {
 			return err
 		}
 	}
+	defer next.discard()
 	var cleanup func()
 	defer func() {
 		if cleanup != nil {
@@ -415,6 +434,7 @@ func (g *Gateway) SetEnabled(ctx context.Context, name string, enabled bool) err
 			return err
 		}
 	}
+	defer next.discard()
 	var cleanup func()
 	defer func() {
 		if cleanup != nil {
@@ -431,6 +451,9 @@ func (g *Gateway) SetEnabled(ctx context.Context, name string, enabled bool) err
 		return errors.New("MCP target no longer exists")
 	}
 	targets[i].Enabled = enabled
+	if enabled && !reflect.DeepEqual(targets[i], target) {
+		return errors.New("MCP target changed")
+	}
 	if enabled && g.published[name] != nil {
 		return writeTargets(g.home, targets)
 	}
@@ -464,7 +487,7 @@ func (g *Gateway) Delete(name string) error {
 }
 
 func (g *Gateway) prepare(ctx, baseCtx context.Context, target savedTarget, token string) (*publishedTarget, error) {
-	if len(target.Tools) == 0 {
+	if len(target.Tools) == 0 && target.Tailnet == nil {
 		return nil, errors.New("select at least one MCP tool")
 	}
 	g.mu.Lock()
@@ -484,11 +507,22 @@ func (g *Gateway) prepare(ctx, baseCtx context.Context, target savedTarget, toke
 	stop := context.AfterFunc(baseCtx, cancel)
 	defer func() { stop(); cancel() }()
 	t := target.Target
-	_, closeSession, tools, resources, instructions, err := connectAndDiscover(ctx, MCPServiceInput{URL: t.URL, Command: t.Command, Args: t.Args, Token: token})
+	session, closeSession, tools, resources, instructions, err := connectAndDiscover(ctx, MCPServiceInput{URL: t.URL, Command: t.Command, Args: t.Args, Token: token})
 	if err != nil {
 		return nil, err
 	}
-	closeSession()
+	keep := false
+	defer func() {
+		if !keep {
+			closeSession()
+		}
+	}()
+	if t.Tailnet != nil {
+		route, err := discoverRoute(t.URL, session)
+		if err != nil || !reflect.DeepEqual(route, t.Tailnet) {
+			return nil, errors.New("MCP tailnet changed, test and confirm its route again")
+		}
+	}
 	next := &publishedTarget{target: target, tools: map[string]*mcp.Tool{}, resources: resources, instructions: instructions}
 	for _, original := range t.Tools {
 		fullName := t.Name + "_" + original
@@ -505,10 +539,21 @@ func (g *Gateway) prepare(ctx, baseCtx context.Context, target savedTarget, toke
 		exported.InputSchema = schema
 		next.tools[original] = &exported
 	}
+	if t.Tailnet != nil {
+		keep = true
+		next.network = &tailnetPool{session: session, closeSession: closeSession, control: t.Tailnet.ControlURL, root: filepath.Join(g.home, "tailnet"), service: t.Name + "\x00" + t.URL}
+	}
 	return next, nil
 }
 
+func (p *publishedTarget) discard() {
+	if p != nil && p.lifetime == nil && p.network != nil {
+		p.network.closeSession()
+	}
+}
+
 func (g *Gateway) publish(name string, next *publishedTarget) {
+	next.lifetime, next.cancel = context.WithCancel(g.ctx)
 	next.enabled.Store(true)
 	g.published[name] = next
 	delete(g.failures, name)
@@ -667,6 +712,10 @@ func (g *Gateway) withdrawLocked(name string) func() {
 		return nil
 	}
 	old.enabled.Store(false)
+	old.cancel()
+	if old.network != nil {
+		old.network.close()
+	}
 	g.server.RemoveTools(old.published...)
 	if len(old.publishedResources) > 0 {
 		g.server.RemoveResources(old.publishedResources...)

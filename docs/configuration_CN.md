@@ -82,3 +82,11 @@ traffic:
 在 macOS 27 上首次启用时，若提示需要文件访问权限，点「打开文件与文件夹」，展开云朵图标的 aicat，打开「企业微信」（WeCom），再切回 AICat。扩展会自动重试一次。启用成功后，重新打开 AICat 会自动连接。
 
 如果升级后 WeCom 开关一启用就关闭，旧授权可能仍绑定以前的签名。选中「文件与文件夹」里 aicat 下的 WeCom 子项，点减号移除该条记录，再回到扩展页重试。等 WeCom 子项重新出现后再授权。仅需授权 WeCom。
+
+## 私聊设备访问
+
+在 macOS 上测试 HTTPS MCP 服务，核对控制服务器和域名，勾选「允许私聊通过此 Tailnet 连接 SSH」并保存。只启用可信服务，控制服务器会提供设备的 SSH 主机公钥。停用或移除服务即可撤销路由。
+
+Codex 私聊中使用 `ssh user@device.example.org 'hostname'`，填写匹配域名的完整主机名。仅支持 22 端口。验证失败时连接中止，其他工具保留原有联网能力。
+
+服务通过 MCP 的 `capabilities.extensions["ai.netcat/tailnet"]` 声明 `{"controlURL":"https://control.example.org","domains":["*.example.org"]}`。Gateway 核验 Room Token，按服务和调用者隔离本地身份。首次 SSH 连接才启动 tsnet，只有缺少身份或确认需要重新登录时，宿主才带已验证的调用者信息请求 `ai.netcat/tailnet/enroll`。该方法无业务参数，返回 `{owner, hostname, authKey}`，一次性密钥不交给模型。最后一条连接关闭 10 分钟后停止实例，保留本地身份以便下次复用。

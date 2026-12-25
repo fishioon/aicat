@@ -82,3 +82,9 @@ Uninstalling removes the package and its custom source while preserving settings
 On macOS 27, if the extension needs file access, select **Open Files & Folders**, expand **aicat** with the cloud icon, and turn on **WeCom**. Return to AICat to retry once. After activation, the extension reconnects when AICat starts.
 
 If the switch turns off when you enable the extension after an upgrade, macOS may still associate the permission with an older signing identity. In **Files & Folders**, select **WeCom** under **aicat** and click the minus button to remove that entry. Retry in AICat to recreate the entry, then turn on WeCom again. Only WeCom access is needed.
+
+## Device access in direct chats
+
+On macOS, test the HTTPS MCP service, review its control server and domains, then select **Allow direct chats to use this Tailnet for SSH** and save. Only approve trusted services because the control server supplies SSH host keys. Disabling or removing the service withdraws the route.
+
+Use `ssh user@device.example.org 'hostname'` in a Codex direct chat with a matching fully qualified name on port 22. Verification failures stop the connection. Other tools retain network access. AICat starts tsnet on demand and stops it after 10 idle minutes, retaining the local identity for reuse. See the [extension contract](configuration_CN.md#私聊设备访问).

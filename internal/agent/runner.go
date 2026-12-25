@@ -37,6 +37,7 @@ type turnSession struct {
 }
 
 type Options struct {
+	SSHConfig        func(room, token string) (string, []string, error)
 	Home             string
 	ModelBaseURL     string
 	ModelCatalogPath string

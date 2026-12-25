@@ -171,7 +171,11 @@ func start(ctx context.Context, o Options) (result *runtime, startErr error) {
 	}
 	clientAddr := listenaddr.ClientAddress(cfg.Gateway.Addr)
 	roomTokens := mcpserver.NewRoomTokens()
+	mcpGateway := mcphub.New(o.Home)
 	messageRunner = agent.New(agent.Options{
+		SSHConfig: func(room, token string) (string, []string, error) {
+			return mcpGateway.SSHConfig(clientAddr, room, token)
+		},
 		Home:             o.Home,
 		ModelBaseURL:     "http://" + clientAddr + "/v1",
 		ModelCatalogPath: modelCatalogPath,
@@ -182,7 +186,6 @@ func start(ctx context.Context, o Options) (result *runtime, startErr error) {
 		IssueRoomToken:   roomTokens.Issue,
 		Public:           cfg.Gateway.Public,
 	})
-	mcpGateway := mcphub.New(o.Home)
 	mcpGateway.SetRoomHeaders(mcpserver.RoomHeadersFromContext)
 	extensions, err := extension.New(runCtx, o.Home, messageRunner, builtinExtensions(codexGateway.Extension))
 	if err != nil {
@@ -209,8 +212,9 @@ func start(ctx context.Context, o Options) (result *runtime, startErr error) {
 		addons = append(addons, publishing)
 	}
 	gw, err := gateway.New(gateway.Options{
-		Addons: append(addons, api.New(cfg.Gateway.Addr, endpoints), codexGateway, addon),
-		Addr:   cfg.Gateway.Addr, CA: ca, BufferedBodyLimit: cfg.Gateway.BufferedBodyLimit,
+		HandleConnect: mcpGateway.HandleConnect(roomTokens.ProxyHeaders),
+		Addons:        append(addons, api.New(cfg.Gateway.Addr, endpoints), codexGateway, addon),
+		Addr:          cfg.Gateway.Addr, CA: ca, BufferedBodyLimit: cfg.Gateway.BufferedBodyLimit,
 		ShouldIntercept: func(req *http.Request) bool {
 			return ca.Available() && (policy.shouldIntercept(req) || codexGateway.Intercepts(req))
 		},

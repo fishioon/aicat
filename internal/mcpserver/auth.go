@@ -128,7 +128,18 @@ func authScopeFromContext(ctx context.Context) authScope {
 }
 
 func RoomHeadersFromContext(ctx context.Context) map[string]string {
-	r := authScopeFromContext(ctx).room
+	return authScopeFromContext(ctx).room.headers()
+}
+
+func (rt *RoomTokens) ProxyHeaders(room, token string) map[string]string {
+	r, ok := rt.Verify(room, token)
+	if !ok || r.RoomKind != "direct" || r.Channel == "" || r.AccountID == "" || r.Peer == "" {
+		return nil
+	}
+	return r.headers()
+}
+
+func (r RoomContext) headers() map[string]string {
 	if r.Room == "" {
 		return nil
 	}

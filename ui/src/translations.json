@@ -50,6 +50,7 @@
   "测试连接": "Test connection",
   "工具前缀": "Tool prefix",
   "修改前缀会改变 Agent 调用的工具名。": "Changing the prefix changes the tool names agents call.",
+  "允许私聊通过此 Tailnet 连接 SSH": "Allow direct chats to use this Tailnet for SSH",
   "开放给已接入此 aicat 的 Agent": "Expose to agents connected to this aicat",
   "服务没有提供工具。": "This server has no tools.",
   "保存服务": "Save server",

@@ -456,3 +456,12 @@ func TestClientSessionIsolationStdio(t *testing.T) {
 		t.Fatalf("client B broken after closing A: got %q, want %q", gotB, setB)
 	}
 }
+
+func TestRejectUnsafeTailnetScopes(t *testing.T) {
+	for _, pattern := range []string{"*", "*.com", "*.lab.test\nTailnetCommand bad", "*.127.0.0.1", "node.lab.test", "*.lab.test:80"} {
+		route := &TailnetRoute{ControlURL: "https://control.example.org", Domains: []string{pattern}}
+		if validateRoutes([]savedTarget{{Target: Target{URL: "https://example.org", Tailnet: route}}}) == nil {
+			t.Errorf("accepted %q", pattern)
+		}
+	}
+}

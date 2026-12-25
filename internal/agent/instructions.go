@@ -40,6 +40,9 @@ func (room RoomSession) instructions() string {
 		promptText(p.Reply, replyInstructions),
 		promptText(p.Tasks, taskInstructions),
 	}
+	if len(room.sshDomains) > 0 {
+		parts = append(parts, "当前私聊可通过 ssh 用户@完整主机名 访问 "+strings.Join(room.sshDomains, "、")+" 的 22 端口。连接失败时不要绕过网络策略或主机密钥校验。")
+	}
 	if files := room.public; files != nil {
 		parts = append(parts, "公开目录："+strconv.Quote(files.Directory)+"。隐私和内部资料未经明确授权不得公开。")
 		if files.BaseURL != "" {
