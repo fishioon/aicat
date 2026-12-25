@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed, ref } from "vue";
+import { regexError } from "./regex";
 import type { Field } from "../generated/mygo";
 import { t, locale } from "../i18n";
 import { problem } from "../state/desktop";
@@ -18,14 +19,7 @@ function validateInput(event: Event) {
   const el = event.target as HTMLInputElement;
   const v = el.value;
   if (props.field.input === "regex") {
-    try {
-      new RegExp(v.trim());
-      el.setCustomValidity(
-        v.length > 256 ? t("正则表达式不能超过 256 个字符") : "",
-      );
-    } catch {
-      el.setCustomValidity(t("正则表达式无效，请检查后再保存"));
-    }
+    el.setCustomValidity(regexError(v));
     return;
   }
   if (!port.value) return;

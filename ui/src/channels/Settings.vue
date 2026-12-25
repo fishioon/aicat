@@ -9,6 +9,8 @@ import type {
   Field,
 } from "../generated/mygo";
 import ChannelField from "./ChannelField.vue";
+import SyncRule from "./SyncRule.vue";
+import { Lock } from "@lucide/vue";
 
 const emit = defineEmits<{ saved: [id: string] }>();
 const props = defineProps<{
@@ -32,6 +34,16 @@ const sections = computed(() => {
   }
   return grouped;
 });
+const syncSection = computed(() =>
+  [...sections.value.values()].find(
+    (section) =>
+      section.length === 2 &&
+      section.every((f) => f.type === "string" && f.input === "regex") &&
+      section.some((f) => f.key === "direct_remark_pattern") &&
+      section.some((f) => f.key === "group_remark_pattern"),
+  ),
+);
+const matching = ref<Record<string, boolean>>({});
 type Values = Record<string, string | boolean>;
 const initial = ref<Values>({});
 const values = ref<Values>({});
@@ -44,8 +56,14 @@ const saved = (key: string) =>
   !addressChanged.value && !!channel.value?.savedSecrets?.includes(key);
 const ready = ref(false);
 const error = ref("");
+const valueFor = (key: string) =>
+  matching.value[key] === false ? "" : values.value[key];
 const dirty = computed(() =>
-  fields.value.some((f) => values.value[f.key] !== initial.value[f.key]),
+  fields.value.some(
+    (f) =>
+      valueFor(f.key) !== initial.value[f.key] ||
+      (matching.value[f.key] && !values.value[f.key]),
+  ),
 );
 defineExpose({ dirty });
 
@@ -75,6 +93,12 @@ watch(
               ? v
               : "";
       }
+      matching.value = Object.fromEntries(
+        (syncSection.value ?? []).map(({ key }) => {
+          if (!String(next[key]).trim()) next[key] = "";
+          return [key, !!next[key]];
+        }),
+      );
       initial.value = next;
       values.value = { ...next };
       ready.value = true;
@@ -90,10 +114,10 @@ async function save() {
     fields.value
       .filter(
         (f) =>
-          values.value[f.key] !== initial.value[f.key] ||
+          valueFor(f.key) !== initial.value[f.key] ||
           (f.required && f.type === "boolean"),
       )
-      .map((f) => [f.key, values.value[f.key]]),
+      .map((f) => [f.key, valueFor(f.key)]),
   );
   let result!: HTTPRegistration;
   if (
@@ -105,7 +129,7 @@ async function save() {
   )
     return;
   for (const f of fields.value)
-    if (f.type === "secret") values.value[f.key] = "";
+    values.value[f.key] = f.type === "secret" ? "" : valueFor(f.key);
   initial.value = { ...values.value };
   emit("saved", result.id);
   say(
@@ -130,8 +154,25 @@ async function save() {
         :disabled="busy"
       />
       <template v-for="[title, section] in sections" :key="title">
-        <h2 class="wide">{{ title }}</h2>
+        <h2 class="wide fx between g8">
+          {{ section === syncSection ? t("消息同步") : title }}
+          <span v-if="extension.enabled" class="fx g6 t12 ink2">
+            <Lock :size="13" aria-hidden="true" />{{ t("停用后可编辑") }}
+          </span>
+        </h2>
+        <template v-if="section === syncSection">
+          <SyncRule
+            v-for="field in section"
+            :key="field.key"
+            :field-key="field.key"
+            v-model="values[field.key]"
+            v-model:matching="matching[field.key]"
+            :readonly="extension.enabled"
+            :disabled="busy"
+          />
+        </template>
         <ChannelField
+          v-else
           v-for="field in section"
           :key="field.key"
           :field="field"
@@ -140,9 +181,6 @@ async function save() {
           :disabled="busy || extension.enabled"
         />
       </template>
-      <p v-if="sections.size && extension.enabled" class="wide ink2 t12">
-        {{ t("请先停用渠道再修改配置。") }}
-      </p>
       <details v-if="optional.length && !extension.enabled" class="wide">
         <summary>{{ t("高级设置") }}</summary>
         <div class="form">
@@ -191,13 +229,10 @@ summary {
   color: var(--ink-2);
   width: fit-content;
 }
-details[open] .form > h2:not(:first-child),
-details {
-  border-top: 1px solid var(--line);
-  margin-top: 4px;
-  padding-top: 16px;
+h2 span {
+  font-weight: var(--ui-weight);
 }
-summary {
+details[open] summary {
   margin-bottom: 12px;
 }
 .acts {
