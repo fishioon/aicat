@@ -69,7 +69,7 @@ traffic:
 
 流量记录保存在有界内存中，超出上限会淘汰或截断，退出即清空；这些上限不影响实际转发。供应商密钥单独存放在数据目录的 `providers.json`（权限 0600），不写入 `aicat.yaml`。
 
-在「扩展 → 官方推荐」里点「安装」，企业微信和 XChat 会从各自 GitHub 仓库的默认分支安装。本机 Git 需要有对应私有仓库的读取权限。
+在「扩展 → 官方推荐」中选择[企业微信](https://github.com/fishioon/aicat-wecom-local)或 [XChat](https://github.com/fishioon/aicat-xchat#配置项)，点击「安装」。两者都从公开 GitHub 仓库的默认分支安装，无需登录 GitHub。启用 XChat 前，请按扩展说明准备 X 应用和账号凭据及 XChat 私钥。
 
 使用 [Linux 微信](https://github.com/fishioon/aicat-wechat-linux) 时，启动容器并安装配套托管插件，在渠道设置中配置消息同步。直接接入 [HTTP 消息源](message-api.html) 时只应用服务端规则。
 
