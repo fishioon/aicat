@@ -47,7 +47,7 @@ func Definition() agent.Definition {
 		New: func(o agent.Runtime) agent.Driver {
 			r := &codexRunner{options: o, sessions: map[string]*turnSession{}}
 			if !o.UseAccount {
-				r.unsubscribe = cacheRoomModels(o.Providers, catalogPath(o.Home), role)
+				r.unsubscribe = cacheRoomModels(o.Providers, catalogPath(o.Home), role, o.ProviderID)
 			}
 			return r
 		},

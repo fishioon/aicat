@@ -5,6 +5,7 @@ import (
 	"context"
 	"errors"
 	"slices"
+	"strings"
 
 	"github.com/fishioon/aicat/internal/config"
 	"github.com/fishioon/aicat/internal/extension/agentcatalog"
@@ -66,7 +67,7 @@ func (r *Runner) ListModels(ctx context.Context, id, workspace string) ([]Model,
 	models, err := r.listModels(ctx, id, cmd, workspace)
 	// A third-party ACP catalog can be specific to one Room. Only the
 	// extension-level discovery should affect its global readiness.
-	if cmd.ModelAPI == "" && (cmd.AccountSession != "" || workspace == r.options.Home) && !errors.Is(ctx.Err(), context.Canceled) {
+	if cmd.ModelAPI == "" && workspace == r.options.Home && !errors.Is(ctx.Err(), context.Canceled) {
 		r.rememberModels(id, models)
 	}
 	return models, err
@@ -74,10 +75,7 @@ func (r *Runner) ListModels(ctx context.Context, id, workspace string) ([]Model,
 
 func (r *Runner) listModels(ctx context.Context, id string, cmd Command, workspace string) ([]Model, error) {
 	if cmd.ModelAPI != "" {
-		if r.options.Providers == nil {
-			return nil, errors.New("未配置模型供应商")
-		}
-		return r.providerModels(id, cmd.ModelAPI), nil
+		return r.Models(id, cmd.ModelAPI, cmd.Settings), nil
 	}
 	driver, _, err := r.driver(id, cmd)
 	if err != nil {
@@ -106,45 +104,73 @@ func (r *Runner) ValidateModel(ctx context.Context, id, workspace, model string)
 	return nil
 }
 
-// Provider order is stable and visible to the user. Only native Agents that
-// support automatic selection opt in. ChatModels already filters incompatible APIs.
-func (r *Runner) providerModels(id, api string) []Model {
-	if r == nil || r.options.Providers == nil {
+// Models builds the same scoped catalog for the desktop, Room tools and
+// execution. Account models stay private to the extension that supplies them.
+func (r *Runner) Models(id, api string, s config.Extension) []Model {
+	if r == nil {
 		return nil
 	}
-	models := ProviderModels(r.options.Providers.ChatModels(api))
-	if pkg, ok := agentcatalog.Lookup(id); ok && pkg.ModelAPI == api && len(models) > 0 {
-		models[0].IsDefault = true
+	pkg, native := agentcatalog.Lookup(id)
+	var models []Model
+	if s.AccountSession != "" && pkg.ProviderID != "" && (s.Provider == "" || s.Provider == pkg.ProviderID) {
+		account, _ := r.Discovered(id)
+		for _, m := range account {
+			if s.AccountEnabled != nil && !slices.Contains(*s.AccountEnabled, m.Model) {
+				continue
+			}
+			m.DisplayName = cmp.Or(m.DisplayName, m.Model) + " · " + pkg.ProviderName
+			m.Model = pkg.ProviderID + "/" + m.Model
+			models = append(models, m)
+		}
 	}
-	return models
+	if r.options.Providers != nil {
+		for _, m := range ProviderModels(r.options.Providers.ChatModels(api)) {
+			if s.Provider == "" || ModelProvider(m.Model) == s.Provider {
+				models = append(models, m)
+			}
+		}
+	}
+	if native && api == pkg.ModelAPI && len(models) > 0 {
+		source := cmp.Or(s.AutoProvider, s.Provider, ModelProvider(models[0].Model))
+		best := -1
+		for i, m := range models {
+			if ModelProvider(m.Model) == source && (best < 0 || m.IsDefault) {
+				best = i
+			}
+			models[i].IsDefault = false
+		}
+		if best >= 0 {
+			models[best].IsDefault = true
+		}
+	}
+	return labelModels(models)
 }
 
-// AvailableModels never starts an Agent while building the desktop snapshot.
-func (r *Runner) AvailableModels(id, api string) ([]Model, bool) {
-	if api != "" {
-		return r.providerModels(id, api), true
-	}
+func ModelProvider(model string) string {
+	id, _, _ := strings.Cut(model, "/")
+	return id
+}
+
+func (r *Runner) Discovered(id string) ([]Model, bool) {
 	if r == nil {
 		return nil, false
 	}
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	models, checked := r.discovered[id]
-	return models, checked
+	return slices.Clone(models), checked
 }
 
-// Resolve automatic choices only on a fresh runtime snapshot. Keep the saved
-// model empty so a provider catalog refresh cannot pin yesterday's selection.
 func (r *Runner) ResolveModelDefaults(cfg *config.Config) {
-	if r == nil || r.options.Providers == nil {
+	if r == nil {
 		return
 	}
 	for _, pkg := range agentcatalog.Packages() {
 		s := cfg.Extensions[pkg.ID]
-		if !s.AutoProvider || s.AccountSession != "" || s.DefaultModel != "" {
+		if s.AutoProvider == "" || s.DefaultModel != "" {
 			continue
 		}
-		for _, m := range r.providerModels(pkg.ID, pkg.ModelAPI) {
+		for _, m := range r.Models(pkg.ID, pkg.ModelAPI, s) {
 			if m.IsDefault {
 				s.DefaultModel = m.Model
 				cfg.Extensions[pkg.ID] = s

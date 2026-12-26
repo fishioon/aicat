@@ -8,9 +8,11 @@ import (
 	"fmt"
 	"runtime"
 	"slices"
+	"strings"
 	"sync"
 
 	"github.com/fishioon/aicat/internal/config"
+	"github.com/fishioon/aicat/internal/extension/agentcatalog"
 	"github.com/fishioon/aicat/internal/kit"
 	"github.com/fishioon/aicat/internal/provider"
 )
@@ -50,6 +52,7 @@ type Steerable interface {
 
 // Runtime contains process configuration. The host alone issues credentials and selects workspace grants.
 type Runtime struct {
+	ProviderID   string
 	UseAccount   bool
 	Home         string
 	ModelBaseURL string
@@ -95,7 +98,7 @@ type Runner struct {
 	changing      map[string]bool
 	active        map[string]int
 	reload        map[string]bool
-	drivers       map[string]Driver
+	drivers       map[driverKey]Driver
 	discovered    map[string][]Model
 	modelsChanged kit.Notifier
 	definitions   map[string]Definition
@@ -107,7 +110,7 @@ func New(options Options, definitions map[string]Definition) *Runner {
 	return &Runner{
 		options:     options,
 		definitions: definitions,
-		drivers:     map[string]Driver{},
+		drivers:     map[driverKey]Driver{},
 		discovered:  map[string][]Model{},
 		active:      map[string]int{},
 		changing:    map[string]bool{},
@@ -143,17 +146,22 @@ func (r *Runner) Open(ctx context.Context, room RoomSession, previous SessionSta
 	if err != nil {
 		return nil, SessionState{}, err
 	}
-	if room.AccountSession != cmd.AccountSession {
-		return nil, SessionState{}, errors.New("模型来源已更改，请重试")
-	}
 	if cmd.ModelAPI != "" {
 		if room.Model == "" {
-			return nil, SessionState{}, errors.New("请在 Agent 扩展中登录账号或启用供应商模型")
+			return nil, SessionState{}, errors.New("请先接入供应商并选择可用模型")
 		}
-		if r.options.Providers == nil || !slices.ContainsFunc(r.options.Providers.ChatModels(cmd.ModelAPI), func(m provider.ChatModel) bool { return m.Provider+"/"+m.ID == room.Model }) {
+		pkg, _ := agentcatalog.Lookup(room.Agent)
+		if pkg.ProviderID != "" && strings.HasPrefix(room.Model, pkg.ProviderID+"/") {
+			cmd.AccountSession = cmd.Settings.AccountSession
+			if cmd.AccountSession == "" || cmd.AccountSession != room.AccountSession {
+				return nil, SessionState{}, ErrSignInRequired
+			}
+		}
+		if !slices.ContainsFunc(r.Models(room.Agent, cmd.ModelAPI, cmd.Settings), func(m Model) bool { return m.Model == room.Model }) {
 			return nil, SessionState{}, fmt.Errorf("模型 %s 不可用，请选择已启用且兼容的对话模型", room.Model)
 		}
 	}
+	room.AccountSession = cmd.AccountSession
 	driver, def, err := r.driver(room.Agent, cmd)
 	if err != nil {
 		return nil, SessionState{}, err
@@ -189,6 +197,11 @@ func (r *Runner) Open(ctx context.Context, room RoomSession, previous SessionSta
 	}
 	next := SessionState{AccountSession: room.AccountSession, CallerHash: callerHash, HeadersHash: headersHash, Agent: room.Agent, Model: room.Model, InstructionsHash: instructionsHash, ContextHash: shaHex(room.ContextInput())}
 	resume := Resume{ThreadID: previous.ThreadID, ContextChanged: previous.ContextHash != next.ContextHash}
+	if cmd.AccountSession != "" {
+		// Native protocols expect their own slug. Persist the qualified ID above.
+		_, room.Model, _ = strings.Cut(room.Model, "/")
+		cmd.ModelAPI = ""
+	}
 	opened, threadID, err := driver.Open(ctx, cmd, room, resume)
 	if err != nil {
 		if errors.Is(err, ErrSignInRequired) {

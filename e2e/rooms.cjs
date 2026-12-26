@@ -109,84 +109,87 @@ async function checkRoomAgents() {
  page=undefined;
 }
 
-async function checkCodexSources(name, id) {
- const openExtension = async () => {
+async function checkCodexSources(name,id){
+ const field=page.locator("#agent-default-model"), scope=page.locator("#agent-provider"), models=page.locator("#room-model");
+ const openExtension=async()=>{
    await page.locator("#nav-extensions").click();
-   if (!await page.locator("#agent-source-account").isVisible()) {
-     await page.locator("#directory-extension-codex").click();
-   }
+   if(!await scope.isVisible())await page.locator("#directory-extension-codex").click();
  };
- const field = page.locator("#agent-default-model");
- const models = page.locator("#room-model");
- const provider = page.locator("#agent-source-provider");
- const account = page.locator("#agent-source-account");
- const options = async (field, value) => {
-   await field.locator('option[value="'+value+'"]:enabled').waitFor({state:"attached",timeout:6000});
-   return (await field.locator("option").allTextContents()).map(s=>s.trim());
+ const openProvider=async()=>{
+   await page.locator("#nav-overview").click();
+   await page.locator('[data-provider-id="@chatgpt"]').click();
  };
- const openRoom = async () => {
+ const openRoom=async()=>{
    await page.locator("#nav-messages").click();
    await page.locator('[data-room-id="'+id+'"]').click();
    if (!await models.isVisible()) await page.locator("#room-drawer-toggle[aria-expanded=false]").click();
  };
+ const options=async(field,value)=>{
+   await field.locator('option[value="'+value+'"]:enabled').waitFor({state:"attached",timeout:6000});
+   return (await field.locator("option").allTextContents()).map(s=>s.trim());
+ };
+ const lastTurn=()=>trace().findLast(f=>f.method==="turn/start"&&f.roomID===id);
  await openExtension();
- assert((await options(field,"fixture/room-a")).includes("room-a · Room fixture"));
  assert.equal(await field.inputValue(),"fixture/room-a");
- await account.click();
- const labels = ["自动 · Account Alpha","Account Alpha","Account Beta"];
- assert.deepEqual(await options(field,"account-b"), labels);
- assert.equal(await field.inputValue(),"");
- assert.equal((await room(name)).settings.model,"");
+ await openProvider();
+ await page.locator("#provider-login").click();
+ await page.locator("#provider-logout").waitFor();
+ await page.screenshot({path:path.join(root,"chatgpt-provider.png")});
+ await openExtension();
+ const labels=await options(field,"@chatgpt/account-b");
+ assert(labels.includes("Account Beta · ChatGPT")&&labels.includes("room-a · Room fixture"));
+ assert.equal(await field.inputValue(),"fixture/room-a");
+ assert.equal((await room(name)).settings.model,"fixture/room-b");
+ await page.screenshot({path:path.join(root,"codex-all.png")});
+ await scope.selectOption("@chatgpt");
+ await wait(async()=> (await rpc("ListRoomModels",id)).length===2);
+ assert.equal((await room(name)).settings.model,"fixture/room-b");
  await assert.rejects(rpc("SetAgentDefaultModel","codex","fixture/room-b"));
- const gate = path.join(root,"codex-gates.json");
- const lastTurn = () => trace().findLast(f=>f.method==="turn/start" && f.roomID===id);
+ await assert.rejects(configure(name,{model:"fixture/room-a"}));
+ await configure(name,{model:""});
+ assert.equal((await room(name)).settings.model,"@chatgpt/account-a");
+ const gate=path.join(root,"codex-gates.json");
  fs.writeFileSync(gate,JSON.stringify(["account-default"]));
  await emit(name,"account-default");
  await wait(()=>lastTurn()?.params.input[0].text.includes("account-default"));
- assert.equal(lastTurn().params.model,undefined);
- await assert.rejects(rpc("SetAgentSource","codex","provider"));
- await assert.rejects(rpc("SetAgentSource","codex","logout"));
+ assert.equal(lastTurn().params.model,"account-a");
+ await assert.rejects(rpc("ProviderAccount","codex","logout"));
+ await assert.rejects(rpc("SetAgentProvider","codex","fixture"));
  fs.writeFileSync(gate,"[]");
  await wait(()=>completed(name,"account-default"));
- check("Native default omits the model and an active Codex turn blocks sign-out and source changes");
- await field.selectOption("account-b");
- await wait(async()=> (await room(name)).settings.model==="account-b");
+ check("Native model slugs reach Codex, scope applies to Room writes and active turns block sign-out");
+ await field.selectOption("@chatgpt/account-b");
+ await wait(async()=> (await room(name)).settings.model==="@chatgpt/account-b");
  await page.screenshot({path:path.join(root,"codex-account.png")});
  await openRoom();
- assert.deepEqual(await options(models,"account-b"), ["跟随默认 · Account Beta",...labels.slice(1)]);
- assert.equal(await models.inputValue(),"");
- await emit(name,"account-switch","switch-model:account-a");
+ assert.deepEqual(await options(models,"@chatgpt/account-b"),["跟随默认 · Account Beta · ChatGPT","Account Alpha · ChatGPT","Account Beta · ChatGPT"]);
+ await emit(name,"account-switch","switch-model:@chatgpt/account-a");
  await wait(()=>completed(name,"account-switch"));
- await wait(async()=> (await models.inputValue())==="account-a");
+ await wait(async()=> (await models.inputValue())==="@chatgpt/account-a");
  await emit(name,"account-next");
  await wait(()=>completed(name,"account-next"));
  assert.equal(lastTurn().params.model,"account-a");
- const previousThread = lastTurn().params.threadId;
- await page.screenshot({path:path.join(root,"codex-room.png")});
+ const thread=lastTurn().params.threadId;
  await openExtension();
- await provider.click();
- assert((await options(field,"fixture/room-a")).includes("room-a · Room fixture"));
- assert.equal(await field.inputValue(),"fixture/room-a");
+ await scope.selectOption("");
+ await options(field,"fixture/room-b");
  await openRoom();
- assert.equal((await options(models,"fixture/room-b"))[0],"跟随默认 · room-a · Room fixture");
- assert.equal(await models.inputValue(),"fixture/room-b");
- await openExtension();
- await account.click();
- await options(field,"account-b");
- assert.equal(await field.inputValue(),"account-b");
- assert.equal((await room(name)).settings.model,"account-a");
- await emit(name,"account-return");
- await wait(()=>completed(name,"account-return"));
- assert.notEqual(lastTurn().params.threadId,previousThread);
- await page.locator("#agent-logout").click();
- await page.locator(".agent-detail .room-error").waitFor({timeout:6000});
- await assert.rejects(rpc("ListRoomModels",id));
- assert.equal((await room(name)).settings.model,"account-a");
- await provider.click();
- await options(field,"fixture/room-a");
- await assert.rejects(rpc("SetAgentSource","codex","account"));
+ assert((await options(models,"fixture/room-b")).includes("Account Alpha · ChatGPT"));
+ await page.screenshot({path:path.join(root,"codex-room.png")});
+ await models.selectOption("fixture/room-b");
+ await wait(async()=> (await room(name)).settings.model==="fixture/room-b");
+ await emit(name,"account-to-api");
+ await wait(()=>completed(name,"account-to-api"));
+ assert.equal(lastTurn().params.model,"fixture/room-b");
+ assert.notEqual(lastTurn().params.threadId,thread);
+ await openProvider();
+ await page.locator("#provider-logout").click();
+ await page.locator("#provider-login").waitFor();
+ await wait(async()=>!(await rpc("ListRoomModels",id)).some(m=>m.model.startsWith("@chatgpt/")));
  assert.equal((await room(name)).settings.model,"fixture/room-b");
- check("Codex source controls, model names, per-source defaults and Room overrides, MCP switching and sign-out isolation");
+ await assert.rejects(rpc("ProviderAccount","codex","login"));
+ await rpc("SetAgentDefaultModel","codex","fixture/room-a");
+ check("Native and API catalogs coexist, MCP switching and Room overrides use distinct threads and survive sign-out");
 }
 
 async function checkRealRoomAgents() {

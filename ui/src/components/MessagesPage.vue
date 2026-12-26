@@ -22,8 +22,7 @@ import { useList } from "../state/list";
 import {
   defaultAgent,
   openAgent,
-  modelsFor,
-  providerAction,
+  agentProviderAction,
   roomList,
   roomsNeedingModel,
   suggestDefaultModel,
@@ -69,24 +68,14 @@ const modelWarning = computed(() => {
       label: t("查看扩展"),
       run: () => openAgent(current.settings.agent),
     };
-  if (extension.agentStatus === "setup" || extension.agentStatus === "account")
-    return {
-      text:
-        extension.agentStatus === "setup"
-          ? t("请先登录 {agent} 或选择 AICat 供应商。", {
-              agent: extension.name,
-            })
-          : t("请检查 {agent} 的登录状态和可用模型。", {
-              agent: extension.name,
-            }),
-      label: t("查看扩展"),
-      run: () => openAgent(current.settings.agent),
-    };
-  if (!extension.modelApi && !extension.useAccount) return;
-  if (extension.modelApi && !modelsFor(extension.modelApi).size)
+  if (!extension.modelApi) return;
+  if (
+    !extension.models?.length ||
+    (!current.modelOverride && extension.agentStatus === "account")
+  )
     return {
       text: t("没有可用的对话模型，Agent 无法自动处理新消息。"),
-      ...providerAction.value,
+      ...agentProviderAction(extension),
     };
   return {
     text: current.settings.model
@@ -105,9 +94,7 @@ async function openDefaultModel() {
   openAgent(state.value!.roomDefaultAgent);
   await nextTick();
   document
-    .querySelector<HTMLElement>(
-      "#agent-default-model, .setup #agent-source-account",
-    )
+    .querySelector<HTMLElement>("#agent-default-model, #agent-provider")
     ?.focus();
 }
 const {

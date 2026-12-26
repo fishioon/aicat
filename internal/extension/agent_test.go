@@ -13,7 +13,7 @@ func TestNativeAgentRegistrations(t *testing.T) {
 			t.Fatalf("no unique native driver for %q with protocol %q", pkg.ID, pkg.Protocol)
 		}
 		account := drivers[pkg.ID].Account
-		if pkg.SupportsAccount != (account != nil) || (account != nil && (account.Login == nil || account.Logout == nil)) {
+		if (pkg.ProviderID != "" && pkg.ProviderName != "") != (account != nil) || (account != nil && (account.Login == nil || account.Logout == nil)) {
 			t.Errorf("account capability mismatch for %q", pkg.ID)
 		}
 		delete(drivers, pkg.ID)

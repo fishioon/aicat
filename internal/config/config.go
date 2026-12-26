@@ -81,20 +81,14 @@ func ValidUsername(u string) bool {
 	return u != "" && len(u) <= 256 && strings.TrimSpace(u) == u && !strings.ContainsAny(u, "\x00\r\n")
 }
 
-func (e Extension) ActiveModel() string {
-	if e.AccountSession != "" {
-		return e.AccountModel
-	}
-	return e.DefaultModel
-}
-
 type Extension struct {
 	// AccountSession is a non-secret marker. Never resume a thread after a new login.
-	AccountSession string `yaml:"accountSession,omitempty"`
-	AccountModel   string `yaml:"accountModel,omitempty"`
-	DefaultModel   string `yaml:"defaultModel,omitempty"`
-	// Distinguish opting into automatic provider billing from an unconfigured Agent.
-	AutoProvider bool           `yaml:"autoProvider,omitempty"`
+	AccountSession string    `yaml:"accountSession,omitempty"`
+	AccountEnabled *[]string `yaml:"accountEnabled,omitempty"`
+	Provider       string    `yaml:"provider,omitempty"`
+	DefaultModel   string    `yaml:"defaultModel,omitempty"`
+	// Pin automatic model selection to one billing source.
+	AutoProvider string         `yaml:"autoProvider,omitempty"`
 	Channel      *Channel       `yaml:"channel,omitempty"`
 	Enabled      bool           `yaml:"enabled"`
 	Values       map[string]any `yaml:",inline"`
@@ -178,7 +172,7 @@ func Load(home string) (Config, error) {
 func (c Config) validateMessageAgents() error {
 	for id, e := range c.Extensions {
 		if e.AccountSession != "" {
-			if pkg, ok := agentcatalog.Lookup(id); !ok || !pkg.SupportsAccount {
+			if pkg, ok := agentcatalog.Lookup(id); !ok || pkg.ProviderID == "" {
 				return errors.New("该 Agent 不支持账号模型")
 			}
 		}

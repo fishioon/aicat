@@ -7,10 +7,10 @@ import (
 
 	"github.com/fishioon/aicat/internal/channelplugin"
 	"github.com/fishioon/aicat/internal/config"
-	"github.com/fishioon/aicat/internal/extension/agentcatalog"
 )
 
 type Command struct {
+	Settings           config.Extension
 	AccountSession     string
 	Command            string
 	Args, RoomArgs     []string
@@ -28,16 +28,11 @@ func resolveCommand(home, id string) (Command, error) {
 	}
 	args := append([]string{"--no-install", "--no-env-file", plugin.Entry}, plugin.Agent.Args...)
 	cmd := Command{Command: channelplugin.BunPath(rt), Args: args, RoomArgs: plugin.Agent.RoomArgs, ModelAPI: plugin.Agent.ModelAPI, Protocol: plugin.Agent.Protocol}
-	if spec, ok := agentcatalog.Lookup(id); ok && spec.SupportsAccount {
-		cfg, err := config.Load(home)
-		if err != nil {
-			return Command{}, err
-		}
-		cmd.AccountSession = cfg.Extensions[id].AccountSession
-		if cmd.AccountSession != "" {
-			cmd.ModelAPI = ""
-		}
+	cfg, err := config.Load(home)
+	if err != nil {
+		return Command{}, err
 	}
+	cmd.Settings = cfg.Extensions[id]
 	return cmd, nil
 }
 
@@ -86,19 +81,44 @@ func (r *Runner) Reload(id string) {
 func (r *Runner) reset(id string) {
 	delete(r.reload, id)
 	delete(r.discovered, id)
-	if d := r.drivers[id]; d != nil {
-		delete(r.drivers, id)
+	r.closeDriver(driverKey{id, true})
+	r.closeDriver(driverKey{id, false})
+}
+
+func (r *Runner) closeDriver(key driverKey) {
+	if d := r.drivers[key]; d != nil {
+		delete(r.drivers, key)
 		d.Close()
 	}
+}
+
+// A native client can load its API catalog only at process start. Invalidate
+// that client on a scope change without discarding the signed-in catalog.
+func (r *Runner) ChangeProvider(id string, save func() error) error {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if r.closed || r.active[id] > 0 || r.changing[id] {
+		return errors.New("Agent 正在处理任务，请稍后切换模型来源")
+	}
+	if err := save(); err != nil {
+		return err
+	}
+	r.closeDriver(driverKey{id, false})
+	return nil
 }
 
 func (r *Runner) Close() {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	r.closed = true
-	for id := range r.drivers {
-		r.reset(id)
+	for key := range r.drivers {
+		r.reset(key.id)
 	}
+}
+
+type driverKey struct {
+	id      string
+	account bool
 }
 
 func (r *Runner) driver(id string, cmd Command) (Driver, Definition, error) {
@@ -114,12 +134,16 @@ func (r *Runner) driver(id string, cmd Command) (Driver, Definition, error) {
 	if !ok || def.New == nil {
 		return nil, Definition{}, errors.New("Agent 扩展缺少协议驱动")
 	}
-	if r.drivers[id] == nil {
+	key := driverKey{id, cmd.AccountSession != ""}
+	if r.drivers[key] == nil {
 		runtime := r.options.Runtime
 		runtime.UseAccount = cmd.AccountSession != ""
-		r.drivers[id] = def.New(runtime)
+		if !runtime.UseAccount {
+			runtime.ProviderID = cmd.Settings.Provider
+		}
+		r.drivers[key] = def.New(runtime)
 	}
-	return r.drivers[id], def, nil
+	return r.drivers[key], def, nil
 }
 
 type subscriber interface {
@@ -128,7 +152,7 @@ type subscriber interface {
 
 func (r *Runner) unsubscribe(ctx context.Context, previous SessionState) error {
 	r.mu.Lock()
-	d, ok := r.drivers[previous.Agent].(subscriber)
+	d, ok := r.drivers[driverKey{previous.Agent, previous.AccountSession != ""}].(subscriber)
 	r.mu.Unlock()
 	if !ok {
 		return nil

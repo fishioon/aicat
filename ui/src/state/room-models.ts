@@ -10,7 +10,7 @@ import {
   state,
 } from "./desktop";
 import { useList } from "./list";
-import type { Model } from "../generated/mygo";
+import type { Model, ExtensionState } from "../generated/mygo";
 
 export function defaultModelLabel(models: Model[], selected?: string) {
   const model = models.find((m) =>
@@ -55,16 +55,63 @@ function matchingModels(api?: string) {
   return ids;
 }
 export const chatModels = computed(() => matchingModels());
-const apiModels = computed(() => {
-  const byAPI = new Map<string, Set<string>>();
-  for (const { modelApi } of installedAgents.value) {
-    if (modelApi && !byAPI.has(modelApi))
-      byAPI.set(modelApi, matchingModels(modelApi));
-  }
-  return byAPI;
+export const accountProviders = computed(() =>
+  (state.value?.extensions ?? []).flatMap((agent) =>
+    agent.accountProvider ? [{ agent, account: agent.accountProvider }] : [],
+  ),
+);
+export const visibleAccounts = computed(() =>
+  accountProviders.value.filter(
+    ({ agent, account }) => agent.installed || account.linked,
+  ),
+);
+export const allModels = computed(() => {
+  const ids = new Set(chatModels.value);
+  for (const { agent, account } of visibleAccounts.value)
+    if (agent.installed)
+      for (const id of account.enabled) ids.add(account.id + "/" + id);
+  return ids;
 });
-export function modelsFor(api: string) {
-  return apiModels.value.get(api) ?? new Set<string>();
+
+export function providerChoices(agent: ExtensionState) {
+  const ids = matchingModels(agent.modelApi);
+  const choices = (state.value?.providers ?? [])
+    .filter((p) => p.enabled.some((id) => ids.has(p.id + "/" + id)))
+    .map(({ id, name }) => ({ id, name }));
+  const account = agent.accountProvider;
+  if (account?.enabled.length)
+    choices.unshift({ id: account.id, name: account.name });
+  return choices;
+}
+
+export function providerName(id: string) {
+  return (
+    accountProviders.value.find((x) => x.account.id === id)?.account.name ??
+    state.value?.providers.find((x) => x.id === id)?.name ??
+    id
+  );
+}
+
+export function openProvider(id = "") {
+  navigate("provider", { provider: id });
+}
+
+export function agentProviderAction(agent: ExtensionState) {
+  const account = agent.accountProvider;
+  const id =
+    agent.provider || agent.autoProvider || agent.defaultModel?.split("/")[0];
+  if (
+    account &&
+    (id === account.id ||
+      (!id && !agent.models?.length && !state.value?.providers.length))
+  )
+    return {
+      label: t("查看 {name}", { name: account.name }),
+      run: () => openProvider(account.id),
+    };
+  if (id && state.value?.providers.some((p) => p.id === id))
+    return { label: t("启用模型"), run: () => openProvider(id) };
+  return providerAction.value;
 }
 
 export const providerAction = computed(() => {
@@ -100,11 +147,9 @@ function needsModel(id: string, model: string) {
   const item = extensionOf(id);
   return (
     !item?.installed ||
-    item.agentStatus === "account" ||
-    (item.useAccount &&
-      item.agentStatus === "missing" &&
-      model === item.defaultModel) ||
-    (item.modelApi ? !modelsFor(item.modelApi).has(model) : false)
+    (!!item.modelApi &&
+      item.agentStatus !== "checking" &&
+      !item.models?.some((m) => m.model === model))
   );
 }
 export const roomsNeedingModel = computed(() =>

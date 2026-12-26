@@ -12,7 +12,6 @@ import (
 	"github.com/fishioon/aicat/internal/agent"
 	"github.com/fishioon/aicat/internal/channelplugin"
 	"github.com/fishioon/aicat/internal/config"
-	"github.com/fishioon/aicat/internal/extension/agentcatalog"
 	"github.com/fishioon/aicat/internal/messages"
 	"github.com/fishioon/aicat/internal/scheduler"
 )
@@ -38,12 +37,13 @@ type Extension struct {
 }
 
 type State struct {
-	AgentStatus     string `json:"agentStatus,omitempty"`
-	SupportsAccount bool   `json:"supportsAccount,omitempty"`
-	UseAccount      bool   `json:"useAccount,omitempty"`
-
-	DefaultModel string `json:"defaultModel,omitempty"`
-	ModelAPI     string `json:"modelApi,omitempty"`
+	AgentStatus     string           `json:"agentStatus,omitempty"`
+	Provider        string           `json:"provider,omitempty"`
+	AutoProvider    string           `json:"autoProvider,omitempty"`
+	AccountProvider *AccountProvider `json:"accountProvider,omitempty"`
+	Models          []agent.Model    `json:"models,omitempty"`
+	DefaultModel    string           `json:"defaultModel,omitempty"`
+	ModelAPI        string           `json:"modelApi,omitempty"`
 	Extension
 	CustomName       string                  `json:"customName,omitempty"`
 	Enabling         bool                    `json:"enabling"`
@@ -247,9 +247,12 @@ func (h *Host) Snapshot(cfg config.Config) ([]State, map[string]messages.State) 
 		}
 		if ext.PackageFormat == channelplugin.AgentFormat {
 			settings := cfg.Extensions[it.ID]
-			pkg, _ := agentcatalog.Lookup(it.ID)
-			api, status := h.agentStatus(it.ID, d, settings)
-			out = append(out, State{Extension: ext, DefaultModel: settings.ActiveModel(), ModelAPI: api, SupportsAccount: pkg.SupportsAccount, UseAccount: settings.AccountSession != "",
+			api, status, models := h.agentStatus(it.ID, d, settings)
+			account := h.accountProvider(it.ID, settings)
+			if account != nil && !d.Installed {
+				account.Checking = false
+			}
+			out = append(out, State{Extension: ext, DefaultModel: settings.DefaultModel, Provider: settings.Provider, AutoProvider: settings.AutoProvider, ModelAPI: api, Models: models, AccountProvider: account,
 				Installed: d.Installed, Ready: status == "ready", AgentStatus: status, InstalledVersion: d.InstalledVersion, PackagePresent: d.Present,
 				Operation: h.plugins.Operation(it.ID), UpdateAvailable: d.Installed})
 			continue

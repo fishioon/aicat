@@ -130,62 +130,66 @@ func SetInitialAgent(home, id string) error {
 	})
 }
 
-func SetAgentAccount(home, id string, enabled bool) error {
-	pkg, ok := agentcatalog.Lookup(id)
-	if !ok || !pkg.SupportsAccount {
-		return errors.New("该 Agent 不支持账号模型")
-	}
-	return updateSection(home, "extensions", func(exts *yaml.Node) error {
-		section := mapping(value(exts, id, yaml.MappingNode))
-		if section == nil {
-			return errors.New("Agent 配置格式错误")
-		}
-		if !enabled {
-			removeField(section, "accountSession")
-			if m := field(section, "defaultModel"); m == nil || m.Value == "" {
-				return value(section, "autoProvider", yaml.ScalarNode).Encode(true)
-			}
-			return nil
-		}
-		return value(section, "accountSession", yaml.ScalarNode).Encode(rand.Text())
-	})
-}
-
-func SetAgentDefaultModel(home, id, model string) error {
+func editAgent(home, id string, update func(*yaml.Node) error) error {
 	if !ValidChannelID(id) {
 		return errors.New("无效的 Agent 标识")
-	}
-	if err := (RoomSettings{Model: model}).Validate(); err != nil {
-		return err
 	}
 	return updateSection(home, "extensions", func(exts *yaml.Node) error {
 		section := mapping(value(exts, id, yaml.MappingNode))
 		if section == nil {
 			return fmt.Errorf("extensions.%s must contain a mapping", id)
 		}
-		key := "defaultModel"
-		var ext Extension
-		if err := section.Decode(&ext); err != nil {
+		if err := update(section); err != nil {
 			return err
 		}
-		if ext.AccountSession != "" {
-			key = "accountModel"
+		if len(section.Content) == 0 {
+			removeField(exts, id)
 		}
-		if key == "defaultModel" {
-			if pkg, ok := agentcatalog.Lookup(id); ok && pkg.ModelAPI != "" && model == "" {
-				removeField(section, key)
-				return value(section, "autoProvider", yaml.ScalarNode).Encode(true)
-			}
-			removeField(section, "autoProvider")
-		}
-		if model == "" {
-			removeField(section, key)
-			if len(section.Content) == 0 {
-				removeField(exts, id)
-			}
+		return nil
+	})
+}
+
+func SetAgentAccount(home, id string, enabled bool) error {
+	pkg, ok := agentcatalog.Lookup(id)
+	if !ok || pkg.ProviderID == "" {
+		return errors.New("该扩展不提供账号登录")
+	}
+	return editAgent(home, id, func(section *yaml.Node) error {
+		removeField(section, "accountEnabled")
+		if !enabled {
+			removeField(section, "accountSession")
 			return nil
 		}
-		return value(section, key, yaml.ScalarNode).Encode(model)
+		return value(section, "accountSession", yaml.ScalarNode).Encode(rand.Text())
+	})
+}
+
+func SetAccountModels(home, id string, models []string) error {
+	return editAgent(home, id, func(section *yaml.Node) error {
+		return value(section, "accountEnabled", yaml.SequenceNode).Encode(models)
+	})
+}
+
+// Change the filter and its default atomically. A missing provider must not
+// redirect an existing Room to a different account.
+func SetAgentSelection(home, id, scope, model, automatic string, initial bool) error {
+	if err := (RoomSettings{Model: model}).Validate(); err != nil {
+		return err
+	}
+	return editAgent(home, id, func(section *yaml.Node) error {
+		if initial && (field(section, "defaultModel") != nil || field(section, "autoProvider") != nil || field(section, "provider") != nil) {
+			return nil
+		}
+		for _, pair := range [][2]string{{"provider", scope}, {"defaultModel", model}, {"autoProvider", automatic}} {
+			if pair[1] == "" {
+				removeField(section, pair[0])
+				continue
+			}
+			if err := value(section, pair[0], yaml.ScalarNode).Encode(pair[1]); err != nil {
+				return err
+			}
+		}
+		return nil
 	})
 }
 

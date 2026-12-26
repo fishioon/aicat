@@ -87,13 +87,17 @@ func roomEntries(models []provider.ChatModel, role string) []entry {
 }
 
 // cacheRoomModels supplies the local model catalog to Room app-servers.
-func cacheRoomModels(providers *provider.Store, path, role string) func() {
+func cacheRoomModels(providers *provider.Store, path, role, providerID string) func() {
 	var mu sync.Mutex
 	refresh := func() {
 		// Take the snapshot inside the lock so concurrent saves cannot publish an older list last.
 		mu.Lock()
 		defer mu.Unlock()
-		if err := writeRoomModels(path, roomEntries(providers.ChatModels(spec.ModelAPI), role)); err != nil {
+		models := providers.ChatModels(spec.ModelAPI)
+		if providerID != "" {
+			models = slices.DeleteFunc(models, func(m provider.ChatModel) bool { return m.Provider != providerID })
+		}
+		if err := writeRoomModels(path, roomEntries(models, role)); err != nil {
 			slog.Warn("write Room Codex model catalog failed", "path", path, "err", err)
 		}
 	}

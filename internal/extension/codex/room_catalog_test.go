@@ -25,7 +25,7 @@ func TestRoomModelCatalog(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		t.Cleanup(cacheRoomModels(store, path, "Room role"))
+		t.Cleanup(cacheRoomModels(store, path, "Room role", ""))
 		return store
 	}
 	check := func(want ...string) []entry {
@@ -74,6 +74,12 @@ func TestRoomModelCatalog(t *testing.T) {
 		t.Fatal(err)
 	}
 	const flash = "netcat/deepseek-flash"
+	filtered := filepath.Join(home, "cache", "limited.json")
+	stop := cacheRoomModels(store, filtered, "Room role", "other")
+	defer stop()
+	if data, err := os.ReadFile(filtered); err != nil || bytes.Contains(data, []byte(flash)) {
+		t.Fatalf("unselected provider in scoped catalog: %s %v", data, err)
+	}
 	models := check(flash, "netcat/other")
 	if !slices.Contains(models[0].Modalities, "image") || slices.Contains(models[1].Modalities, "image") {
 		t.Fatal("missing modalities and explicit text-only models must remain distinct")

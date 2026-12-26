@@ -1,6 +1,10 @@
 <script setup lang="ts">
 import ServiceAccess from "./ServiceAccess.vue";
-import { chatModels, providerAction } from "../state/room-models";
+import {
+  allModels,
+  providerAction,
+  visibleAccounts,
+} from "../state/room-models";
 import MainHeader from "./MainHeader.vue";
 import { computed, ref, onMounted, onUnmounted, watch } from "vue";
 import { state, navigate } from "../state/desktop";
@@ -147,9 +151,9 @@ watch(period, () => void loadUsage());
         )
       "
     >
-      <template v-if="chatModels.size" #context>
+      <template v-if="allModels.size" #context>
         <span class="mh-sub">{{
-          t("{n} 个可用模型", { n: chatModels.size })
+          t("{n} 个可用模型", { n: allModels.size })
         }}</span>
       </template>
       <template #actions>
@@ -317,9 +321,10 @@ watch(period, () => void loadUsage());
         <section v-else-if="usage" class="ov-empty">
           <strong>{{
             t(
-              !state!.providers.length
+              !state!.providers.length &&
+                !visibleAccounts.some((x) => x.account.linked)
                 ? "还没有接入供应商"
-                : !chatModels.size
+                : !allModels.size
                   ? "暂无可用的对话模型。"
                   : usage.hasHistory
                     ? "这段时间还没有模型调用"
@@ -329,16 +334,17 @@ watch(period, () => void loadUsage());
           <p>
             {{
               t(
-                !state!.providers.length
+                !state!.providers.length &&
+                  !visibleAccounts.some((x) => x.account.linked)
                   ? "添加供应商后，就能在本机应用中使用它的模型。"
-                  : !chatModels.size
+                  : !allModels.size
                     ? "在供应商设置中启用对话模型。"
-                    : "应用发起请求后，这里会显示 Token 用量和响应时间。",
+                    : "通过 AICat 网关调用模型后，这里会显示 Token 用量和响应时间。",
               )
             }}
           </p>
           <button
-            v-if="!chatModels.size"
+            v-if="!allModels.size"
             class="btn primary"
             @click="providerAction.run"
           >

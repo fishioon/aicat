@@ -4,6 +4,6 @@ package manifest
 type Package struct {
 	ID, Name, Publisher, Summary, NPM      string
 	Protocol, Bin, ModelAPI, VersionPrefix string
-	SupportsAccount                        bool
+	ProviderID, ProviderName               string
 	UserAgents                             []string
 }

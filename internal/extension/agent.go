@@ -1,6 +1,7 @@
 package extension
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"log/slog"
@@ -53,16 +54,111 @@ func (h *Host) SetDefaultAgent(ctx context.Context, id string) error {
 
 func (h *Host) SetAgentDefaultModel(ctx context.Context, id, model string) error {
 	return h.saveAgentSetting(ctx, id, func() error {
+		cfg, err := config.Load(h.home)
+		if err != nil {
+			return err
+		}
+		s := cfg.Extensions[id]
+		automatic := ""
 		if model != "" {
 			if err := h.runner.ValidateModel(ctx, id, h.home, model); err != nil {
 				return err
 			}
+		} else if pkg, ok := agentcatalog.Lookup(id); ok && pkg.ModelAPI != "" {
+			s.AutoProvider = ""
+			models := h.runner.Models(id, pkg.ModelAPI, s)
+			if len(models) == 0 {
+				return errors.New("没有可用模型")
+			}
+			automatic = agent.ModelProvider(models[0].Model)
 		}
-		return config.SetAgentDefaultModel(h.home, id, model)
+		return config.SetAgentSelection(h.home, id, s.Provider, model, automatic, false)
 	})
 }
 
-func (h *Host) SetAgentSource(ctx context.Context, id, source string, open func(string) error) error {
+func (h *Host) SetAgentProvider(ctx context.Context, id, provider string) error {
+	return h.saveAgentSetting(ctx, id, func() error {
+		cfg, err := config.Load(h.home)
+		if err != nil {
+			return err
+		}
+		s := cfg.Extensions[id]
+		api := h.plugins.Statuses()[id].ModelAPI
+		if api == "" {
+			return errors.New("该 Agent 自行管理模型")
+		}
+		s.Provider = provider
+		models := h.runner.Models(id, api, s)
+		if len(models) == 0 && provider != "" {
+			return errors.New("供应商没有可用的兼容模型")
+		}
+		current := cmp.Or(s.AutoProvider, agent.ModelProvider(s.DefaultModel))
+		if len(models) > 0 && (current == "" || provider != "" && current != provider) {
+			if _, native := agentcatalog.Lookup(id); native {
+				s.DefaultModel = ""
+				s.AutoProvider = agent.ModelProvider(models[0].Model)
+			} else {
+				s.DefaultModel = models[0].Model
+				s.AutoProvider = ""
+			}
+		}
+		return h.runner.ChangeProvider(id, func() error {
+			return config.SetAgentSelection(h.home, id, provider, s.DefaultModel, s.AutoProvider, false)
+		})
+	})
+}
+
+type AccountProvider struct {
+	ID       string        `json:"id"`
+	Name     string        `json:"name"`
+	Linked   bool          `json:"linked"`
+	Checking bool          `json:"checking"`
+	Models   []agent.Model `json:"models"`
+	Enabled  []string      `json:"enabled"`
+}
+
+func (h *Host) accountProvider(id string, s config.Extension) *AccountProvider {
+	pkg, ok := agentcatalog.Lookup(id)
+	if !ok || pkg.ProviderID == "" {
+		return nil
+	}
+	p := &AccountProvider{ID: pkg.ProviderID, Name: pkg.ProviderName, Linked: s.AccountSession != "", Models: []agent.Model{}, Enabled: []string{}}
+	if p.Linked {
+		models, checked := h.runner.Discovered(id)
+		p.Checking = !checked
+		for _, m := range models {
+			p.Models = append(p.Models, m)
+			if s.AccountEnabled == nil || slices.Contains(*s.AccountEnabled, m.Model) {
+				p.Enabled = append(p.Enabled, m.Model)
+			}
+		}
+	}
+	return p
+}
+
+func (h *Host) SetAccountModels(ctx context.Context, id string, models []string) error {
+	return h.saveAgentSetting(ctx, id, func() error {
+		cfg, err := config.Load(h.home)
+		if err != nil {
+			return err
+		}
+		p := h.accountProvider(id, cfg.Extensions[id])
+		if p == nil || len(p.Models) == 0 {
+			return agent.ErrSignInRequired
+		}
+		for _, model := range models {
+			if !slices.ContainsFunc(p.Models, func(m agent.Model) bool { return m.Model == model }) {
+				return errors.New("未知账号模型")
+			}
+		}
+		return config.SetAccountModels(h.home, id, models)
+	})
+}
+
+func (h *Host) ProviderAccount(ctx context.Context, id, action string, open func(string) error) error {
+	if pkg, ok := agentcatalog.Lookup(id); !ok || pkg.ProviderID == "" {
+		return errors.New("该扩展不提供账号登录")
+	}
 	return h.saveAgentSetting(ctx, id, func() error {
 		ctx, cancel := context.WithTimeout(ctx, 5*time.Minute)
 		defer cancel()
@@ -71,11 +167,14 @@ func (h *Host) SetAgentSource(ctx context.Context, id, source string, open func(
 		it := h.find(id)
 		it.loginCancel.Store(&cancel)
 		defer it.loginCancel.Store(nil)
-		return h.runner.SetSource(ctx, id, source, open)
+		if action == "refresh" {
+			return h.runner.RefreshAccount(ctx, id)
+		}
+		return h.runner.ProviderAccount(ctx, id, action, open)
 	})
 }
 
-func (h *Host) CancelAgentLogin(id string) {
+func (h *Host) CancelProviderLogin(id string) {
 	if it := h.find(id); it != nil {
 		if cancel := it.loginCancel.Load(); cancel != nil {
 			(*cancel)()
@@ -83,39 +182,42 @@ func (h *Host) CancelAgentLogin(id string) {
 	}
 }
 
-// Agent status is computed without invoking a CLI in the desktop snapshot.
-func (h *Host) agentStatus(id string, d channelplugin.Status, settings config.Extension) (string, string) {
+func (h *Host) agentStatus(id string, d channelplugin.Status, s config.Extension) (string, string, []agent.Model) {
 	api := d.ModelAPI
-	if settings.AccountSession != "" {
-		api = ""
-	}
 	if !d.Installed {
-		return api, ""
+		return api, "", nil
 	}
-	pkg, _ := agentcatalog.Lookup(id)
-	if pkg.SupportsAccount && settings.AccountSession == "" && settings.DefaultModel == "" && !settings.AutoProvider {
-		return api, "setup"
+	if api == "" {
+		models, checked := h.runner.Discovered(id)
+		if !checked {
+			return api, "unchecked", nil
+		}
+		if len(models) == 0 {
+			return api, "models", nil
+		}
+		if s.DefaultModel != "" && !slices.ContainsFunc(models, func(m agent.Model) bool { return m.Model == s.DefaultModel }) {
+			return api, "missing", nil
+		}
+		return api, "ready", nil
 	}
-	models, checked := h.runner.AvailableModels(id, api)
-	switch {
-	case !checked:
-		if settings.AccountSession != "" {
-			return api, "checking"
+	models := h.runner.Models(id, api, s)
+	if p := h.accountProvider(id, s); p != nil && cmp.Or(s.AutoProvider, agent.ModelProvider(s.DefaultModel), s.Provider) == p.ID {
+		if p.Checking {
+			return api, "checking", models
 		}
-		return api, "unchecked"
-	case len(models) == 0:
-		if settings.AccountSession != "" {
-			return api, "account"
+		if len(p.Models) == 0 {
+			return api, "account", models
 		}
-		return api, "models"
-	case settings.ActiveModel() != "":
-		if !slices.ContainsFunc(models, func(m agent.Model) bool { return m.Model == settings.ActiveModel() }) {
-			return api, "missing"
-		}
-	case api != "" && !settings.AutoProvider:
-		return api, "missing"
 	}
-	return api, "ready"
+	if len(models) == 0 {
+		return api, "models", models
+	}
+	for _, m := range models {
+		if m.Model == s.DefaultModel || (s.DefaultModel == "" && s.AutoProvider != "" && m.IsDefault) {
+			return api, "ready", models
+		}
+	}
+	return api, "missing", models
 }
 
 // Persist the first working choice only. Losing access never redirects existing
@@ -125,7 +227,7 @@ func (h *Host) chooseInitialAgent() {
 		return
 	}
 	cfg, err := config.Load(h.home)
-	if err != nil || cfg.RoomDefaults.Agent != "" {
+	if err != nil {
 		return
 	}
 	packages := h.plugins.Statuses()
@@ -134,7 +236,18 @@ func (h *Host) chooseInitialAgent() {
 		if it.PackageFormat != channelplugin.AgentFormat {
 			continue
 		}
-		_, status := h.agentStatus(it.ID, packages[it.ID], cfg.Extensions[it.ID])
+		s := cfg.Extensions[it.ID]
+		api, status, models := h.agentStatus(it.ID, packages[it.ID], s)
+		if pkg, ok := agentcatalog.Lookup(it.ID); ok && api == pkg.ModelAPI && s.AutoProvider == "" && s.DefaultModel == "" && s.Provider == "" && len(models) > 0 {
+			if err := config.SetAgentSelection(h.home, it.ID, "", "", agent.ModelProvider(models[0].Model), true); err != nil {
+				slog.Warn("could not save initial provider", "err", err)
+				continue
+			}
+			status = "ready"
+		}
+		if cfg.RoomDefaults.Agent != "" {
+			continue
+		}
 		if status == "ready" && (selected == "" || it.ID == config.DefaultMessageAgent) {
 			selected = it.ID
 		}
@@ -158,12 +271,12 @@ func (h *Host) checkAccount(id string, settings config.Extension) {
 	if h.runner == nil || settings.AccountSession == "" {
 		return
 	}
-	if pkg, ok := agentcatalog.Lookup(id); !ok || !pkg.SupportsAccount {
+	if pkg, ok := agentcatalog.Lookup(id); !ok || pkg.ProviderID == "" {
 		return
 	}
 	go func() {
 		ctx, cancel := context.WithTimeout(h.ctx, time.Minute)
 		defer cancel()
-		_, _ = h.runner.ListModels(ctx, id, h.home)
+		_ = h.runner.RefreshAccount(ctx, id)
 	}()
 }

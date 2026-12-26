@@ -496,14 +496,21 @@ func (d *Desktop) SetAgentDefaultModel(ctx context.Context, id, model string) er
 	return d.readyNotify(func() error { return d.app.r.extensions.SetAgentDefaultModel(ctx, id, model) })
 }
 
-func (d *Desktop) SetAgentSource(ctx context.Context, id, source string) error {
+func (d *Desktop) SetAgentProvider(ctx context.Context, id, provider string) error {
+	return d.readyNotify(func() error { return d.app.r.extensions.SetAgentProvider(ctx, id, provider) })
+}
+func (d *Desktop) SetAccountModels(ctx context.Context, id string, models []string) error {
+	return d.readyNotify(func() error { return d.app.r.extensions.SetAccountModels(ctx, id, models) })
+}
+
+func (d *Desktop) ProviderAccount(ctx context.Context, id, source string) error {
 	return d.readyNotify(func() error {
-		return d.app.r.extensions.SetAgentSource(ctx, id, source, func(link string) error { return d.OpenLink(ctx, link) })
+		return d.app.r.extensions.ProviderAccount(ctx, id, source, func(link string) error { return d.OpenLink(ctx, link) })
 	})
 }
 
-func (d *Desktop) CancelAgentLogin(ctx context.Context, id string) error {
-	return d.readyVoid(func() error { d.app.r.extensions.CancelAgentLogin(id); return nil })
+func (d *Desktop) CancelProviderLogin(ctx context.Context, id string) error {
+	return d.readyVoid(func() error { d.app.r.extensions.CancelProviderLogin(id); return nil })
 }
 
 func (d *Desktop) ListRooms(ctx context.Context) ([]messages.RoomSummary, error) {

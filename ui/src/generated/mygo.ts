@@ -9,6 +9,15 @@ export interface AccountConfig {
   secret?: string;
 }
 
+export interface AccountProvider {
+  id: string;
+  name: string;
+  linked: boolean;
+  checking: boolean;
+  models: Model[];
+  enabled: string[];
+}
+
 export interface Application {
   bundleID: string;
   name: string;
@@ -141,8 +150,10 @@ export interface EventItem {
 
 export interface ExtensionState {
   agentStatus?: string;
-  supportsAccount?: boolean;
-  useAccount?: boolean;
+  provider?: string;
+  autoProvider?: string;
+  accountProvider?: AccountProvider;
+  models?: Model[];
   defaultModel?: string;
   modelApi?: string;
   pluginId?: string;
@@ -762,10 +773,10 @@ export interface WorkScreen {
 
 export const Desktop = {
   body: bind<[BodyID], BodySnapshot>("Desktop.Body", (id: BodyID) => [id]),
-  cancelAgentLogin: bind<[string], void>("Desktop.CancelAgentLogin", (id: string) => [id]),
   cancelExtensionEnable: bind<[string], void>("Desktop.CancelExtensionEnable", (id: string) => [id]),
   cancelExtensionInstallation: bind<[string], void>("Desktop.CancelExtensionInstallation", (id: string) => [id]),
   cancelExtensionSourceInstallation: bind<[], void>("Desktop.CancelExtensionSourceInstallation", () => []),
+  cancelProviderLogin: bind<[string], void>("Desktop.CancelProviderLogin", (id: string) => [id]),
   changeWorkScreen: bind<[string, string], void>("Desktop.ChangeWorkScreen", (operation: string, bundleID: string) => [operation, bundleID]),
   channelWebURL: bind<[string], string>("Desktop.ChannelWebURL", (id: string) => [id]),
   clearTraffic: bind<[], void>("Desktop.ClearTraffic", () => []),
@@ -791,6 +802,7 @@ export const Desktop = {
   openFilesAndFolders: bind<[], void>("Desktop.OpenFilesAndFolders", () => []),
   openKeychain: bind<[], void>("Desktop.OpenKeychain", () => []),
   openLink: bind<[string], void>("Desktop.OpenLink", (link: string) => [link]),
+  providerAccount: bind<[string, string], void>("Desktop.ProviderAccount", (id: string, source: string) => [id, source]),
   readExtensionConfig: bind<[string], Record<string, unknown>>("Desktop.ReadExtensionConfig", (id: string) => [id]),
   recheckCertificate: bind<[], void>("Desktop.RecheckCertificate", () => []),
   record: bind<[ID], TrafficRecord>("Desktop.Record", (id: ID) => [id]),
@@ -801,8 +813,9 @@ export const Desktop = {
   resumeHTTPLogin: bind<[string], void>("Desktop.ResumeHTTPLogin", (id: string) => [id]),
   saveMCPService: bind<[MCPServiceInput], void>("Desktop.SaveMCPService", (in_: MCPServiceInput) => [in_]),
   saveProvider: bind<[Input], string>("Desktop.SaveProvider", (in_: Input) => [in_]),
+  setAccountModels: bind<[string, string[]], void>("Desktop.SetAccountModels", (id: string, models: string[]) => [id, models]),
   setAgentDefaultModel: bind<[string, string], void>("Desktop.SetAgentDefaultModel", (id: string, model: string) => [id, model]),
-  setAgentSource: bind<[string, string], void>("Desktop.SetAgentSource", (id: string, source: string) => [id, source]),
+  setAgentProvider: bind<[string, string], void>("Desktop.SetAgentProvider", (id: string, provider: string) => [id, provider]),
   setDecryptionDomain: bind<[string, boolean], void>("Desktop.SetDecryptionDomain", (host: string, enabled: boolean) => [host, enabled]),
   setDefaultAgent: bind<[string], void>("Desktop.SetDefaultAgent", (id: string) => [id]),
   setDomainPins: bind<[string[]], void>("Desktop.SetDomainPins", (values: string[]) => [values]),

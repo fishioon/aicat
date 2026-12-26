@@ -111,16 +111,14 @@ async function agentPackage({
     assert.equal((await state()).enabled, false);
     assert.equal((await rpc("State")).certificate.trusted, false);
     assert.equal((await state()).ready, false);
-    assert.equal((await state()).agentStatus, "setup");
-    await page.locator("#agent-source-account.btn.primary").waitFor();
-    assert.equal(await page.locator("#agent-default-model").count(), 0);
+    assert.equal((await state()).agentStatus,"models");
+    assert.equal((await state()).accountProvider.name,"ChatGPT");
+    await page.locator("#agent-provider").waitFor();
     await shot("codex-managed");
-    await page.locator("#agent-source-provider").click();
-    await wait(async () => (await state()).agentStatus === "models");
-    assert.equal((await state()).ready, false);
-    await page.locator("#agent-default-model").waitFor();
+    await page.locator("#agent-default-model").click();
+    await page.locator("#provider-login").waitFor();
     await shot("codex-needs-provider");
-    check("Installation offers sign-in first. Selecting providers without compatible models stays unready.");
+    check("Installed Codex offers ChatGPT in Providers without starting the login flow.");
     check(
       "Installed through the extension UI after cancellation without enabling interception",
     );
@@ -141,6 +139,16 @@ async function agentPackage({
     await page.locator("#extension-install:enabled").waitFor();
     assert(!(await state()).installed);
     assert(!fs.existsSync(current));
+    await page.locator("#nav-overview").click();
+    await page.locator("#connect-provider").click();
+    await page.locator('[data-add-provider="@chatgpt"]').click();
+    await page.locator("#provider-login").click();
+    await wait(async()=> (await state()).installed);
+    // This version-only executable cannot authenticate. Installation must
+    // survive the failure without connecting a fictitious account.
+    await page.locator("#provider [role=alert]").waitFor({timeout:10000});
+    assert.equal((await state()).accountProvider.linked,false);
+    check("Adding ChatGPT installs Codex and a failed sign-in leaves it unlinked.");
     check(
       "A failed update retained the previous package, a verified update persisted across restarts and uninstalled cleanly",
     );

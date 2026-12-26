@@ -10,8 +10,8 @@ const (
 
 func Package() manifest.Package {
 	return manifest.Package{
-		ID: ID, Name: "Codex", Publisher: "OpenAI", Summary: "使用 Codex 账号或 AICat 供应商模型处理消息和定时任务",
+		ID: ID, Name: "Codex", Publisher: "OpenAI", Summary: "使用 ChatGPT 账号或 API 模型处理消息和定时任务",
 		NPM: "@openai/codex", Protocol: Protocol, Bin: ID, ModelAPI: ModelAPI, VersionPrefix: "codex-cli ",
-		SupportsAccount: true, UserAgents: []string{"codex_cli_rs", "codex_exec", "codex-tui"},
+		ProviderID: "@chatgpt", ProviderName: "ChatGPT", UserAgents: []string{"codex_cli_rs", "codex_exec", "codex-tui"},
 	}
 }

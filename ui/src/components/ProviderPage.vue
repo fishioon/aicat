@@ -14,10 +14,26 @@ import {
 import { host } from "../host";
 import { t, locale } from "../i18n";
 import MainHeader from "./MainHeader.vue";
+import { accountProviders, openProvider } from "../state/room-models";
+import ProviderLogin from "./ProviderLogin.vue";
 import ProviderIcon from "./ProviderIcon.vue";
 
 const saved = computed(() =>
   state.value?.providers.find((p) => p.id === shell.provider),
+);
+const native = computed(() =>
+  accountProviders.value.find((x) => x.account.id === shell.provider),
+);
+const account = computed(() => native.value?.account);
+const managing = ref(false);
+const catalog = computed(() =>
+  account.value
+    ? account.value.models.map((m) => ({
+        id: m.model,
+        name: m.displayName,
+        kind: "chat",
+      }))
+    : (saved.value?.models.models ?? []),
 );
 const name = ref("");
 const baseUrl = ref("");
@@ -53,12 +69,20 @@ const highlightSave = computed(
 );
 const incomplete = computed(() => !name.value.trim() || !baseUrl.value.trim());
 const modelBusy = computed(
-  () => busy.value || saving.value || syncing.value || !!saved.value?.syncing,
+  () =>
+    busy.value ||
+    saving.value ||
+    syncing.value ||
+    !!saved.value?.syncing ||
+    managing.value ||
+    !!account.value?.checking,
 );
-const enabled = computed(() => new Set(saved.value?.enabled));
+const enabled = computed(
+  () => new Set(account.value?.enabled ?? saved.value?.enabled),
+);
 const shownModels = computed(() => {
   const q = modelQuery.value.trim().toLowerCase();
-  const all = saved.value?.models.models ?? [];
+  const all = catalog.value;
   return q
     ? all.filter((m) => (m.id + " " + (m.name ?? "")).toLowerCase().includes(q))
     : all;
@@ -117,11 +141,11 @@ async function sync() {
   const id = shell.provider;
   syncing.value = true;
   try {
-    await host.syncProviderModels(id);
+    if (native.value)
+      await host.providerAccount(native.value.agent.id, "refresh");
+    else await host.syncProviderModels(id);
     await refresh();
-    const n =
-      state.value?.providers.find((p) => p.id === id)?.models.models.length ??
-      0;
+    const n = catalog.value.length;
     say(t("已同步 {n} 个模型", { n }));
   } catch (error) {
     await refresh().catch(() => {});
@@ -132,6 +156,10 @@ async function sync() {
 }
 
 const modelStatus = computed(() => {
+  if (account.value)
+    return syncing.value
+      ? t("正在同步…")
+      : t("由 {agent} 提供", { agent: native.value!.agent.name });
   const p = saved.value;
   if (!p) return "";
   if (p.syncing || syncing.value) return t("正在同步…");
@@ -171,14 +199,17 @@ const status = computed(() => {
 });
 
 async function setModels(ids: string[], on: boolean) {
-  if (modelBusy.value || !saved.value) return;
+  if (modelBusy.value || (!saved.value && !account.value)) return;
   const next = new Set(enabled.value);
   for (const id of ids) on ? next.add(id) : next.delete(id);
-  const models = saved.value.models.models
-    .map((m) => m.id)
-    .filter((id) => next.has(id));
-  const id = saved.value.id;
-  await run(() => host.setProviderModels(id, models));
+  const models = catalog.value.map((m) => m.id).filter((id) => next.has(id));
+  const id = shell.provider,
+    agent = native.value?.agent.id;
+  await run(() =>
+    agent
+      ? host.setAccountModels(agent, models)
+      : host.setProviderModels(id, models),
+  );
 }
 
 async function toggleModel(model: string, event: Event) {
@@ -201,19 +232,47 @@ const tickShown = (on: boolean) =>
 <template>
   <div class="main main-col" id="provider">
     <MainHeader
-      :title="saved ? saved.name : t('添加供应商')"
+      :title="account?.name ?? saved?.name ?? t('添加供应商')"
       title-class="provider-heading"
     >
       <template #title
-        ><ProviderIcon v-if="saved" :image="saved.icon" />{{
-          saved ? saved.name : t("添加供应商")
-        }}</template
+        ><ProviderIcon v-if="account" fallback="person" /><ProviderIcon
+          v-else-if="saved"
+          :image="saved.icon"
+        />{{ account?.name ?? saved?.name ?? t("添加供应商") }}</template
       >
     </MainHeader>
     <div class="main-scroll">
       <div class="ov">
         <div class="provider-content">
-          <form @submit.prevent="!incomplete && save()">
+          <ProviderLogin
+            v-if="native"
+            :key="native.agent.id"
+            v-bind="native"
+            @pending="managing = $event"
+          />
+          <template v-if="!saved && !account">
+            <div
+              v-for="entry in accountProviders"
+              :key="entry.account.id"
+              class="row"
+            >
+              <div>
+                <h2>{{ entry.account.name }}</h2>
+                <p>{{ t("由 {agent} 提供", { agent: entry.agent.name }) }}</p>
+              </div>
+              <button
+                type="button"
+                class="btn"
+                :data-add-provider="entry.account.id"
+                @click="openProvider(entry.account.id)"
+              >
+                {{ entry.account.linked ? t("查看配置") : t("账号登录") }}
+              </button>
+            </div>
+            <h2 class="api-title">{{ t("使用 API Key") }}</h2>
+          </template>
+          <form v-if="!account" @submit.prevent="!incomplete && save()">
             <div class="form provider-form">
               <label for="provider-name">{{ t("名称", {}, "provider") }}</label>
               <input
@@ -286,7 +345,7 @@ const tickShown = (on: boolean) =>
             {{ status.text }}
           </p>
           <section
-            v-if="saved"
+            v-if="saved || account?.models.length"
             class="model-list"
             id="provider-models"
             :aria-busy="modelBusy"
@@ -303,16 +362,16 @@ const tickShown = (on: boolean) =>
                 {{ t("重新同步") }}
               </button>
             </header>
-            <details v-if="saved.models.error" id="provider-models-error">
+            <details v-if="saved?.models.error" id="provider-models-error">
               <summary>{{ t("供应商的回答") }}</summary>
               {{ saved.models.error }}
             </details>
-            <template v-if="saved.models.models.length">
+            <template v-if="catalog.length">
               <div class="model-tools">
                 <span id="provider-models-enabled">{{
                   t("已启用 {n} / {total}", {
-                    n: saved.enabled.length,
-                    total: saved.models.models.length,
+                    n: enabled.size,
+                    total: catalog.length,
                   })
                 }}</span>
                 <input
@@ -353,7 +412,7 @@ const tickShown = (on: boolean) =>
                       :checked="enabled.has(m.id)"
                       :disabled="modelBusy"
                       @change="toggleModel(m.id, $event)"
-                    /><span>{{ m.id }}</span>
+                    /><span>{{ account ? m.name || m.id : m.id }}</span>
                     <small v-if="m.kind === 'image'" class="dim">{{
                       t("生图")
                     }}</small>
@@ -366,7 +425,7 @@ const tickShown = (on: boolean) =>
               <p v-if="!shownModels.length" class="dim">
                 {{ t("没有匹配的模型") }}
               </p>
-              <p v-if="saved.picked">
+              <p v-if="saved?.picked">
                 {{ t("供应商新增的模型不会自动启用。") }}
               </p>
             </template>
@@ -376,3 +435,9 @@ const tickShown = (on: boolean) =>
     </div>
   </div>
 </template>
+<style scoped>
+.api-title {
+  font: 500 var(--t13) var(--ui);
+  margin: 24px 0 16px;
+}
+</style>

@@ -117,20 +117,60 @@ func TestAutoProviderSelection(t *testing.T) {
 		t.Helper()
 		cfg := config.Config{Extensions: map[string]config.Extension{id: s}}
 		r.ResolveModelDefaults(&cfg)
-		if got := cfg.Extensions[id].ActiveModel(); got != want {
+		if got := cfg.Extensions[id].DefaultModel; got != want {
 			t.Fatalf("got %q want %q", got, want)
 		}
 	}
 	check(config.Extension{}, "")
-	check(config.Extension{AutoProvider: true, AccountSession: "signed-in"}, "")
+	check(config.Extension{AutoProvider: "@chatgpt", AccountSession: "signed-in"}, "")
 	check(config.Extension{DefaultModel: "fixture/disabled"}, "fixture/disabled")
-	check(config.Extension{AutoProvider: true}, "fixture/first")
+	check(config.Extension{AutoProvider: "fixture"}, "fixture/first")
 	if err = store.SetEnabled("fixture", []string{"next"}); err != nil {
 		t.Fatal(err)
 	}
-	check(config.Extension{AutoProvider: true}, "fixture/next")
+	check(config.Extension{AutoProvider: "fixture"}, "fixture/next")
 	if err = store.SetEnabled("fixture", nil); err != nil {
 		t.Fatal(err)
 	}
-	check(config.Extension{AutoProvider: true}, "")
+	check(config.Extension{AutoProvider: "fixture"}, "")
+}
+
+func TestSubscriptionAndAPICatalog(t *testing.T) {
+	home := t.TempDir()
+	for name, data := range map[string]string{
+		"providers.json":       `{"providers":[{"id":"chatgpt","name":"API"}]}`,
+		"provider-models.json": `{"chatgpt":{"models":[{"id":"same"}]}}`,
+	} {
+		if err := os.WriteFile(filepath.Join(home, name), []byte(data), 0600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	store, err := provider.Open(home)
+	if err != nil {
+		t.Fatal(err)
+	}
+	r := New(Options{Runtime: Runtime{Providers: store}}, nil)
+	defer r.Close()
+	id := config.DefaultMessageAgent
+	r.rememberModels(id, []Model{{Model: "first"}, {Model: "same", IsDefault: true}})
+	s := config.Extension{AccountSession: "linked", AutoProvider: "@chatgpt"}
+	models := r.Models(id, "responses", s)
+	if len(models) != 3 || models[1].Model != "@chatgpt/same" || !models[1].IsDefault || models[2].Model != "chatgpt/same" || models[2].IsDefault {
+		t.Fatalf("mixed catalog: %+v", models)
+	}
+	s.AccountEnabled = &[]string{}
+	if got := r.Models(id, "responses", s); len(got) != 1 || got[0].IsDefault {
+		t.Fatalf("automatic billing fallback: %+v", got)
+	}
+	s.AccountEnabled = nil
+	s.Provider = "chatgpt"
+	s.AutoProvider = "chatgpt"
+	if got := r.Models(id, "responses", s); len(got) != 1 || !got[0].IsDefault || got[0].Model != "chatgpt/same" {
+		t.Fatalf("API scope: %+v", got)
+	}
+	s.Provider = "@chatgpt"
+	s.AccountSession = ""
+	if got := r.Models(id, "responses", s); len(got) != 0 {
+		t.Fatalf("signed out: %+v", got)
+	}
 }

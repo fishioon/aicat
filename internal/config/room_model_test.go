@@ -12,17 +12,17 @@ func TestAgentDefaults(t *testing.T) {
 	if err := os.WriteFile(path, []byte("roomDefaults:\n  automatic: false\n  prompt: keep\n  trigger:\n    chat:\n      enabled: false\n"), 0600); err != nil {
 		t.Fatal(err)
 	}
-	if err := SetAgentDefaultModel(home, "other", "fixture/b"); err != nil {
+	if err := SetAgentSelection(home, "other", "", "fixture/b", "", false); err != nil {
 		t.Fatal(err)
 	}
 	if err := SetDefaultAgent(home, "other"); err != nil {
 		t.Fatal(err)
 	}
 	for _, model := range []string{"fixture/chat", ""} {
-		if err := SetAgentDefaultModel(home, DefaultMessageAgent, model); err != nil {
+		if err := SetAgentSelection(home, DefaultMessageAgent, "", model, "", false); err != nil {
 			t.Fatal(err)
 		}
-		if SetAgentDefaultModel(home, "../other", "stale") == nil || SetAgentDefaultModel(home, DefaultMessageAgent, "bad\nmodel") == nil {
+		if SetAgentSelection(home, "../other", "", "stale", "", false) == nil || SetAgentSelection(home, DefaultMessageAgent, "", "bad\nmodel", "", false) == nil {
 			t.Fatal("accepted a bad agent or invalid model")
 		}
 		cfg, err := Load(home)
