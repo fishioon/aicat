@@ -58,7 +58,7 @@ func (room RoomSession) instructions() string {
 		parts = append(parts, "渠道场景（供参考）："+scene)
 	}
 	if kind == "group" && room.Trigger.Proactive.Enabled {
-		parts = append(parts, "proactive: true 是旁听消息，只可在原群回复，不执行其他操作。", promptText(p.Proactive, proactiveInstructions))
+		parts = append(parts, "群聊主动参与（proactive: true）", promptText(p.Proactive, proactiveInstructions))
 	}
 	if room.Prompt != "" {
 		parts = append(parts, "Room prompt:", room.Prompt)

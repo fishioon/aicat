@@ -28,8 +28,8 @@ func TestRoomInstructionBoundary(t *testing.T) {
 	}
 	room.Trigger.Proactive.Enabled = true
 	active := room.instructions()
-	if !strings.HasPrefix(active, base+"\n") || !strings.Contains(active, "proactive: true") || !strings.Contains(active, proactiveInstructions) {
-		t.Fatal("proactive instructions missing")
+	if active != base+"\n群聊主动参与（proactive: true）\n"+proactiveInstructions {
+		t.Fatal("proactive mode should only append the group participation guidance")
 	}
 	room.Prompt = "私云 MCP / GitHub Issue\n  verbatim  "
 	if room.instructions() != active+"\nRoom prompt:\n"+room.Prompt {

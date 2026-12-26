@@ -549,7 +549,7 @@
   "搜索 Room": "Search rooms",
   "{n} 个 Room": "{n} rooms",
   "群聊主动参与": "Proactive group chat",
-  "即使没被 @，Agent 也会阅读群消息，自行判断是否回复。": "The agent reads group messages and decides whether to reply, even without an @mention.",
+  "即使没被 @，Agent 也会阅读群消息，判断是否回复或执行明确交给它的任务。": "Even without an @mention, the agent reads group messages and decides whether to reply or carry out tasks clearly addressed to it.",
   "Agent 未启用": "Agent disabled",
   "正则匹配别人发送的消息。": "Regular expression matched against messages sent by others.",
   "正则匹配当前账号发出的消息。Agent 的回复也属于自己发送的消息，请确保回复不会匹配。": "Regular expression matched against messages sent by this account. Agent replies are also messages sent by this account, so make sure they will not match.",

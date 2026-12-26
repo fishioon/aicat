@@ -62,7 +62,9 @@ const triggers = computed(() => {
     {
       key: "proactive",
       label: t("群聊主动参与"),
-      help: t("即使没被 @，Agent 也会阅读群消息，自行判断是否回复。"),
+      help: t(
+        "即使没被 @，Agent 也会阅读群消息，判断是否回复或执行明确交给它的任务。",
+      ),
     } as const,
   ];
 });
