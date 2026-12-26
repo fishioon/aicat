@@ -12,6 +12,7 @@ import (
 	"sync/atomic"
 	"testing"
 
+	"github.com/fishioon/aicat/internal/agent"
 	"github.com/fishioon/aicat/internal/provider"
 )
 
@@ -24,7 +25,7 @@ func TestRoomModelCatalog(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		CacheRoomModels(store, path, "Room role")
+		t.Cleanup(cacheRoomModels(store, path, "Room role"))
 		return store
 	}
 	check := func(want ...string) []entry {
@@ -95,4 +96,32 @@ func TestRoomModelCatalog(t *testing.T) {
 		t.Fatal(err)
 	}
 	check()
+}
+
+func TestDriverStopsRefreshingCatalogOnClose(t *testing.T) {
+	home := t.TempDir()
+	providers, err := provider.Open(home)
+	if err != nil {
+		t.Fatal(err)
+	}
+	def := Definition()
+	path := catalogPath(home)
+	if _, err := os.Stat(path); !os.IsNotExist(err) {
+		t.Fatal("catalog created before driver start")
+	}
+	driver := def.New(agent.Runtime{Home: home, Providers: providers})
+	driver.Close()
+	if err := os.Remove(path); err != nil {
+		t.Fatal(err)
+	}
+	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		fmt.Fprint(w, `{"data":[{"id":"test"}]}`)
+	}))
+	defer upstream.Close()
+	if _, err := providers.Save(t.Context(), provider.Input{Name: "local", BaseURL: upstream.URL + "/v1", Key: "test"}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(path); !os.IsNotExist(err) {
+		t.Fatal("closed driver is still updating its catalog")
+	}
 }

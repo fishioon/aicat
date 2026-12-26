@@ -11,24 +11,24 @@ import (
 	"strings"
 	"time"
 
-	"github.com/fishioon/aicat/internal/config"
+	"github.com/fishioon/aicat/internal/extension/agentcatalog"
 )
 
 const AgentFormat = "agent"
-const CodexPackage = "@openai/codex"
 
 type AgentManifest struct {
+	ModelAPI string   `json:"modelApi"`
 	Protocol string   `json:"protocol"`
 	Bin      string   `json:"bin"`
 	Args     []string `json:"args,omitempty"`
 	RoomArgs []string `json:"roomArgs,omitempty"`
 }
 
-func (d Descriptor) officialCodex() bool {
-	return d.ID == config.DefaultMessageAgent && d.Format == AgentFormat && d.Package == CodexPackage && d.Source == ""
+func (d Descriptor) nativeAgent() (agentcatalog.Package, bool) {
+	spec, ok := agentcatalog.Lookup(d.ID)
+	return spec, ok && d.Format == AgentFormat && d.Package == spec.NPM && d.Source == ""
 }
 
-// The official CLI publishes a standard npm bin without AICat metadata.
 func inspectAgent(dir string, d Descriptor) (pluginFiles, error) {
 	pkg, err := readPackage(dir)
 	if err != nil {
@@ -37,12 +37,19 @@ func inspectAgent(dir string, d Descriptor) (pluginFiles, error) {
 	if pkg.Name != d.Package || !validVersion(pkg.Version) || (d.Version != "" && d.Version != pkg.Version) {
 		return pluginFiles{}, errors.New("Agent 包名或版本与安装记录不一致")
 	}
-	a := &AgentManifest{Protocol: "app-server", Bin: "codex"}
-	if !d.officialCodex() {
-		if d.ID == config.DefaultMessageAgent || pkg.Aicat == nil || pkg.Aicat.API != 1 || pkg.Aicat.ID != d.ID || pkg.Aicat.ChannelID != "" || pkg.Aicat.Agent == nil || pkg.Aicat.Agent.Protocol != "acp" {
+	var a *AgentManifest
+	if spec, ok := d.nativeAgent(); ok {
+		a = &AgentManifest{Protocol: spec.Protocol, Bin: spec.Bin, ModelAPI: spec.ModelAPI}
+	} else {
+		if _, reserved := agentcatalog.Lookup(d.ID); reserved || pkg.Aicat == nil || pkg.Aicat.API != 1 || pkg.Aicat.ID != d.ID || pkg.Aicat.ChannelID != "" || pkg.Aicat.Agent == nil || pkg.Aicat.Agent.Protocol != "acp" {
 			return pluginFiles{}, errors.New("Agent 扩展须声明 API 1 和 ACP 协议")
 		}
 		a = pkg.Aicat.Agent
+		switch a.ModelAPI {
+		case "", "responses", "chat", "anthropic":
+		default:
+			return pluginFiles{}, errors.New("Agent 扩展声明了不支持的 modelApi")
+		}
 		if len(a.Args)+len(a.RoomArgs) > 64 {
 			return pluginFiles{}, errors.New("Agent 启动参数过多")
 		}
@@ -79,7 +86,7 @@ func (s *Store) ResolveAgent(id string) (Resolved, error) {
 
 // Verify the platform-specific optional dependency before switching versions.
 // Never execute a third-party Agent during installation.
-func verifyCodex(ctx context.Context, stage string, files pluginFiles) error {
+func verifyAgentVersion(ctx context.Context, stage string, files pluginFiles, spec agentcatalog.Package) error {
 	rt, err := RuntimeDir()
 	if err != nil {
 		return err
@@ -93,8 +100,8 @@ func verifyCodex(ctx context.Context, stage string, files pluginFiles) error {
 	if ctx.Err() != nil {
 		return ctx.Err()
 	}
-	if err != nil || strings.TrimSpace(string(out)) != "codex-cli "+files.version {
-		return errors.New("Codex 版本校验失败，请检查当前平台的安装包")
+	if err != nil || strings.TrimSpace(string(out)) != spec.VersionPrefix+files.version {
+		return errors.New("Agent 版本校验失败，请检查当前平台的安装包")
 	}
 	return nil
 }

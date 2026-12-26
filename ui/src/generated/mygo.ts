@@ -87,13 +87,6 @@ export interface ClientApp {
   bundleId?: string;
 }
 
-export interface CodexRuntime {
-  source: string;
-  path: string;
-  version: string;
-  available: boolean;
-}
-
 export interface DesktopIntent {
   route?: TrayRoute;
   problem?: string;
@@ -101,10 +94,7 @@ export interface DesktopIntent {
 
 export interface DesktopState {
   roomDefaultAgent: string;
-  roomDefaultModel: string;
   roomDefaultAutomatic: boolean;
-  extraPaths: string[];
-  codexMirror: boolean;
   providersRevision: number;
   roomsRevision: number;
   schedulesRevision: number;
@@ -150,7 +140,8 @@ export interface EventItem {
 }
 
 export interface ExtensionState {
-  runtimeSource?: string;
+  defaultModel?: string;
+  modelApi?: string;
   pluginId?: string;
   channelId?: string;
   statusMessages?: Record<string, Record<string, string>>;
@@ -319,11 +310,6 @@ export interface Message {
   relay?: Relay;
 }
 
-export interface MessageAgent {
-  id: string;
-  name: string;
-}
-
 export type MessageType = "text" | "image" | "voice" | "video" | "file" | "link" | "card" | "location" | "emotion" | "weapp" | "revoke" | "redpacket" | "transfer" | "sphfeed" | "news" | "system" | "event" | "voip" | "mixed" | "chatrecord" | "schedule" | "relay" | "unknown";
 
 export interface MessagesState {
@@ -438,6 +424,7 @@ export interface Provider {
 }
 
 export interface ProviderModel {
+  apis?: string[];
   id: string;
   kind?: string;
   name?: string;
@@ -524,11 +511,11 @@ export interface RoomChatTrigger {
 }
 
 export interface RoomPatch {
+  model?: string;
   name?: string;
   agent?: string;
   automatic?: boolean;
   prompt?: string;
-  model?: string;
   context?: Record<string, string>;
   trigger?: RoomTriggerTemplate;
 }
@@ -550,16 +537,18 @@ export interface RoomProfile {
 }
 
 export interface RoomSettings {
+  model: string;
   name: string;
   automatic: boolean;
   prompt: string;
   agent: string;
-  model: string;
   context: Record<string, string>;
   trigger: RoomTrigger;
 }
 
 export interface RoomSummary {
+  agentOverride: boolean;
+  modelOverride: boolean;
   id: string;
   channel: string;
   username: string;
@@ -776,7 +765,6 @@ export const Desktop = {
   changeWorkScreen: bind<[string, string], void>("Desktop.ChangeWorkScreen", (operation: string, bundleID: string) => [operation, bundleID]),
   channelWebURL: bind<[string], string>("Desktop.ChannelWebURL", (id: string) => [id]),
   clearTraffic: bind<[], void>("Desktop.ClearTraffic", () => []),
-  codexRuntime: bind<[boolean], CodexRuntime>("Desktop.CodexRuntime", (readVersion: boolean) => [readVersion]),
   configureMessageChannel: bind<[string, AccountConfig], HTTPRegistration>("Desktop.ConfigureMessageChannel", (id: string, account: AccountConfig) => [id, account]),
   /** CopyMCPToken keeps the credential out of renderer state and RPC results. */
   copyMCPToken: bind<[], void>("Desktop.CopyMCPToken", () => []),
@@ -790,7 +778,7 @@ export const Desktop = {
   installCertificate: bind<[], void>("Desktop.InstallCertificate", () => []),
   installExtension: bind<[string], void>("Desktop.InstallExtension", (id: string) => [id]),
   installExtensionSource: bind<[SourceRequest], string>("Desktop.InstallExtensionSource", (request: SourceRequest) => [request]),
-  listRoomAgents: bind<[], MessageAgent[]>("Desktop.ListRoomAgents", () => []),
+  listAgentModels: bind<[string], Model[]>("Desktop.ListAgentModels", (id: string) => [id]),
   listRoomMessages: bind<[string, number], Message[]>("Desktop.ListRoomMessages", (id: string, limit: number) => [id, limit]),
   listRoomModels: bind<[string], Model[]>("Desktop.ListRoomModels", (id: string) => [id]),
   listRooms: bind<[], RoomSummary[]>("Desktop.ListRooms", () => []),
@@ -809,17 +797,16 @@ export const Desktop = {
   resumeHTTPLogin: bind<[string], void>("Desktop.ResumeHTTPLogin", (id: string) => [id]),
   saveMCPService: bind<[MCPServiceInput], void>("Desktop.SaveMCPService", (in_: MCPServiceInput) => [in_]),
   saveProvider: bind<[Input], string>("Desktop.SaveProvider", (in_: Input) => [in_]),
-  setCodexMirror: bind<[boolean], void>("Desktop.SetCodexMirror", (enabled: boolean) => [enabled]),
+  setAgentDefaultModel: bind<[string, string], void>("Desktop.SetAgentDefaultModel", (id: string, model: string) => [id, model]),
   setDecryptionDomain: bind<[string, boolean], void>("Desktop.SetDecryptionDomain", (host: string, enabled: boolean) => [host, enabled]),
+  setDefaultAgent: bind<[string], void>("Desktop.SetDefaultAgent", (id: string) => [id]),
   setDomainPins: bind<[string[]], void>("Desktop.SetDomainPins", (values: string[]) => [values]),
   setExtensionEnabled: bind<[string, boolean], void>("Desktop.SetExtensionEnabled", (id: string, enabled: boolean) => [id, enabled]),
-  setExtraPaths: bind<[string[]], void>("Desktop.SetExtraPaths", (dirs: string[]) => [dirs]),
   setListener: bind<[string], void>("Desktop.SetListener", (address: string) => [address]),
   setMCPServiceEnabled: bind<[string, boolean], void>("Desktop.SetMCPServiceEnabled", (name: string, enabled: boolean) => [name, enabled]),
   setPreferences: bind<[Preferences], void>("Desktop.SetPreferences", (p: Preferences) => [p]),
   setProviderModels: bind<[string, string[]], void>("Desktop.SetProviderModels", (id: string, models: string[]) => [id, models]),
   setRecording: bind<[boolean], void>("Desktop.SetRecording", (enabled: boolean) => [enabled]),
-  setRoomDefaultModel: bind<[string, string], void>("Desktop.SetRoomDefaultModel", (agentID: string, model: string) => [agentID, model]),
   setScheduleEnabled: bind<[string, string, boolean], View>("Desktop.SetScheduleEnabled", (roomID: string, id: string, enabled: boolean) => [roomID, id, enabled]),
   setSystemProxy: bind<[boolean], void>("Desktop.SetSystemProxy", (enabled: boolean) => [enabled]),
   state: bind<[], DesktopState>("Desktop.State", () => []),

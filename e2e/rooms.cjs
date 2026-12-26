@@ -22,7 +22,7 @@ async function checkRoomAgents() {
  const agentPackage = require("./suites/extensions/_helpers.cjs").buildTarball(root,"agent",{
    "package.json": JSON.stringify({
      name:"@fixture/agent", version:"1.0.0", bin:{agent:"index.cjs"},
-     aicat:{api:1,id:"packaged",agent:{protocol:"acp",bin:"agent",args:[root,"resume"],roomArgs:["${roomDir}","room=${roomId}"]}},
+     aicat:{api:1,id:"packaged",agent:{protocol:"acp",bin:"agent",modelApi:"chat",args:[root,"resume"],roomArgs:["${roomDir}","room=${roomId}"]}},
    }),
    "index.cjs": fs.readFileSync("e2e/fixtures/acp-room-agent.cjs"),
  });
@@ -33,6 +33,18 @@ async function checkRoomAgents() {
  assert(!fs.existsSync(path.join(root,"acp.jsonl")));
  await emit(name, 'acp-seed');
  const id = await configure(name, {automatic:true,agent:'codex',model:'fixture/room-b'});
+ await emit(name,'reset-model','switch-model:default');
+ await wait(()=>completed(name,'reset-model'));
+ assert.equal((await room(name)).settings.model,'fixture/room-a');
+ assert(!(await room(name)).modelOverride);
+ await rpc('SetAgentDefaultModel','load','load-model');
+ await emit('defaults','defaults-seed');
+ await rpc('SetDefaultAgent','load');
+ assert.equal((await room('defaults')).settings.agent,'load');
+ assert.equal((await room('defaults')).settings.model,'load-model');
+ assert.equal((await room(name)).settings.agent,'codex');
+ await rpc('SetDefaultAgent','codex');
+ check('Room can restore Agent defaults through MCP and follow the global Agent independently');
  await emit(name,'acp-old-codex');
  await wait(()=>completed(name,'acp-old-codex'));
  browser ??= await launchBrowser();
@@ -41,26 +53,10 @@ async function checkRoomAgents() {
  await page.waitForFunction(() => !!window.desktop?.state());
  await page.locator('#nav-messages').click();
  await page.locator(`[data-room-id="${id}"]`).click();
- const fixtureCLI = path.join(root, 'codex');
- fs.renameSync(fixtureCLI, fixtureCLI+'.offline');
- try {
-   await page.locator('#room-drawer-toggle[aria-expanded=false]').click();
-   await page.locator('#room-codex-settings').click();
-   await page.locator('#codex-recheck:enabled').waitFor();
-   assert.equal(await page.locator('#codex-path').innerText(),fixtureCLI);
-   assert.match(await page.locator('#codex-runtime').innerText(), /codexBinary/);
-   assert.equal(await page.locator('#extension-install').count(),0);
- } finally {
-   fs.renameSync(fixtureCLI+'.offline',fixtureCLI);
- }
- await page.locator('#history-back').click();
- await page.locator('#room-drawer-toggle').waitFor();
- if(await page.locator('#room-drawer-toggle').getAttribute('aria-expanded')==='false') await page.locator('#room-drawer-toggle').click();
- await page.locator('#room-agent').waitFor();
- await page.locator('#room-codex-settings').waitFor({state:'hidden'});
- check('missing configured Codex links to the extension, preserves the override and detects its return');
+ await page.locator('#room-drawer-toggle[aria-expanded=false]').click();
+ const installed = async () => (await rpc('State')).extensions.filter(x=>x.packageFormat==='agent'&&x.installed).map(x=>x.id).sort();
  const select = page.locator('#room-agent'), models=page.locator('#room-model');
- assert.deepEqual(await rpc('ListRoomAgents').then(items=>items.map(x=>x.id)),['codex','load','packaged','resume']);
+ assert.deepEqual(await installed(),['codex','load','packaged','resume']);
  const frames=()=>rows(path.join(root,'acp.jsonl'));
  for(const agent of ['load','resume']) {
    await select.selectOption(agent);
@@ -94,14 +90,15 @@ async function checkRoomAgents() {
    assert.notEqual(fresh.sessionId,sessions[0].sessionId);
    check(agent+' starts a fresh ACP session when Room instructions change');
  }
+ await rpc('SetAgentDefaultModel','packaged','fixture/room-b');
  await select.selectOption("packaged");
- await models.locator('option[value="resume-model"]').waitFor({state:'attached'});
- await models.selectOption("resume-model");
- await wait(async()=> (await room(name)).settings.model==="resume-model");
+ await models.locator('option[value="fixture/room-b"]').waitFor({state:'attached'});
+ await wait(async()=> (await room(name)).settings.model==="fixture/room-b");
+ assert.equal(await models.inputValue(),'');
  await emit(name,"packaged-turn");
  await wait(()=>channelSends().some(x=>x.roomid===name&&x.text.content==="ACP reply packaged-turn"));
  await rpc("UninstallExtension","packaged");
- assert(!(await rpc("ListRoomAgents")).some(x=>x.id==="packaged"));
+ assert(!(await installed()).includes("packaged"));
  await assert.rejects(rpc("ListRoomModels",id));
  assert.equal((await room(name)).settings.agent,"packaged");
  await configure(name,{agent:"codex",model:"fixture/room-b"});
@@ -112,7 +109,7 @@ async function checkRoomAgents() {
 }
 
 async function checkRealRoomAgents() {
-  for (const agent of Object.keys(cliFixture.acpAgents)) {
+  for (const agent of Object.keys(cliFixture.commands)) {
     const name = 'real-' + agent;
     await emit(name, 'seed-' + agent);
     const id = await configure(name,{automatic:true,agent,model:''});
@@ -151,12 +148,12 @@ async function installRoomChannel(p) {
    cliFixture=await require('./fixtures/room-agent-model.cjs').startRoomAgentModel(root);
    report.coverage='Two Room turns per configured ACP CLI, isolated credentials, loopback model responses and authenticated MCP delivery to a fixture channel.';
  }
- const acpAgents = cliFixture?.acpAgents ?? Object.fromEntries(['resume','load'].map(id => [id, {
+ const commands = cliFixture?.commands ?? Object.fromEntries(['resume','load'].map(id => [id, {
    command: process.execPath,
    args: [path.resolve('e2e/fixtures/acp-room-agent.cjs'),root,id],
    roomArgs: ['${roomDir}', 'room=${roomId}'],
  }]));
- fs.writeFileSync(path.join(home,'aicat.yaml'),JSON.stringify({ui:{language:'zh-Hans',theme:'light'},gateway:{addr:'127.0.0.1:'+p},systemProxy:{enabled:false},extensions:{traffic:{enabled:false}},messageExecution:{codexBinary:codex,acpAgents,triggerMaxAge:'15m'},roomDefaults:{automatic:false,model:'fixture/room-a'}}));
+ fs.writeFileSync(path.join(home,'aicat.yaml'),JSON.stringify({ui:{language:'zh-Hans',theme:'light'},gateway:{addr:'127.0.0.1:'+p},systemProxy:{enabled:false},extensions:{traffic:{enabled:false},codex:{defaultModel:'fixture/room-a'}},messageExecution:{triggerMaxAge:'15m'},roomDefaults:{automatic:false}}));
  fs.writeFileSync(path.join(root,'os-state.json'),JSON.stringify({services:[],trusted:true,recordProxyWrites:true}));
  const archives={};
  for(const [name,api] of [['room-channel',4],['bad-channel',1],['bad-entry',4],['bad-template',4],['bad-field',4],['bad-status',4]]){
@@ -169,7 +166,15 @@ async function installRoomChannel(p) {
  const versionDir=path.join(root,'room-channel-v2','package');fs.mkdirSync(path.dirname(versionDir),{recursive:true});fs.cpSync(path.join(root,'room-channel','package'),versionDir,{recursive:true});const versionManifest=JSON.parse(fs.readFileSync(path.join(versionDir,'package.json')));versionManifest.version='1.0.1';fs.writeFileSync(path.join(versionDir,'package.json'),JSON.stringify(versionManifest));const versionArchive=path.join(root,'room-channel-v2.tgz');execFileSync('tar',['-czf',versionArchive,'-C',path.dirname(versionDir),'package']);archives['room-channel-v2']=fs.readFileSync(versionArchive);
  server=http.createServer((req,res)=>{const name=['bad-channel','bad-entry','bad-template','bad-field','bad-status'].find(n=>req.url.includes(n))||'room-channel';if(req.url.endsWith('.tgz'))return res.end(archives[req.url.includes('room-channel-v2')?'room-channel-v2':name]);const v={name:'@fixture/'+name,'dist-tags':{latest:'1.0.0'},versions:{'1.0.0':{name:'@fixture/'+name,version:'1.0.0',dist:{tarball:registry+'/'+name+'.tgz',shasum:crypto.createHash('sha1').update(archives[name]).digest('hex')}}}};if(name==='room-channel')v.versions['1.0.1']={name:'@fixture/room-channel',version:'1.0.1',dist:{tarball:registry+'/room-channel-v2.tgz',shasum:crypto.createHash('sha1').update(archives['room-channel-v2']).digest('hex')}};res.setHeader('Content-Type','application/json');res.end(JSON.stringify(v));});
  await new Promise(r=>server.listen(0,'127.0.0.1',r));registry='http://127.0.0.1:'+server.address().port;
- preview = await start(cliFixture?.env);
+ preview = await require('./fixtures/codex-launcher.cjs').startWithCodex(root,start,rpc,codex,cliFixture?.env);
+ for (const [id, {command,args,roomArgs}] of Object.entries(commands)) {
+   const archive = require('./suites/extensions/_helpers.cjs').buildTarball(root,'agent-'+id,{
+     'package.json':JSON.stringify({name:'@fixture/'+id,version:'1.0.0',bin:{agent:'index.mjs'},
+       aicat:{api:1,id,agent:{protocol:'acp',bin:'agent',args,roomArgs}}}),
+     'index.mjs':'const child=Bun.spawn(['+JSON.stringify(command)+',...process.argv.slice(2)],{stdin:"inherit",stdout:"inherit",stderr:"inherit"});process.exit(await child.exited);',
+   });
+   await rpc('InstallExtensionSource',{source:archive.file});
+ }
  await assert.rejects(rpc('InstallChannelPackage',descriptor('bad-channel')));
  check('unsupported channel API is rejected during actual NPM installation',!fs.existsSync(path.join(home,'plugins/fixture.bad-channel/current.json')));
  for(const name of ['bad-entry','bad-template','bad-field','bad-status'])await assert.rejects(rpc('InstallChannelPackage',descriptor(name)));
@@ -505,13 +510,13 @@ async function checkRestart(a, b, p, before) {
  assert.equal(custom.slice(custom.indexOf('\nroom_type:')), initialPrompt.slice(initialPrompt.indexOf('\nroom_type:')));
  assert.equal(await updatePrompts(undefined, 'restore-prompt'), initialPrompt);
  check('Room prompt edits and rollback take effect next turn without accumulating old instructions');
- globalConfig.roomDefaults={automatic:false,model:'fixture/room-a',prompt:'GLOBAL_PROFILE',context:{global:'profile'}};fs.writeFileSync(configFile,JSON.stringify(globalConfig));
+ globalConfig.roomDefaults={automatic:false,prompt:'GLOBAL_PROFILE',context:{global:'profile'}};fs.writeFileSync(configFile,JSON.stringify(globalConfig));
  await emit('profile-room','profile-seed');const profileRoom=await room('profile-room');
  await configure('profile-room',{automatic:true});
  assert.equal((await room('profile-room')).settings.prompt,'GLOBAL_PROFILE');
  globalConfig.roomDefaults.prompt='GLOBAL_PROFILE_UPDATED';fs.writeFileSync(configFile,JSON.stringify(globalConfig));
  assert.equal((await room('profile-room')).settings.prompt,'GLOBAL_PROFILE_UPDATED');
- globalConfig.roomDefaults={automatic:false,model:'fixture/room-a'};fs.writeFileSync(configFile,JSON.stringify(globalConfig));
+ globalConfig.roomDefaults={automatic:false};fs.writeFileSync(configFile,JSON.stringify(globalConfig));
  fs.writeFileSync(path.join(root,'codex-gates.json'),JSON.stringify(['config-held']));
  await emit('chat-a','config-held');await wait(()=>completed('chat-a','config-held','running'));
  await configure('chat-a',{model:'fixture/room-b',prompt:'ROOM_PROMPT_CHANGED'});await emit('chat-a','config-follow');await pause(150);
@@ -617,8 +622,12 @@ async function checkRestart(a, b, p, before) {
    assert.deepEqual(contexts(modelThread, updates.slice(0, index)), expected);
  }
  check('new model threads get the effective context once and the same thread receives updates and clears before the turn');
- await configure('chat-a',{model:''});await emit('chat-a','default-model');await wait(()=>completed('chat-a','default-model','failed'));
+ await configure('chat-a',{model:''});
+ assert.equal((await room('chat-a')).settings.model,'fixture/room-a');
+ await rpc('SetAgentDefaultModel','codex','');
+ await emit('chat-a','default-model');await wait(()=>completed('chat-a','default-model','failed'));
  check('missing Room model fails visibly without falling back to the personal Codex default',!trace().some(x=>x.method==='turn/start'&&x.params.clientUserMessageId==='default-model'));
+ await rpc('SetAgentDefaultModel','codex','fixture/room-a');
  await configure('chat-a',{model:'fixture/room-a'});
  await checkInboundStorage(a, storedTrigger);
  await checkDispatchRules(a);

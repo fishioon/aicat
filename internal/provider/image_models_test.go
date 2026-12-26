@@ -55,7 +55,7 @@ func TestImageModelSelection(t *testing.T) {
 	if !slices.Equal(kinds, []string{"chat", "image", "other", "image", "image"}) {
 		t.Fatalf("provider catalog after reload = %v", kinds)
 	}
-	if got := store.ResponsesModels(); len(got) != 1 || got[0].ID != "vision" {
+	if got := store.ChatModels("responses"); len(got) != 1 || got[0].ID != "vision" {
 		t.Fatalf("conversation models = %v", got)
 	}
 	if got := store.ImageModels(id); !slices.Equal(got, []string{flare, legacy}) {

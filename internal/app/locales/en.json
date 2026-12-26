@@ -3,7 +3,6 @@
   "openAicat": "Open aicat",
   "settings2": "Settings…",
   "quitAicat": "Quit aicat",
-  "invalidPathDirectory": "Enter an absolute path to an existing directory",
   "export": "Export",
   "publicCertificate": "Public certificate",
   "exportRootCertificate": "Export root certificate",

@@ -3,6 +3,7 @@ package app
 import (
 	"os"
 	"path/filepath"
+	goruntime "runtime"
 	"slices"
 	"strings"
 )
@@ -23,4 +24,22 @@ func initCommandPath(extra []string) error {
 		}
 	}
 	return os.Setenv("PATH", strings.Join(dirs, string(os.PathListSeparator)))
+}
+
+func defaultCommandPaths() []string {
+	var dirs []string
+	if goruntime.GOOS == "windows" {
+		dirs = []string{filepath.Join(os.Getenv("APPDATA"), "npm")}
+	} else {
+		home, _ := os.UserHomeDir()
+		brew := "/home/linuxbrew/.linuxbrew/bin"
+		if goruntime.GOOS == "darwin" {
+			brew = "/opt/homebrew/bin"
+		}
+		dirs = []string{brew, "/usr/local/bin", filepath.Join(home, ".local", "bin")}
+	}
+	return slices.DeleteFunc(dirs, func(dir string) bool {
+		info, err := os.Stat(dir)
+		return !filepath.IsAbs(dir) || err != nil || !info.IsDir()
+	})
 }

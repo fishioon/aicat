@@ -74,11 +74,12 @@ async function processRoom(thread) {
   }
   const text = msg.text?.content ?? msg.schedule?.prompt ?? "";
   if (text.startsWith("switch-model:")) {
-    const model = text.slice("switch-model:".length);
+    const reset = text === "switch-model:default";
+    const model = reset ? "" : text.slice("switch-model:".length);
     if (!turn.modelSwitchDone) {
       const listed = await mcpTool("rooms_models_list", {}, thread);
-      assert(listed.items.some((item) => item.model === model));
-      const changed = await mcpTool("rooms_model_set", { model }, thread);
+      assert(reset || listed.items.some((item) => item.model === model));
+      const changed = await mcpTool("rooms_model_set", reset ? { use_default: true } : { model }, thread);
       assert.deepEqual(changed, { room_id: turn.roomID, model, effective_from: "next_turn" });
       turn.modelSwitchDone = true;
       return processRoom(thread);

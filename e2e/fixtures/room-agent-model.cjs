@@ -176,7 +176,7 @@ async function startRoomAgentModel(root) {
         JSON.stringify({ permissions: { allow } }),
       );
     },
-    acpAgents: {
+    commands: {
       claude: { command: "claude-agent-acp" },
       gemini: {
         command: "gemini",

@@ -78,7 +78,7 @@ async function agentPackage({
     });
     await page.locator("#nav-extensions").click();
     await page.locator("#directory-extension-codex").click();
-    await page.locator("#codex-recheck:enabled").waitFor();
+    await page.locator(".agent-detail").waitFor();
   };
   const state = async () =>
     (await rpc("State")).extensions.find((x) => x.id === "codex");
@@ -105,10 +105,9 @@ async function agentPackage({
         throw Error(JSON.stringify(await state()));
       });
     const first = fs.readFileSync(current, "utf8");
-    const runtime = await rpc("CodexRuntime", true);
-    assert.equal(runtime.source, "managed");
-    assert.equal(runtime.version, "1.0.0");
-    assert(runtime.path.includes("plugins/codex/"));
+    assert.equal((await state()).installedVersion,"1.0.0");
+    assert.equal((await state()).modelApi,"responses");
+    assert(fs.existsSync(current));
     assert.equal((await state()).enabled, false);
     assert.equal((await rpc("State")).certificate.trusted, false);
     await shot("codex-managed");
@@ -125,13 +124,12 @@ async function agentPackage({
     assert((await state()).operation.unchanged);
     await stop();
     await start();
-    assert.equal((await rpc("CodexRuntime", true)).version, latest);
+    assert.equal((await state()).installedVersion, latest);
     await page.locator("#extension-menu").click();
     await page.locator('[data-action="extension-menu-uninstall"]').click();
     await page.locator("#dialog button").filter({ hasText: "确定" }).click();
     await page.locator("#extension-install:enabled").waitFor();
-    await page.locator("#codex-path").waitFor({ state: "detached" });
-    assert(!(await rpc("CodexRuntime", false)).available);
+    assert(!(await state()).installed);
     assert(!fs.existsSync(current));
     check(
       "A failed update retained the previous package, a verified update persisted across restarts and uninstalled cleanly",
@@ -145,7 +143,7 @@ module.exports = {
   fn: agentPackage,
   opts: {
     autoLaunch: false,
-    config: "extraPaths: [/usr/bin]\n",
+    config: "",
     fixture: {
       trusted: false,
       proxy: { http: { enabled: false }, https: { enabled: false } },

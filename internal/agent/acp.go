@@ -11,12 +11,12 @@ import (
 	"strings"
 	"time"
 
+	"github.com/fishioon/aicat/internal/agent/transport"
 	"github.com/fishioon/aicat/internal/config"
 )
 
 type acpSession struct {
-	release   func()
-	client    *rpcClient
+	client    *transport.Client
 	id        string
 	room      RoomSession
 	selection acpModelSelection
@@ -97,17 +97,17 @@ func (s *acpSession) setModel(ctx context.Context, model string) error {
 	if s.selection.configID != "" {
 		method, params = "session/set_config_option", map[string]string{"sessionId": s.id, "configId": s.selection.configID, "value": model}
 	}
-	_, err := s.client.request(ctx, method, params)
+	_, err := s.client.Request(ctx, method, params)
 	return err
 }
 
-func acpServers(options Options, room RoomSession) []acpServer {
+func acpServers(options Runtime, room RoomSession) []acpServer {
 	if options.MCPURL == "" {
 		return []acpServer{}
 	}
 	headers := []acpHeader{}
-	if options.IssueRoomToken != nil {
-		headers = append(headers, acpHeader{"Authorization", "Bearer " + options.IssueRoomToken(room.Headers)})
+	if room.Token != "" {
+		headers = append(headers, acpHeader{"Authorization", "Bearer " + room.Token})
 	}
 	if roomID := room.Headers["X-Aicat-Room"]; roomID != "" {
 		headers = append(headers, acpHeader{"X-Aicat-Room", roomID})
@@ -115,7 +115,7 @@ func acpServers(options Options, room RoomSession) []acpServer {
 	return []acpServer{{"http", "aicat", options.MCPURL, headers}}
 }
 
-func acpProcess(spec config.ACPCommand, room RoomSession) (*exec.Cmd, error) {
+func acpProcess(spec Command, room RoomSession) (*exec.Cmd, error) {
 	args := spec.Args
 	// Model discovery can run in the application home. Only a Room turn has a Room ID.
 	if id := room.Headers["X-Aicat-Room"]; id != "" && len(spec.RoomArgs) != 0 {
@@ -141,25 +141,31 @@ func acpProcess(spec config.ACPCommand, room RoomSession) (*exec.Cmd, error) {
 	return cmd, nil
 }
 
-func openACP(ctx context.Context, cmd config.ACPCommand, options Options, room RoomSession, id string) (_ *acpSession, err error) {
+func openACP(ctx context.Context, cmd Command, options Runtime, room RoomSession, id string) (_ *acpSession, err error) {
 	process, err := acpProcess(cmd, room)
 	if err != nil {
 		return nil, err
 	}
+	if cmd.ModelAPI != "" {
+		if options.ModelBaseURL == "" || room.Model == "" {
+			return nil, errors.New("缺少供应商模型或网关地址")
+		}
+		process.Env = append(process.Environ(), "AICAT_MODEL_BASE_URL="+options.ModelBaseURL, "AICAT_MODEL="+room.Model, "AICAT_MODEL_API="+cmd.ModelAPI)
+	}
 	servers := acpServers(options, room)
-	client, err := startRPC(process, "2.0")
+	client, err := transport.Start(process, "2.0")
 	if err != nil {
 		return nil, err
 	}
 	defer func() {
 		if err != nil {
-			client.stop()
+			client.Stop()
 		}
 	}()
 	go handleACPRequests(client)
 	callCtx, cancel := context.WithTimeout(ctx, 45*time.Second)
 	defer cancel()
-	raw, err := client.request(callCtx, "initialize", map[string]any{"protocolVersion": 1, "clientCapabilities": struct{}{}, "clientInfo": map[string]string{"name": "aicat", "version": "1"}})
+	raw, err := client.Request(callCtx, "initialize", map[string]any{"protocolVersion": 1, "clientCapabilities": struct{}{}, "clientInfo": map[string]string{"name": "aicat", "version": "1"}})
 	if err != nil {
 		return nil, err
 	}
@@ -191,7 +197,7 @@ func openACP(ctx context.Context, cmd config.ACPCommand, options Options, room R
 	} else if !init.AgentCapabilities.LoadSession && init.AgentCapabilities.SessionCapabilities.Resume == nil {
 		return nil, errors.New("该 Agent 缺少 Room 多轮对话需要的会话恢复能力")
 	}
-	raw, err = client.request(callCtx, method, params)
+	raw, err = client.Request(callCtx, method, params)
 	if err != nil {
 		return nil, err
 	}
@@ -217,11 +223,11 @@ func openACP(ctx context.Context, cmd config.ACPCommand, options Options, room R
 }
 
 func (s *acpSession) Turn(ctx context.Context, _ string, prompt string, _ chan<- struct{}) error {
-	text := s.room.instructions() + "\n\n" + s.room.contextInput() + "\n\n" + prompt
-	raw, err := s.client.request(ctx, "session/prompt", map[string]any{"sessionId": s.id, "prompt": []map[string]string{{"type": "text", "text": text}}})
+	text := s.room.Instructions() + "\n\n" + s.room.ContextInput() + "\n\n" + prompt
+	raw, err := s.client.Request(ctx, "session/prompt", map[string]any{"sessionId": s.id, "prompt": []map[string]string{{"type": "text", "text": text}}})
 	if err != nil {
 		if ctx.Err() != nil {
-			_ = s.client.notify("session/cancel", map[string]string{"sessionId": s.id})
+			_ = s.client.Notify("session/cancel", map[string]string{"sessionId": s.id})
 		}
 		return fmt.Errorf("%w: %v", ErrUnknown, err)
 	}
@@ -236,26 +242,23 @@ func (s *acpSession) Turn(ctx context.Context, _ string, prompt string, _ chan<-
 }
 
 func (s *acpSession) Close() {
-	s.client.stop()
-	if s.release != nil {
-		s.release()
-	}
+	s.client.Stop()
 }
 
-func handleACPRequests(client *rpcClient) {
+func handleACPRequests(client *transport.Client) {
 	for {
 		select {
-		case <-client.done:
+		case <-client.Done:
 			return
-		case msg := <-client.events:
+		case msg := <-client.Events:
 			if len(msg.ID) == 0 {
 				continue
 			}
 			if msg.Method != "session/request_permission" {
-				_ = client.rejectServerRequest(msg)
+				_ = client.RejectServerRequest(msg)
 				continue
 			}
-			_ = client.respond(msg.ID, map[string]any{"outcome": rejectACPPermission(msg.Params)})
+			_ = client.Respond(msg.ID, map[string]any{"outcome": rejectACPPermission(msg.Params)})
 		}
 	}
 }
@@ -273,3 +276,15 @@ func rejectACPPermission(params json.RawMessage) map[string]string {
 	}
 	return map[string]string{"outcome": "cancelled"}
 }
+
+type acpDriver struct{ options Runtime }
+
+func (a acpDriver) Open(ctx context.Context, cmd Command, room RoomSession, previous Resume) (Session, string, error) {
+	session, err := openACP(ctx, cmd, a.options, room, previous.ThreadID)
+	if err != nil {
+		return nil, "", err
+	}
+	return session, session.id, nil
+}
+
+func (acpDriver) Close() {}

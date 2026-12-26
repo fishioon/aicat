@@ -42,12 +42,9 @@ var (
 )
 
 type DesktopState struct {
-	RoomDefaultAgent     string   `json:"roomDefaultAgent"`
-	RoomDefaultModel     string   `json:"roomDefaultModel"`
-	RoomDefaultAutomatic bool     `json:"roomDefaultAutomatic"`
-	ExtraPaths           []string `json:"extraPaths"`
-	CodexMirror          bool     `json:"codexMirror"`
-	ProvidersRevision    uint64   `json:"providersRevision"`
+	RoomDefaultAgent     string `json:"roomDefaultAgent"`
+	RoomDefaultAutomatic bool   `json:"roomDefaultAutomatic"`
+	ProvidersRevision    uint64 `json:"providersRevision"`
 	StateChange
 	ExtensionInstallation channelplugin.Operation   `json:"extensionInstallation"`
 	Preferences           config.Preferences        `json:"preferences"`
@@ -183,10 +180,7 @@ func (d *Desktop) State(ctx context.Context) (DesktopState, error) {
 	providers, providersRevision := a.r.providers.Snapshot()
 	return DesktopState{
 		RoomDefaultAgent:     cfg.RoomDefaults.Settings().Agent,
-		RoomDefaultModel:     cfg.RoomDefaults.Model,
 		RoomDefaultAutomatic: cfg.RoomDefaults.Automatic,
-		ExtraPaths:           cfg.ExtraPaths,
-		CodexMirror:          cfg.MessageExecution.CodexMirror,
 		StateChange:          change, Preferences: cfg.UI, Language: mygo.App.Locale(), Production: !mygo.IsDev(),
 		Extensions: extensions, MessageChannels: channels, ExtensionInstallation: a.r.extensions.SourceInstallation(),
 		Providers: providers, ProvidersRevision: providersRevision,
@@ -195,18 +189,6 @@ func (d *Desktop) State(ctx context.Context) (DesktopState, error) {
 		Gateway: a.r.gateway.Status(), SavedAddress: a.r.connection.savedAddr, Addresses: addresses, Proxy: a.r.connection.status(),
 		Certificate: a.certificate, CertificateError: errorText(a.certificateError),
 	}, nil
-}
-
-func (d *Desktop) SetExtraPaths(ctx context.Context, dirs []string) error {
-	return d.mutate(ctx, func() error {
-		for _, dir := range dirs {
-			info, err := os.Stat(dir)
-			if !validPathDir(dir) || err != nil || !info.IsDir() {
-				return errors.New(tr("请输入有效的目录绝对路径") + " · " + dir)
-			}
-		}
-		return config.SetExtraPaths(d.app.r.home, dirs)
-	})
 }
 
 func (d *Desktop) SetPreferences(ctx context.Context, p config.Preferences) error {
@@ -500,37 +482,20 @@ func (d *Desktop) CancelExtensionInstallation(ctx context.Context, id string) er
 	}
 	return d.readyVoid(func() error { return d.app.r.extensions.CancelInstallation(id) })
 }
-func (d *Desktop) CodexRuntime(ctx context.Context, readVersion bool) (agent.CodexRuntime, error) {
-	return withReadyCtx(d, ctx, func() (agent.CodexRuntime, error) {
-		home := d.app.r.home
-		cfg, err := config.Load(home)
-		if err != nil {
-			return agent.CodexRuntime{}, err
-		}
-		cli := d.app.r.extensions.CheckCodex(ctx, cfg.MessageExecution.CodexBinary, readVersion)
-		return cli, nil
-	})
-}
-
-func (d *Desktop) SetCodexMirror(ctx context.Context, enabled bool) error {
-	return d.mutate(ctx, func() error { return config.SetCodexMirror(d.app.r.home, enabled) })
+func (d *Desktop) ListAgentModels(ctx context.Context, id string) ([]agent.Model, error) {
+	return withReadyCtx(d, ctx, func() ([]agent.Model, error) { home := d.app.r.home; return agent.ListModels(ctx, home, id, home) })
 }
 
 func (d *Desktop) ListRoomModels(ctx context.Context, id string) ([]agent.Model, error) {
 	return withReady(d, func() ([]agent.Model, error) { return messages.ListRoomModels(ctx, d.app.r.home, id) })
 }
-func (d *Desktop) SetRoomDefaultModel(ctx context.Context, agentID, model string) error {
-	return d.readyNotify(func() error { return d.app.r.extensions.SetRoomDefaultModel(ctx, agentID, model) })
+func (d *Desktop) SetDefaultAgent(ctx context.Context, id string) error {
+	return d.readyNotify(func() error { return d.app.r.extensions.SetDefaultAgent(ctx, id) })
 }
-func (d *Desktop) ListRoomAgents(ctx context.Context) ([]config.MessageAgent, error) {
-	return withReady(d, func() ([]config.MessageAgent, error) {
-		cfg, err := config.Load(d.app.r.home)
-		if err != nil {
-			return nil, err
-		}
-		return agent.RoomAgents(d.app.r.home, cfg.MessageExecution), nil
-	})
+func (d *Desktop) SetAgentDefaultModel(ctx context.Context, id, model string) error {
+	return d.readyNotify(func() error { return d.app.r.extensions.SetAgentDefaultModel(ctx, id, model) })
 }
+
 func (d *Desktop) ListRooms(ctx context.Context) ([]messages.RoomSummary, error) {
 	return withReady(d, func() ([]messages.RoomSummary, error) { return d.app.r.extensions.ListRooms(ctx) })
 }

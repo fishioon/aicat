@@ -29,19 +29,14 @@ async function extensionDetails({ page, root, current, proxyPort, setLocale, sho
 
   await page.locator("#extensions-all").click();
   await page.locator("#directory-extension-codex").click();
-  await page.locator("#codex-recheck:enabled").waitFor();
+  await page.locator("#extension-install:enabled").waitFor();
   assert.equal(await page.locator("#feature-codex, #codex-connection, #codex-mcp").count(), 0);
   assert.equal((await fetch(`http://127.0.0.1:${proxyPort}/backend-api/codex/models`)).status, 404);
-  assert.equal(await page.locator(".agent-detail select#room-default-model").count(), 0);
+  assert.equal(await page.locator(".agent-detail #agent-default-model").count(), 0);
   const installed = extensions.find(x => x.id === "codex").installed;
   assert.equal(await page.locator(".xd-actions").getByText("打开消息").count(), installed ? 1 : 0);
   await shot("codex-agent-zh-light");
   checks.push("Codex 仅管理 Agent，外部专用路由已移除");
-  await page.locator(".extension-panel button").filter({ hasText: "接入供应商" }).click();
-  await page.locator("#provider-name").waitFor();
-  await page.locator("#nav-extensions").click();
-  await page.locator("#extensions-all").click();
-  await page.locator("#directory-extension-codex").click();
   await page.locator("#extension-menu").click();
   await page.locator("#popup").waitFor();
   await page.keyboard.press("Escape");
@@ -50,13 +45,13 @@ async function extensionDetails({ page, root, current, proxyPort, setLocale, sho
   await page.locator("#extension-menu").click();
   assert.equal(await page.locator('[data-action="extension-proxy-settings"]').count(), 0);
   await page.keyboard.press("Escape");
-  checks.push("扩展菜单支持 Escape 返回焦点，Codex 可从空模型状态添加供应商");
+  checks.push("扩展菜单支持 Escape 返回焦点，Codex 仅允许通过扩展安装");
   await setLocale("en", "dark");
   await page.locator("#nav-extensions").click();
   await page.locator("#extensions-all").click();
   await page.locator("#directory-extension-codex").click();
-  await page.locator("#codex-recheck:enabled").waitFor();
-  assert.match(await page.locator("#codex-runtime").innerText(), /Runtime/);
+  await page.locator("#extension-install:enabled").waitFor();
+  assert.equal(await page.locator("#extension-install").innerText(), "Install");
   await shot("codex-agent-en-dark");
   await page.locator("#extension-traffic").click();
   assert.equal(await page.locator(".extension-detail [role=tablist]").count(), 0);

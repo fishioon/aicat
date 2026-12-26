@@ -15,7 +15,6 @@ import (
 	"sync"
 	"time"
 
-	"github.com/fishioon/aicat/internal/config"
 	"github.com/fishioon/aicat/internal/fileio"
 	"github.com/fishioon/aicat/internal/kit"
 )
@@ -34,6 +33,7 @@ type Status struct {
 	InstalledVersion   string
 	Present, Installed bool
 	Manifest           Manifest
+	ModelAPI           string
 }
 
 type Resolved struct {
@@ -96,6 +96,9 @@ func (s *Store) Statuses() map[string]Status {
 			st.InstalledVersion = cur.Version
 			if files, err := s.verifyFiles(d, cur); err == nil && files.checkRuntime(d.Format) == nil {
 				st.Installed, st.Manifest = true, files.manifest
+				if files.agent != nil {
+					st.ModelAPI = files.agent.ModelAPI
+				}
 			}
 		}
 		out[d.ID] = st
@@ -199,7 +202,7 @@ func (s *Store) Install(ctx context.Context, id string) error {
 			}
 			return bindRuntime(files.dir, rt)
 		}
-		_, err := s.prepareRegistry(ctx, d, nil)
+		_, err := s.prepare(ctx, d, nil, nil)
 		return err
 	})
 }
@@ -217,7 +220,7 @@ func (s *Store) Update(ctx context.Context, id string) error {
 		if _, err = s.verifyFiles(d, current); err != nil {
 			return err
 		}
-		_, err = s.prepareRegistry(ctx, d, &current)
+		_, err = s.prepare(ctx, d, &current, nil)
 		return err
 	})
 }
@@ -244,26 +247,6 @@ func (s *Store) Uninstall(ctx context.Context, id string) error {
 		}
 		return s.removeSource(added, id)
 	})
-}
-
-func (s *Store) prepareRegistry(ctx context.Context, d Descriptor, current *Installation) (Descriptor, error) {
-	if d.officialCodex() && d.Registry == "https://registry.npmjs.org" {
-		cfg, err := config.Load(s.home)
-		if err != nil {
-			return Descriptor{}, err
-		}
-		if cfg.MessageExecution.CodexMirror {
-			mirror := d
-			mirror.Registry = "https://registry.npmmirror.com"
-			first, cancel := context.WithTimeout(ctx, 2*time.Minute)
-			defer cancel()
-			result, err := s.prepare(first, mirror, current, nil)
-			if err == nil || ctx.Err() != nil || errors.Is(err, errUnchanged) || s.Operation(d.ID).Stage != "downloading" {
-				return result, err
-			}
-		}
-	}
-	return s.prepare(ctx, d, current, nil)
 }
 
 func (s *Store) prepare(ctx context.Context, d Descriptor, current *Installation, guard func(Descriptor) error) (Descriptor, error) {
@@ -321,7 +304,7 @@ func (s *Store) prepare(ctx context.Context, d Descriptor, current *Installation
 	if err != nil {
 		return Descriptor{}, err
 	}
-	if d.officialCodex() && current != nil && current.Version == installed.Version {
+	if _, native := d.nativeAgent(); native && current != nil && current.Version == installed.Version {
 		return d, errUnchanged
 	}
 	if d.Source != "" || d.Format == AgentFormat {
@@ -465,8 +448,8 @@ func inspectInstallation(ctx context.Context, stage string, d Descriptor) (Insta
 	if err != nil {
 		return Installation{}, err
 	}
-	if d.officialCodex() {
-		err = verifyCodex(ctx, stage, files)
+	if spec, native := d.nativeAgent(); native && spec.VersionPrefix != "" {
+		err = verifyAgentVersion(ctx, stage, files, spec)
 	}
 	if err != nil {
 		return Installation{}, err

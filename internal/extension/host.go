@@ -37,7 +37,8 @@ type Extension struct {
 }
 
 type State struct {
-	RuntimeSource string `json:"runtimeSource,omitempty"`
+	DefaultModel string `json:"defaultModel,omitempty"`
+	ModelAPI     string `json:"modelApi,omitempty"`
 	Extension
 	CustomName       string                  `json:"customName,omitempty"`
 	Enabling         bool                    `json:"enabling"`
@@ -53,7 +54,6 @@ type State struct {
 }
 
 type Host struct {
-	checkedCodex      atomic.Pointer[agent.CodexRuntime]
 	runner            *agent.Runner
 	itemsMu           sync.RWMutex
 	packageMu         sync.Mutex
@@ -231,7 +231,9 @@ func (h *Host) Snapshot(cfg config.Config) ([]State, map[string]messages.State) 
 			}
 		}
 		if ext.PackageFormat == channelplugin.AgentFormat {
-			out = append(out, h.agentState(it, ext, d, cfg.MessageExecution))
+			out = append(out, State{Extension: ext, DefaultModel: cfg.Extensions[it.ID].DefaultModel, ModelAPI: d.ModelAPI,
+				Installed: d.Installed, Ready: d.Installed, InstalledVersion: d.InstalledVersion, PackagePresent: d.Present,
+				Operation: h.plugins.Operation(it.ID), UpdateAvailable: d.Installed})
 			continue
 		}
 		if ext.PackageFormat == "aicat" {
@@ -499,12 +501,10 @@ func (h *Host) changePackage(ctx context.Context, id, action string, op func(con
 	if err := ctx.Err(); err != nil {
 		return err
 	}
-	if it.PackageFormat == channelplugin.AgentFormat {
-		if err := h.checkAgentPackage(ctx, id, action); err != nil {
+	if it.PackageFormat != channelplugin.AgentFormat {
+		if err := config.SetExtensionEnabled(h.home, id, false); err != nil {
 			return err
 		}
-	} else if err := config.SetExtensionEnabled(h.home, id, false); err != nil {
-		return err
 	}
 	opCtx, done := h.withHostCancel(ctx)
 	defer done()
@@ -515,8 +515,8 @@ func (h *Host) changePackage(ctx context.Context, id, action string, op func(con
 		err = op(opCtx, id)
 	}
 	if err == nil {
-		if h.runner != nil && id == config.DefaultMessageAgent && action == "update" && !h.plugins.Operation(id).Unchanged {
-			h.runner.ReloadCodex()
+		if h.runner != nil && it.PackageFormat == channelplugin.AgentFormat && action == "update" && !h.plugins.Operation(id).Unchanged {
+			h.runner.Reload(id)
 		}
 		h.notifyRooms()
 	}
@@ -537,15 +537,6 @@ func (h *Host) InstallSource(ctx context.Context, request channelplugin.SourceRe
 	opCtx, done := h.withHostCancel(ctx)
 	defer done()
 	d, err := h.plugins.InstallSource(opCtx, request, func(d channelplugin.Descriptor) error {
-		if d.Format == channelplugin.AgentFormat {
-			cfg, err := config.Load(h.home)
-			if err != nil {
-				return err
-			}
-			if _, ok := cfg.MessageExecution.ACPAgents[d.ID]; ok {
-				return errors.New("Agent 标识已由本地命令使用")
-			}
-		}
 		if it := h.find(d.ID); it != nil {
 			if it.Package == "" || it.Package != d.Package || it.PackageFormat != d.Format {
 				return errors.New("扩展标识已被其他包或内置扩展占用")

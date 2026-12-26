@@ -628,6 +628,8 @@ type RoomRecord struct {
 }
 
 type RoomSummary struct {
+	AgentOverride bool `json:"agentOverride"`
+	ModelOverride bool `json:"modelOverride"`
 	RoomIdentity
 	MessageBytes    int64               `json:"messageBytes"`
 	DisplayName     string              `json:"displayName"`
@@ -639,6 +641,7 @@ type RoomSummary struct {
 }
 
 type RoomPatch struct {
+	Model *string `json:"model,omitempty"`
 	Name  *string `json:"name,omitempty"`
 	Agent *string `json:"agent,omitempty"`
 	config.RoomTemplate

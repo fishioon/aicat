@@ -2,8 +2,8 @@
 import { computed, onUnmounted, ref } from "vue";
 import { host } from "../host";
 import { t } from "../i18n";
-import { errorMessage, proxyAddress, state } from "../state/desktop";
-import { chatModels, providerAction } from "../state/room-models";
+import { errorMessage, proxyAddress } from "../state/desktop";
+import { defaultAgent, chatModels, providerAction } from "../state/room-models";
 import Seg from "./Seg.vue";
 import Icon from "./Icon.vue";
 import IconButton from "./IconButton.vue";
@@ -21,7 +21,7 @@ const url = computed(
 const selection = ref("");
 const model = computed(() => {
   const ids = chatModels.value;
-  const preferred = state.value?.roomDefaultModel;
+  const preferred = defaultAgent.value?.defaultModel;
   if (ids.has(selection.value)) return selection.value;
   if (preferred && ids.has(preferred)) return preferred;
   return ids.values().next().value ?? "";

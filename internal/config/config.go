@@ -3,43 +3,24 @@ package config
 import (
 	"crypto/sha256"
 	"fmt"
-	"maps"
 	"net"
 	"net/url"
 	"os"
 	"path/filepath"
-	"regexp"
-	"runtime"
 	"slices"
 	"strings"
-	"sync"
 	"time"
 
+	"github.com/fishioon/aicat/internal/extension/agentcatalog"
 	"github.com/fishioon/aicat/internal/traffic"
 	"go.yaml.in/yaml/v4"
 	"golang.org/x/net/idna"
 )
 
-const DefaultMessageAgent = "codex"
-
-var validAgentName = regexp.MustCompile(`^[a-zA-Z0-9_-]+$`)
-
-type ACPCommand struct {
-	Command  string   `yaml:"command"`
-	Args     []string `yaml:"args,omitempty"`
-	RoomArgs []string `yaml:"roomArgs,omitempty"`
-}
-
-type MessageAgent struct {
-	ID   string `json:"id"`
-	Name string `json:"name"`
-}
+const DefaultMessageAgent = agentcatalog.DefaultID
 
 type MessageExecution struct {
-	CodexMirror   bool                  `yaml:"codexMirror,omitempty"`
-	ACPAgents     map[string]ACPCommand `yaml:"acpAgents,omitempty"`
-	CodexBinary   string                `yaml:"codexBinary,omitempty"`
-	TriggerMaxAge string                `yaml:"triggerMaxAge,omitempty"`
+	TriggerMaxAge string `yaml:"triggerMaxAge,omitempty"`
 }
 
 type Preferences struct {
@@ -100,13 +81,13 @@ func ValidUsername(u string) bool {
 }
 
 type Extension struct {
-	Channel *Channel       `yaml:"channel,omitempty"`
-	Enabled bool           `yaml:"enabled"`
-	Values  map[string]any `yaml:",inline"`
+	DefaultModel string         `yaml:"defaultModel,omitempty"`
+	Channel      *Channel       `yaml:"channel,omitempty"`
+	Enabled      bool           `yaml:"enabled"`
+	Values       map[string]any `yaml:",inline"`
 }
 
 type Config struct {
-	ExtraPaths       []string            `yaml:"extraPaths,omitempty"`
 	MessageExecution MessageExecution    `yaml:"messageExecution,omitempty"`
 	Prompts          Prompts             `yaml:"prompts,omitempty"`
 	RoomDefaults     RoomDefaults        `yaml:"roomDefaults"`
@@ -133,24 +114,6 @@ type Config struct {
 		MaxTotalBodyBytes int64    `yaml:"maxTotalBodyBytes"`
 	} `yaml:"traffic"`
 }
-
-var defaultExtraPaths = sync.OnceValue(func() []string {
-	var dirs []string
-	if runtime.GOOS == "windows" {
-		dirs = []string{filepath.Join(os.Getenv("APPDATA"), "npm")}
-	} else {
-		home, _ := os.UserHomeDir()
-		brew := "/home/linuxbrew/.linuxbrew/bin"
-		if runtime.GOOS == "darwin" {
-			brew = "/opt/homebrew/bin"
-		}
-		dirs = []string{brew, "/usr/local/bin", filepath.Join(home, ".local", "bin")}
-	}
-	return slices.DeleteFunc(dirs, func(dir string) bool {
-		info, err := os.Stat(dir)
-		return !filepath.IsAbs(dir) || err != nil || !info.IsDir()
-	})
-})
 
 func Load(home string) (Config, error) {
 	var c Config
@@ -182,9 +145,6 @@ func Load(home string) (Config, error) {
 		}
 		files.BaseURL = strings.TrimRight(u.String(), "/") + "/"
 	}
-	if len(c.ExtraPaths) == 0 {
-		c.ExtraPaths = slices.Clone(defaultExtraPaths())
-	}
 	if _, ok := c.Extensions["traffic"]; !ok {
 		if c.Extensions == nil {
 			c.Extensions = map[string]Extension{}
@@ -203,13 +163,8 @@ func Load(home string) (Config, error) {
 }
 
 func (c Config) validateMessageAgents() error {
-	for id, cmd := range c.MessageExecution.ACPAgents {
-		if !validAgentName.MatchString(id) || id == DefaultMessageAgent || strings.TrimSpace(cmd.Command) == "" || strings.ContainsRune(cmd.Command, 0) {
-			return fmt.Errorf("messageExecution.acpAgents.%s 配置无效", id)
-		}
-	}
 	// Package-backed defaults may be temporarily unavailable after uninstall.
-	if id := c.RoomDefaults.Settings().Agent; !validAgentName.MatchString(id) && !ValidChannelID(id) {
+	if id := c.RoomDefaults.Settings().Agent; !ValidChannelID(id) {
 		return fmt.Errorf("无效的消息 Agent 标识 %q", id)
 	}
 	return nil
@@ -232,21 +187,6 @@ func (c Config) validateChannels() error {
 		}
 	}
 	return nil
-}
-
-func (c MessageExecution) Agents() []MessageAgent {
-	result := []MessageAgent{{DefaultMessageAgent, "Codex"}}
-	for _, id := range slices.Sorted(maps.Keys(c.ACPAgents)) {
-		result = append(result, MessageAgent{id, id})
-	}
-	return result
-}
-
-func (c MessageExecution) ACPCommand(id string) (ACPCommand, error) {
-	if cmd, ok := c.ACPAgents[id]; ok {
-		return cmd, nil
-	}
-	return ACPCommand{}, fmt.Errorf("未知消息 Agent %q", id)
 }
 
 func (c Config) TriggerMaxAge() (time.Duration, error) {

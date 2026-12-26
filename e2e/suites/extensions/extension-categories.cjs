@@ -91,7 +91,7 @@ async function extensionCategories({ page, root, home, url, rpc, wait, errors })
   await installedSection.locator(".side-group-btn").click();
   await checkInstalled();
   await page.locator("#directory-extension-codex").click();
-  await page.locator("#codex-runtime").waitFor();
+  await page.locator(".agent-detail").waitFor();
   assert.equal(await page.locator("#feature-codex").count(), 0);
   await page.locator("#extension-traffic").click();
   await page.locator("#feature-traffic").click();

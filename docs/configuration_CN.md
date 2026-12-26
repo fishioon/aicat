@@ -13,8 +13,8 @@ curl --proxy http://127.0.0.1:9981 http://example.com
 - **系统代理**：在「设置 → 代理」开启，默认关闭；退出时恢复原设置。
 - **HTTPS 解密**：在「设置 → 代理」安装证书，再到「扩展 → 流量」添加要解密的域名（支持 `*.example.com`）；也可在流量详情里对某个 CONNECT 记录直接启用。未列入的域名保持直通。
 - **模型供应商**：在主页点击「供应商」旁的 +，添加供应商并保存密钥，然后让 Agent 指向 aicat（`ANTHROPIC_BASE_URL=http://127.0.0.1:9981` 或 `OPENAI_BASE_URL=http://127.0.0.1:9981/v1`），在「主页 → 接入指南 → 模型 API」选择并复制 `供应商ID/模型ID`。本机调用无需密钥，客户端强制要求填写时可用 `aicat` 占位。
-- **Codex Agent** 在「扩展 → Agent → Codex」查看来源、版本和路径。未检测到可用命令时，点击「安装」。aicat 用内置 Bun 从 npm 安装 `@openai/codex`。可在此检查更新或通过「更多操作」卸载私有副本。系统安装仍由原渠道管理。
-- **Room 内的 Codex**：由 aicat 启动时自动连接本机模型 API；在「设置 → 通用 → 消息默认模型」设置 `roomDefaults.model`，也可在会话设置中单独选择 `供应商ID/模型ID`，使用供应商密钥，无须 Codex 登录。上游须兼容 Responses API。
+- **Agent** 在「扩展」中安装、更新或卸载 Agent 并设置各自的默认模型。在「设置 → 通用」选择默认 Agent。每个扩展决定使用自己的账号还是 API，并提供可用模型。Codex 扩展使用 aicat 中支持 Responses API 的供应商模型。
+- **Room** 默认跟随全局 Agent 和该 Agent 的默认模型。可在会话设置中单独选择 Agent 和模型，也可在对话中请 Agent 列出模型、切换模型或恢复默认。切换只影响当前 Room，从下一轮生效。
 - **MCP**：地址为 `http://127.0.0.1:9981/mcp`（Streamable HTTP），`Authorization: Bearer <token>`，token 在数据目录的 `mcp-token`。在「主页 → 接入指南 → MCP 服务」复制地址和令牌。只将令牌交给可信应用。
 
 MCP 随 aicat 启动。要接入外部工具，打开「设置 → 外部 MCP 服务」，添加 HTTP 或 stdio 服务并选择要共享的工具。每个服务都可以单独停用，内置工具仍然可用。
@@ -44,7 +44,7 @@ curl http://127.0.0.1:9981/api/traffic
 首次运行会在数据目录生成 `aicat.yaml`。顶层 `prompts` 可按项替换内置提示词，删除或留空即恢复默认。只填写可信内容，不要写入密钥。
 
 - `reply`、`tasks`、`proactive` 分别控制回复与交付、任务处理和群聊主动参与。单个 Room 的提示词仍追加在最后。生效的提示词变化后，下一轮会开启新模型线程，保留 Room 消息记录和上下文。
-- `codexRole`、`mcp` 和 `tools` 分别配置 Room 的 Codex 角色、内置 MCP 指引和按工具名指定的说明。修改后重启 aicat，工具权限不变。
+- `mcp` 和 `tools` 分别配置内置 MCP 指引和按工具名指定的说明。修改后重启 aicat，工具权限不变。
 
 可选的 `gateway.public.directory` 是所有 Codex Room 都能写入的共享绝对路径，只用于公开成品。已有服务对外提供该目录时，可将对应的 HTTP(S) 网址前缀填入 `gateway.public.baseUrl`。重启后，Codex 可主动将非敏感内容发布为网页。公开链接不限制访问者的会话身份，隐私和内部资料须先获明确授权。配置前缀不会自动开通公网访问。
 

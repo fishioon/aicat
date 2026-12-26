@@ -40,6 +40,7 @@ import SidebarPanel from "./SidebarPanel.vue";
 import SidebarItem from "./SidebarItem.vue";
 import SidebarGroup from "./SidebarGroup.vue";
 import ExtensionDirectory from "./ExtensionDirectory.vue";
+import AgentDefaultModel from "./AgentDefaultModel.vue";
 import ExtensionSource from "./ExtensionSource.vue";
 import HTTPChannelAdd from "./HTTPChannelAdd.vue";
 import ToggleSwitch from "./ToggleSwitch.vue";
@@ -479,12 +480,7 @@ function accountMenu(event: MouseEvent, account: ExtensionState) {
                       <template v-if="current.publisher"
                         >{{ current.publisher }} ·
                       </template>
-                      {{
-                        current.runtimeSource === "configured" &&
-                        !current.installed
-                          ? t("自定义路径不可用")
-                          : t(current.installed ? "已安装" : "未安装")
-                      }}
+                      {{ t(current.installed ? "已安装" : "未安装") }}
                       <template v-if="current.installedVersion">
                         · {{ current.installedVersion }}</template
                       >
@@ -551,11 +547,7 @@ function accountMenu(event: MouseEvent, account: ExtensionState) {
                   :id="current.id"
                 />
                 <button
-                  v-if="
-                    (!plugin.installed &&
-                      plugin.runtimeSource !== 'configured') ||
-                    plugin.updateAvailable
-                  "
+                  v-if="!plugin.installed || plugin.updateAvailable"
                   :id="
                     plugin.installed ? 'extension-update' : 'extension-install'
                   "
@@ -767,6 +759,12 @@ function accountMenu(event: MouseEvent, account: ExtensionState) {
                   : {}
               "
             />
+          </section>
+          <section
+            v-if="current.packageFormat === 'agent' && current.installed"
+            class="extension-panel"
+          >
+            <AgentDefaultModel :key="current.id" :agent="current" />
           </section>
           <section v-if="ui.Body" class="extension-panel">
             <component :is="ui.Body" :key="current.id" />

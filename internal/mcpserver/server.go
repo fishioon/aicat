@@ -89,7 +89,8 @@ type RoomDetails struct {
 }
 
 type SetRoomModelInput struct {
-	Model string `json:"model" jsonschema:"Exact model ID returned by rooms_models_list. Ask the user to choose if their requested name matches multiple models."`
+	Model      string `json:"model,omitempty" jsonschema:"Exact ID from rooms_models_list. Ask the user to choose if the name is ambiguous."`
+	UseDefault bool   `json:"use_default,omitempty" jsonschema:"Set true instead of model to restore the current Agent default."`
 }
 
 type SetRoomModelOutput struct {
@@ -314,7 +315,7 @@ func New(runCtx context.Context, home, token string, flows *traffic.Service, roo
 		return schedules.Delete(ctx, scheduler.DeleteInput{RoomID: roomID, ID: in.ID})
 	})
 
-	add(server, "rooms_models_list", "List selectable models from the message Agent execution backend. Use exact model IDs when switching; availability in this list does not guarantee a successful inference request.", true, false, func(ctx context.Context, _ struct{}) (listOutput[agent.Model], error) {
+	add(server, "rooms_models_list", "List models available to this Room’s Agent. Use exact model IDs when switching; availability in this list does not guarantee a successful inference request.", true, false, func(ctx context.Context, _ struct{}) (listOutput[agent.Model], error) {
 		items, err := messages.ListRoomModels(ctx, home, authScopeFromContext(ctx).room.Room)
 		return listOutput[agent.Model]{Items: items}, err
 	})
@@ -322,6 +323,9 @@ func New(runCtx context.Context, home, token string, flows *traffic.Service, roo
 		room, err := currentRoomIdentity(ctx, home)
 		if err != nil {
 			return SetRoomModelOutput{}, err
+		}
+		if (in.Model != "") == in.UseDefault {
+			return SetRoomModelOutput{}, errors.New("provide exactly one model ID or use_default=true")
 		}
 		if err := rooms.SetRoomModel(ctx, room.ID, in.Model); err != nil {
 			return SetRoomModelOutput{}, err

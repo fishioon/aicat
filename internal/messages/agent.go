@@ -311,7 +311,7 @@ func (d *Dispatcher) session(dir, roomID string, trigger Message, roomMeta Room,
 		scene = m.Scenes[roomMeta.Type]
 	}
 	d.channel.mu.Unlock()
-	session, next, err := d.channel.runner.Open(d.ctx, cfg.MessageExecution, agent.RoomSession{
+	session, next, err := d.channel.runner.Open(d.ctx, agent.RoomSession{
 		Workspace: dir, RoomSettings: snapshot.settings, Prompts: cfg.Prompts.RoomPrompts, Scene: scene,
 		Headers: roomHeaders(record, trigger, roomMeta, d.selfID),
 	}, previous)

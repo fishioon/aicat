@@ -61,8 +61,9 @@ async function checkModelHints(orders) {
   await page.locator("#room-model").selectOption("fixture/room-a");
   await banner.waitFor({ state: "hidden" });
   await page.locator("#room-drawer-toggle").click();
-  await page.locator("#nav-settings").click();
-  const field = page.locator("#room-default-model");
+  await page.locator("#nav-extensions").click();
+  await page.locator("#extension-codex").click();
+  const field = page.locator("#agent-default-model");
   assert.equal(await field.inputValue(), "");
   await field.selectOption("fixture/room-b");
   await badge.waitFor({ state: "hidden" });
@@ -77,10 +78,11 @@ async function checkModelHints(orders) {
   await rpc("SetProviderModels", "fixture", []);
   await banner.getByRole("button", { name: "启用模型" }).click();
   await page.locator("#provider-models").waitFor();
-  await assert.rejects(rpc("SetRoomDefaultModel", "codex", "fixture/room-a"));
+  await assert.rejects(rpc("SetAgentDefaultModel", "codex", "fixture/room-a"));
   await rpc("SetProviderModels", "fixture", ["room-a", "room-b"]);
   await badge.waitFor({ state: "hidden" });
-  await page.locator("#nav-settings").click();
+  await page.locator("#nav-extensions").click();
+  await page.locator("#extension-codex").click();
   assert.equal(await field.inputValue(), "fixture/room-b");
   await field.selectOption("");
   await badge.waitFor();
@@ -153,10 +155,10 @@ async function checkChannelFilter() {
     fs.writeFileSync(path.join(home, "aicat.yaml"), JSON.stringify({
       gateway: { addr: "127.0.0.1:" + port }, ui: { language: "zh-Hans", theme: "light" },
       roomDefaults: { automatic: true },
-      systemProxy: { enabled: false }, extensions: { traffic: { enabled: false } }, messageExecution: { codexBinary: codex },
+      systemProxy: { enabled: false }, extensions: { traffic: { enabled: false } },
     }));
     fs.writeFileSync(path.join(root, "os-state.json"), JSON.stringify({ services: [], trusted: true, recordProxyWrites: true }));
-    preview = await start();
+    preview = await require("./fixtures/codex-launcher.cjs").startWithCodex(root, start, rpc, codex);
     browser = await launchBrowser();
     page = await browser.newPage({ viewport: { width: 1280, height: 900 } });
     page.on("pageerror", (e) => report.pageErrors.push(e.message));
@@ -185,7 +187,7 @@ async function checkChannelFilter() {
 
     await installChannel(channel, "验收渠道");
     await page.locator(".room-default-hint button").click();
-    await page.locator("#room-default-model:focus").waitFor();
+    await page.locator("#agent-default-model:focus").waitFor();
     await page.locator("#history-back").click();
     await page.locator("#messages-page").waitFor();
     const orderPres = (name) => ({ roomid: "orders", name: "订单协作群", kind: "group", avatar: "", members: { "member-a": { name: "成员甲" }, "member-b": { name } } });
@@ -287,7 +289,7 @@ async function checkChannelFilter() {
     await memberTiles.getByText("成员乙（已同步）", { exact: true }).click();
     await page.unroute("**/rpc", orderMembers);
 
-    assert.deepEqual(await model.locator("option").allTextContents(), ["请选择供应商模型", "fixture/room-a", "fixture/room-b"]);
+    assert.deepEqual(await model.locator("option").allTextContents(), ["跟随 Agent 默认模型", "fixture/room-a", "fixture/room-b"]);
     assert.equal(await currentModel(), "fixture/room-a");
     await page.locator("#room-drawer-toggle[aria-expanded=true]").click();
     await openRoom(orders.id);

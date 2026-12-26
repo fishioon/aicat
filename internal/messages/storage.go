@@ -265,7 +265,9 @@ func summaryFromRow(row roomRow, settings config.RoomSettings) RoomSummary {
 		}
 	}
 	return RoomSummary{
-		RoomIdentity: row.RoomIdentity,
+		RoomIdentity:  row.RoomIdentity,
+		AgentOverride: row.Settings != nil && row.Settings.Agent != nil,
+		ModelOverride: row.Settings != nil && row.Settings.ModelAgent == settings.Agent && row.Settings.Model != nil,
 
 		MessageBytes:    row.MessageBytes,
 		DisplayName:     cmp.Or(row.Room.Name, row.Conversation),

@@ -20,13 +20,12 @@ type RoomPrompts struct {
 
 type Prompts struct {
 	RoomPrompts `yaml:",inline"`
-	CodexRole   string            `yaml:"codexRole,omitempty"`
 	MCP         string            `yaml:"mcp,omitempty"`
 	Tools       map[string]string `yaml:"tools,omitempty"`
 }
 
 func (p Prompts) Validate() error {
-	for _, text := range []string{p.Reply, p.Tasks, p.Proactive, p.CodexRole, p.MCP} {
+	for _, text := range []string{p.Reply, p.Tasks, p.Proactive, p.MCP} {
 		if !validText(text, 64<<10, false) {
 			return errors.New("每项提示词必须是有效文本且不超过 64 KiB")
 		}
@@ -40,6 +39,7 @@ func (p Prompts) Validate() error {
 }
 
 type RoomSettings struct {
+	Model        string `json:"model"`
 	Name         string `yaml:"name,omitempty" json:"name"`
 	RoomDefaults `yaml:",inline"`
 }
@@ -48,7 +48,6 @@ type RoomDefaults struct {
 	Automatic bool              `yaml:"automatic" json:"automatic"`
 	Prompt    string            `yaml:"prompt" json:"prompt"`
 	Agent     string            `yaml:"agent,omitempty" json:"agent"`
-	Model     string            `yaml:"model" json:"model"`
 	Context   map[string]string `yaml:"context,omitempty" json:"context"`
 	Trigger   RoomTrigger       `yaml:"trigger" json:"trigger"`
 }
@@ -56,7 +55,6 @@ type RoomDefaults struct {
 type RoomTemplate struct {
 	Automatic *bool                `json:"automatic,omitempty"`
 	Prompt    *string              `json:"prompt,omitempty"`
-	Model     *string              `json:"model,omitempty"`
 	Context   map[string]string    `json:"context,omitempty"`
 	Trigger   *RoomTriggerTemplate `json:"trigger,omitempty"`
 }
@@ -136,7 +134,6 @@ func ApplyRoomTemplate(settings RoomSettings, template *RoomTemplate) RoomSettin
 	}
 	applyPtr(&settings.Automatic, template.Automatic)
 	applyPtr(&settings.Prompt, template.Prompt)
-	applyPtr(&settings.Model, template.Model)
 	if template.Context != nil {
 		settings.Context = cloneContext(template.Context)
 	}

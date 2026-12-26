@@ -13,7 +13,6 @@ import (
 
 	"github.com/fishioon/aicat/internal/agent"
 	"github.com/fishioon/aicat/internal/certificate"
-	"github.com/fishioon/aicat/internal/codex"
 	"github.com/fishioon/aicat/internal/config"
 	"github.com/fishioon/aicat/internal/extension"
 	"github.com/fishioon/aicat/internal/gateway"
@@ -99,7 +98,7 @@ func start(ctx context.Context, o Options) (result *runtime, startErr error) {
 	if err != nil {
 		return nil, err
 	}
-	if err := initCommandPath(cfg.ExtraPaths); err != nil {
+	if err := initCommandPath(defaultCommandPaths()); err != nil {
 		return nil, err
 	}
 	if o.Addr != "" {
@@ -157,9 +156,6 @@ func start(ctx context.Context, o Options) (result *runtime, startErr error) {
 	models := provider.NewHandler(providers, service.Recorder(), addon.Recording, calls)
 	endpoints.Handle(provider.Path, models)
 	endpoints.Handle(usage.Path, usage.Handler(calls, providers.Name))
-	modelCatalogPath := filepath.Join(o.Home, "cache", "codex-models.json")
-	role := agent.CodexRole(cfg.Prompts.CodexRole)
-	codex.CacheRoomModels(providers, modelCatalogPath, role)
 	token, err := mcpserver.Token(o.Home)
 	if err != nil {
 		return nil, err
@@ -167,19 +163,19 @@ func start(ctx context.Context, o Options) (result *runtime, startErr error) {
 	clientAddr := listenaddr.ClientAddress(cfg.Gateway.Addr)
 	roomTokens := mcpserver.NewRoomTokens()
 	mcpGateway := mcphub.New(o.Home)
-	messageRunner = agent.New(agent.Options{
+	messageRunner = extension.NewAgentRunner(agent.Options{
 		SSHConfig: func(room, token string) (string, []string, error) {
 			return mcpGateway.SSHConfig(clientAddr, room, token)
 		},
-		Home:             o.Home,
-		ModelBaseURL:     "http://" + clientAddr + "/v1",
-		ModelCatalogPath: modelCatalogPath,
-		CodexRole:        role,
-		Providers:        providers,
-		MCPURL:           "http://" + clientAddr + "/mcp",
-		MCPTokenFile:     filepath.Join(o.Home, "mcp-token"),
-		IssueRoomToken:   roomTokens.Issue,
-		Public:           cfg.Gateway.Public,
+		Runtime: agent.Runtime{
+			Home:         o.Home,
+			ModelBaseURL: "http://" + clientAddr + "/v1",
+			Providers:    providers,
+			MCPURL:       "http://" + clientAddr + "/mcp",
+			MCPTokenFile: filepath.Join(o.Home, "mcp-token"),
+		},
+		IssueRoomToken: roomTokens.Issue,
+		Public:         cfg.Gateway.Public,
 	})
 	mcpGateway.SetRoomHeaders(mcpserver.RoomHeadersFromContext)
 	extensions, err := extension.New(runCtx, o.Home, messageRunner, builtinExtensions())

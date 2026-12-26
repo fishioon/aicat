@@ -10,7 +10,11 @@ const trace = (event) =>
     JSON.stringify({ agent, ...event }) + "\n",
   );
 let sessionId, server, headers;
-const model = agent + "-model";
+const model = process.env.AICAT_MODEL ?? agent + "-model";
+if (process.env.AICAT_MODEL) {
+  assert.equal(process.env.AICAT_MODEL_API, "chat");
+  assert.match(process.env.AICAT_MODEL_BASE_URL, /^http:\/\/127\.0\.0\.1:\d+\/v1$/);
+}
 const settings = {
   configOptions: [
     {

@@ -19,6 +19,7 @@ import (
 )
 
 type Model struct {
+	APIs    []string `json:"apis,omitempty"`
 	ID      string   `json:"id"`
 	Kind    string   `json:"kind,omitempty"`
 	Name    string   `json:"name,omitempty"`
@@ -98,9 +99,10 @@ func fetchModels(ctx context.Context, client *http.Client, base, key string) ([]
 		return nil, "", &fetchError{kind, fmt.Sprintf("%s：%s", endpoint, res.Status)}
 	}
 	type listedModel struct {
-		ID          string `json:"id"`
-		Name        string `json:"name"`
-		DisplayName string `json:"display_name"`
+		Endpoints   []string `json:"supported_endpoints"`
+		ID          string   `json:"id"`
+		Name        string   `json:"name"`
+		DisplayName string   `json:"display_name"`
 		Modalities  struct {
 			Input []string `json:"input"`
 		} `json:"modalities"`
@@ -128,6 +130,12 @@ func fetchModels(ctx context.Context, client *http.Client, base, key string) ([]
 			continue
 		}
 		m := Model{ID: id, Name: r.DisplayName, Efforts: levelsOf(r.Levels)}
+		for _, endpoint := range r.Endpoints {
+			path := strings.TrimPrefix(strings.TrimLeft(endpoint, "/"), "v1/")
+			if api := apiOf("/v1/" + path); api != "" && !slices.Contains(m.APIs, api) {
+				m.APIs = append(m.APIs, api)
+			}
+		}
 		if m.Name == "" && r.Name != id {
 			m.Name = r.Name
 		}

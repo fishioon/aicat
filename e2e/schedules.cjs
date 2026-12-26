@@ -57,13 +57,13 @@ const agentActions = async (conv, id, actions) => { await emit(conv, id, "schedu
       require("./fixtures/codex-launcher.cjs").writeLauncher(codex, bridge);
       Object.assign(report, { codexVersion: execFileSync(realBinary, ["--version"], { encoding: "utf8" }).trim(), realCodex: true, realModel: true });
     }
-    fs.writeFileSync(path.join(home, "aicat.yaml"), JSON.stringify({ ui: { language: "zh-Hans", theme: "light" }, gateway: { addr: "127.0.0.1:" + portNum }, systemProxy: { enabled: false }, extensions: { traffic: { enabled: false } }, messageExecution: { codexBinary: codex } }));
+    fs.writeFileSync(path.join(home, "aicat.yaml"), JSON.stringify({ ui: { language: "zh-Hans", theme: "light" }, gateway: { addr: "127.0.0.1:" + portNum }, systemProxy: { enabled: false }, extensions: { traffic: { enabled: false } } }));
     fs.writeFileSync(path.join(root, "os-state.json"), JSON.stringify({ services: [], trusted: true, recordProxyWrites: true }));
     registry = await createRegistry(root,
       { name: "@fixture/room-channel", version: "1.0.0", type: "module", aicat: { api: 4, id: channel, channel_id: channel, entry: "index.mjs",  fields: [{ key: "username", type: "string", required: true, label: "账号" }],  room: { trigger: { chat: { enabled: true }, regex: { enabled: true, pattern: ".*" } } } } },
       `import {fixtureChannel} from './channel-control.cjs';fixtureChannel()`,
       { control: true });
-    await start();
+    await require("./fixtures/codex-launcher.cjs").startWithCodex(root, start, rpc, codex);
     await rpc("InstallChannelPackage", { id: channel, name: "定时渠道夹具", package: "@fixture/room-channel", version: "1.0.0", format: "aicat", registry: registry.url, publisher: "fixture", summary: "定时任务协议验收" });
     ({id:key}=await rpc("ConfigureMessageChannel", channel, { accountId: "", secret: "", values: { username: "account-a" } }));
     await rpc("SetExtensionEnabled", key, true);

@@ -2521,7 +2521,7 @@ pre.body {
   border-radius: 0;
   padding: 0;
 }
-@container (max-width: 435px) {
+@container (max-width: 600px) {
   .agent-detail .xd-head-top {
     flex-wrap: wrap;
     gap: 14px;

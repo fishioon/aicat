@@ -108,34 +108,33 @@ func value(m *yaml.Node, key string, kind yaml.Kind) *yaml.Node {
 	return n
 }
 
-func SetExtraPaths(home string, dirs []string) error {
-	return updateConfig(home, func(root *yaml.Node) error {
-		if len(dirs) == 0 {
-			removeField(root, "extraPaths")
+func SetDefaultAgent(home, id string) error {
+	if !ValidChannelID(id) {
+		return errors.New("无效的 Agent 标识")
+	}
+	return setSectionField(home, "roomDefaults", "agent", yaml.ScalarNode, id)
+}
+
+func SetAgentDefaultModel(home, id, model string) error {
+	if !ValidChannelID(id) {
+		return errors.New("无效的 Agent 标识")
+	}
+	if err := (RoomSettings{Model: model}).Validate(); err != nil {
+		return err
+	}
+	return updateSection(home, "extensions", func(exts *yaml.Node) error {
+		section := mapping(value(exts, id, yaml.MappingNode))
+		if section == nil {
+			return fmt.Errorf("extensions.%s must contain a mapping", id)
+		}
+		if model == "" {
+			removeField(section, "defaultModel")
+			if len(section.Content) == 0 {
+				removeField(exts, id)
+			}
 			return nil
 		}
-		return value(root, "extraPaths", yaml.SequenceNode).Encode(dirs)
-	})
-}
-
-func SetCodexMirror(home string, enabled bool) error {
-	return setSectionField(home, "messageExecution", "codexMirror", yaml.ScalarNode, enabled)
-}
-
-func SetRoomDefaultModel(home, agent, model string) error {
-	return updateSection(home, "roomDefaults", func(n *yaml.Node) error {
-		var defaults RoomDefaults
-		if err := n.Decode(&defaults); err != nil {
-			return err
-		}
-		if defaults.Settings().Agent != agent {
-			return errors.New("Room Agent 已更改，请重新选择模型")
-		}
-		defaults.Model = model
-		if err := defaults.Validate(); err != nil {
-			return err
-		}
-		return value(n, "model", yaml.ScalarNode).Encode(model)
+		return value(section, "defaultModel", yaml.ScalarNode).Encode(model)
 	})
 }
 

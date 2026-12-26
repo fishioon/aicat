@@ -3,6 +3,8 @@ import { computed, nextTick, onBeforeUnmount, ref, watch } from "vue";
 import { host } from "../host";
 import {
   activity,
+  extensionOf,
+  state,
   channelName,
   navigate,
   shell,
@@ -18,7 +20,9 @@ import {
 import { t } from "../i18n";
 import { useList } from "../state/list";
 import {
-  chatModels,
+  defaultAgent,
+  openAgent,
+  modelsFor,
   providerAction,
   roomList,
   roomsNeedingModel,
@@ -58,7 +62,15 @@ const modelWarning = computed(() => {
     !roomsNeedingModel.value.includes(current)
   )
     return;
-  if (!chatModels.value.size)
+  const extension = extensionOf(current.settings.agent);
+  if (!extension?.installed)
+    return {
+      text: t("Agent 未安装"),
+      label: t("查看扩展"),
+      run: () => openAgent(current.settings.agent),
+    };
+  if (!extension.modelApi) return;
+  if (!modelsFor(extension.modelApi).size)
     return {
       text: t("没有可用的对话模型，Agent 无法自动处理新消息。"),
       ...providerAction.value,
@@ -77,9 +89,9 @@ const modelWarning = computed(() => {
 });
 
 async function openDefaultModel() {
-  navigate("general");
+  openAgent(state.value!.roomDefaultAgent);
   await nextTick();
-  document.getElementById("room-default-model")?.focus();
+  document.getElementById("agent-default-model")?.focus();
 }
 const {
   items: messages,
@@ -535,9 +547,13 @@ onBeforeUnmount(() => {
           v-if="!loading && !roomsError && suggestDefaultModel"
           class="room-default-hint"
         >
-          {{ t("提前设置默认模型，Agent 就能在新会话中处理消息。") }}
+          {{
+            defaultAgent?.installed
+              ? t("提前设置默认模型，Agent 就能在新会话中处理消息。")
+              : t("Agent 未安装")
+          }}
           <button class="link" @click="openDefaultModel">
-            {{ t("设置默认模型") }}
+            {{ defaultAgent?.installed ? t("设置默认模型") : t("查看扩展") }}
           </button>
         </p>
       </div>

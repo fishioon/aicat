@@ -107,7 +107,7 @@ func Open(home string) (*Store, error) {
 	return s, nil
 }
 
-func (s *Store) OnChange(fn func()) { s.changes.Subscribe(fn) }
+func (s *Store) OnChange(fn func()) func() { return s.changes.Subscribe(fn) }
 
 func (s *Store) find(id string) int {
 	return slices.IndexFunc(s.entries, func(e entry) bool { return e.ID == id })
@@ -380,13 +380,13 @@ func (s *Store) sync(ctx context.Context, id string, gen uint64) error {
 	return err
 }
 
-func (s *Store) ResponsesModels() []ResponsesModel {
+func (s *Store) ChatModels(api string) []ResponsesModel {
 	s.mu.RLock()
 	defer s.mu.RUnlock()
 	var out []ResponsesModel
 	for _, e := range s.entries {
 		for _, m := range s.models[e.ID].Models {
-			if e.offers(m.ID) && modelKind(m.ID) == "chat" {
+			if e.offers(m.ID) && modelKind(m.ID) == "chat" && (len(m.APIs) == 0 || slices.Contains(m.APIs, api)) {
 				out = append(out, ResponsesModel{Provider: e.ID, ProviderName: e.Name, Model: m})
 			}
 		}

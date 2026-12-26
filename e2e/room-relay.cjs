@@ -38,7 +38,6 @@ const turnInput = (frame) => JSON.parse(frame.params.input[0].text);
       gateway: { addr: "127.0.0.1:" + portNum },
       systemProxy: { enabled: false },
       extensions: { traffic: { enabled: false } },
-      messageExecution: { codexBinary: codex },
     }));
     fs.writeFileSync(path.join(root, "os-state.json"), JSON.stringify({ services: [], trusted: true, recordProxyWrites: true }));
 
@@ -65,7 +64,7 @@ const turnInput = (frame) => JSON.parse(frame.params.input[0].text);
       },
     }, channelScript, { control: true });
 
-    const preview = await start();
+    const preview = await require("./fixtures/codex-launcher.cjs").startWithCodex(root, start, rpc, codex);
     await rpc("InstallChannelPackage", {
       id: channel, name: "接力渠道夹具", package: "@fixture/room-channel", version: "1.0.0",
       format: "aicat", registry: registry.url, publisher: "fixture", summary: "群聊私聊接力验收",

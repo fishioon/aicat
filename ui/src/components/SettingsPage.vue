@@ -13,7 +13,7 @@ import {
 } from "../state/desktop";
 import { host } from "../host";
 import { t } from "../i18n";
-import RoomDefaultModel from "./RoomDefaultModel.vue";
+import { installedAgents, defaultAgent, openAgent } from "../state/room-models";
 import WorkScreen from "./WorkScreen.vue";
 import ToggleSwitch from "./ToggleSwitch.vue";
 import MainHeader from "./MainHeader.vue";
@@ -25,18 +25,11 @@ import MCPServices from "./MCPServices.vue";
 
 defineProps<{ title: string }>();
 
-const savedPaths = computed(() => state.value?.extraPaths?.join("\n") ?? "");
-const paths = ref(savedPaths.value);
-watch(savedPaths, (value) => (paths.value = value));
-async function savePaths() {
-  const dirs = paths.value
-    .split("\n")
-    .map((dir) => dir.trim())
-    .filter(Boolean);
-  if (await run(() => host.setExtraPaths([...new Set(dirs)]))) {
-    paths.value = savedPaths.value;
-    say(t("设置已保存"));
-  }
+async function changeDefaultAgent(event: Event) {
+  const field = event.target as HTMLSelectElement;
+  const id = field.value;
+  field.value = state.value!.roomDefaultAgent;
+  if (await run(() => host.setDefaultAgent(id))) say(t("设置已保存"));
 }
 
 const listener = ref("127.0.0.1");
@@ -213,29 +206,52 @@ const day = (value: string) => (value ? value.slice(0, 10) : "");
                 />
               </div>
             </div>
-            <RoomDefaultModel />
-            <WorkScreen />
-            <details id="command-path" class="row">
-              <summary>{{ t("命令搜索路径（PATH）") }}</summary>
-              <textarea
-                v-model="paths"
-                class="field"
-                :aria-label="t('命令搜索路径（PATH）')"
-                :rows="Math.min(8, Math.max(3, paths.split('\n').length))"
-                spellcheck="false"
-                :readonly="busy"
-              />
-              <div class="wide between">
-                <p>{{ t("每行一个目录，清空后恢复默认。重启后生效。") }}</p>
-                <button
-                  class="btn"
-                  :disabled="busy || paths === savedPaths"
-                  @click="savePaths"
+            <div class="row">
+              <div>
+                <h2>
+                  <label for="default-agent">{{ t("默认 Agent") }}</label>
+                </h2>
+                <p>{{ t("未单独指定 Agent 的会话使用此设置。") }}</p>
+              </div>
+              <div class="ctl">
+                <select
+                  v-if="installedAgents.length"
+                  id="default-agent"
+                  class="field"
+                  :disabled="busy"
+                  :value="state.roomDefaultAgent"
+                  @change="changeDefaultAgent"
                 >
-                  {{ t("保存") }}
+                  <option
+                    v-if="!defaultAgent?.installed"
+                    disabled
+                    :value="state.roomDefaultAgent"
+                  >
+                    {{
+                      t("{model}（不可用）", {
+                        model: defaultAgent?.name ?? state.roomDefaultAgent,
+                      })
+                    }}
+                  </option>
+                  <option
+                    v-for="item in installedAgents"
+                    :key="item.id"
+                    :value="item.id"
+                  >
+                    {{ item.name }}
+                  </option>
+                </select>
+                <button
+                  v-else
+                  class="btn"
+                  id="default-agent"
+                  @click="openAgent('')"
+                >
+                  {{ t("安装 Agent") }}
                 </button>
               </div>
-            </details>
+            </div>
+            <WorkScreen />
           </div>
         </div>
         <MCPServices v-else-if="shell.route === 'mcp'" />
@@ -460,18 +476,8 @@ const day = (value: string) => (value ? value.slice(0, 10) : "");
 </template>
 
 <style scoped>
-#command-path {
-  display: block;
-}
-#command-path > summary {
-  font-weight: 500;
-}
-#command-path textarea {
-  display: block;
-  width: 100%;
-  margin-top: 10px;
-  padding: 8px 11px;
-  font: var(--t12) / 21px var(--code);
-  resize: vertical;
+#default-agent {
+  max-width: min(240px, 32vw);
+  text-overflow: ellipsis;
 }
 </style>

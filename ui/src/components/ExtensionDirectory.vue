@@ -227,7 +227,7 @@ function resetFilters() {
             </div>
             <div class="fx flex-none" @click.stop>
               <IconButton
-                v-if="!x.installed && x.runtimeSource !== 'configured'"
+                v-if="!x.installed"
                 :id="'directory-install-' + x.id"
                 :disabled="busy || isInstalling(x)"
                 icon="plus"

@@ -1,43 +1,30 @@
 package agent
 
 import (
+	"context"
 	"errors"
-	"slices"
-	"strings"
 	"sync"
 
 	"github.com/fishioon/aicat/internal/channelplugin"
-	"github.com/fishioon/aicat/internal/config"
 )
 
-func RoomAgents(home string, execution config.MessageExecution) []config.MessageAgent {
-	list := execution.Agents()
-	for _, d := range channelplugin.New(home).Statuses() {
-		if d.Format != channelplugin.AgentFormat || !d.Installed || d.ID == config.DefaultMessageAgent {
-			continue
-		}
-		if _, ok := execution.ACPAgents[d.ID]; !ok {
-			list = append(list, config.MessageAgent{ID: d.ID, Name: d.Name})
-		}
-	}
-	slices.SortFunc(list[1:], func(a, b config.MessageAgent) int { return strings.Compare(a.ID, b.ID) })
-	return list
+type Command struct {
+	Command            string
+	Args, RoomArgs     []string
+	ModelAPI, Protocol string
 }
 
-func ResolveACP(home string, execution config.MessageExecution, id string) (config.ACPCommand, error) {
-	if cmd, ok := execution.ACPAgents[id]; ok {
-		return cmd, nil
-	}
+func resolveCommand(home, id string) (Command, error) {
 	plugin, err := channelplugin.New(home).ResolveAgent(id)
-	if err != nil || plugin.Agent.Protocol != "acp" {
-		return execution.ACPCommand(id)
+	if err != nil {
+		return Command{}, err
 	}
 	rt, err := channelplugin.RuntimeDir()
 	if err != nil {
-		return config.ACPCommand{}, err
+		return Command{}, err
 	}
 	args := append([]string{"--no-install", "--no-env-file", plugin.Entry}, plugin.Agent.Args...)
-	return config.ACPCommand{Command: channelplugin.BunPath(rt), Args: args, RoomArgs: plugin.Agent.RoomArgs}, nil
+	return Command{Command: channelplugin.BunPath(rt), Args: args, RoomArgs: plugin.Agent.RoomArgs, ModelAPI: plugin.Agent.ModelAPI, Protocol: plugin.Agent.Protocol}, nil
 }
 
 // A session holds its package from resolution through the final response.
@@ -51,8 +38,8 @@ func (r *Runner) acquire(id string) func() {
 		r.active[id]--
 		if r.active[id] == 0 {
 			delete(r.active, id)
-			if id == config.DefaultMessageAgent && r.reload {
-				r.resetCodex()
+			if r.reload[id] {
+				r.reset(id)
 			}
 		}
 	})
@@ -64,32 +51,66 @@ func (r *Runner) UninstallAgent(id string, remove func() error) error {
 	if r.active[id] > 0 {
 		return errors.New("Agent 正在处理消息，请稍后再卸载")
 	}
-	if id == config.DefaultMessageAgent {
-		r.resetCodex()
-	}
+	r.reset(id)
 	return remove()
 }
 
-func (r *Runner) ReloadCodex() {
+func (r *Runner) Reload(id string) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	if r.active[config.DefaultMessageAgent] > 0 {
-		r.reload = true
+	if r.active[id] > 0 {
+		r.reload[id] = true
 		return
 	}
-	r.resetCodex()
+	r.reset(id)
 }
 
-func (r *Runner) resetCodex() {
-	r.reload = false
-	c := r.codex
-	c.mu.Lock()
-	if !c.managed || c.client == nil {
-		c.mu.Unlock()
-		return
+func (r *Runner) reset(id string) {
+	delete(r.reload, id)
+	if d := r.drivers[id]; d != nil {
+		delete(r.drivers, id)
+		d.Close()
 	}
-	client := c.client
-	c.client, c.loaded = nil, nil
-	c.mu.Unlock()
-	client.stop()
+}
+
+func (r *Runner) Close() {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	r.closed = true
+	for id := range r.drivers {
+		r.reset(id)
+	}
+}
+
+func (r *Runner) driver(id string, cmd Command) (Driver, Definition, error) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if r.closed {
+		return nil, Definition{}, errors.New("Agent 已停止")
+	}
+	if cmd.Protocol == "acp" {
+		return acpDriver{r.options.Runtime}, Definition{}, nil
+	}
+	def, ok := r.definitions[id]
+	if !ok || def.New == nil {
+		return nil, Definition{}, errors.New("Agent 扩展缺少协议驱动")
+	}
+	if r.drivers[id] == nil {
+		r.drivers[id] = def.New(r.options.Runtime)
+	}
+	return r.drivers[id], def, nil
+}
+
+type subscriber interface {
+	Unsubscribe(context.Context, string) error
+}
+
+func (r *Runner) unsubscribe(ctx context.Context, previous SessionState) error {
+	r.mu.Lock()
+	d, ok := r.drivers[previous.Agent].(subscriber)
+	r.mu.Unlock()
+	if !ok {
+		return nil
+	}
+	return d.Unsubscribe(ctx, previous.ThreadID)
 }

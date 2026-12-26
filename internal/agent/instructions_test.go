@@ -18,44 +18,44 @@ func TestRoomInstructionBoundary(t *testing.T) {
 	room := RoomSession{Workspace: filepath.Join("rooms", "room-a")}
 	room.Context = map[string]string{"source": "private-data"}
 	room.Headers = map[string]string{"X-Aicat-Peer": "private-peer", "X-Aicat-Room-Kind": "group"}
-	base := room.instructions()
+	base := room.Instructions()
 	if !strings.HasPrefix(base, "roomid: room-a\n") || !strings.Contains(base, "messages_send") ||
 		strings.Contains(base, "private-") || strings.Contains(base, "proactive: true") || strings.Contains(base, "target_room_id") {
 		t.Fatal("default instructions must identify the Room and keep context, headers and proactive mode separate")
 	}
-	if room.contextInput() != `{"room_context":{"source":"private-data"}}` {
+	if room.ContextInput() != `{"room_context":{"source":"private-data"}}` {
 		t.Fatal("Room context must reach the agent as data")
 	}
 	room.Trigger.Proactive.Enabled = true
-	active := room.instructions()
+	active := room.Instructions()
 	if active != base+"\n群聊主动参与（proactive: true）\n"+proactiveInstructions {
 		t.Fatal("proactive mode should only append the group participation guidance")
 	}
 	room.Prompt = "私云 MCP / GitHub Issue\n  verbatim  "
-	if room.instructions() != active+"\nRoom prompt:\n"+room.Prompt {
+	if room.Instructions() != active+"\nRoom prompt:\n"+room.Prompt {
 		t.Fatal("operator-supplied Room prompt must pass through unchanged")
 	}
 }
 
 func TestRoomPublicContent(t *testing.T) {
 	room := RoomSession{Workspace: "test-room"}
-	if strings.Contains(room.instructions(), "公开目录") {
+	if strings.Contains(room.Instructions(), "公开目录") {
 		t.Fatal("a Room without a publish directory should not advertise one")
 	}
-	room.public = &config.PublicContent{Directory: filepath.Join(t.TempDir(), "public files")}
-	if got := room.instructions(); !strings.Contains(got, strconv.Quote(room.public.Directory)) ||
+	room.Public = &config.PublicContent{Directory: filepath.Join(t.TempDir(), "public files")}
+	if got := room.Instructions(); !strings.Contains(got, strconv.Quote(room.Public.Directory)) ||
 		strings.Contains(got, "可直接发布") || strings.Contains(got, "index.html") {
 		t.Fatal("a directory alone should not imply a public URL")
 	}
-	room.public.BaseURL = "https://example.org/pages/"
-	got := room.instructions()
-	for _, want := range []string{replyInstructions, strconv.Quote(room.public.Directory), room.public.BaseURL, "非敏感内容可直接发布", "隐私和内部资料未经明确授权不得公开"} {
+	room.Public.BaseURL = "https://example.org/pages/"
+	got := room.Instructions()
+	for _, want := range []string{replyInstructions, strconv.Quote(room.Public.Directory), room.Public.BaseURL, "非敏感内容可直接发布", "隐私和内部资料未经明确授权不得公开"} {
 		if strings.Count(got, want) != 1 {
 			t.Errorf("expected %q once in %s", want, got)
 		}
 	}
 	room.Prompts.Reply = "custom reply"
-	if room.instructions() != strings.Replace(got, replyInstructions, room.Prompts.Reply, 1) {
+	if room.Instructions() != strings.Replace(got, replyInstructions, room.Prompts.Reply, 1) {
 		t.Fatal("reply overrides must preserve the public file instructions")
 	}
 }
@@ -63,10 +63,10 @@ func TestRoomPublicContent(t *testing.T) {
 func TestProactiveInstructionsOnlyInGroups(t *testing.T) {
 	for _, kind := range []string{"direct", ""} {
 		room := RoomSession{Workspace: "test-room", Headers: map[string]string{"X-Aicat-Room-Kind": kind}}
-		base := room.instructions()
+		base := room.Instructions()
 		room.Trigger.Proactive.Enabled = true
 		room.Prompts.Proactive = "custom proactive"
-		if room.instructions() != base {
+		if room.Instructions() != base {
 			t.Errorf("proactive settings changed instructions for room kind %q", kind)
 		}
 	}
@@ -74,17 +74,17 @@ func TestProactiveInstructionsOnlyInGroups(t *testing.T) {
 
 func TestRoomPromptOverrides(t *testing.T) {
 	room := RoomSession{Workspace: "test-room", Headers: map[string]string{"X-Aicat-Room-Kind": "group"}}
-	original := room.instructions()
+	original := room.Instructions()
 	room.Prompts.Reply = "  \n "
 	room.Prompts.Proactive = "custom proactive"
-	if room.instructions() != original {
+	if room.Instructions() != original {
 		t.Fatal("empty or inactive overrides should keep the default instructions")
 	}
 	room.Prompts.Reply = "custom reply"
 	room.Prompts.Tasks = "custom tasks"
 	room.Trigger.Proactive.Enabled = true
 	room.Prompt = "room specific"
-	got := room.instructions()
+	got := room.Instructions()
 	if !strings.HasPrefix(got, "roomid: test-room\n"+roomInstructions+"\ncustom reply\ncustom tasks\nroom_type: group\n") ||
 		!strings.Contains(got, "proactive: true") || !strings.HasSuffix(got, "\ncustom proactive\nRoom prompt:\nroom specific") {
 		t.Fatalf("unexpected instructions: %q", got)
@@ -105,9 +105,9 @@ func TestHostMCPBoundary(t *testing.T) {
 		}
 	}
 	room := RoomSession{Workspace: "test-room", Headers: map[string]string{"X-Aicat-Room-Kind": "group"}}
-	check("default Room instructions", room.instructions(), true)
+	check("default Room instructions", room.Instructions(), true)
 	room.Trigger.Proactive.Enabled = true
-	check("proactive Room instructions", room.instructions(), true)
+	check("proactive Room instructions", room.Instructions(), true)
 	for _, dir := range []string{"../../cmd", "../../internal"} {
 		err := filepath.WalkDir(dir, func(path string, entry fs.DirEntry, err error) error {
 			if err != nil || entry.IsDir() || !strings.HasSuffix(path, ".go") || strings.HasSuffix(path, "_test.go") {
@@ -118,7 +118,7 @@ func TestHostMCPBoundary(t *testing.T) {
 			if err != nil {
 				return err
 			}
-			prompt := file.Name.Name == "agent" || file.Name.Name == "messages"
+			prompt := file.Name.Name == "agent" || file.Name.Name == "messages" || file.Name.Name == "codex"
 			ast.Inspect(file, func(node ast.Node) bool {
 				switch n := node.(type) {
 				case *ast.ImportSpec:

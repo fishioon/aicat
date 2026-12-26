@@ -15,6 +15,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/fishioon/aicat/internal/extension/agentcatalog"
 	"github.com/fishioon/aicat/internal/kit"
 )
 
@@ -29,13 +30,20 @@ var (
 	Periods = []string{"today", "7d", "30d"}
 	known   = map[string]string{
 		"claude-cli": "Claude Code", "claude-code": "Claude Code", "claude-desktop": "Claude Desktop",
-		"codex_cli_rs": "Codex", "codex_exec": "Codex", "codex-tui": "Codex",
 		"opencode": "OpenCode", "cursor": "Cursor", "cline": "Cline",
 		"roo-code": "Roo Code", "kilo-code": "Kilo Code", "zed": "Zed",
 		"goose": "Goose", "aider": "Aider", "crush": "Crush",
 		"gemini-cli": "Gemini CLI", "qwen-code": "Qwen Code",
 	}
 )
+
+func init() {
+	for _, p := range agentcatalog.Packages() {
+		for _, ua := range p.UserAgents {
+			known[ua] = p.Name
+		}
+	}
+}
 
 func AgentOf(h http.Header) string {
 	if name := strings.TrimSpace(h.Get(AgentHeader)); name != "" {

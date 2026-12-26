@@ -7,8 +7,6 @@ import (
 	"slices"
 	"strings"
 	"testing"
-
-	"github.com/fishioon/aicat/internal/config"
 )
 
 func TestACPRoomArgs(t *testing.T) {
@@ -17,7 +15,7 @@ func TestACPRoomArgs(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	spec := config.ACPCommand{
+	spec := Command{
 		Command:  bin,
 		Args:     []string{"--base", "${roomId}"},
 		RoomArgs: []string{"--workspace", "${roomDir}", "owner=${roomId}", "$HOME"},
@@ -69,20 +67,5 @@ func TestRejectACPPermission(t *testing.T) {
 				t.Fatalf("got %v, want %v", got, tc.want)
 			}
 		})
-	}
-}
-
-func TestActiveAgentUninstall(t *testing.T) {
-	runner := New(Options{})
-	defer runner.Close()
-	release := runner.acquire("example")
-	removed := false
-	remove := func() error { removed = true; return nil }
-	if runner.UninstallAgent("example", remove) == nil || removed {
-		t.Fatal("removed a running Agent")
-	}
-	release()
-	if err := runner.UninstallAgent("example", remove); err != nil || !removed {
-		t.Fatal("could not remove an idle Agent", err)
 	}
 }

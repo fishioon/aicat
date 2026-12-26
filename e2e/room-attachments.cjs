@@ -275,11 +275,10 @@ fixtureChannel({sent:${JSON.stringify(sentLog)},async media(id){
   const port = await freePort();
   fs.writeFileSync(path.join(home, "aicat.yaml"), JSON.stringify({
     gateway: { addr: "127.0.0.1:" + port }, systemProxy: { enabled: false }, extensions: { traffic: { enabled: false } },
-    messageExecution: { codexBinary: entry },
     roomDefaults: { automatic: false },
   }));
   fs.writeFileSync(path.join(root, "os-state.json"), JSON.stringify({ services: [], trusted: true, recordProxyWrites: true }));
-  preview = await startApp();
+  preview = await require("./fixtures/codex-launcher.cjs").startWithCodex(root, startApp, rpc, entry, { ...process.env, AICAT_TEST_PROVIDER_KEY: undefined });
   if (github) await rpc("SaveMCPService", {
     name: "netcat", url: githubURL, token: githubToken, enabled: true, tools: ["netcat_api_desc", "netcat_api_call"],
   });
@@ -473,7 +472,7 @@ fixtureChannel({sent:${JSON.stringify(sentLog)},async media(id){
   await page.locator("#room-settings").waitFor();
   await page.locator(`#room-model option[value="${modelID}"]`).waitFor({ state: "attached" });
   await wait(() => page.locator("#room-model").isEnabled());
-  assert.equal(await page.locator("#room-agent").inputValue(), "codex");
+  assert.equal((await rpc("ReadRoomByID", room.id)).settings.agent, "codex");
   await page.screenshot({ path: path.join(root, "room.png"), fullPage: true });
   Object.assign(report, { roomID: room.id, attachment: { id: attachmentID, filename: eagerFilename, md5sum: expectedMD5 }, turn: { message: task.message, status: task.status }, passed: true });
 }

@@ -1,7 +1,6 @@
-package agent
+package codex
 
 import (
-	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -12,75 +11,64 @@ import (
 	"sync"
 	"time"
 
-	"github.com/fishioon/aicat/internal/config"
-	"github.com/fishioon/aicat/internal/provider"
+	"github.com/fishioon/aicat/internal/agent"
+	"github.com/fishioon/aicat/internal/agent/transport"
 )
 
-var (
-	ErrTurnEnded = errors.New("Codex turn 已结束")
-	ErrUnknown   = errors.New("Agent 任务结果不明")
+const (
+	codexDelegation = "根据当前会话的任务指引自主决定是否委派子任务。"
+	role            = "你是当前会话的智能助手，负责理解需求、执行任务并交付结果。"
 )
 
 type codexRunner struct {
-	options  Options
-	mu       sync.Mutex
-	client   *rpcClient
-	managed  bool
-	sessions map[string]*turnSession
-	closed   bool
-	loaded   map[string]bool
+	options     agent.Runtime
+	unsubscribe func()
+	mu          sync.Mutex
+	client      *transport.Client
+	sessions    map[string]*turnSession
+	closed      bool
+	loaded      map[string]bool
 }
 
 type turnSession struct {
-	events chan rpcMessage
+	events chan transport.Message
 	done   chan struct{}
 	id     string
 }
 
-type Options struct {
-	SSHConfig        func(room, token string) (string, []string, error)
-	Home             string
-	ModelBaseURL     string
-	ModelCatalogPath string
-	CodexRole        string
-	Providers        *provider.Store
-	MCPURL           string
-	MCPTokenFile     string
-	IssueRoomToken   func(map[string]string) string
-	Public           *config.PublicContent
+func Definition() agent.Definition {
+	return agent.Definition{
+		Role:        role,
+		PublicFiles: true,
+		PrivateSSH:  true,
+		New: func(o agent.Runtime) agent.Driver {
+			return &codexRunner{
+				options:     o,
+				sessions:    map[string]*turnSession{},
+				loaded:      map[string]bool{},
+				unsubscribe: cacheRoomModels(o.Providers, catalogPath(o.Home), role),
+			}
+		},
+	}
 }
 
-func newCodex(o Options) *codexRunner {
-	return &codexRunner{options: o, sessions: map[string]*turnSession{}, loaded: map[string]bool{}}
+func catalogPath(home string) string {
+	return filepath.Join(home, "cache", "codex-models.json")
 }
 
-func (r *codexRunner) connect(ctx context.Context, binary, workspace string) (*rpcClient, error) {
+func (r *codexRunner) connect(ctx context.Context, cli agent.Command, workspace string) (*transport.Client, error) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	if r.closed {
 		return nil, errors.New("Codex 驱动已停止")
 	}
-	if r.client != nil && !r.client.isDone() {
+	if r.client != nil && !r.client.IsDone() {
 		return r.client, nil
 	}
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
-	r.managed = false
-	client, err := startCodexClient(CodexRuntime{Path: cmp.Or(binary, "codex")}, workspace, r.options)
-	if err != nil && ctx.Err() == nil {
-		cli := ResolveCodex(ctx, r.options.Home, binary, false)
-		if !cli.Available && binary != "" {
-			return nil, fmt.Errorf("请检查 aicat.yaml 中的 messageExecution.codexBinary，找不到可执行文件 %q", binary)
-		}
-		if !cli.Available {
-			return nil, errors.New("未找到可用的 Codex，请在「扩展 → Codex」安装 Agent，或配置 messageExecution.codexBinary")
-		}
-		if cli.Source == "managed" {
-			r.managed = true
-			client, err = startCodexClient(cli, workspace, r.options)
-		}
-	}
+	client, err := startCodexClient(cli, workspace, r.options)
 	if err != nil {
 		return nil, err
 	}
@@ -89,12 +77,12 @@ func (r *codexRunner) connect(ctx context.Context, binary, workspace string) (*r
 	return client, nil
 }
 
-func (r *codexRunner) route(client *rpcClient) {
+func (r *codexRunner) route(client *transport.Client) {
 	for {
 		select {
-		case <-client.done:
+		case <-client.Done:
 			return
-		case event := <-client.events:
+		case event := <-client.Events:
 			var p struct {
 				ThreadID string `json:"threadId"`
 			}
@@ -104,7 +92,7 @@ func (r *codexRunner) route(client *rpcClient) {
 			r.mu.Unlock()
 			if session == nil {
 				if len(event.ID) > 0 {
-					_ = client.rejectServerRequest(event)
+					_ = client.RejectServerRequest(event)
 				}
 				continue
 			}
@@ -112,14 +100,14 @@ func (r *codexRunner) route(client *rpcClient) {
 				select {
 				case session.events <- event:
 				case <-session.done:
-				case <-client.done:
+				case <-client.Done:
 					return
 				}
 			} else {
 				select {
 				case session.events <- event:
 				case <-session.done:
-				case <-client.done:
+				case <-client.Done:
 					return
 				default:
 				}
@@ -128,9 +116,9 @@ func (r *codexRunner) route(client *rpcClient) {
 	}
 }
 
-func (r *codexRunner) thread(ctx context.Context, binary, threadID string, room RoomSession, headers map[string]any) (string, error) {
+func (r *codexRunner) thread(ctx context.Context, cli agent.Command, threadID string, room agent.RoomSession, headers map[string]any) (string, error) {
 	workspace := room.Workspace
-	client, err := r.connect(ctx, binary, filepath.Dir(workspace))
+	client, err := r.connect(ctx, cli, filepath.Dir(workspace))
 	if err != nil {
 		return "", err
 	}
@@ -141,10 +129,10 @@ func (r *codexRunner) thread(ctx context.Context, binary, threadID string, room 
 		return threadID, nil
 	}
 	roots := []string{workspace}
-	if room.public != nil {
-		roots = append(roots, room.public.Directory)
+	if room.Public != nil {
+		roots = append(roots, room.Public.Directory)
 	}
-	params := map[string]any{"cwd": workspace, "modelProvider": "aicat", "approvalPolicy": "never", "permissions": "aicat-room", "runtimeWorkspaceRoots": roots, "developerInstructions": room.instructions()}
+	params := map[string]any{"cwd": workspace, "modelProvider": "aicat", "approvalPolicy": "never", "permissions": "aicat-room", "runtimeWorkspaceRoots": roots, "developerInstructions": room.Instructions()}
 	if room.Model != "" {
 		params["model"] = room.Model
 	}
@@ -159,14 +147,14 @@ func (r *codexRunner) thread(ctx context.Context, binary, threadID string, room 
 	}
 	callCtx, cancel := context.WithTimeout(ctx, 30*time.Second)
 	defer cancel()
-	result, err := client.request(callCtx, method, params)
+	result, err := client.Request(callCtx, method, params)
 	if err != nil && threadID != "" && isMissingThreadError(err) {
 		slog.Warn("codex thread missing, starting fresh thread", "thread", threadID, "err", err)
 		delete(params, "threadId")
 		delete(params, "excludeTurns")
 		params["serviceName"] = "aicat_messages"
 		threadID = ""
-		result, err = client.request(callCtx, "thread/start", params)
+		result, err = client.Request(callCtx, "thread/start", params)
 	}
 	if err != nil {
 		return "", err
@@ -205,12 +193,12 @@ func (r *codexRunner) Unsubscribe(ctx context.Context, threadID string) error {
 	client := r.client
 	delete(r.loaded, threadID)
 	r.mu.Unlock()
-	if client == nil || client.isDone() {
+	if client == nil || client.IsDone() {
 		return nil
 	}
 	callCtx, cancel := context.WithTimeout(ctx, 3*time.Second)
 	defer cancel()
-	_, err := client.request(callCtx, "thread/unsubscribe", map[string]string{"threadId": threadID})
+	_, err := client.Request(callCtx, "thread/unsubscribe", map[string]string{"threadId": threadID})
 	return err
 }
 
@@ -218,19 +206,19 @@ func (r *codexRunner) injectContext(ctx context.Context, threadID, text string) 
 	r.mu.Lock()
 	client := r.client
 	r.mu.Unlock()
-	if client == nil || client.isDone() {
+	if client == nil || client.IsDone() {
 		return errors.New("Codex 连接已关闭")
 	}
 	callCtx, cancel := context.WithTimeout(ctx, 30*time.Second)
 	defer cancel()
-	_, err := client.request(callCtx, "thread/inject_items", map[string]any{"threadId": threadID, "items": []any{map[string]any{"type": "message", "role": "user", "content": []any{map[string]string{"type": "input_text", "text": text}}}}})
+	_, err := client.Request(callCtx, "thread/inject_items", map[string]any{"threadId": threadID, "items": []any{map[string]any{"type": "message", "role": "user", "content": []any{map[string]string{"type": "input_text", "text": text}}}}})
 	return err
 }
 
 func (r *codexRunner) TurnWithModel(ctx context.Context, threadID, taskID, prompt, model string, started chan<- struct{}) error {
 	r.mu.Lock()
 	client := r.client
-	if client == nil || client.isDone() || r.closed {
+	if client == nil || client.IsDone() || r.closed {
 		r.mu.Unlock()
 		return errors.New("Codex 连接已关闭")
 	}
@@ -238,7 +226,7 @@ func (r *codexRunner) TurnWithModel(ctx context.Context, threadID, taskID, promp
 		r.mu.Unlock()
 		return errors.New("Room 已有任务运行")
 	}
-	session := &turnSession{events: make(chan rpcMessage, 1024), done: make(chan struct{})}
+	session := &turnSession{events: make(chan transport.Message, 1024), done: make(chan struct{})}
 	r.sessions[threadID] = session
 	r.mu.Unlock()
 	defer func() { close(session.done); r.mu.Lock(); delete(r.sessions, threadID); r.mu.Unlock() }()
@@ -247,10 +235,10 @@ func (r *codexRunner) TurnWithModel(ctx context.Context, threadID, taskID, promp
 	if model != "" {
 		params["model"] = model
 	}
-	result, err := client.request(callCtx, "turn/start", params)
+	result, err := client.Request(callCtx, "turn/start", params)
 	cancel()
 	if err != nil {
-		return fmt.Errorf("%w: %v", ErrUnknown, err)
+		return fmt.Errorf("%w: %v", agent.ErrUnknown, err)
 	}
 	var resp struct {
 		Turn struct {
@@ -258,7 +246,7 @@ func (r *codexRunner) TurnWithModel(ctx context.Context, threadID, taskID, promp
 		} `json:"turn"`
 	}
 	if json.Unmarshal(result, &resp) != nil || resp.Turn.ID == "" {
-		return fmt.Errorf("%w: 未返回 turn.id", ErrUnknown)
+		return fmt.Errorf("%w: 未返回 turn.id", agent.ErrUnknown)
 	}
 	turnID := resp.Turn.ID
 	r.mu.Lock()
@@ -271,11 +259,11 @@ func (r *codexRunner) TurnWithModel(ctx context.Context, threadID, taskID, promp
 		select {
 		case <-ctx.Done():
 			stopCtx, stop := context.WithTimeout(context.Background(), 3*time.Second)
-			_, _ = client.request(stopCtx, "turn/interrupt", map[string]string{"threadId": threadID, "turnId": turnID})
+			_, _ = client.Request(stopCtx, "turn/interrupt", map[string]string{"threadId": threadID, "turnId": turnID})
 			stop()
-			return fmt.Errorf("%w: %v", ErrUnknown, ctx.Err())
-		case <-client.done:
-			return fmt.Errorf("%w: 进程退出", ErrUnknown)
+			return fmt.Errorf("%w: %v", agent.ErrUnknown, ctx.Err())
+		case <-client.Done:
+			return fmt.Errorf("%w: 进程退出", agent.ErrUnknown)
 		case event := <-session.events:
 			if event.Method == "model/rerouted" && model != "" {
 				var changed struct {
@@ -287,7 +275,7 @@ func (r *codexRunner) TurnWithModel(ctx context.Context, threadID, taskID, promp
 				}
 			}
 			if len(event.ID) > 0 {
-				_ = client.rejectServerRequest(event)
+				_ = client.RejectServerRequest(event)
 			}
 			if event.Method == "turn/completed" {
 				var p struct {
@@ -322,13 +310,13 @@ func (r *codexRunner) Steer(ctx context.Context, threadID, prompt string) error 
 	}
 	r.mu.Unlock()
 	if client == nil || turn == "" {
-		return ErrTurnEnded
+		return agent.ErrTurnEnded
 	}
 	callCtx, cancel := context.WithTimeout(ctx, 30*time.Second)
 	defer cancel()
-	_, err := client.request(callCtx, "turn/steer", map[string]any{"threadId": threadID, "expectedTurnId": turn, "input": []any{map[string]string{"type": "text", "text": prompt}}})
+	_, err := client.Request(callCtx, "turn/steer", map[string]any{"threadId": threadID, "expectedTurnId": turn, "input": []any{map[string]string{"type": "text", "text": prompt}}})
 	if err != nil && (strings.Contains(err.Error(), "not active") || strings.Contains(err.Error(), "expectedTurnId") || strings.Contains(err.Error(), "no active turn")) {
-		return ErrTurnEnded
+		return agent.ErrTurnEnded
 	}
 	return err
 }
@@ -336,9 +324,10 @@ func (r *codexRunner) Steer(ctx context.Context, threadID, prompt string) error 
 func (r *codexRunner) Close() {
 	r.mu.Lock()
 	r.closed = true
+	r.unsubscribe()
 	client := r.client
 	r.mu.Unlock()
 	if client != nil {
-		client.stop()
+		client.Stop()
 	}
 }

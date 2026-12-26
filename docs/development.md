@@ -22,13 +22,13 @@ Go、Bun 和 UI 依赖版本分别以 `go.mod`、`runtime/channel-host/bun.json`
 
 ## Room 的 Codex 运行时
 
-Room 使用 Codex 时，回复结束后若上下文已占有效窗口的 15%（百万窗口约 15 万 Token），就提前压缩，为下一轮留出空间。执行中仍保留 20 万 Token 的自动压缩上限，小窗口模型可能更早触发。[启动参数](../internal/agent/client.go)仅作用于 Room 启动的进程，不修改全局 Codex 配置。
+Room 使用 Codex 时，回复结束后若上下文已占有效窗口的 15%（百万窗口约 15 万 Token），就提前压缩，为下一轮留出空间。执行中仍保留 20 万 Token 的自动压缩上限，小窗口模型可能更早触发。[启动参数](../internal/extension/codex/client.go)仅作用于 Room 启动的进程，不修改全局 Codex 配置。
 
-aicat 启动时从本地供应商配置和 `provider-models.json` 生成 `cache/codex-models.json`，保存供应商、同步模型或调整启用范围后会更新这份缓存。Room 启动 Codex 时通过 `model_catalog_json` 传入文件路径，子代理可以用 `供应商 ID/模型 ID` 指定已启用的对话模型。已加载的会话会沿用原目录，直到重新加载。
+首次使用 Codex 扩展时从本地供应商配置和 `provider-models.json` 生成 `cache/codex-models.json`，保存供应商、同步模型或调整启用范围后会更新这份缓存。Room 启动 Codex 时通过 `model_catalog_json` 传入文件路径，子代理可以用 `供应商 ID/模型 ID` 指定已启用的对话模型。已加载的会话会沿用原目录，直到重新加载。
 
-所有 Agent 共用「设置 → 通用 → 命令搜索路径（PATH）」中的目录（`aicat.yaml` 顶层 `extraPaths`）。重启后按列表顺序优先查找，再查找继承的 `PATH`。未配置或清空列表时使用本机已有的常用目录。只添加可信目录，避免同名命令被替换。
+[内置 Agent 驱动](../internal/extension/agent.go)按需加载，使用原生协议实现会话和可选的运行中追加消息能力。Room 宿主决定身份、授权范围和会话是否可复用，驱动负责把这些约束传给 Agent。第三方 ACP 包不能声明内置驱动或覆盖其包身份。
 
-Room 优先使用 `messageExecution.codexBinary`，路径失效时会提示修正。未指定时，使用 `PATH` 中支持 Room 的 `codex` 命令。命令不可用时，使用[扩展管理的私有副本](configuration_CN.md#接入)。更新扩展后，正在执行的任务结束时会切换到新版本。开启 `messageExecution.codexMirror` 时，优先从 npmmirror 下载，下载失败回退到 npm 官方源。
+Agent 统一由[扩展](configuration_CN.md#接入)安装和启动。更新 Codex 扩展后，当前任务结束时切换到新版本。
 
 ## Room 接入 ACP Agent
 
@@ -47,73 +47,17 @@ Room 优先使用 `messageExecution.codexBinary`，路径失效时会提示修�
 }
 ```
 
-`aicat.id` 在扩展与本地 Agent 中须唯一，`codex` 保留给官方包。`agent.bin` 选择包内可由 Bun 运行的 npm 入口。安装禁用生命周期脚本。查询模型和处理消息时会以当前用户身份运行入口，通过标准输入输出使用 ACP。卸载保留会话设置，恢复同一 ID 后可重新使用。
+`aicat.id` 在扩展中须唯一，`codex` 保留给官方包。`agent.bin` 选择包内可由 Bun 运行的 npm 入口。安装禁用生命周期脚本。查询模型和处理消息时会以当前用户身份运行入口，通过标准输入输出使用 ACP。卸载保留会话设置，恢复同一 ID 后可重新使用。
 
-已有本地 CLI 或 ACP 适配器也可以直接配置。完成登录或配置模型凭据后，退出 aicat，将需要的条目合并到数据目录的 `aicat.yaml`（默认 `~/.aicat/aicat.yaml`）中，保留已有的 `messageExecution` 设置。
-
-以下示例适用于 macOS 和 Linux。键名是 Room 中显示的 Agent ID。命令不在[上述搜索路径](#room-的-codex-运行时)中时请写绝对路径。使用 CodeBuddy 时请先替换下面的项目路径前缀，使用 Gemini 时请替换策略文件路径。
+默认由扩展处理账号登录或 API 配置，通过 ACP 提供模型列表。要使用 aicat 的供应商模型，在 `aicat.agent` 中声明 `modelApi`（`responses`、`chat` 或 `anthropic`）。宿主按协议筛选已启用的对话模型，启动时传入 `AICAT_MODEL_API`、`AICAT_MODEL_BASE_URL`（含 `/v1`）和 `AICAT_MODEL`（`供应商ID/模型ID`）。扩展负责按协议发起请求，并支持通过 ACP 选择对应模型。
 
 `args` 用于每次启动。只有新建或恢复 Room 对话时才追加 `roomArgs`，查询模型列表时不追加。aicat 将 `roomArgs` 中的 `${roomDir}` 替换为当前 Room 工作目录的物理绝对路径，`${roomId}` 替换为当前 Room 的原始 ID。每一项作为一个参数直接传递，不执行 shell 展开。权限规则由 Agent 解释，不要把路径拼入 shell 命令。
 
-```yaml
-messageExecution:
-  acpAgents:
-    codebuddy:
-      command: /usr/bin/env
-      args: ["CODEBUDDY_DEFER_TOOL_LOADING=false", "codebuddy", "--acp", "--permission-mode", "dontAsk"]
-      roomArgs:
-        - --allowedTools
-        - "mcp__aicat__*"
-        - "Read(/${roomDir}/**)"
-        - "Write(/${roomDir}/**)"
-        - "Edit(/${roomDir}/**)"
-        - "Read(~/.codebuddy/projects/Users-alex-.aicat-rooms-${roomId}/memory/**)"
-        - "Write(~/.codebuddy/projects/Users-alex-.aicat-rooms-${roomId}/memory/**)"
-        - "Edit(~/.codebuddy/projects/Users-alex-.aicat-rooms-${roomId}/memory/**)"
-    claude:
-      command: claude-agent-acp
-    gemini:
-      command: /usr/bin/env
-      args: ["GEMINI_CLI_NO_RELAUNCH=true", "gemini", "--acp", "--policy", "/path/to/aicat.toml"]
-      roomArgs: ["--approval-mode", "auto_edit"]
-    dsh:
-      command: dsh
-      args: ["acp"]
-```
-
 ### Room 工具与文件权限
 
-aicat 为每个 Room 会话注入名为 `aicat` 的 MCP 服务和访问凭据，无需手动添加服务器。宿主拒绝 ACP 的交互式工具权限请求。外部 MCP 工具通过 [URL Elicitation](https://modelcontextprotocol.io/specification/2026-07-28/client/elicitation) 请求授权时，宿主只在发起请求的本人私聊展示来源和完整 HTTPS 地址。用户自行打开链接并回复后再继续。下列通配规则会预先允许该服务提供的所有工具，包括以后新增的工具。请确保没有其他同名服务，按需缩小授权范围。
+aicat 为每个 Room 会话注入名为 `aicat` 的 MCP 服务和访问凭据，无需手动添加服务器。宿主拒绝 ACP 的交互式工具权限请求。外部 MCP 工具通过 [URL Elicitation](https://modelcontextprotocol.io/specification/2026-07-28/client/elicitation) 请求授权时，宿主只在发起请求的本人私聊展示来源和完整 HTTPS 地址。用户自行打开链接并回复后再继续。
 
-**[CodeBuddy](https://www.codebuddy.ai/docs/cli/permissions)**（`@tencent-ai/codebuddy-code`）保留[自动记忆](https://www.codebuddy.ai/docs/cli/memory)。上例对应 `/Users/alex/.aicat/rooms/<Room ID>`。按实际数据目录修改三处 `Users-alex-.aicat-rooms-`，可在查询模型后核对 `~/.codebuddy/projects/` 下以该 Room ID 结尾的项目名。保留 `${roomId}`，不要用通配符覆盖其他项目。若 CLI 使用其他记忆路径，请按该路径配置，避免多个 Room 共用一个项目记忆目录。
-
-`Read(/${roomDir}/**)` 展开后以 `//` 开头，表示绝对路径。数据目录名含通配符等规则字符时，应按 CLI 规则转义或使用独立启动脚本。`dontAsk` 会拒绝仍需询问的操作。关闭工具延迟加载可直接调用 MCP，避免为通用延迟调用工具额外授权。
-
-**[DeepSeek Harness](https://github.com/deepseek-ai/deepseek-harness)**（`@deepseek-ai/dsh`）使用 `dsh acp`，保留 `workspace-write`。此模式也允许写入系统临时目录，请将正式数据目录放在临时目录之外。
-
-**[Claude Code](https://github.com/agentclientprotocol/claude-agent-acp)** 需要安装适配器 `@agentclientprotocol/claude-agent-acp`。在对应 Room 的 `.claude/settings.local.json` 中合并以下 [`permissions.allow`](https://code.claude.com/docs/en/permissions) 规则，将示例路径替换为当前 Room 的真实路径。此文件由 Claude Code 读取，不支持 aicat 参数占位符。
-
-```json
-{
-  "permissions": { "allow": ["mcp__aicat__*", "Edit(//Users/alex/.aicat/rooms/<Room ID>/**)"] }
-}
-```
-
-**[Gemini CLI](https://geminicli.com/docs/reference/policy-engine/)**（`@google/gemini-cli`）需允许在目标 Room 工作目录运行。`auto_edit` 允许在工作区编辑文件。将以下内容保存为上面 `--policy` 指定的 `aicat.toml`。示例通过 `env` 关闭 CLI 二次启动，避免退出时子进程仍占用 MCP 连接。
-
-```toml
-[[rule]]
-mcpName = "aicat"
-toolName = "*"
-decision = "allow"
-priority = 900
-```
-
-### 选择 Agent
-
-启动 aicat，在「消息」中打开目标 Room 的设置，选择配置的 Agent ID 和模型。若使用了 `roomDefaults.agent`，请确保该 ID 已注册。能列出模型只说明 Agent 可以启动，若会话能运行却无法回复，请检查该 Agent 对 `aicat` 服务的 `messages_send` 授权。
-
-其他 Agent 同样按 `command` 和 `args` 注册，需支持 ACP v1、HTTP MCP 和会话恢复（`session/load` 或 `session/resume`）。启动命令应在标准输入关闭后退出并释放 MCP 连接。Agent 的内置工具和其他 MCP 由它自己的配置管理。只运行可信的 Agent，Room 工作目录本身不提供进程隔离。
+扩展需支持 ACP v1、HTTP MCP 和会话恢复（`session/load` 或 `session/resume`）。如能列出模型但无法回复，请检查 Agent 对 `aicat` 服务的 `messages_send` 授权。启动命令应在标准输入关闭后退出并释放 MCP 连接。只运行可信的扩展，Room 工作目录本身不提供进程隔离。
 
 ## Windows 主程序
 

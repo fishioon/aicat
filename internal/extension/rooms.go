@@ -6,9 +6,7 @@ import (
 	"errors"
 	"io"
 	"net/http"
-	"slices"
 
-	"github.com/fishioon/aicat/internal/agent"
 	"github.com/fishioon/aicat/internal/config"
 	"github.com/fishioon/aicat/internal/kit"
 	"github.com/fishioon/aicat/internal/messages"
@@ -18,36 +16,12 @@ func (h *Host) ListRooms(ctx context.Context) ([]messages.RoomSummary, error) {
 	return messages.ListRooms(ctx, h.home)
 }
 
-func (h *Host) SetRoomDefaultModel(ctx context.Context, agentID, model string) error {
-	if model != "" {
-		models, err := messages.ListRoomModels(ctx, h.home, "")
-		if err != nil {
-			return err
-		}
-		if !slices.ContainsFunc(models, func(m agent.Model) bool { return m.Model == model }) {
-			return errors.New("模型不可用，请重新选择")
-		}
-	}
-	if err := ctx.Err(); err != nil {
-		return err
-	}
-	if err := config.SetRoomDefaultModel(h.home, agentID, model); err != nil {
-		return err
-	}
-	h.notifyRooms()
-	return nil
-}
-
 func (h *Host) ReadRoomByID(ctx context.Context, id string) (messages.RoomSummary, error) {
 	return messages.ReadRoom(ctx, h.home, id)
 }
 
 func (h *Host) SetRoomModel(ctx context.Context, id, model string) error {
-	if err := messages.SetRoomModel(ctx, h.home, id, model); err != nil {
-		return err
-	}
-	h.notifyRooms()
-	return nil
+	return h.UpdateRoomSettings(ctx, id, messages.RoomPatch{Model: &model})
 }
 
 func (h *Host) UpdateRoomSettings(ctx context.Context, id string, patch messages.RoomPatch) error {

@@ -1,14 +1,18 @@
 <script setup lang="ts">
-import { computed, onMounted, ref, watchPostEffect } from "vue";
+import { computed, ref, watchPostEffect } from "vue";
 import { Bot } from "@lucide/vue";
 import { isDirectRoom } from "../state/format";
 import { host } from "../host";
 import { useList } from "../state/list";
 import { useRoomActions } from "../state/room-actions";
-import { problem, state } from "../state/desktop";
+import { extensionOf, state } from "../state/desktop";
 import { copy } from "../state/traffic";
 import { t } from "../i18n";
-import CodexRuntime from "./CodexRuntime.vue";
+import {
+  installedAgents as agents,
+  defaultAgent,
+  openAgent,
+} from "../state/room-models";
 import ToggleSwitch from "./ToggleSwitch.vue";
 import IconButton from "./IconButton.vue";
 import Icon from "./Icon.vue";
@@ -27,7 +31,7 @@ const props = defineProps<{
 
 const { saving, updateSettings, toggleSchedule, removeSchedule } =
   useRoomActions();
-const agents = ref<Awaited<ReturnType<typeof host.listRoomAgents>>>([]);
+const activeAgent = computed(() => extensionOf(props.room.settings.agent));
 const membersExpanded = ref(false);
 const selectedMember = ref("");
 type Modal = "rules" | "prompt" | "context" | "schedule";
@@ -90,13 +94,15 @@ const {
 } = useList(
   () => host.listRoomModels(props.room.id),
   () =>
-    settings.value.agent === "codex"
-      ? state.value?.providersRevision
+    activeAgent.value?.modelApi ? state.value?.providersRevision : undefined,
+  () =>
+    settings.value.automatic && activeAgent.value?.installed
+      ? settings.value.agent
       : undefined,
-  () => (settings.value.automatic ? settings.value.agent : undefined),
 );
 const modelMissing = computed(
   () =>
+    props.room.modelOverride &&
     settings.value.model &&
     !models.value.some((m) => m.model === settings.value.model),
 );
@@ -157,10 +163,7 @@ function toggleTrigger(
 
 function changeAgent(event: Event) {
   if (event.target instanceof HTMLSelectElement)
-    void patchSettings(
-      { agent: event.target.value, model: "" },
-      t("Agent 设置已保存"),
-    );
+    void patchSettings({ agent: event.target.value }, t("Agent 设置已保存"));
 }
 
 function changeModel(event: Event) {
@@ -233,14 +236,6 @@ async function saveModal() {
   }
   if (ok) closeModal();
 }
-
-onMounted(async () => {
-  try {
-    agents.value = await host.listRoomAgents();
-  } catch (e) {
-    problem(e);
-  }
-});
 </script>
 
 <template>
@@ -414,14 +409,19 @@ onMounted(async () => {
           <select
             id="room-agent"
             class="room-drawer-select"
-            :value="settings.agent"
+            :value="room.agentOverride ? settings.agent : ''"
             :disabled="saving"
             @change="changeAgent"
           >
+            <option value="">
+              {{
+                t("跟随全局 · {agent}", {
+                  agent: defaultAgent?.name ?? state?.roomDefaultAgent ?? "",
+                })
+              }}
+            </option>
             <option
-              v-if="
-                agents.length && !agents.some((a) => a.id === settings.agent)
-              "
+              v-if="room.agentOverride && !activeAgent?.installed"
               :value="settings.agent"
               disabled
             >
@@ -432,21 +432,30 @@ onMounted(async () => {
             </option>
           </select>
         </div>
-        <CodexRuntime v-if="settings.agent === 'codex'" room />
-        <div class="room-drawer-row fx between">
+        <div v-if="!activeAgent?.installed" class="room-drawer-row fx between">
+          <span class="t11 ink3">{{ t("Agent 未安装") }}</span>
+          <button
+            class="btn"
+            id="room-agent-settings"
+            @click="openAgent(settings.agent)"
+          >
+            {{ t("查看扩展") }}
+          </button>
+        </div>
+        <div v-else class="room-drawer-row fx between">
           <label for="room-model">{{ t("模型") }}</label>
           <select
             id="room-model"
             ref="modelField"
             class="room-drawer-select"
-            :value="settings.model"
+            :value="room.modelOverride ? settings.model : ''"
             :disabled="saving || modelsLoading"
             @change="changeModel"
           >
             <option value="">
               {{
-                settings.agent === "codex"
-                  ? t("请选择供应商模型")
+                activeAgent.defaultModel
+                  ? t("跟随默认 · {model}", { model: activeAgent.defaultModel })
                   : t("跟随 Agent 默认模型")
               }}
             </option>
@@ -472,7 +481,9 @@ onMounted(async () => {
           </button>
         </div>
         <p
-          v-else-if="settings.agent === 'codex' && !models.length"
+          v-else-if="
+            activeAgent?.installed && activeAgent.modelApi && !models.length
+          "
           class="t11 ink3"
           role="status"
         >

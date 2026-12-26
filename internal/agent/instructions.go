@@ -20,8 +20,6 @@ const (
 要求子任务用 messages_send 直接向原会话报告实质进展、结果或失败。委派成功立即结束本轮，不等待、不重复确认。委派失败如实告知。
 追问时立即回答已知进度，不猜测。补充、暂停或取消要求转达原子任务，不重复委派。定时任务和已受委派的子任务直接执行，不再委派。`
 
-	codexDelegation = "根据当前会话的任务指引自主决定是否委派子任务。"
-
 	proactiveInstructions = "被叫到、有人接你的话或确有帮助时再回应，拿不准就保持安静。"
 )
 
@@ -29,11 +27,7 @@ func promptText(override, fallback string) string {
 	return cmp.Or(strings.TrimSpace(override), fallback)
 }
 
-func CodexRole(override string) string {
-	return promptText(override, "你是当前会话的智能助手，负责理解需求、执行任务并交付结果。")
-}
-
-func (room RoomSession) instructions() string {
+func (room RoomSession) Instructions() string {
 	p := room.Prompts
 	parts := []string{
 		"roomid: " + filepath.Base(room.Workspace),
@@ -44,7 +38,7 @@ func (room RoomSession) instructions() string {
 	if len(room.sshDomains) > 0 {
 		parts = append(parts, "当前私聊可通过 ssh 用户@完整主机名 访问 "+strings.Join(room.sshDomains, "、")+" 的 22 端口。连接失败时不要绕过网络策略或主机密钥校验。")
 	}
-	if files := room.public; files != nil {
+	if files := room.Public; files != nil {
 		parts = append(parts, "公开目录："+strconv.Quote(files.Directory)+"。隐私和内部资料未经明确授权不得公开。")
 		if files.BaseURL != "" {
 			parts = append(parts, "非敏感内容可直接发布。仅将本会话网页成品放入随机新子目录（入口 index.html），排除符号链接，勿访问其他子目录。"+
@@ -67,7 +61,7 @@ func (room RoomSession) instructions() string {
 	return strings.Join(parts, "\n")
 }
 
-func (room RoomSession) contextInput() string {
+func (room RoomSession) ContextInput() string {
 	values := room.Context
 	if values == nil {
 		values = map[string]string{}

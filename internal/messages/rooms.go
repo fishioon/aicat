@@ -17,13 +17,14 @@ import (
 )
 
 type roomOverrides struct {
-	Name      *string               `json:"name,omitempty"`
-	Automatic *bool                 `json:"automatic,omitempty"`
-	Prompt    *string               `json:"prompt,omitempty"`
-	Agent     *string               `json:"agent,omitempty"`
-	Model     *string               `json:"model,omitempty"`
-	Context   *map[string]string    `json:"context,omitempty"`
-	Trigger   *roomTriggerOverrides `json:"trigger,omitempty"`
+	ModelAgent string                `json:"modelAgent,omitempty"`
+	Name       *string               `json:"name,omitempty"`
+	Automatic  *bool                 `json:"automatic,omitempty"`
+	Prompt     *string               `json:"prompt,omitempty"`
+	Agent      *string               `json:"agent,omitempty"`
+	Model      *string               `json:"model,omitempty"`
+	Context    *map[string]string    `json:"context,omitempty"`
+	Trigger    *roomTriggerOverrides `json:"trigger,omitempty"`
 }
 
 type roomTriggerOverrides struct {
@@ -66,7 +67,7 @@ func (r RoomRecord) resolve(home string) (roomSnapshot, error) {
 	}
 	s := roomSnapshot{record: r, cfg: cfg}
 	s.defaults = r.channelSettings(home, cfg.RoomDefaults.Settings())
-	s.settings, err = effectiveRoomSettings(s.defaults, r.Settings)
+	s.settings, err = effectiveRoomSettings(s.defaults, r.Settings, cfg.Extensions)
 	return s, err
 }
 
@@ -90,16 +91,17 @@ func cloneStringMap(v map[string]string) map[string]string {
 	return maps.Clone(v)
 }
 
-func effectiveRoomSettings(s config.RoomSettings, o *roomOverrides) (config.RoomSettings, error) {
+func effectiveRoomSettings(s config.RoomSettings, o *roomOverrides, extensions map[string]config.Extension) (config.RoomSettings, error) {
+	if o != nil {
+		applyPtr(&s.Agent, o.Agent)
+	}
+	s.Model = extensions[s.Agent].DefaultModel
 	if o != nil {
 		applyPtr(&s.Name, o.Name)
 		applyPtr(&s.Automatic, o.Automatic)
 		applyPtr(&s.Prompt, o.Prompt)
-		if o.Agent != nil && s.Agent != *o.Agent {
-			s.Agent, s.Model = *o.Agent, ""
-		}
-		if o.Model != nil && (o.Agent != nil || s.Agent == config.DefaultMessageAgent) {
-			s.Model = *o.Model
+		if o.ModelAgent == s.Agent {
+			applyPtr(&s.Model, o.Model)
 		}
 		if o.Context != nil {
 			s.Context = cloneStringMap(*o.Context)
@@ -127,83 +129,35 @@ func effectiveRoomSettings(s config.RoomSettings, o *roomOverrides) (config.Room
 func FullRoomPatch(s config.RoomSettings) RoomPatch {
 	t := s.Trigger
 	return RoomPatch{
-		Name: &s.Name, Agent: &s.Agent,
+		Name: &s.Name, Agent: &s.Agent, Model: &s.Model,
 		RoomTemplate: config.RoomTemplate{
-			Automatic: &s.Automatic, Prompt: &s.Prompt, Model: &s.Model,
+			Automatic: &s.Automatic, Prompt: &s.Prompt,
 			Context: cloneStringMap(s.Context),
 			Trigger: &config.RoomTriggerTemplate{Chat: &t.Chat, Proactive: &t.Proactive, Regex: &t.Regex, Self: &t.Self},
 		},
 	}
 }
 
+func (p RoomPatch) targetAgent(room roomSnapshot) string {
+	if p.Agent == nil {
+		return room.settings.Agent
+	}
+	if *p.Agent == "" {
+		return room.defaults.Agent
+	}
+	return *p.Agent
+}
+
 func UpdateRoomSettings(ctx context.Context, home, id string, patch RoomPatch) error {
-	return patch.save(ctx, home, id, false)
-}
-
-func SetRoomModel(ctx context.Context, home, id, model string) error {
-	if model == "" {
-		return errors.New("model is required; use an exact model ID from rooms_models_list")
-	}
-	return (RoomPatch{RoomTemplate: config.RoomTemplate{Model: &model}}).save(ctx, home, id, true)
-}
-
-func ListRoomModels(ctx context.Context, home, id string) ([]agent.Model, error) {
-	if id == "" {
-		cfg, err := config.Load(home)
+	// A plugin may start a process to list its models. Never hold a Room write lock during discovery.
+	checkedAgent := ""
+	if patch.Model != nil && *patch.Model != "" {
+		room, err := loadRoom(home, id)
 		if err != nil {
-			return nil, err
+			return err
 		}
-		return agent.ListModels(ctx, home, cfg.MessageExecution, cfg.RoomDefaults.Settings().Agent, home)
-	}
-	room, err := loadRoom(home, id)
-	if err != nil {
-		return nil, err
-	}
-	return agent.ListModels(ctx, home, room.cfg.MessageExecution, room.settings.Agent, filepath.Join(home, "rooms", id))
-}
-
-func (p RoomPatch) apply(current config.RoomSettings) config.RoomSettings {
-	applyPtr(&current.Name, p.Name)
-	if p.Agent != nil && *p.Agent != "" && *p.Agent != current.Agent {
-		current.Agent, current.Model = *p.Agent, ""
-	}
-	return config.ApplyRoomTemplate(current, &p.RoomTemplate)
-}
-
-func (p RoomPatch) checkModel(ctx context.Context, home, id string, pin bool) (string, error) {
-	room, err := loadRoom(home, id)
-	if err != nil {
-		return "", err
-	}
-	current := room.settings
-	next := p.apply(current)
-	if err := next.Validate(); err != nil {
-		return "", err
-	}
-	if !pin && (next.Agent != config.DefaultMessageAgent || next.Agent == current.Agent && next.Model == current.Model) {
-		return current.Agent, nil
-	}
-	models, err := agent.ListModels(ctx, home, room.cfg.MessageExecution, next.Agent, filepath.Join(home, "rooms", id))
-	if err != nil {
-		return "", err
-	}
-	if slices.ContainsFunc(models, func(m agent.Model) bool { return m.Model == next.Model }) {
-		return current.Agent, nil
-	}
-	if pin {
-		return "", errors.New("model is unavailable; use an exact model ID from rooms_models_list")
-	}
-	return "", errors.New("模型不可用，请选择 aicat 中已启用的供应商模型")
-}
-
-func (p RoomPatch) save(ctx context.Context, home, id string, pinModel bool) error {
-	if err := ctx.Err(); err != nil {
-		return err
-	}
-	var selectedAgent string
-	if p.Model != nil && *p.Model != "" {
-		var err error
-		if selectedAgent, err = p.checkModel(ctx, home, id, pinModel); err != nil {
+		checkedAgent = patch.targetAgent(room)
+		if err := agent.ValidateModel(ctx, home, checkedAgent, filepath.Join(home, "rooms", id), *patch.Model); err != nil {
 			return err
 		}
 	}
@@ -215,24 +169,55 @@ func (p RoomPatch) save(ctx context.Context, home, id string, pinModel bool) err
 		if err != nil {
 			return err
 		}
-		if selectedAgent != "" && room.settings.Agent != selectedAgent {
-			return errors.New("Room Agent 已更改，请重新选择模型")
+		next := config.ApplyRoomTemplate(room.settings, &patch.RoomTemplate)
+		applyPtr(&next.Name, patch.Name)
+		next.Agent = patch.targetAgent(room)
+		if checkedAgent != "" && checkedAgent != next.Agent {
+			return errors.New("会话 Agent 已更改，请重新选择模型")
 		}
-		next := p.apply(room.settings)
-		if err := next.Validate(); err != nil {
-			return err
-		}
-		if next.Agent != config.DefaultMessageAgent && (next.Agent != room.settings.Agent || p.Model != nil) {
-			if _, err = agent.ResolveACP(home, room.cfg.MessageExecution, next.Agent); err != nil {
+		if patch.Agent != nil && *patch.Agent != "" && checkedAgent == "" {
+			if _, err := channelplugin.New(home).ResolveAgent(next.Agent); err != nil {
 				return err
 			}
 		}
-		record.Settings = p.merge(record.Settings, room.defaults, next, pinModel)
+		if next.Agent != room.settings.Agent {
+			next.Model = room.cfg.Extensions[next.Agent].DefaultModel
+		}
+		if patch.Model != nil {
+			next.Model = *patch.Model
+			if next.Model == "" {
+				next.Model = room.cfg.Extensions[next.Agent].DefaultModel
+			}
+		}
+		if err := next.Validate(); err != nil {
+			return err
+		}
+		record.Settings = patch.merge(record.Settings, room.defaults, room.settings.Agent, next)
 		return nil
 	})
 }
 
-func (p RoomPatch) merge(old *roomOverrides, defaults, next config.RoomSettings, pinModel bool) *roomOverrides {
+func ListRoomModels(ctx context.Context, home, id string) ([]agent.Model, error) {
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
+	room, err := loadRoom(home, id)
+	if err != nil {
+		return nil, err
+	}
+	models, err := agent.ListModels(ctx, home, room.settings.Agent, filepath.Join(home, "rooms", id))
+	if err != nil {
+		return nil, err
+	}
+	if preferred := room.cfg.Extensions[room.settings.Agent].DefaultModel; preferred != "" {
+		for i := range models {
+			models[i].IsDefault = models[i].Model == preferred
+		}
+	}
+	return models, nil
+}
+
+func (p RoomPatch) merge(old *roomOverrides, defaults config.RoomSettings, previousAgent string, next config.RoomSettings) *roomOverrides {
 	var res roomOverrides
 	if old != nil {
 		res = *old
@@ -246,19 +231,17 @@ func (p RoomPatch) merge(old *roomOverrides, defaults, next config.RoomSettings,
 	if p.Prompt != nil {
 		res.Prompt = changed(defaults.Prompt, next.Prompt)
 	}
-	if pinModel {
-		res.Model = p.Model
-		if next.Agent != config.DefaultMessageAgent {
-			res.Agent = &next.Agent
-		}
-	} else if p.Agent != nil || p.Model != nil {
-		res.Agent = changed(defaults.Agent, next.Agent)
-		if res.Agent != nil {
-			defaults.Model = ""
-		}
-		res.Model = changed(defaults.Model, next.Model)
+	if p.Agent != nil {
+		res.Agent = changed("", *p.Agent)
+	}
+	if previousAgent != next.Agent || res.ModelAgent != next.Agent {
+		res.Model, res.ModelAgent = nil, ""
+	}
+	if p.Model != nil {
+		res.Model = changed("", *p.Model)
+		res.ModelAgent = ""
 		if res.Model != nil {
-			res.Agent = &next.Agent
+			res.ModelAgent = next.Agent
 		}
 	}
 	if p.Context != nil {
@@ -317,7 +300,7 @@ func ListRooms(ctx context.Context, home string) ([]RoomSummary, error) {
 			base = row.channelSettings(home, cfg.RoomDefaults.Settings())
 			defaults[binding] = base
 		}
-		settings, err := effectiveRoomSettings(base, row.Settings)
+		settings, err := effectiveRoomSettings(base, row.Settings, cfg.Extensions)
 		if err != nil {
 			return nil, fmt.Errorf("Room %s: %w", row.ID, err)
 		}

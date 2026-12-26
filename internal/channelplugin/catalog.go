@@ -11,6 +11,7 @@ import (
 	"sync"
 
 	"github.com/fishioon/aicat/internal/config"
+	"github.com/fishioon/aicat/internal/extension/agentcatalog"
 	"github.com/fishioon/aicat/internal/fileio"
 	"github.com/fishioon/aicat/internal/kit"
 )
@@ -28,10 +29,16 @@ type Descriptor struct {
 	Registry  string `json:"registry"`
 }
 
-var Catalog = []Descriptor{
-	{ID: config.DefaultMessageAgent, Name: "Codex", Summary: "使用供应商模型处理消息和定时任务", Format: AgentFormat, Package: CodexPackage, Publisher: "OpenAI", Registry: registry()},
-	{ID: "wecom-local", Name: "企业微信", Summary: "读取客户端会话消息到 Room，经授权可通过客户端发送文本", Format: "aicat", Package: "@aicat/wecom-local", Source: "https://github.com/fishioon/aicat-wecom-local", Publisher: "aicat", Registry: registry()},
-	{ID: "xchat", Name: "XChat", Summary: "接收 X 的一对一加密私信，经授权回复文字消息", Format: "aicat", Package: "@aicat/xchat", Source: "https://github.com/fishioon/aicat-xchat", Publisher: "aicat", Registry: registry()},
+var Catalog = builtinCatalog()
+
+func builtinCatalog() []Descriptor {
+	var all []Descriptor
+	for _, a := range agentcatalog.Packages() {
+		all = append(all, Descriptor{ID: a.ID, Name: a.Name, Summary: a.Summary, Format: AgentFormat, Package: a.NPM, Publisher: a.Publisher, Registry: registry()})
+	}
+	return append(all,
+		Descriptor{ID: "wecom-local", Name: "企业微信", Summary: "读取客户端会话消息到 Room，经授权可通过客户端发送文本", Format: "aicat", Package: "@aicat/wecom-local", Source: "https://github.com/fishioon/aicat-wecom-local", Publisher: "aicat", Registry: registry()},
+		Descriptor{ID: "xchat", Name: "XChat", Summary: "接收 X 的一对一加密私信，经授权回复文字消息", Format: "aicat", Package: "@aicat/xchat", Source: "https://github.com/fishioon/aicat-xchat", Publisher: "aicat", Registry: registry()})
 }
 
 var (
@@ -115,8 +122,8 @@ func validateDescriptor(d Descriptor) error {
 	if len(d.ID) > 128 || !config.ValidChannelID(d.ID) || !validVersion(d.Version) || (d.Format != "aicat" && d.Format != "openclaw" && d.Format != AgentFormat) {
 		return errors.New("渠道包标识、版本或格式无效")
 	}
-	if d.ID == config.DefaultMessageAgent {
-		return errors.New("Codex 仅支持官方 npm 包")
+	if _, reserved := agentcatalog.Lookup(d.ID); reserved {
+		return errors.New("此 Agent 仅支持官方 npm 包")
 	}
 	if !validPackage(d.Package) {
 		return errors.New("NPM 包名无效")
