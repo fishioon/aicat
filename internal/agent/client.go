@@ -111,7 +111,8 @@ func startCodexClient(cli CodexRuntime, workspace string, o Options) (*rpcClient
 		"-c", `model_provider="aicat"`,
 		"-c", fmt.Sprintf(`model_providers.aicat={name="aicat",base_url=%q,wire_api="responses",requires_openai_auth=false}`, o.ModelBaseURL),
 		"-c", fmt.Sprintf("model_catalog_json=%q", o.ModelCatalogPath),
-		"-c", "model_auto_compact_token_limit=150000",
+		"-c", "model_auto_compact_token_limit=200000",
+		"-c", "model_post_turn_compact_threshold_percent=15",
 		"-c", "project_doc_max_bytes=0",
 	}
 	if o.MCPURL != "" {

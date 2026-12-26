@@ -22,7 +22,7 @@ Go、Bun 和 UI 依赖版本分别以 `go.mod`、`runtime/channel-host/bun.json`
 
 ## Room 的 Codex 运行时
 
-Room 启动 Codex app-server 时传入 `model_auto_compact_token_limit=150000`，将消息会话的自动压缩阈值设为 15 万 Token。模型上下文窗口更小时，Codex 仍会按窗口限制提前压缩。该参数仅作用于 Room 启动的进程，不修改全局 Codex 配置。
+Room 使用 Codex 时，回复结束后若上下文已占有效窗口的 15%（百万窗口约 15 万 Token），就提前压缩，为下一轮留出空间。执行中仍保留 20 万 Token 的自动压缩上限，小窗口模型可能更早触发。[启动参数](../internal/agent/client.go)仅作用于 Room 启动的进程，不修改全局 Codex 配置。
 
 aicat 启动时从本地供应商配置和 `provider-models.json` 生成 `cache/codex-models.json`，保存供应商、同步模型或调整启用范围后会更新这份缓存。Room 启动 Codex 时通过 `model_catalog_json` 传入文件路径，子代理可以用 `供应商 ID/模型 ID` 指定已启用的对话模型。已加载的会话会沿用原目录，直到重新加载。
 
