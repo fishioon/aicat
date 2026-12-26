@@ -15,6 +15,7 @@ import (
 
 	"github.com/fishioon/aicat/internal/agent"
 	"github.com/fishioon/aicat/internal/agent/transport"
+	"github.com/fishioon/aicat/internal/extension/codex/spec"
 )
 
 func roomFilesystem(o agent.Runtime, sshDir string) map[string]string {
@@ -54,9 +55,9 @@ func startCodexClient(cli agent.Command, workspace string, o agent.Runtime) (*tr
 	if o.ModelBaseURL == "" {
 		return nil, errors.New("未配置 aicat 模型 API 地址")
 	}
-	args := []string{"app-server", "--stdio",
+	args := []string{spec.Protocol, "--stdio",
 		"-c", `model_provider="aicat"`,
-		"-c", fmt.Sprintf(`model_providers.aicat={name="aicat",base_url=%q,wire_api="responses",requires_openai_auth=false}`, o.ModelBaseURL),
+		"-c", fmt.Sprintf(`model_providers.aicat={name="aicat",base_url=%q,wire_api=%q,requires_openai_auth=false}`, o.ModelBaseURL, spec.ModelAPI),
 		"-c", fmt.Sprintf("model_catalog_json=%q", catalogPath(o.Home)),
 		"-c", "model_auto_compact_token_limit=200000",
 		"-c", "model_post_turn_compact_threshold_percent=15",

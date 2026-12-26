@@ -7,12 +7,17 @@ import (
 	"github.com/fishioon/aicat/internal/agent"
 	"github.com/fishioon/aicat/internal/channelplugin"
 	"github.com/fishioon/aicat/internal/config"
-	"github.com/fishioon/aicat/internal/extension/agentcatalog"
 	"github.com/fishioon/aicat/internal/extension/codex"
 )
 
 func NewAgentRunner(options agent.Options) *agent.Runner {
-	return agent.New(options, map[string]agent.Definition{agentcatalog.CodexID: codex.Definition()})
+	return agent.New(options, nativeDrivers())
+}
+
+func nativeDrivers() map[string]agent.Definition {
+	return map[string]agent.Definition{
+		codex.ID: codex.Definition(),
+	}
 }
 
 func (h *Host) saveAgentSetting(ctx context.Context, id string, save func() error) error {
@@ -44,7 +49,7 @@ func (h *Host) SetDefaultAgent(ctx context.Context, id string) error {
 func (h *Host) SetAgentDefaultModel(ctx context.Context, id, model string) error {
 	return h.saveAgentSetting(ctx, id, func() error {
 		if model != "" {
-			if err := agent.ValidateModel(ctx, h.home, id, h.home, model); err != nil {
+			if err := h.runner.ValidateModel(ctx, id, h.home, model); err != nil {
 				return err
 			}
 		}

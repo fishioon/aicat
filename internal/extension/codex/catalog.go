@@ -10,6 +10,7 @@ import (
 	"strings"
 	"sync"
 
+	"github.com/fishioon/aicat/internal/extension/codex/spec"
 	"github.com/fishioon/aicat/internal/fileio"
 	"github.com/fishioon/aicat/internal/provider"
 )
@@ -44,7 +45,7 @@ type entry struct {
 	Context           *int     `json:"context_window,omitempty"`
 }
 
-func roomEntries(models []provider.ResponsesModel, role string) []entry {
+func roomEntries(models []provider.ChatModel, role string) []entry {
 	out, counts := make([]entry, len(models)), make(map[string]int, len(models))
 	for i, m := range models {
 		name := cmp.Or(m.Name, m.ID)
@@ -99,7 +100,7 @@ func cacheRoomModels(providers *provider.Store, path, role string) func() {
 		// Take the snapshot inside the lock so concurrent saves cannot publish an older list last.
 		mu.Lock()
 		defer mu.Unlock()
-		if err := writeRoomModels(path, roomEntries(providers.ChatModels("responses"), role)); err != nil {
+		if err := writeRoomModels(path, roomEntries(providers.ChatModels(spec.ModelAPI), role)); err != nil {
 			slog.Warn("write Room Codex model catalog failed", "path", path, "err", err)
 		}
 	}

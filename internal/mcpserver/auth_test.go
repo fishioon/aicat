@@ -10,6 +10,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/fishioon/aicat/internal/agent"
 	"github.com/fishioon/aicat/internal/config"
 	"github.com/fishioon/aicat/internal/messages"
 	"github.com/fishioon/aicat/internal/provider"
@@ -22,7 +23,8 @@ type stubRooms struct {
 	sent []string
 }
 
-func (s *stubRooms) SetRoomModel(context.Context, string, string) error { return nil }
+func (s *stubRooms) ListRoomModels(context.Context, string) ([]agent.Model, error) { return nil, nil }
+func (s *stubRooms) SetRoomModel(context.Context, string, string) error            { return nil }
 func (s *stubRooms) ListRooms(context.Context) ([]messages.RoomSummary, error) {
 	return []messages.RoomSummary{}, nil
 }

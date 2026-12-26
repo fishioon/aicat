@@ -79,7 +79,7 @@ func setupRelayFixture(t *testing.T) (*Channel, string, string, RoomIdentity, Ro
 		t.Fatal(err)
 	}
 	auto := true
-	if err := UpdateRoomSettings(context.Background(), home, directRoom.ID, RoomPatch{RoomTemplate: config.RoomTemplate{Automatic: &auto}}); err != nil {
+	if err := UpdateRoomSettings(context.Background(), home, directRoom.ID, RoomPatch{RoomTemplate: config.RoomTemplate{Automatic: &auto}}, nil); err != nil {
 		t.Fatal(err)
 	}
 	return ch, home, selfID, groupRoom, directRoom

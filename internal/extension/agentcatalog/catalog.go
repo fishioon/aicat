@@ -1,23 +1,22 @@
-// Package agentcatalog declares trusted native extensions without loading their drivers.
+// Package agentcatalog lists trusted native extensions without loading their drivers.
 package agentcatalog
 
-type Package struct {
-	ID, Name, Publisher, Summary, NPM      string
-	Protocol, Bin, ModelAPI, VersionPrefix string
-	UserAgents                             []string
+import (
+	"github.com/fishioon/aicat/internal/agent/manifest"
+	codex "github.com/fishioon/aicat/internal/extension/codex/spec"
+)
+
+const DefaultID = codex.ID
+
+func Packages() []manifest.Package {
+	return []manifest.Package{codex.Package()}
 }
 
-const DefaultID = CodexID
-
-func Packages() []Package {
-	return []Package{codexPackage}
-}
-
-func Lookup(id string) (Package, bool) {
+func Lookup(id string) (manifest.Package, bool) {
 	for _, p := range Packages() {
 		if p.ID == id {
 			return p, true
 		}
 	}
-	return Package{}, false
+	return manifest.Package{}, false
 }

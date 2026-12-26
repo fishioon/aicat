@@ -5,6 +5,7 @@ import (
 	"go/parser"
 	"go/token"
 	"io/fs"
+	"os"
 	"path/filepath"
 	"regexp"
 	"strconv"
@@ -12,6 +13,7 @@ import (
 	"testing"
 
 	"github.com/fishioon/aicat/internal/config"
+	"github.com/fishioon/aicat/internal/extension/agentcatalog"
 )
 
 func TestRoomInstructionBoundary(t *testing.T) {
@@ -108,6 +110,14 @@ func TestHostMCPBoundary(t *testing.T) {
 	check("default Room instructions", room.Instructions(), true)
 	room.Trigger.Proactive.Enabled = true
 	check("proactive Room instructions", room.Instructions(), true)
+	var driverDirs []string
+	for _, pkg := range agentcatalog.Packages() {
+		dir := filepath.Join("../../internal/extension", pkg.ID)
+		if info, err := os.Stat(dir); err != nil || !info.IsDir() {
+			t.Fatalf("missing driver directory for instruction checks: %s", dir)
+		}
+		driverDirs = append(driverDirs, dir+string(filepath.Separator))
+	}
 	for _, dir := range []string{"../../cmd", "../../internal"} {
 		err := filepath.WalkDir(dir, func(path string, entry fs.DirEntry, err error) error {
 			if err != nil || entry.IsDir() || !strings.HasSuffix(path, ".go") || strings.HasSuffix(path, "_test.go") {
@@ -118,7 +128,10 @@ func TestHostMCPBoundary(t *testing.T) {
 			if err != nil {
 				return err
 			}
-			prompt := file.Name.Name == "agent" || file.Name.Name == "messages" || file.Name.Name == "codex"
+			prompt := file.Name.Name == "agent" || file.Name.Name == "messages"
+			for _, dir := range driverDirs {
+				prompt = prompt || strings.HasPrefix(path, dir)
+			}
 			ast.Inspect(file, func(node ast.Node) bool {
 				switch n := node.(type) {
 				case *ast.ImportSpec:

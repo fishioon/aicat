@@ -483,11 +483,11 @@ func (d *Desktop) CancelExtensionInstallation(ctx context.Context, id string) er
 	return d.readyVoid(func() error { return d.app.r.extensions.CancelInstallation(id) })
 }
 func (d *Desktop) ListAgentModels(ctx context.Context, id string) ([]agent.Model, error) {
-	return withReadyCtx(d, ctx, func() ([]agent.Model, error) { home := d.app.r.home; return agent.ListModels(ctx, home, id, home) })
+	return withReadyCtx(d, ctx, func() ([]agent.Model, error) { return d.app.r.messageRunner.ListModels(ctx, id, d.app.r.home) })
 }
 
 func (d *Desktop) ListRoomModels(ctx context.Context, id string) ([]agent.Model, error) {
-	return withReady(d, func() ([]agent.Model, error) { return messages.ListRoomModels(ctx, d.app.r.home, id) })
+	return withReadyCtx(d, ctx, func() ([]agent.Model, error) { return d.app.r.extensions.ListRoomModels(ctx, id) })
 }
 func (d *Desktop) SetDefaultAgent(ctx context.Context, id string) error {
 	return d.readyNotify(func() error { return d.app.r.extensions.SetDefaultAgent(ctx, id) })

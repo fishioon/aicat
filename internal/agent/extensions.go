@@ -27,7 +27,7 @@ func resolveCommand(home, id string) (Command, error) {
 	return Command{Command: channelplugin.BunPath(rt), Args: args, RoomArgs: plugin.Agent.RoomArgs, ModelAPI: plugin.Agent.ModelAPI, Protocol: plugin.Agent.Protocol}, nil
 }
 
-// A session holds its package from resolution through the final response.
+// Hold the installed package during model discovery and for the lifetime of a session.
 func (r *Runner) acquire(id string) func() {
 	r.mu.Lock()
 	r.active[id]++

@@ -279,6 +279,15 @@ func rejectACPPermission(params json.RawMessage) map[string]string {
 
 type acpDriver struct{ options Runtime }
 
+func (acpDriver) ListModels(ctx context.Context, cmd Command, workspace string) ([]Model, error) {
+	session, err := openACP(ctx, cmd, Runtime{}, RoomSession{Workspace: workspace}, "")
+	if err != nil {
+		return nil, err
+	}
+	defer session.Close()
+	return session.selection.models, nil
+}
+
 func (a acpDriver) Open(ctx context.Context, cmd Command, room RoomSession, previous Resume) (Session, string, error) {
 	session, err := openACP(ctx, cmd, a.options, room, previous.ThreadID)
 	if err != nil {

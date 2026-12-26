@@ -7,6 +7,7 @@ import (
 	"io"
 	"net/http"
 
+	"github.com/fishioon/aicat/internal/agent"
 	"github.com/fishioon/aicat/internal/config"
 	"github.com/fishioon/aicat/internal/kit"
 	"github.com/fishioon/aicat/internal/messages"
@@ -20,12 +21,16 @@ func (h *Host) ReadRoomByID(ctx context.Context, id string) (messages.RoomSummar
 	return messages.ReadRoom(ctx, h.home, id)
 }
 
+func (h *Host) ListRoomModels(ctx context.Context, id string) ([]agent.Model, error) {
+	return messages.ListRoomModels(ctx, h.home, id, h.runner)
+}
+
 func (h *Host) SetRoomModel(ctx context.Context, id, model string) error {
 	return h.UpdateRoomSettings(ctx, id, messages.RoomPatch{Model: &model})
 }
 
 func (h *Host) UpdateRoomSettings(ctx context.Context, id string, patch messages.RoomPatch) error {
-	if err := messages.UpdateRoomSettings(ctx, h.home, id, patch); err != nil {
+	if err := messages.UpdateRoomSettings(ctx, h.home, id, patch, h.runner); err != nil {
 		return err
 	}
 	h.notifyRooms()

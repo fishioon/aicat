@@ -54,7 +54,7 @@ type Provider struct {
 	Syncing bool      `json:"syncing"`
 }
 
-type ResponsesModel struct {
+type ChatModel struct {
 	Provider     string
 	ProviderName string
 	Model
@@ -380,14 +380,14 @@ func (s *Store) sync(ctx context.Context, id string, gen uint64) error {
 	return err
 }
 
-func (s *Store) ChatModels(api string) []ResponsesModel {
+func (s *Store) ChatModels(api string) []ChatModel {
 	s.mu.RLock()
 	defer s.mu.RUnlock()
-	var out []ResponsesModel
+	var out []ChatModel
 	for _, e := range s.entries {
 		for _, m := range s.models[e.ID].Models {
 			if e.offers(m.ID) && modelKind(m.ID) == "chat" && (len(m.APIs) == 0 || slices.Contains(m.APIs, api)) {
-				out = append(out, ResponsesModel{Provider: e.ID, ProviderName: e.Name, Model: m})
+				out = append(out, ChatModel{Provider: e.ID, ProviderName: e.Name, Model: m})
 			}
 		}
 	}

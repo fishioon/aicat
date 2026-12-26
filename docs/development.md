@@ -26,7 +26,11 @@ Room 使用 Codex 时，回复结束后若上下文已占有效窗口的 15%（�
 
 首次使用 Codex 扩展时从本地供应商配置和 `provider-models.json` 生成 `cache/codex-models.json`，保存供应商、同步模型或调整启用范围后会更新这份缓存。Room 启动 Codex 时通过 `model_catalog_json` 传入文件路径，子代理可以用 `供应商 ID/模型 ID` 指定已启用的对话模型。已加载的会话会沿用原目录，直到重新加载。
 
-[内置 Agent 驱动](../internal/extension/agent.go)按需加载，使用原生协议实现会话和可选的运行中追加消息能力。Room 宿主决定身份、授权范围和会话是否可复用，驱动负责把这些约束传给 Agent。第三方 ACP 包不能声明内置驱动或覆盖其包身份。
+## 内置 Agent 驱动
+
+[扩展声明](../internal/extension/codex/spec/package.go)与驱动放在同一 Agent 目录，声明单独成包，供安装和用量统计读取。[驱动](../internal/extension/agent.go)按需加载。声明 `ModelAPI` 时，宿主从已启用的供应商中筛选兼容模型。使用自有模型的驱动实现 [`ModelLister`](../internal/agent/models.go)，扩展设置和 Room 分别传入应用数据目录和当前 Room 工作目录。
+
+Room 宿主决定身份、授权范围和会话是否可复用，驱动负责把这些约束传给 Agent。第三方 ACP 包不能声明内置驱动或覆盖其包身份。
 
 Agent 统一由[扩展](configuration_CN.md#接入)安装和启动。更新 Codex 扩展后，当前任务结束时切换到新版本。
 

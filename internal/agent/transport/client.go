@@ -53,7 +53,7 @@ func (c *Client) Notify(method string, params any) error { return c.rpc.Notify(m
 func (c *Client) Respond(id json.RawMessage, result any) error { return c.rpc.Respond(id, result) }
 
 func (c *Client) RejectServerRequest(msg Message) error {
-	return c.rpc.RespondError(msg.ID, -32601, "aicat Claw does not support interactive server requests")
+	return c.rpc.RespondError(msg.ID, -32601, "aicat does not support interactive server requests")
 }
 
 func (c *Client) Stop() { c.rpc.Close() }

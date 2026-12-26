@@ -13,9 +13,11 @@ import (
 
 	"github.com/fishioon/aicat/internal/agent"
 	"github.com/fishioon/aicat/internal/agent/transport"
+	"github.com/fishioon/aicat/internal/extension/codex/spec"
 )
 
 const (
+	ID              = spec.ID
 	codexDelegation = "根据当前会话的任务指引自主决定是否委派子任务。"
 	role            = "你是当前会话的智能助手，负责理解需求、执行任务并交付结果。"
 )

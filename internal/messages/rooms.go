@@ -148,7 +148,7 @@ func (p RoomPatch) targetAgent(room roomSnapshot) string {
 	return *p.Agent
 }
 
-func UpdateRoomSettings(ctx context.Context, home, id string, patch RoomPatch) error {
+func UpdateRoomSettings(ctx context.Context, home, id string, patch RoomPatch, runner *agent.Runner) error {
 	// A plugin may start a process to list its models. Never hold a Room write lock during discovery.
 	checkedAgent := ""
 	if patch.Model != nil && *patch.Model != "" {
@@ -157,7 +157,7 @@ func UpdateRoomSettings(ctx context.Context, home, id string, patch RoomPatch) e
 			return err
 		}
 		checkedAgent = patch.targetAgent(room)
-		if err := agent.ValidateModel(ctx, home, checkedAgent, filepath.Join(home, "rooms", id), *patch.Model); err != nil {
+		if err := runner.ValidateModel(ctx, checkedAgent, filepath.Join(home, "rooms", id), *patch.Model); err != nil {
 			return err
 		}
 	}
@@ -197,7 +197,7 @@ func UpdateRoomSettings(ctx context.Context, home, id string, patch RoomPatch) e
 	})
 }
 
-func ListRoomModels(ctx context.Context, home, id string) ([]agent.Model, error) {
+func ListRoomModels(ctx context.Context, home, id string, runner *agent.Runner) ([]agent.Model, error) {
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
@@ -205,7 +205,7 @@ func ListRoomModels(ctx context.Context, home, id string) ([]agent.Model, error)
 	if err != nil {
 		return nil, err
 	}
-	models, err := agent.ListModels(ctx, home, room.settings.Agent, filepath.Join(home, "rooms", id))
+	models, err := runner.ListModels(ctx, room.settings.Agent, filepath.Join(home, "rooms", id))
 	if err != nil {
 		return nil, err
 	}

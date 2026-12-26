@@ -14,12 +14,6 @@ import (
 	"github.com/fishioon/aicat/internal/provider"
 )
 
-type Model struct {
-	Model       string `json:"model"`
-	DisplayName string `json:"displayName"`
-	IsDefault   bool   `json:"isDefault"`
-}
-
 type SessionState struct {
 	CallerHash       string `json:"callerHash,omitempty"`
 	HeadersHash      string `json:"headersHash,omitempty"`
@@ -110,49 +104,6 @@ func New(options Options, definitions map[string]Definition) *Runner {
 		active:      map[string]int{},
 		reload:      map[string]bool{},
 	}
-}
-
-func providerModels(store *provider.Store, api string) []Model {
-	models := []Model{}
-	for _, m := range store.ChatModels(api) {
-		name := m.Name
-		if name == "" {
-			name = m.ID
-		}
-		models = append(models, Model{Model: m.Provider + "/" + m.ID, DisplayName: m.ProviderName + " / " + name})
-	}
-	return models
-}
-
-func ListModels(ctx context.Context, home, id, workspace string) ([]Model, error) {
-	cmd, err := resolveCommand(home, id)
-	if err != nil {
-		return nil, err
-	}
-	if cmd.ModelAPI == "" {
-		session, err := openACP(ctx, cmd, Runtime{}, RoomSession{Workspace: workspace}, "")
-		if err != nil {
-			return nil, err
-		}
-		defer session.Close()
-		return session.selection.models, nil
-	}
-	store, err := provider.Open(home)
-	if err != nil {
-		return nil, err
-	}
-	return providerModels(store, cmd.ModelAPI), nil
-}
-
-func ValidateModel(ctx context.Context, home, id, workspace, model string) error {
-	models, err := ListModels(ctx, home, id, workspace)
-	if err != nil {
-		return err
-	}
-	if !slices.ContainsFunc(models, func(m Model) bool { return m.Model == model }) {
-		return errors.New("模型不可用，请选择已启用且兼容的对话模型")
-	}
-	return nil
 }
 
 func shaHex(v any) string {

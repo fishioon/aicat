@@ -53,6 +53,7 @@ type BodyOutput struct {
 }
 
 type AgentRooms interface {
+	ListRoomModels(context.Context, string) ([]agent.Model, error)
 	SetRoomModel(context.Context, string, string) error
 	ListRooms(context.Context) ([]messages.RoomSummary, error)
 	SendRoomMessage(context.Context, string, string) (messages.Receipt, error)
@@ -316,7 +317,7 @@ func New(runCtx context.Context, home, token string, flows *traffic.Service, roo
 	})
 
 	add(server, "rooms_models_list", "List models available to this Room’s Agent. Use exact model IDs when switching; availability in this list does not guarantee a successful inference request.", true, false, func(ctx context.Context, _ struct{}) (listOutput[agent.Model], error) {
-		items, err := messages.ListRoomModels(ctx, home, authScopeFromContext(ctx).room.Room)
+		items, err := rooms.ListRoomModels(ctx, authScopeFromContext(ctx).room.Room)
 		return listOutput[agent.Model]{Items: items}, err
 	})
 	add(server, "rooms_model_set", "Change the current Room's model only on explicit request. A change starts a new thread next turn and preserves Room history. Confirm via messages_send only after success.", false, false, func(ctx context.Context, in SetRoomModelInput) (SetRoomModelOutput, error) {

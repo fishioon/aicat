@@ -11,6 +11,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/fishioon/aicat/internal/agent/manifest"
 	"github.com/fishioon/aicat/internal/extension/agentcatalog"
 )
 
@@ -24,7 +25,7 @@ type AgentManifest struct {
 	RoomArgs []string `json:"roomArgs,omitempty"`
 }
 
-func (d Descriptor) nativeAgent() (agentcatalog.Package, bool) {
+func (d Descriptor) nativeAgent() (manifest.Package, bool) {
 	spec, ok := agentcatalog.Lookup(d.ID)
 	return spec, ok && d.Format == AgentFormat && d.Package == spec.NPM && d.Source == ""
 }
@@ -86,7 +87,7 @@ func (s *Store) ResolveAgent(id string) (Resolved, error) {
 
 // Verify the platform-specific optional dependency before switching versions.
 // Never execute a third-party Agent during installation.
-func verifyAgentVersion(ctx context.Context, stage string, files pluginFiles, spec agentcatalog.Package) error {
+func verifyAgentVersion(ctx context.Context, stage string, files pluginFiles, spec manifest.Package) error {
 	rt, err := RuntimeDir()
 	if err != nil {
 		return err
