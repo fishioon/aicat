@@ -57,8 +57,6 @@ systemProxy:
 extensions:
   traffic:
     enabled: true
-  codex:
-    enabled: false
 gateway:
   addr: 127.0.0.1:9981
   interceptHosts: []

@@ -496,7 +496,7 @@
   "跟随最新": "Follow latest",
   "会话标识": "Conversation ID",
   "启用 Agent": "Enable agent",
-  "仍会接收和保存消息。Agent 不再处理新消息，定时任务暂停，原有设置保留。": "Messages are still received and saved. The agent and scheduled tasks are paused. Your settings are preserved.",
+  "原有设置保留，消息仍会接收和保存。Agent 停用期间不处理新消息，定时任务到点跳过，重新启用后不会补跑。": "Your settings are saved. Messages still arrive and are saved, but the agent won't process them while it's off. Skipped tasks won't run when you turn the agent back on.",
   "高级配置": "Advanced settings",
   "添加消息渠道": "Add message channel",
   "复制{name}": "Copy {name}",

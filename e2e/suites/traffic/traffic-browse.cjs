@@ -7,7 +7,7 @@ async function trafficBrowse(ctx) {
   await page.locator("#nav-traffic").click();
   if (!(await current()).recording) await page.locator("#recording").click();
 
-  const title = (key) => page.locator(`[data-group="${key}"] > .group-title`);
+  const title = (key) => page.locator(`[data-group="${key}"] .group-title`);
   const pos = (loc) => loc.evaluate((el) => { const r = el.getBoundingClientRect(); return [r.x, r.y]; });
   const appHeading = title("apps");
   const appPos = await pos(appHeading);

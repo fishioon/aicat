@@ -240,7 +240,7 @@ print('ready', flush=True); sys.stdin.read(); c.close()
 
     const apps = page.locator('[data-group="apps"]');
     for (const k of ["apps", "domains"]) {
-      const t = page.locator(`[data-group="${k}"] > .group-title`);
+      const t = page.locator(`[data-group="${k}"] .group-title`);
       if ((await t.getAttribute("aria-expanded")) === "false") await t.click();
     }
     const app = apps.locator(`[data-app=${JSON.stringify(key)}]`);
