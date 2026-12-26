@@ -149,19 +149,41 @@ func editAgent(home, id string, update func(*yaml.Node) error) error {
 	})
 }
 
-func SetAgentAccount(home, id string, enabled bool) error {
+func SetAgentAccount(home, id string, enabled, listed bool) error {
 	pkg, ok := agentcatalog.Lookup(id)
 	if !ok || pkg.ProviderID == "" {
 		return errors.New("该扩展不提供账号登录")
 	}
 	return editAgent(home, id, func(section *yaml.Node) error {
 		removeField(section, "accountEnabled")
+		if err := setAccountListing(section, enabled && listed); err != nil {
+			return err
+		}
 		if !enabled {
 			removeField(section, "accountSession")
 			return nil
 		}
 		return value(section, "accountSession", yaml.ScalarNode).Encode(rand.Text())
 	})
+}
+
+// Listing an existing login must not rotate its session, change billing
+// preferences, or invalidate a Room's current thread.
+func SetAccountListed(home, id string, listed bool) error {
+	return editAgent(home, id, func(section *yaml.Node) error {
+		if session := field(section, "accountSession"); session == nil || session.Value == "" {
+			return errors.New("请先登录账号")
+		}
+		return setAccountListing(section, listed)
+	})
+}
+
+func setAccountListing(section *yaml.Node, listed bool) error {
+	if !listed {
+		removeField(section, "accountListed")
+		return nil
+	}
+	return value(section, "accountListed", yaml.ScalarNode).Encode(true)
 }
 
 func SetAccountModels(home, id string, models []string) error {

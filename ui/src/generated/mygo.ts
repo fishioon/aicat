@@ -12,6 +12,7 @@ export interface AccountConfig {
 export interface AccountProvider {
   id: string;
   name: string;
+  listed: boolean;
   linked: boolean;
   checking: boolean;
   models: Model[];

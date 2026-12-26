@@ -62,7 +62,7 @@ export const accountProviders = computed(() =>
 );
 export const visibleAccounts = computed(() =>
   accountProviders.value.filter(
-    ({ agent, account }) => agent.installed || account.linked,
+    ({ agent, account }) => agent.installed && account.listed && account.linked,
   ),
 );
 export const allModels = computed(() => {
@@ -80,7 +80,12 @@ export function providerChoices(agent: ExtensionState) {
     .map(({ id, name }) => ({ id, name }));
   const account = agent.accountProvider;
   if (account?.enabled.length)
-    choices.unshift({ id: account.id, name: account.name });
+    choices.unshift({
+      id: account.id,
+      name: account.listed
+        ? account.name
+        : t("{name} 账号", { name: account.name }),
+    });
   return choices;
 }
 
@@ -102,12 +107,14 @@ export function agentProviderAction(agent: ExtensionState) {
     agent.provider || agent.autoProvider || agent.defaultModel?.split("/")[0];
   if (
     account &&
-    (id === account.id ||
-      (!id && !agent.models?.length && !state.value?.providers.length))
+    (id === account.id || (!id && account.linked && !account.enabled.length))
   )
     return {
-      label: t("查看 {name}", { name: account.name }),
-      run: () => openProvider(account.id),
+      label: !account.linked
+        ? t("查看扩展")
+        : t("查看 {name}", { name: account.name }),
+      run: () =>
+        !account.linked ? openAgent(agent.id) : openProvider(account.id),
     };
   if (id && state.value?.providers.some((p) => p.id === id))
     return { label: t("启用模型"), run: () => openProvider(id) };

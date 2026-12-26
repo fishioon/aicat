@@ -111,6 +111,7 @@ func (h *Host) SetAgentProvider(ctx context.Context, id, provider string) error 
 type AccountProvider struct {
 	ID       string        `json:"id"`
 	Name     string        `json:"name"`
+	Listed   bool          `json:"listed"`
 	Linked   bool          `json:"linked"`
 	Checking bool          `json:"checking"`
 	Models   []agent.Model `json:"models"`
@@ -122,7 +123,11 @@ func (h *Host) accountProvider(id string, s config.Extension) *AccountProvider {
 	if !ok || pkg.ProviderID == "" {
 		return nil
 	}
-	p := &AccountProvider{ID: pkg.ProviderID, Name: pkg.ProviderName, Linked: s.AccountSession != "", Models: []agent.Model{}, Enabled: []string{}}
+	p := &AccountProvider{
+		ID: pkg.ProviderID, Name: pkg.ProviderName,
+		Linked: s.AccountSession != "", Listed: s.AccountSession != "" && s.AccountListed,
+		Models: []agent.Model{}, Enabled: []string{},
+	}
 	if p.Linked {
 		models, checked := h.runner.Discovered(id)
 		p.Checking = !checked
@@ -143,6 +148,9 @@ func (h *Host) SetAccountModels(ctx context.Context, id string, models []string)
 			return err
 		}
 		p := h.accountProvider(id, cfg.Extensions[id])
+		if p != nil && p.Linked && !p.Listed {
+			return errors.New("请先加入供应商")
+		}
 		if p == nil || len(p.Models) == 0 {
 			return agent.ErrSignInRequired
 		}
@@ -160,6 +168,14 @@ func (h *Host) ProviderAccount(ctx context.Context, id, action string, open func
 		return errors.New("该扩展不提供账号登录")
 	}
 	return h.saveAgentSetting(ctx, id, func() error {
+		if action == "add" || action == "remove" {
+			if action == "add" {
+				if err := h.runner.RefreshAccount(ctx, id); err != nil {
+					return err
+				}
+			}
+			return config.SetAccountListed(h.home, id, action == "add")
+		}
 		ctx, cancel := context.WithTimeout(ctx, 5*time.Minute)
 		defer cancel()
 		stop := context.AfterFunc(h.ctx, cancel)

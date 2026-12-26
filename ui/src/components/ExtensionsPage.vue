@@ -166,7 +166,12 @@ function installLabel(x: ExtensionState) {
 function uninstall(x: ExtensionState) {
   confirmDestructive(
     "卸载扩展",
-    "删除扩展安装包和自定义安装来源，保留配置、凭据和消息数据。",
+    x.accountProvider?.linked
+      ? t(
+          "卸载会退出 {name} 账号并移除关联的供应商。使用该账号的会话将暂停，消息记录会保留。",
+          { name: x.accountProvider.name },
+        )
+      : "删除扩展安装包和自定义安装来源，保留配置、凭据和消息数据。",
     async () => {
       if (await run(() => host.uninstallExtension(x.id))) {
         if (current.value?.id === x.id)

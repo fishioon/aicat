@@ -267,7 +267,13 @@ const tickShown = (on: boolean) =>
                 :data-add-provider="entry.account.id"
                 @click="openProvider(entry.account.id)"
               >
-                {{ entry.account.linked ? t("查看配置") : t("账号登录") }}
+                {{
+                  entry.account.listed
+                    ? t("查看配置")
+                    : entry.account.linked
+                      ? t("使用已登录账号")
+                      : t("账号登录")
+                }}
               </button>
             </div>
             <h2 class="api-title">{{ t("使用 API Key") }}</h2>
@@ -345,7 +351,7 @@ const tickShown = (on: boolean) =>
             {{ status.text }}
           </p>
           <section
-            v-if="saved || account?.models.length"
+            v-if="saved || (account?.listed && account.models.length)"
             class="model-list"
             id="provider-models"
             :aria-busy="modelBusy"

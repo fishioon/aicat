@@ -321,8 +321,7 @@ watch(period, () => void loadUsage());
         <section v-else-if="usage" class="ov-empty">
           <strong>{{
             t(
-              !state!.providers.length &&
-                !visibleAccounts.some((x) => x.account.linked)
+              !state!.providers.length && !visibleAccounts.length
                 ? "还没有接入供应商"
                 : !allModels.size
                   ? "暂无可用的对话模型。"
@@ -334,8 +333,7 @@ watch(period, () => void loadUsage());
           <p>
             {{
               t(
-                !state!.providers.length &&
-                  !visibleAccounts.some((x) => x.account.linked)
+                !state!.providers.length && !visibleAccounts.length
                   ? "添加供应商后，就能在本机应用中使用它的模型。"
                   : !allModels.size
                     ? "在供应商设置中启用对话模型。"

@@ -3,12 +3,13 @@ import { computed, ref } from "vue";
 import { host } from "../host";
 import { t } from "../i18n";
 import { busy, run, say } from "../state/desktop";
+import ProviderLogin from "./ProviderLogin.vue";
 import { useList } from "../state/list";
 import {
   providerChoices,
   providerName,
-  openProvider,
   agentProviderAction,
+  providerAction as apiAction,
 } from "../state/room-models";
 import type { ExtensionState } from "../generated/mygo";
 const props = defineProps<{ agent: ExtensionState }>();
@@ -16,7 +17,11 @@ const requested = ref(false);
 const autoLoad = computed(() => !!props.agent.modelApi);
 const selected = computed(() => props.agent.defaultModel ?? "");
 const providers = computed(() => providerChoices(props.agent));
-const providerAction = computed(() => agentProviderAction(props.agent));
+const providerAction = computed(() =>
+  props.agent.accountProvider && !props.agent.accountProvider.linked
+    ? apiAction.value
+    : agentProviderAction(props.agent),
+);
 const { items, loading, error, reload } = useList(
   () => host.listAgentModels(props.agent.id),
   () => undefined,
@@ -55,6 +60,12 @@ async function change(event: Event) {
 </script>
 
 <template>
+  <ProviderLogin
+    v-if="agent.accountProvider"
+    in-extension
+    :agent="agent"
+    :account="agent.accountProvider"
+  />
   <div v-if="autoLoad" class="row">
     <div>
       <h2>
@@ -62,13 +73,6 @@ async function change(event: Event) {
       </h2>
       <p>
         {{ t("会话只能选择此范围内的模型。") }}
-        <button
-          v-if="agent.accountProvider && models.length"
-          class="link"
-          @click="openProvider(agent.accountProvider.id)"
-        >
-          {{ t("管理 {name} 账号", { name: agent.accountProvider.name }) }}
-        </button>
       </p>
     </div>
     <select

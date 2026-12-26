@@ -57,9 +57,7 @@ const providersOpen = ref(true);
               >{{ p.enabled.length }}/{{ p.models.length }}</span
             ></template
           >
-          <span v-else class="dim">{{
-            p.linked ? t("需要处理") : t("未登录")
-          }}</span>
+          <span v-else class="dim">{{ t("需要处理") }}</span>
         </SidebarItem>
         <SidebarItem
           v-for="p in state?.providers"

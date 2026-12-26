@@ -62,7 +62,9 @@ async function checkModelHints(orders) {
   await page.locator("#provider-login").waitFor();
   await screenshot("codex-first-run");
   assert.equal((await codex()).ready,false);
+  assert.equal(await page.locator('[data-provider-id="@chatgpt"]').count(),0);
   await page.locator("#provider-login").click();
+  await page.locator('[data-provider-id="@chatgpt"]').waitFor();
   await wait(async()=> (await codex()).ready);
   const field = page.locator("#agent-default-model");
   await page.locator('#provider-models input[value="account-b"]').uncheck();
@@ -86,6 +88,8 @@ async function checkModelHints(orders) {
   await page.locator("#nav-overview").click();
   await page.locator('[data-provider-id="@chatgpt"]').click();
   await page.locator("#provider-logout").click();
+  await page.locator("#dialog footer button").last().click();
+  await page.locator('[data-provider-id="@chatgpt"]').waitFor({state:"detached"});
   await badge.waitFor();
   assert.equal((await codex()).ready,false);
   assert.equal((await room("orders")).settings.model,"");
@@ -493,6 +497,20 @@ async function checkChannelFilter() {
     check("schedules overview, toggle, jump and delete");
 
     await checkChannelFilter();
+    fs.rmSync(path.join(home,"codex-account","signed-out"));
+    await rpc("ProviderAccount","codex","loginAndAdd");
+    await page.locator("#nav-extensions").click();
+    await page.locator("#extension-codex").click();
+    await page.locator("#extension-menu").click();
+    await page.locator('[data-action="extension-menu-uninstall"]').click();
+    await page.locator("#dialog").getByText(/退出 ChatGPT 账号/).waitFor();
+    await page.locator("#dialog footer button").last().click();
+    await wait(async()=> {
+      const entry=(await rpc("State")).extensions.find(x=>x.id==="codex");
+      return !entry.installed && !entry.accountProvider.linked && !entry.accountProvider.listed;
+    });
+    assert(fs.existsSync(path.join(home,"codex-account","signed-out")));
+    check("Uninstalling a connected extension warns, signs out and removes its provider.");
     assert.deepEqual(report.pageErrors, []);
     report.passed = true;
   } catch (e) {

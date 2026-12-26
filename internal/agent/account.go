@@ -13,7 +13,7 @@ type AccountActions struct {
 	Logout func(context.Context, Command, Runtime) error
 }
 
-var ErrSignInRequired = errors.New("请在供应商页面重新登录账号")
+var ErrSignInRequired = errors.New("请在扩展中重新登录账号")
 
 var errChanging = errors.New("Agent 正在切换模型来源，请稍后重试")
 
@@ -30,9 +30,12 @@ func (r *Runner) ProviderAccount(ctx context.Context, id, action string, open fu
 	}
 	var models []Model
 	switch action {
-	case "login":
+	case "login", "loginAndAdd":
 		if models, err = def.Account.Login(ctx, cmd, r.options.Runtime, open); err != nil {
 			return err
+		}
+		if len(models) == 0 {
+			return errors.New("账号没有可用模型")
 		}
 	case "logout":
 	default:
@@ -58,7 +61,7 @@ func (r *Runner) ProviderAccount(ctx context.Context, id, action string, open fu
 		}
 		r.rememberModels(id, nil)
 	}
-	if err := config.SetAgentAccount(r.options.Home, id, action == "login"); err != nil {
+	if err := config.SetAgentAccount(r.options.Home, id, action != "logout", action == "loginAndAdd"); err != nil {
 		return err
 	}
 	r.mu.Lock()

@@ -531,6 +531,15 @@ func (h *Host) changePackage(ctx context.Context, id, action string, op func(con
 	defer done()
 	var err error
 	if it.PackageFormat == channelplugin.AgentFormat && h.runner != nil && action == "uninstall" {
+		cfg, loadErr := config.Load(h.home)
+		if loadErr != nil {
+			return loadErr
+		}
+		if cfg.Extensions[id].AccountSession != "" {
+			if err := h.runner.ProviderAccount(opCtx, id, "logout", nil); err != nil {
+				return err
+			}
+		}
 		err = h.runner.UninstallAgent(id, func() error { return op(opCtx, id) })
 	} else {
 		err = op(opCtx, id)
