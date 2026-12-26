@@ -6,14 +6,9 @@ AICat 在本机连接 Agent、模型、MCP 工具和消息渠道。你可以在�
 
 ## 快速开始
 
-按[开发说明](docs/development.md)准备构建环境。在 macOS 上运行以下命令，使用独立数据目录体验桌面版。
+**[下载 AICat v0.1.0（macOS · Apple Silicon）](https://github.com/fishioon/aicat/releases/download/v0.1.0/AICat-0.1.0.dmg)** · 需要 macOS 13 或更高版本 · [发布说明与 SHA-256 校验值](https://github.com/fishioon/aicat/releases/tag/v0.1.0)
 
-```sh
-make build
-bin/aicat --home "$PWD/build/preview/.aicat"
-```
-
-省略 `--home` 时使用 `~/.aicat/`。关闭窗口后应用留在托盘。无界面运行可用 `make cli && bin/aicat-cli serve`。[Windows 构建说明](docs/development.md#windows-主程序)
+打开 DMG，将 `aicat.app` 拖到「应用程序」文件夹，再从该文件夹启动。AICat 默认将数据保存在 `~/.aicat/`。关闭窗口后，应用会继续在菜单栏运行。
 
 ## 接入
 
@@ -23,3 +18,14 @@ bin/aicat --home "$PWD/build/preview/.aicat"
 - **消息**　接入[企业微信](https://github.com/fishioon/aicat-wecom-local)、[XChat](https://github.com/fishioon/aicat-xchat)、[Linux 微信](https://github.com/fishioon/aicat-wechat-linux#使用)或 [HTTP 消息源](docs/message-api.html)。每个 Room 独立设置触发规则，Agent 通过 MCP 明确发送回复。
 
 [接入与配置](docs/configuration_CN.md) · [ACP Agent](docs/development.md#room-接入-acp-agent) · [渠道账号迁移](docs/development.md#渠道账号迁移)
+
+## 从源码构建
+
+按[开发说明](docs/development.md)准备构建环境。在 macOS 上运行以下命令，使用独立数据目录体验桌面版。
+
+```sh
+make build
+bin/aicat --home "$PWD/build/preview/.aicat"
+```
+
+无界面运行可用 `make cli && bin/aicat-cli serve`。[Windows 构建说明](docs/development.md#windows-主程序)

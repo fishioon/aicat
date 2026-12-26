@@ -6,14 +6,9 @@ AICat connects agents to models, MCP tools, and messaging channels on your machi
 
 ## Quick start
 
-Follow the [build prerequisites](docs/development.md), then run the desktop app on macOS with an isolated data directory.
+**[Download AICat v0.1.0 for macOS (Apple Silicon)](https://github.com/fishioon/aicat/releases/download/v0.1.0/AICat-0.1.0.dmg)** · macOS 13 or later · [Release notes and SHA-256](https://github.com/fishioon/aicat/releases/tag/v0.1.0)
 
-```sh
-make build
-bin/aicat --home "$PWD/build/preview/.aicat"
-```
-
-The default data directory is `~/.aicat/`. Closing the window leaves the app running in the tray. For headless use, run `make cli && bin/aicat-cli serve`. See the [Windows build notes](docs/development.md#windows-主程序) for Windows support.
+Open the DMG, drag `aicat.app` to Applications, then launch it from there. AICat stores data in `~/.aicat/` by default. Closing the window leaves AICat running in the menu bar.
 
 ## Connect
 
@@ -23,3 +18,14 @@ The default data directory is `~/.aicat/`. Closing the window leaves the app run
 - **Messages** — Connect [WeCom](https://github.com/fishioon/aicat-wecom-local), [XChat](https://github.com/fishioon/aicat-xchat), [WeChat for Linux](https://github.com/fishioon/aicat-wechat-linux#使用), or an [HTTP message source](docs/message-api.html). Each Room has its own triggers. Agents send replies through explicit MCP calls.
 
 [Setup and configuration](docs/configuration.md) · [ACP agents](docs/development.md#room-接入-acp-agent) · [Channel migration](docs/development.md#渠道账号迁移)
+
+## Build from source
+
+Follow the [build prerequisites](docs/development.md), then run the desktop app on macOS with an isolated data directory.
+
+```sh
+make build
+bin/aicat --home "$PWD/build/preview/.aicat"
+```
+
+For headless use, run `make cli && bin/aicat-cli serve`. See the [Windows build notes](docs/development.md#windows-主程序) for Windows support.
