@@ -174,3 +174,41 @@ func TestSubscriptionAndAPICatalog(t *testing.T) {
 		t.Fatalf("signed out: %+v", got)
 	}
 }
+
+func TestAccountSharing(t *testing.T) {
+	home := t.TempDir()
+	id := config.DefaultMessageAgent
+	r := New(Options{Runtime: Runtime{Home: home}}, nil)
+	defer r.Close()
+	r.rememberModels(id, []Model{{Model: "alpha"}, {Model: "beta"}})
+	must := func(err error) {
+		t.Helper()
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+	must(os.WriteFile(filepath.Join(home, "aicat.yaml"), []byte("extensions:\n  codex:\n    accountSession: linked\n    accountListed: true\n"), 0600))
+	if len(r.SharedModels("")) != 0 {
+		t.Fatal("old membership granted access")
+	}
+	must(config.SetAccountShared(home, id, true))
+	must(config.SetAccountModels(home, id, []string{"beta"}))
+	for _, api := range []string{"chat", "responses", "anthropic"} {
+		got := r.Models("packaged", api, config.Extension{})
+		if len(got) != 1 || got[0].Model != "@chatgpt/beta" {
+			t.Fatal(api, got)
+		}
+	}
+	if len(r.Models("packaged", "chat", config.Extension{Provider: "other"})) != 0 || len(r.SharedModels("unknown")) != 0 {
+		t.Fatal("ignored scope or API")
+	}
+	cfg, err := config.Load(home)
+	must(err)
+	if got := r.Models(id, "responses", cfg.Extensions[id]); len(got) != 1 {
+		t.Fatal("duplicate", got)
+	}
+	must(config.SetAccountShared(home, id, false))
+	if len(r.SharedModels("")) != 0 || len(r.Models(id, "responses", cfg.Extensions[id])) != 1 {
+		t.Fatal("remove must keep owning Agent")
+	}
+}

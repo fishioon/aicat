@@ -84,7 +84,7 @@ func ValidUsername(u string) bool {
 type Extension struct {
 	// AccountSession is a non-secret marker. Never resume a thread after a new login.
 	AccountSession string    `yaml:"accountSession,omitempty"`
-	AccountListed  bool      `yaml:"accountListed,omitempty"`
+	AccountShared  bool      `yaml:"accountShared,omitempty"`
 	AccountEnabled *[]string `yaml:"accountEnabled,omitempty"`
 	Provider       string    `yaml:"provider,omitempty"`
 	DefaultModel   string    `yaml:"defaultModel,omitempty"`

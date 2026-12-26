@@ -3,7 +3,12 @@ import { computed, onUnmounted, ref } from "vue";
 import { host } from "../host";
 import { t } from "../i18n";
 import { errorMessage, proxyAddress } from "../state/desktop";
-import { defaultAgent, chatModels, providerAction } from "../state/room-models";
+import {
+  defaultAgent,
+  allModels,
+  providerAction,
+  visibleAccounts,
+} from "../state/room-models";
 import Seg from "./Seg.vue";
 import Icon from "./Icon.vue";
 import IconButton from "./IconButton.vue";
@@ -20,17 +25,23 @@ const url = computed(
 );
 const selection = ref("");
 const model = computed(() => {
-  const ids = chatModels.value;
+  const ids = allModels.value;
   const preferred = defaultAgent.value?.defaultModel;
   if (ids.has(selection.value)) return selection.value;
   if (preferred && ids.has(preferred)) return preferred;
   return ids.values().next().value ?? "";
 });
-const example = computed(() =>
-  active.value === "models"
-    ? `POST ${url.value}/responses\nContent-Type: application/json\n\n${JSON.stringify({ model: model.value, input: "Hello" }, null, 2)}`
-    : "Authorization: Bearer <token>",
-);
+const example = computed(() => {
+  if (active.value !== "models") return "Authorization: Bearer <token>";
+  const source = visibleAccounts.value.find(({ account }) =>
+    model.value.startsWith(account.id + "/"),
+  );
+  const chat = source && !source.account.apis.includes("responses");
+  const input = chat
+    ? { messages: [{ role: "user", content: "Hello" }] }
+    : { input: "Hello" };
+  return `POST ${url.value}/${chat ? "chat/completions" : "responses"}\nContent-Type: application/json\n\n${JSON.stringify({ model: model.value, ...input }, null, 2)}`;
+});
 const feedback = ref("");
 let feedbackTimer: ReturnType<typeof setTimeout> | undefined;
 onUnmounted(() => clearTimeout(feedbackTimer));
@@ -103,7 +114,7 @@ async function copyField(text?: string) {
               feedback = '';
             "
           >
-            <option v-for="id in chatModels" :key="id" :value="id">
+            <option v-for="id in allModels" :key="id" :value="id">
               {{ id }}
             </option>
           </select>

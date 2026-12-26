@@ -62,7 +62,7 @@ func TestInitialAgentPreservesChoice(t *testing.T) {
 	}
 }
 
-func TestAccountListingPreservesSessionAndSelection(t *testing.T) {
+func TestAccountSharingPreservesSessionAndSelection(t *testing.T) {
 	home, id := t.TempDir(), DefaultMessageAgent
 	read := func() Extension {
 		t.Helper()
@@ -73,7 +73,7 @@ func TestAccountListingPreservesSessionAndSelection(t *testing.T) {
 		return cfg.Extensions[id]
 	}
 	read()
-	if SetAccountListed(home, id, true) == nil {
+	if SetAccountShared(home, id, true) == nil {
 		t.Fatal("listed an account before login")
 	}
 	if err := SetAgentAccount(home, id, true, false); err != nil {
@@ -86,22 +86,22 @@ func TestAccountListingPreservesSessionAndSelection(t *testing.T) {
 		t.Fatal(err)
 	}
 	original := read()
-	if original.AccountListed || original.AccountSession == "" {
+	if original.AccountShared || original.AccountSession == "" {
 		t.Fatal("unexpected initial login state")
 	}
 	for _, listed := range []bool{true, false, true} {
-		if err := SetAccountListed(home, id, listed); err != nil {
+		if err := SetAccountShared(home, id, listed); err != nil {
 			t.Fatal(err)
 		}
 		got := read()
-		if got.AccountListed != listed || got.AccountSession != original.AccountSession || got.AutoProvider != original.AutoProvider || got.AccountEnabled == nil || len(*got.AccountEnabled) != 1 || (*got.AccountEnabled)[0] != "first" {
+		if got.AccountShared != listed || got.AccountSession != original.AccountSession || got.AutoProvider != original.AutoProvider || got.AccountEnabled == nil || len(*got.AccountEnabled) != 1 || (*got.AccountEnabled)[0] != "first" {
 			t.Fatal("listing changed login or model settings")
 		}
 	}
 	if err := SetAgentAccount(home, id, false, false); err != nil {
 		t.Fatal(err)
 	}
-	if got := read(); got.AccountListed || got.AccountSession != "" || got.AccountEnabled != nil || got.AutoProvider != original.AutoProvider {
+	if got := read(); got.AccountShared || got.AccountSession != "" || got.AccountEnabled != nil || got.AutoProvider != original.AutoProvider {
 		t.Fatal("sign-out must clear membership without switching providers")
 	}
 }

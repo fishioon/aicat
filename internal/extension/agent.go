@@ -12,7 +12,10 @@ import (
 	"github.com/fishioon/aicat/internal/channelplugin"
 	"github.com/fishioon/aicat/internal/config"
 	"github.com/fishioon/aicat/internal/extension/agentcatalog"
+	"github.com/fishioon/aicat/internal/extension/agy"
+	"github.com/fishioon/aicat/internal/extension/claude"
 	"github.com/fishioon/aicat/internal/extension/codex"
+	"github.com/fishioon/aicat/internal/extension/workbuddy"
 )
 
 func NewAgentRunner(options agent.Options) *agent.Runner {
@@ -21,7 +24,10 @@ func NewAgentRunner(options agent.Options) *agent.Runner {
 
 func nativeDrivers() map[string]agent.Definition {
 	return map[string]agent.Definition{
-		codex.ID: codex.Definition(),
+		codex.ID:     codex.Definition(),
+		workbuddy.ID: workbuddy.Definition(),
+		claude.ID:    claude.Definition(),
+		agy.ID:       agy.Definition(),
 	}
 }
 
@@ -111,6 +117,7 @@ func (h *Host) SetAgentProvider(ctx context.Context, id, provider string) error 
 type AccountProvider struct {
 	ID       string        `json:"id"`
 	Name     string        `json:"name"`
+	APIs     []string      `json:"apis"`
 	Listed   bool          `json:"listed"`
 	Linked   bool          `json:"linked"`
 	Checking bool          `json:"checking"`
@@ -124,8 +131,8 @@ func (h *Host) accountProvider(id string, s config.Extension) *AccountProvider {
 		return nil
 	}
 	p := &AccountProvider{
-		ID: pkg.ProviderID, Name: pkg.ProviderName,
-		Linked: s.AccountSession != "", Listed: s.AccountSession != "" && s.AccountListed,
+		ID: pkg.ProviderID, Name: pkg.ProviderName, APIs: pkg.ProviderAPIs,
+		Linked: s.AccountSession != "", Listed: s.AccountSession != "" && s.AccountShared,
 		Models: []agent.Model{}, Enabled: []string{},
 	}
 	if p.Linked {
@@ -174,7 +181,7 @@ func (h *Host) ProviderAccount(ctx context.Context, id, action string, open func
 					return err
 				}
 			}
-			return config.SetAccountListed(h.home, id, action == "add")
+			return config.SetAccountShared(h.home, id, action == "add")
 		}
 		ctx, cancel := context.WithTimeout(ctx, 5*time.Minute)
 		defer cancel()

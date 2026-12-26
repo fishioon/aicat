@@ -118,6 +118,9 @@ func (s *Store) verified(d Descriptor) (pluginFiles, error) {
 }
 
 func (s *Store) verifyFiles(d Descriptor, inst Installation) (pluginFiles, error) {
+	if spec, ok := d.nativeAgent(); ok && len(spec.LocalPaths) > 0 {
+		return resolveLocal(spec, inst)
+	}
 	dir := filepath.Join(s.root(d.ID), installDir(inst))
 	var stamp Installation
 	if kit.ReadJSON(filepath.Join(dir, "installation.json"), &stamp) != nil || stamp != inst {
@@ -202,6 +205,9 @@ func (s *Store) Install(ctx context.Context, id string) error {
 			}
 			return bindRuntime(files.dir, rt)
 		}
+		if spec, ok := d.nativeAgent(); ok && len(spec.LocalPaths) > 0 {
+			return s.bindLocal(ctx, spec, nil)
+		}
 		_, err := s.prepare(ctx, d, nil, nil)
 		return err
 	})
@@ -216,6 +222,9 @@ func (s *Store) Update(ctx context.Context, id string) error {
 		current, err := s.current(d)
 		if err != nil {
 			return err
+		}
+		if spec, ok := d.nativeAgent(); ok && len(spec.LocalPaths) > 0 {
+			return s.bindLocal(ctx, spec, &current)
 		}
 		if _, err = s.verifyFiles(d, current); err != nil {
 			return err

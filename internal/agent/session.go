@@ -18,6 +18,7 @@ import (
 )
 
 type SessionState struct {
+	SharedSession    string `json:"sharedSession,omitempty"`
 	AccountSession   string `json:"accountSession,omitempty"`
 	CallerHash       string `json:"callerHash,omitempty"`
 	HeadersHash      string `json:"headersHash,omitempty"`
@@ -186,7 +187,8 @@ func (r *Runner) Open(ctx context.Context, room RoomSession, previous SessionSta
 	instructionsHash := shaHex([]string{def.Role, room.Instructions()})
 	callerHash := shaHex([]string{room.Headers["X-Aicat-Peer"], room.Headers["X-Aicat-Peer-Identity"]})
 	// Injecting replacement instructions would leave the old rules in the thread.
-	reset := previous.AccountSession != room.AccountSession || previous.Agent != room.Agent || previous.Model != room.Model || previous.InstructionsHash != instructionsHash
+	sharedSession := cmd.sharedSessions[ModelProvider(room.Model)]
+	reset := previous.SharedSession != sharedSession || previous.AccountSession != room.AccountSession || previous.Agent != room.Agent || previous.Model != room.Model || previous.InstructionsHash != instructionsHash
 	if previous.ThreadID != "" && (reset || previous.HeadersHash != headersHash) {
 		if err := r.unsubscribe(ctx, previous); err != nil {
 			return nil, SessionState{}, err
@@ -195,7 +197,7 @@ func (r *Runner) Open(ctx context.Context, room RoomSession, previous SessionSta
 	if reset || previous.HeadersHash != headersHash && previous.CallerHash != callerHash {
 		previous = SessionState{}
 	}
-	next := SessionState{AccountSession: room.AccountSession, CallerHash: callerHash, HeadersHash: headersHash, Agent: room.Agent, Model: room.Model, InstructionsHash: instructionsHash, ContextHash: shaHex(room.ContextInput())}
+	next := SessionState{SharedSession: sharedSession, AccountSession: room.AccountSession, CallerHash: callerHash, HeadersHash: headersHash, Agent: room.Agent, Model: room.Model, InstructionsHash: instructionsHash, ContextHash: shaHex(room.ContextInput())}
 	resume := Resume{ThreadID: previous.ThreadID, ContextChanged: previous.ContextHash != next.ContextHash}
 	if cmd.AccountSession != "" {
 		// Native protocols expect their own slug. Persist the qualified ID above.

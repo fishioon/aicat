@@ -105,7 +105,7 @@ func (r *Runner) ValidateModel(ctx context.Context, id, workspace, model string)
 }
 
 // Models builds the same scoped catalog for the desktop, Room tools and
-// execution. Account models stay private to the extension that supplies them.
+// execution. The owning Agent always uses its own native account driver.
 func (r *Runner) Models(id, api string, s config.Extension) []Model {
 	if r == nil {
 		return nil
@@ -127,6 +127,13 @@ func (r *Runner) Models(id, api string, s config.Extension) []Model {
 		for _, m := range ProviderModels(r.options.Providers.ChatModels(api)) {
 			if s.Provider == "" || ModelProvider(m.Model) == s.Provider {
 				models = append(models, m)
+			}
+		}
+	}
+	if api != "" {
+		for _, m := range r.SharedModels(api) {
+			if m.Provider != pkg.ProviderID && (s.Provider == "" || s.Provider == m.Provider) {
+				models = append(models, Model{Model: m.Provider + "/" + m.ID, DisplayName: m.Name + " · " + m.ProviderName})
 			}
 		}
 	}

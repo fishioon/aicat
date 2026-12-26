@@ -43,18 +43,29 @@ const title = computed(() => {
 const detail = computed(() => {
   const agent = props.agent.name;
   if (!props.agent.installed)
-    return t("将自动安装 {agent} 扩展，登录成功后加入供应商。", { agent });
-  if (props.account.linked && !ready.value) return "";
+    return t(
+      "将安装 {agent}。登录后，其他 Agent 和本机应用可通过网关使用账号额度。",
+      { agent },
+    );
+  if (props.account.linked && !ready.value && loginHere.value) return "";
   if (props.inExtension) {
     if (!props.account.linked)
       return t("登录后仅供 {agent} 使用，不会自动加入供应商。", { agent });
     return props.account.listed
-      ? t("已登录，已加入供应商。")
-      : t("已登录，仅供 {agent} 使用。加入后可在主页管理模型。", { agent });
+      ? t("已通过本机网关共享，调用会消耗账号额度。")
+      : t(
+          "当前仅供 {agent} 使用。加入后，其他 Agent 和本机应用可使用账号额度。",
+          { agent },
+        );
   }
   if (props.account.listed)
-    return t("移出供应商后，{agent} 仍可使用此账号。", { agent });
-  return t("加入后可在主页管理模型，仍仅供 {agent} 使用。", { agent });
+    return t(
+      "已向其他 Agent 和本机应用共享账号额度。移出后仅供 {agent} 使用。",
+      { agent },
+    );
+  return t(
+    "加入后，其他 Agent 和本机应用可通过网关调用已启用的模型，消耗账号额度。",
+  );
 });
 function signOut() {
   confirmDestructive(
@@ -163,7 +174,7 @@ onBeforeUnmount(() => {
         >
           {{
             !agent.installed
-              ? t("安装并登录")
+              ? t("安装、登录并共享")
               : loginHere || account.listed
                 ? t("登录 {name}", { name: account.name })
                 : t("登录并加入供应商")

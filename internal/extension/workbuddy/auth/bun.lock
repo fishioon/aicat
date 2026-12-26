@@ -1,0 +1,14 @@
+{
+  "lockfileVersion": 2,
+  "configVersion": 1,
+  "workspaces": {
+    "": {
+      "dependencies": {
+        "@magpie-community/opencode-workbuddy-auth": "0.2.85",
+      },
+    },
+  },
+  "packages": {
+    "@magpie-community/opencode-workbuddy-auth": ["@magpie-community/opencode-workbuddy-auth@0.2.85", "", {}, "sha512-LNysqmNakQSVSNzXqjT0oZUkyGl8x68qowEYIJUrHK51XUXw6jxK2zgwg7nrSoi0DDw1efccoHrRq6OB2ZUJWA=="],
+  }
+}

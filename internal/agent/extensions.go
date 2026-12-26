@@ -7,10 +7,12 @@ import (
 
 	"github.com/fishioon/aicat/internal/channelplugin"
 	"github.com/fishioon/aicat/internal/config"
+	"github.com/fishioon/aicat/internal/extension/agentcatalog"
 )
 
 type Command struct {
 	Settings           config.Extension
+	sharedSessions     map[string]string
 	AccountSession     string
 	Command            string
 	Args, RoomArgs     []string
@@ -28,11 +30,22 @@ func resolveCommand(home, id string) (Command, error) {
 	}
 	args := append([]string{"--no-install", "--no-env-file", plugin.Entry}, plugin.Agent.Args...)
 	cmd := Command{Command: channelplugin.BunPath(rt), Args: args, RoomArgs: plugin.Agent.RoomArgs, ModelAPI: plugin.Agent.ModelAPI, Protocol: plugin.Agent.Protocol}
+	if plugin.Agent.Protocol == "cli" {
+		cmd.Command, cmd.Args = plugin.Entry, nil
+	}
 	cfg, err := config.Load(home)
 	if err != nil {
 		return Command{}, err
 	}
 	cmd.Settings = cfg.Extensions[id]
+	for _, pkg := range agentcatalog.Packages() {
+		if s := cfg.Extensions[pkg.ID]; pkg.ID != id && pkg.ProviderID != "" && s.AccountShared && s.AccountSession != "" {
+			if cmd.sharedSessions == nil {
+				cmd.sharedSessions = make(map[string]string)
+			}
+			cmd.sharedSessions[pkg.ProviderID] = s.AccountSession
+		}
+	}
 	return cmd, nil
 }
 

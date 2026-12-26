@@ -12,6 +12,7 @@ import (
 	"github.com/fishioon/aicat/internal/agent"
 	"github.com/fishioon/aicat/internal/channelplugin"
 	"github.com/fishioon/aicat/internal/config"
+	"github.com/fishioon/aicat/internal/extension/agentcatalog"
 	"github.com/fishioon/aicat/internal/messages"
 	"github.com/fishioon/aicat/internal/scheduler"
 )
@@ -160,6 +161,11 @@ func (h *Host) addPackage(d channelplugin.Descriptor) error {
 	}
 	if d.Format == channelplugin.AgentFormat {
 		item.Categories = []string{"Agent"}
+		if pkg, ok := agentcatalog.Lookup(d.ID); ok && len(pkg.LocalPaths) > 0 {
+			item.PackageSource = "local"
+			item.PackageOrigin = pkg.Bin
+			item.Registry = ""
+		}
 	} else {
 		item.channel = messages.New(h.home, config.Channel{PluginID: d.ID}, h.runner, h.notifyChange, h.notifyRooms)
 	}
@@ -236,6 +242,9 @@ func (h *Host) Snapshot(cfg config.Config) ([]State, map[string]messages.State) 
 		}
 		if ok {
 			ext.Version, ext.Name, ext.Summary, ext.Lede, ext.PackageOrigin = d.Version, d.Name, d.Summary, d.Summary, d.Registry
+			if ext.PackageSource == "local" {
+				ext.PackageOrigin = it.PackageOrigin
+			}
 			if d.Source != "" {
 				ext.PackageOrigin = channelplugin.DisplaySource(d.Source)
 				ext.PackageSource = "custom"

@@ -54,7 +54,7 @@ function matchingModels(api?: string) {
   }
   return ids;
 }
-export const chatModels = computed(() => matchingModels());
+
 export const accountProviders = computed(() =>
   (state.value?.extensions ?? []).flatMap((agent) =>
     agent.accountProvider ? [{ agent, account: agent.accountProvider }] : [],
@@ -66,7 +66,7 @@ export const visibleAccounts = computed(() =>
   ),
 );
 export const allModels = computed(() => {
-  const ids = new Set(chatModels.value);
+  const ids = matchingModels();
   for (const { agent, account } of visibleAccounts.value)
     if (agent.installed)
       for (const id of account.enabled) ids.add(account.id + "/" + id);
@@ -78,6 +78,15 @@ export function providerChoices(agent: ExtensionState) {
   const choices = (state.value?.providers ?? [])
     .filter((p) => p.enabled.some((id) => ids.has(p.id + "/" + id)))
     .map(({ id, name }) => ({ id, name }));
+  for (const { account } of visibleAccounts.value) {
+    if (
+      account.id !== agent.accountProvider?.id &&
+      account.enabled.length &&
+      agent.modelApi &&
+      account.apis.includes(agent.modelApi)
+    )
+      choices.push({ id: account.id, name: account.name });
+  }
   const account = agent.accountProvider;
   if (account?.enabled.length)
     choices.unshift({
@@ -115,6 +124,15 @@ export function agentProviderAction(agent: ExtensionState) {
         : t("查看 {name}", { name: account.name }),
       run: () =>
         !account.linked ? openAgent(agent.id) : openProvider(account.id),
+    };
+  const owner = accountProviders.value.find((x) => x.account.id === id);
+  if (owner)
+    return {
+      label: t("查看 {name}", { name: owner.account.name }),
+      run: () =>
+        owner.account.listed
+          ? openProvider(owner.account.id)
+          : openAgent(owner.agent.id),
     };
   if (id && state.value?.providers.some((p) => p.id === id))
     return { label: t("启用模型"), run: () => openProvider(id) };

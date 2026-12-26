@@ -5,5 +5,7 @@ type Package struct {
 	ID, Name, Publisher, Summary, NPM      string
 	Protocol, Bin, ModelAPI, VersionPrefix string
 	ProviderID, ProviderName               string
+	ProviderAPIs                           []string
+	LocalPaths                             []string
 	UserAgents                             []string
 }

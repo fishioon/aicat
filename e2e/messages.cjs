@@ -477,6 +477,7 @@ async function checkChannelFilter() {
     await agentSwitch.click();
     await drawer.getByRole("switch", { name: "私聊或 @我" }).waitFor();
     assert.equal(await proactive.getAttribute("aria-checked"), "true");
+    await model.locator('option[value="fixture/room-b"]:enabled').waitFor({ state: "attached" });
     assert.equal(await model.inputValue(), "fixture/room-b");
     assert((await drawer.locator("#room-schedules").innerText()).includes("整点提醒"));
     assert.deepEqual((await room("orders")).settings, ordersRoom.settings);

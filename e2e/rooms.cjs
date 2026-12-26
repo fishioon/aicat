@@ -97,6 +97,9 @@ async function checkRoomAgents() {
  assert.equal(await models.inputValue(),'');
  await emit(name,"packaged-turn");
  await wait(()=>channelSends().some(x=>x.roomid===name&&x.text.content==="ACP reply packaged-turn"));
+ await configure(name,{agent:"codex",model:"fixture/room-b"});
+ await checkCodexSources(name, id);
+ await configure(name,{agent:"packaged",model:"fixture/room-b"});
  await rpc("UninstallExtension","packaged");
  assert(!(await installed()).includes("packaged"));
  await assert.rejects(rpc("ListRoomModels",id));
@@ -104,12 +107,18 @@ async function checkRoomAgents() {
  await configure(name,{agent:"codex",model:"fixture/room-b"});
  check("An installed ACP package lists models, handles a Room turn and unregisters while preserving Room data");
  await page.screenshot({path:path.join(root,'room-agents.png'),fullPage:true});
- await checkCodexSources(name, id);
  await page.close();
  page=undefined;
 }
 
 async function checkCodexSources(name,id){
+ const expectPrivate=async()=>{
+   for(const endpoint of ["responses","chat/completions","messages"]){
+     const res=await fetch(base+"/v1/"+endpoint,{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({model:"@chatgpt/account-a"})});
+     assert.equal(res.status,403);
+   }
+ };
+ const shared=async()=> (await (await fetch(base+"/v1/models")).json()).data.filter(m=>m.id.startsWith("@chatgpt/")).map(m=>m.id);
  const field=page.locator("#agent-default-model"), scope=page.locator("#agent-provider"), models=page.locator("#room-model");
  const openExtension=async()=>{
    await page.locator("#nav-extensions").click();
@@ -134,6 +143,9 @@ async function checkCodexSources(name,id){
  await assert.rejects(rpc("ProviderAccount","codex","add"));
  await page.locator("#agent-login").click();
  await page.locator("#provider-add").waitFor();
+ assert.deepEqual(await shared(),[]);
+ await expectPrivate();
+ await assert.rejects(rpc("SetAgentDefaultModel","packaged","@chatgpt/account-a"));
  await options(field,"@chatgpt/account-a");
  await page.screenshot({path:path.join(root,"codex-private.png")});
  await page.locator("#nav-overview").click();
@@ -145,6 +157,11 @@ async function checkCodexSources(name,id){
  await page.locator("#provider-add").waitFor({state:"hidden"});
  await openProvider();
  await page.locator("#provider-logout").waitFor();
+ assert.deepEqual(await shared(),["@chatgpt/account-a","@chatgpt/account-b"]);
+ await rpc("SetAgentProvider","packaged","@chatgpt");
+ assert.deepEqual((await rpc("ListAgentModels","packaged")).map(m=>m.model), await shared());
+ await rpc("SetAgentProvider","packaged","");
+ await rpc("SetAgentDefaultModel","packaged","fixture/room-b");
  await page.screenshot({path:path.join(root,"chatgpt-provider.png")});
  await openExtension();
  const labels=await options(field,"@chatgpt/account-b");
@@ -185,6 +202,9 @@ async function checkCodexSources(name,id){
  await page.locator("#provider-remove").click();
  await page.locator('[data-provider-id="@chatgpt"]').waitFor({state:"detached"});
  assert.equal((await room(name)).settings.model,"@chatgpt/account-a");
+ assert.deepEqual(await shared(),[]);
+ await expectPrivate();
+ await assert.rejects(rpc("SetAgentProvider","packaged","@chatgpt"));
  await emit(name,"private-next");
  await wait(()=>completed(name,"private-next"));
  assert.equal(lastTurn().params.threadId,thread);
