@@ -38,6 +38,10 @@ module.exports = () =>
       const agent = page.locator("select#default-agent");
       await agent.selectOption("load");
       await wait(async () => (await rpc("State")).roomDefaultAgent === "load");
+      await wait(
+        async () =>
+          (await agent.isEnabled()) && (await agent.inputValue()) === "load",
+      );
       assert.equal(await agent.locator("option:enabled").count(), 1);
       await shot("default-agent");
       check("Only installed Agents are selectable as the global default.");
