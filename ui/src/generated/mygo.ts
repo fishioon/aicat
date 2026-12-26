@@ -140,6 +140,8 @@ export interface EventItem {
 }
 
 export interface ExtensionState {
+  supportsAccount?: boolean;
+  useAccount?: boolean;
   defaultModel?: string;
   modelApi?: string;
   pluginId?: string;
@@ -759,6 +761,7 @@ export interface WorkScreen {
 
 export const Desktop = {
   body: bind<[BodyID], BodySnapshot>("Desktop.Body", (id: BodyID) => [id]),
+  cancelAgentLogin: bind<[string], void>("Desktop.CancelAgentLogin", (id: string) => [id]),
   cancelExtensionEnable: bind<[string], void>("Desktop.CancelExtensionEnable", (id: string) => [id]),
   cancelExtensionInstallation: bind<[string], void>("Desktop.CancelExtensionInstallation", (id: string) => [id]),
   cancelExtensionSourceInstallation: bind<[], void>("Desktop.CancelExtensionSourceInstallation", () => []),
@@ -798,6 +801,7 @@ export const Desktop = {
   saveMCPService: bind<[MCPServiceInput], void>("Desktop.SaveMCPService", (in_: MCPServiceInput) => [in_]),
   saveProvider: bind<[Input], string>("Desktop.SaveProvider", (in_: Input) => [in_]),
   setAgentDefaultModel: bind<[string, string], void>("Desktop.SetAgentDefaultModel", (id: string, model: string) => [id, model]),
+  setAgentSource: bind<[string, string], void>("Desktop.SetAgentSource", (id: string, source: string) => [id, source]),
   setDecryptionDomain: bind<[string, boolean], void>("Desktop.SetDecryptionDomain", (host: string, enabled: boolean) => [host, enabled]),
   setDefaultAgent: bind<[string], void>("Desktop.SetDefaultAgent", (id: string) => [id]),
   setDomainPins: bind<[string[]], void>("Desktop.SetDomainPins", (values: string[]) => [values]),

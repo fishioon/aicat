@@ -76,3 +76,19 @@ func TestProviderModelDiscoverySkipsDriver(t *testing.T) {
 		}
 	}
 }
+
+func TestProviderModelNames(t *testing.T) {
+	got := ProviderModels([]provider.ChatModel{
+		{Provider: "netcat", ProviderName: "Netcat", Model: provider.Model{ID: "model-id", Name: "Readable Name"}},
+		{Provider: "a", ProviderName: "Other", Model: provider.Model{ID: "first", Name: "Duplicate"}},
+		{Provider: "b", ProviderName: "Other", Model: provider.Model{ID: "second", Name: "Duplicate"}},
+	})
+	want := []Model{
+		{Model: "netcat/model-id", DisplayName: "Readable Name · Netcat"},
+		{Model: "a/first", DisplayName: "Duplicate · Other (a/first)"},
+		{Model: "b/second", DisplayName: "Duplicate · Other (b/second)"},
+	}
+	if !slices.Equal(got, want) {
+		t.Fatalf("provider labels: %v", got)
+	}
+}

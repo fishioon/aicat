@@ -17,14 +17,15 @@ import (
 )
 
 type roomOverrides struct {
-	ModelAgent string                `json:"modelAgent,omitempty"`
-	Name       *string               `json:"name,omitempty"`
-	Automatic  *bool                 `json:"automatic,omitempty"`
-	Prompt     *string               `json:"prompt,omitempty"`
-	Agent      *string               `json:"agent,omitempty"`
-	Model      *string               `json:"model,omitempty"`
-	Context    *map[string]string    `json:"context,omitempty"`
-	Trigger    *roomTriggerOverrides `json:"trigger,omitempty"`
+	ModelAgent   string                `json:"modelAgent,omitempty"`
+	Name         *string               `json:"name,omitempty"`
+	Automatic    *bool                 `json:"automatic,omitempty"`
+	Prompt       *string               `json:"prompt,omitempty"`
+	Agent        *string               `json:"agent,omitempty"`
+	Model        *string               `json:"model,omitempty"`
+	AccountModel *string               `json:"accountModel,omitempty"`
+	Context      *map[string]string    `json:"context,omitempty"`
+	Trigger      *roomTriggerOverrides `json:"trigger,omitempty"`
 }
 
 type roomTriggerOverrides struct {
@@ -91,17 +92,25 @@ func cloneStringMap(v map[string]string) map[string]string {
 	return maps.Clone(v)
 }
 
+func (o *roomOverrides) model(account bool) *string {
+	if account {
+		return o.AccountModel
+	}
+	return o.Model
+}
+
 func effectiveRoomSettings(s config.RoomSettings, o *roomOverrides, extensions map[string]config.Extension) (config.RoomSettings, error) {
 	if o != nil {
 		applyPtr(&s.Agent, o.Agent)
 	}
-	s.Model = extensions[s.Agent].DefaultModel
+	s.AccountSession = extensions[s.Agent].AccountSession
+	s.Model = extensions[s.Agent].ActiveModel()
 	if o != nil {
 		applyPtr(&s.Name, o.Name)
 		applyPtr(&s.Automatic, o.Automatic)
 		applyPtr(&s.Prompt, o.Prompt)
 		if o.ModelAgent == s.Agent {
-			applyPtr(&s.Model, o.Model)
+			applyPtr(&s.Model, o.model(s.AccountSession != ""))
 		}
 		if o.Context != nil {
 			s.Context = cloneStringMap(*o.Context)
@@ -151,12 +160,14 @@ func (p RoomPatch) targetAgent(room roomSnapshot) string {
 func UpdateRoomSettings(ctx context.Context, home, id string, patch RoomPatch, runner *agent.Runner) error {
 	// A plugin may start a process to list its models. Never hold a Room write lock during discovery.
 	checkedAgent := ""
+	checkedAccount := ""
 	if patch.Model != nil && *patch.Model != "" {
 		room, err := loadRoom(home, id)
 		if err != nil {
 			return err
 		}
 		checkedAgent = patch.targetAgent(room)
+		checkedAccount = room.cfg.Extensions[checkedAgent].AccountSession
 		if err := runner.ValidateModel(ctx, checkedAgent, filepath.Join(home, "rooms", id), *patch.Model); err != nil {
 			return err
 		}
@@ -172,7 +183,8 @@ func UpdateRoomSettings(ctx context.Context, home, id string, patch RoomPatch, r
 		next := config.ApplyRoomTemplate(room.settings, &patch.RoomTemplate)
 		applyPtr(&next.Name, patch.Name)
 		next.Agent = patch.targetAgent(room)
-		if checkedAgent != "" && checkedAgent != next.Agent {
+		next.AccountSession = room.cfg.Extensions[next.Agent].AccountSession
+		if checkedAgent != "" && (checkedAgent != next.Agent || checkedAccount != next.AccountSession) {
 			return errors.New("会话 Agent 已更改，请重新选择模型")
 		}
 		if patch.Agent != nil && *patch.Agent != "" && checkedAgent == "" {
@@ -181,12 +193,12 @@ func UpdateRoomSettings(ctx context.Context, home, id string, patch RoomPatch, r
 			}
 		}
 		if next.Agent != room.settings.Agent {
-			next.Model = room.cfg.Extensions[next.Agent].DefaultModel
+			next.Model = room.cfg.Extensions[next.Agent].ActiveModel()
 		}
 		if patch.Model != nil {
 			next.Model = *patch.Model
 			if next.Model == "" {
-				next.Model = room.cfg.Extensions[next.Agent].DefaultModel
+				next.Model = room.cfg.Extensions[next.Agent].ActiveModel()
 			}
 		}
 		if err := next.Validate(); err != nil {
@@ -209,7 +221,7 @@ func ListRoomModels(ctx context.Context, home, id string, runner *agent.Runner) 
 	if err != nil {
 		return nil, err
 	}
-	if preferred := room.cfg.Extensions[room.settings.Agent].DefaultModel; preferred != "" {
+	if preferred := room.cfg.Extensions[room.settings.Agent].ActiveModel(); preferred != "" {
 		for i := range models {
 			models[i].IsDefault = models[i].Model == preferred
 		}
@@ -235,12 +247,16 @@ func (p RoomPatch) merge(old *roomOverrides, defaults config.RoomSettings, previ
 		res.Agent = changed("", *p.Agent)
 	}
 	if previousAgent != next.Agent || res.ModelAgent != next.Agent {
-		res.Model, res.ModelAgent = nil, ""
+		res.Model, res.AccountModel, res.ModelAgent = nil, nil, ""
 	}
 	if p.Model != nil {
-		res.Model = changed("", *p.Model)
+		if next.AccountSession != "" {
+			res.AccountModel = changed("", *p.Model)
+		} else {
+			res.Model = changed("", *p.Model)
+		}
 		res.ModelAgent = ""
-		if res.Model != nil {
+		if res.Model != nil || res.AccountModel != nil {
 			res.ModelAgent = next.Agent
 		}
 	}

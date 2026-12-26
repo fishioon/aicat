@@ -6,9 +6,12 @@ import (
 	"sync"
 
 	"github.com/fishioon/aicat/internal/channelplugin"
+	"github.com/fishioon/aicat/internal/config"
+	"github.com/fishioon/aicat/internal/extension/agentcatalog"
 )
 
 type Command struct {
+	AccountSession     string
 	Command            string
 	Args, RoomArgs     []string
 	ModelAPI, Protocol string
@@ -24,12 +27,27 @@ func resolveCommand(home, id string) (Command, error) {
 		return Command{}, err
 	}
 	args := append([]string{"--no-install", "--no-env-file", plugin.Entry}, plugin.Agent.Args...)
-	return Command{Command: channelplugin.BunPath(rt), Args: args, RoomArgs: plugin.Agent.RoomArgs, ModelAPI: plugin.Agent.ModelAPI, Protocol: plugin.Agent.Protocol}, nil
+	cmd := Command{Command: channelplugin.BunPath(rt), Args: args, RoomArgs: plugin.Agent.RoomArgs, ModelAPI: plugin.Agent.ModelAPI, Protocol: plugin.Agent.Protocol}
+	if spec, ok := agentcatalog.Lookup(id); ok && spec.SupportsAccount {
+		cfg, err := config.Load(home)
+		if err != nil {
+			return Command{}, err
+		}
+		cmd.AccountSession = cfg.Extensions[id].AccountSession
+		if cmd.AccountSession != "" {
+			cmd.ModelAPI = ""
+		}
+	}
+	return cmd, nil
 }
 
 // Hold the installed package during model discovery and for the lifetime of a session.
 func (r *Runner) acquire(id string) func() {
 	r.mu.Lock()
+	if r.changing[id] || r.closed {
+		r.mu.Unlock()
+		return nil
+	}
 	r.active[id]++
 	r.mu.Unlock()
 	return sync.OnceFunc(func() {
@@ -48,7 +66,7 @@ func (r *Runner) acquire(id string) func() {
 func (r *Runner) UninstallAgent(id string, remove func() error) error {
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	if r.active[id] > 0 {
+	if r.active[id] > 0 || r.changing[id] {
 		return errors.New("Agent 正在处理消息，请稍后再卸载")
 	}
 	r.reset(id)
@@ -96,7 +114,9 @@ func (r *Runner) driver(id string, cmd Command) (Driver, Definition, error) {
 		return nil, Definition{}, errors.New("Agent 扩展缺少协议驱动")
 	}
 	if r.drivers[id] == nil {
-		r.drivers[id] = def.New(r.options.Runtime)
+		runtime := r.options.Runtime
+		runtime.UseAccount = cmd.AccountSession != ""
+		r.drivers[id] = def.New(runtime)
 	}
 	return r.drivers[id], def, nil
 }

@@ -7,9 +7,9 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
-	"strings"
 	"sync"
 
+	"github.com/fishioon/aicat/internal/agent"
 	"github.com/fishioon/aicat/internal/extension/codex/spec"
 	"github.com/fishioon/aicat/internal/fileio"
 	"github.com/fishioon/aicat/internal/provider"
@@ -46,11 +46,12 @@ type entry struct {
 }
 
 func roomEntries(models []provider.ChatModel, role string) []entry {
-	out, counts := make([]entry, len(models)), make(map[string]int, len(models))
+	out := make([]entry, len(models))
+	labels := agent.ProviderModels(models)
 	for i, m := range models {
 		name := cmp.Or(m.Name, m.ID)
 		e := entry{
-			Slug: m.Provider + "/" + m.ID, DisplayName: name + " · " + m.ProviderName, Description: name + " (" + m.ProviderName + ") via aicat",
+			Slug: labels[i].Model, DisplayName: labels[i].DisplayName, Description: name + " (" + m.ProviderName + ") via aicat",
 			Efforts: []level{}, Shell: "unified_exec", Visibility: "list", InAPI: true,
 			Priority: i + 1, ApplyPatch: "freeform", Tools: []string{}, Modalities: []string{"text"},
 		}
@@ -80,15 +81,7 @@ func roomEntries(models []provider.ChatModel, role string) []entry {
 			}
 			e.DefaultEffort = &d
 		}
-		counts[e.DisplayName]++
 		out[i] = e
-	}
-	for i, e := range out {
-		if counts[e.DisplayName] >= 2 {
-			m := models[i]
-			name := strings.TrimSuffix(e.DisplayName, " · "+m.ProviderName)
-			out[i].DisplayName = name + " (" + m.Provider + "/" + m.ID + ") · " + m.ProviderName
-		}
 	}
 	return out
 }

@@ -12,6 +12,7 @@ import (
 	"github.com/fishioon/aicat/internal/agent"
 	"github.com/fishioon/aicat/internal/channelplugin"
 	"github.com/fishioon/aicat/internal/config"
+	"github.com/fishioon/aicat/internal/extension/agentcatalog"
 	"github.com/fishioon/aicat/internal/messages"
 	"github.com/fishioon/aicat/internal/scheduler"
 )
@@ -37,6 +38,9 @@ type Extension struct {
 }
 
 type State struct {
+	SupportsAccount bool `json:"supportsAccount,omitempty"`
+	UseAccount      bool `json:"useAccount,omitempty"`
+
 	DefaultModel string `json:"defaultModel,omitempty"`
 	ModelAPI     string `json:"modelApi,omitempty"`
 	Extension
@@ -67,12 +71,13 @@ type Host struct {
 
 type Item struct {
 	Extension
-	channel *messages.Channel
-	on      atomic.Bool
-	opening atomic.Pointer[context.CancelFunc]
-	mu      sync.Mutex
-	cancel  context.CancelFunc
-	done    chan struct{}
+	channel     *messages.Channel
+	on          atomic.Bool
+	opening     atomic.Pointer[context.CancelFunc]
+	loginCancel atomic.Pointer[context.CancelFunc]
+	mu          sync.Mutex
+	cancel      context.CancelFunc
+	done        chan struct{}
 }
 
 func New(ctx context.Context, home string, runner *agent.Runner, builtins []*Item) (*Host, error) {
@@ -231,7 +236,13 @@ func (h *Host) Snapshot(cfg config.Config) ([]State, map[string]messages.State) 
 			}
 		}
 		if ext.PackageFormat == channelplugin.AgentFormat {
-			out = append(out, State{Extension: ext, DefaultModel: cfg.Extensions[it.ID].DefaultModel, ModelAPI: d.ModelAPI,
+			settings := cfg.Extensions[it.ID]
+			pkg, _ := agentcatalog.Lookup(it.ID)
+			api := d.ModelAPI
+			if settings.AccountSession != "" {
+				api = ""
+			}
+			out = append(out, State{Extension: ext, DefaultModel: settings.ActiveModel(), ModelAPI: api, SupportsAccount: pkg.SupportsAccount, UseAccount: settings.AccountSession != "",
 				Installed: d.Installed, Ready: d.Installed, InstalledVersion: d.InstalledVersion, PackagePresent: d.Present,
 				Operation: h.plugins.Operation(it.ID), UpdateAvailable: d.Installed})
 			continue

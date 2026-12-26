@@ -1,28 +1,74 @@
 <script setup lang="ts">
-import { computed, ref } from "vue";
+import { computed, onUnmounted, ref } from "vue";
 import { host } from "../host";
 import { t } from "../i18n";
-import { busy, run, say, state } from "../state/desktop";
+import { busy, problem, refresh, run, say, state } from "../state/desktop";
 import { useList } from "../state/list";
-import { providerAction } from "../state/room-models";
+import Seg from "./Seg.vue";
+import { defaultModelLabel, providerAction } from "../state/room-models";
 import type { ExtensionState } from "../generated/mygo";
 
 const props = defineProps<{ agent: ExtensionState }>();
 const selected = computed(() => props.agent.defaultModel ?? "");
 const requested = ref(false);
+const pending = ref("");
+const cancelling = ref(false);
+const automatic = computed(
+  () => props.agent.modelApi || props.agent.useAccount,
+);
+const sources = computed(
+  () =>
+    [
+      ["provider", t("AICat 供应商")],
+      ["account", t("{agent} 账号", { agent: props.agent.name })],
+    ] as const,
+);
 const {
   items: models,
   loading,
   error,
   reload,
 } = useList(
-  host.listAgentModels,
+  () => host.listAgentModels(props.agent.id),
   () => (props.agent.modelApi ? state.value?.providersRevision : undefined),
-  () => (props.agent.modelApi || requested.value ? props.agent.id : undefined),
+  () =>
+    automatic.value || requested.value
+      ? props.agent.useAccount
+        ? "account"
+        : "provider"
+      : undefined,
 );
 const unavailable = computed(
   () => selected.value && !models.value.some((m) => m.model === selected.value),
 );
+async function changeSource(action: string) {
+  if (pending.value || busy.value) return;
+  const { id, useAccount } = props.agent;
+  if (action === (useAccount ? "account" : "provider") && !error.value) return;
+  pending.value = action;
+  try {
+    await host.setAgentSource(id, action);
+    await refresh();
+    if (useAccount && action !== "provider") reload();
+  } catch (err) {
+    if (!cancelling.value) problem(err);
+  } finally {
+    pending.value = "";
+    cancelling.value = false;
+  }
+}
+async function cancelLogin() {
+  if (pending.value !== "account" || cancelling.value) return;
+  cancelling.value = true;
+  try {
+    await host.cancelAgentLogin(props.agent.id);
+  } catch (err) {
+    cancelling.value = false;
+    problem(err);
+  }
+}
+onUnmounted(cancelLogin);
+
 async function change(event: Event) {
   const field = event.target as HTMLSelectElement;
   const next = field.value;
@@ -33,6 +79,37 @@ async function change(event: Event) {
 </script>
 
 <template>
+  <div v-if="agent.supportsAccount" class="row">
+    <div>
+      <h2>{{ t("模型来源") }}</h2>
+      <p v-if="pending === 'account'" role="status">
+        {{ t("请在浏览器中完成登录。") }}
+        <button class="link" :disabled="cancelling" @click="cancelLogin">
+          {{ t("取消登录") }}
+        </button>
+      </p>
+      <p v-else-if="agent.useAccount && !loading && !error">
+        {{ t("账号已登录") }}
+        <button
+          id="agent-logout"
+          class="link"
+          :disabled="busy || !!pending"
+          @click="changeSource('logout')"
+        >
+          {{ t("退出登录") }}
+        </button>
+      </p>
+      <p v-else>{{ t("切换来源会影响使用此 Agent 的所有会话。") }}</p>
+    </div>
+    <Seg
+      :model-value="agent.useAccount ? 'account' : 'provider'"
+      :options="sources"
+      :label="t('模型来源')"
+      id-prefix="agent-source-"
+      :disabled="busy || !!pending"
+      @update:model-value="changeSource"
+    />
+  </div>
   <div class="row">
     <div>
       <h2>
@@ -40,7 +117,7 @@ async function change(event: Event) {
       </h2>
       <p>{{ t("使用此 Agent 的会话默认采用该模型。") }}</p>
       <p v-if="error" class="room-error" role="alert">{{ error }}</p>
-      <p v-else-if="!agent.modelApi && !requested && selected" class="wrap">
+      <p v-else-if="!automatic && !requested && selected" class="wrap">
         {{ selected }}
       </p>
       <p v-else-if="agent.modelApi && !loading && !models.length">
@@ -49,12 +126,20 @@ async function change(event: Event) {
     </div>
     <div class="ctl">
       <button
-        v-if="!agent.modelApi && !requested"
+        v-if="!automatic && !requested"
         id="agent-default-model"
         class="btn"
         @click="requested = true"
       >
         {{ t("读取模型列表") }}
+      </button>
+      <button
+        v-else-if="error && agent.useAccount"
+        class="btn"
+        :disabled="busy || !!pending"
+        @click="changeSource('account')"
+      >
+        {{ t("登录并重试") }}
       </button>
       <button v-else-if="error" class="btn" @click="reload">
         {{ t("重试") }}
@@ -63,9 +148,9 @@ async function change(event: Event) {
         v-else-if="!agent.modelApi || models.length || selected || loading"
         id="agent-default-model"
         class="field"
-        :disabled="busy"
+        :disabled="busy || !!pending || loading"
         :aria-busy="loading"
-        :value="selected"
+        :value="loading ? '' : selected"
         @change="change"
       >
         <option value="" :disabled="loading">
@@ -74,10 +159,10 @@ async function change(event: Event) {
               ? t("正在读取…")
               : agent.modelApi
                 ? t("未设置")
-                : t("跟随 Agent 默认模型")
+                : defaultModelLabel(models)
           }}
         </option>
-        <option v-if="unavailable" :value="selected" disabled>
+        <option v-if="!loading && unavailable" :value="selected" disabled>
           {{ t("{model}（不可用）", { model: selected }) }}
         </option>
         <option
@@ -86,7 +171,7 @@ async function change(event: Event) {
           :key="m.model"
           :value="m.model"
         >
-          {{ m.model }}
+          {{ m.displayName }}
         </option>
       </select>
       <button
@@ -116,8 +201,16 @@ h2 {
   font-weight: 570;
   margin: 0 0 5px;
 }
-select {
-  width: min(265px, 35vw);
+.link {
+  margin-inline-start: 6px;
+}
+.seg :deep(button) {
+  flex: 1;
+  height: 100%;
+}
+.seg,
+select.field {
+  width: min(290px, 35vw);
   max-width: 100%;
   height: var(--control-md);
   text-overflow: ellipsis;
@@ -129,7 +222,8 @@ select {
     justify-items: start;
   }
   .ctl,
-  select {
+  .seg,
+  select.field {
     width: 100%;
   }
 }

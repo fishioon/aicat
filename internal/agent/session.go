@@ -15,6 +15,7 @@ import (
 )
 
 type SessionState struct {
+	AccountSession   string `json:"accountSession,omitempty"`
 	CallerHash       string `json:"callerHash,omitempty"`
 	HeadersHash      string `json:"headersHash,omitempty"`
 	Agent            string `json:"agent,omitempty"`
@@ -48,6 +49,7 @@ type Steerable interface {
 
 // Runtime contains process configuration. The host alone issues credentials and selects workspace grants.
 type Runtime struct {
+	UseAccount   bool
 	Home         string
 	ModelBaseURL string
 	Providers    *provider.Store
@@ -80,6 +82,7 @@ type Driver interface {
 }
 
 type Definition struct {
+	Account     *AccountActions
 	New         func(Runtime) Driver
 	Role        string
 	PublicFiles bool
@@ -88,6 +91,7 @@ type Definition struct {
 
 type Runner struct {
 	mu          sync.Mutex
+	changing    map[string]bool
 	active      map[string]int
 	reload      map[string]bool
 	drivers     map[string]Driver
@@ -102,6 +106,7 @@ func New(options Options, definitions map[string]Definition) *Runner {
 		definitions: definitions,
 		drivers:     map[string]Driver{},
 		active:      map[string]int{},
+		changing:    map[string]bool{},
 		reload:      map[string]bool{},
 	}
 }
@@ -122,6 +127,9 @@ func (r *Runner) Open(ctx context.Context, room RoomSession, previous SessionSta
 		return nil, SessionState{}, errors.New("Agent 未启动")
 	}
 	release := r.acquire(room.Agent)
+	if release == nil {
+		return nil, SessionState{}, errChanging
+	}
 	defer func() {
 		if err != nil {
 			release()
@@ -131,11 +139,14 @@ func (r *Runner) Open(ctx context.Context, room RoomSession, previous SessionSta
 	if err != nil {
 		return nil, SessionState{}, err
 	}
+	if room.AccountSession != cmd.AccountSession {
+		return nil, SessionState{}, errors.New("模型来源已更改，请重试")
+	}
 	if cmd.ModelAPI != "" {
 		if room.Model == "" {
 			return nil, SessionState{}, errors.New("请在 Agent 扩展或会话中选择供应商模型")
 		}
-		if r.options.Providers == nil || !slices.ContainsFunc(providerModels(r.options.Providers, cmd.ModelAPI), func(m Model) bool { return m.Model == room.Model }) {
+		if r.options.Providers == nil || !slices.ContainsFunc(r.options.Providers.ChatModels(cmd.ModelAPI), func(m provider.ChatModel) bool { return m.Provider+"/"+m.ID == room.Model }) {
 			return nil, SessionState{}, fmt.Errorf("模型 %s 不可用，请选择已启用且兼容的对话模型", room.Model)
 		}
 	}
@@ -163,7 +174,7 @@ func (r *Runner) Open(ctx context.Context, room RoomSession, previous SessionSta
 	instructionsHash := shaHex([]string{def.Role, room.Instructions()})
 	callerHash := shaHex([]string{room.Headers["X-Aicat-Peer"], room.Headers["X-Aicat-Peer-Identity"]})
 	// Injecting replacement instructions would leave the old rules in the thread.
-	reset := previous.Agent != room.Agent || previous.Model != room.Model || previous.InstructionsHash != instructionsHash
+	reset := previous.AccountSession != room.AccountSession || previous.Agent != room.Agent || previous.Model != room.Model || previous.InstructionsHash != instructionsHash
 	if previous.ThreadID != "" && (reset || previous.HeadersHash != headersHash) {
 		if err := r.unsubscribe(ctx, previous); err != nil {
 			return nil, SessionState{}, err
@@ -172,7 +183,7 @@ func (r *Runner) Open(ctx context.Context, room RoomSession, previous SessionSta
 	if reset || previous.HeadersHash != headersHash && previous.CallerHash != callerHash {
 		previous = SessionState{}
 	}
-	next := SessionState{CallerHash: callerHash, HeadersHash: headersHash, Agent: room.Agent, Model: room.Model, InstructionsHash: instructionsHash, ContextHash: shaHex(room.ContextInput())}
+	next := SessionState{AccountSession: room.AccountSession, CallerHash: callerHash, HeadersHash: headersHash, Agent: room.Agent, Model: room.Model, InstructionsHash: instructionsHash, ContextHash: shaHex(room.ContextInput())}
 	resume := Resume{ThreadID: previous.ThreadID, ContextChanged: previous.ContextHash != next.ContextHash}
 	opened, threadID, err := driver.Open(ctx, cmd, room, resume)
 	if err != nil {

@@ -137,6 +137,32 @@ readline.createInterface({ input: process.stdin }).on("line", async (line) => {
   if (!["turn/start", "turn/steer"].includes(message.method)) trace(message);
   if (!message.method || message.method === "initialized") return;
   if (message.method === "initialize") return emit({ id: message.id, result: { userAgent: "fixture" } });
+  if (process.argv.includes("--forced-login-method")) {
+    assert.equal(path.basename(process.env.CODEX_HOME), "codex-account");
+    assert(process.argv.includes('model_provider="openai"'));
+    assert(!process.argv.some(arg => /model_catalog_json|model_providers.aicat/.test(arg)));
+    const signedOut = path.join(process.env.CODEX_HOME, "signed-out");
+    if (message.method === "account/read") {
+      const account = fs.existsSync(signedOut) ? null : { type: "chatgpt" };
+      return emit({ id: message.id, result: { account } });
+    }
+    if (message.method === "account/logout") {
+      fs.writeFileSync(signedOut, "");
+      return emit({ id: message.id, result: {} });
+    }
+    if (message.method === "account/login/start") {
+      return emit({ id: message.id, error: { code: -1, message: "fixture sign-in disabled" } });
+    }
+    if (message.method === "model/list") {
+      assert.equal(params.includeHidden, false);
+      const first = { model: "account-a", displayName: "Account Alpha", isDefault: true };
+      const result = params.cursor === "more"
+        ? { data: [first, { model: "account-b", displayName: "Account Beta" }] }
+        : { data: [first, { model: "hidden", hidden: true }], nextCursor: "more" };
+      return emit({ id: message.id, result });
+    }
+    if (message.method.startsWith("thread/")) assert.equal(params.modelProvider, undefined);
+  }
   if (["thread/start", "thread/resume"].includes(message.method)) {
     assert(!params.dynamicTools);
     if (!roomMode) {

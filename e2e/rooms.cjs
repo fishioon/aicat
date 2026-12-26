@@ -104,8 +104,89 @@ async function checkRoomAgents() {
  await configure(name,{agent:"codex",model:"fixture/room-b"});
  check("An installed ACP package lists models, handles a Room turn and unregisters while preserving Room data");
  await page.screenshot({path:path.join(root,'room-agents.png'),fullPage:true});
+ await checkCodexSources(name, id);
  await page.close();
  page=undefined;
+}
+
+async function checkCodexSources(name, id) {
+ const openExtension = async () => {
+   await page.locator("#nav-extensions").click();
+   if (!await page.locator("#agent-source-account").isVisible()) {
+     await page.locator("#directory-extension-codex").click();
+   }
+ };
+ const field = page.locator("#agent-default-model");
+ const models = page.locator("#room-model");
+ const provider = page.locator("#agent-source-provider");
+ const account = page.locator("#agent-source-account");
+ const options = async (field, value) => {
+   await field.locator('option[value="'+value+'"]:enabled').waitFor({state:"attached",timeout:6000});
+   return (await field.locator("option").allTextContents()).map(s=>s.trim());
+ };
+ const openRoom = async () => {
+   await page.locator("#nav-messages").click();
+   await page.locator('[data-room-id="'+id+'"]').click();
+   if (!await models.isVisible()) await page.locator("#room-drawer-toggle[aria-expanded=false]").click();
+ };
+ await openExtension();
+ assert((await options(field,"fixture/room-a")).includes("room-a · Room fixture"));
+ assert.equal(await field.inputValue(),"fixture/room-a");
+ await account.click();
+ const labels = ["跟随默认 · Account Alpha","Account Alpha","Account Beta"];
+ assert.deepEqual(await options(field,"account-b"), labels);
+ assert.equal(await field.inputValue(),"");
+ assert.equal((await room(name)).settings.model,"");
+ await assert.rejects(rpc("SetAgentDefaultModel","codex","fixture/room-b"));
+ const gate = path.join(root,"codex-gates.json");
+ const lastTurn = () => trace().findLast(f=>f.method==="turn/start" && f.roomID===id);
+ fs.writeFileSync(gate,JSON.stringify(["account-default"]));
+ await emit(name,"account-default");
+ await wait(()=>lastTurn()?.params.input[0].text.includes("account-default"));
+ assert.equal(lastTurn().params.model,undefined);
+ await assert.rejects(rpc("SetAgentSource","codex","provider"));
+ await assert.rejects(rpc("SetAgentSource","codex","logout"));
+ fs.writeFileSync(gate,"[]");
+ await wait(()=>completed(name,"account-default"));
+ check("Native default omits the model and an active Codex turn blocks sign-out and source changes");
+ await field.selectOption("account-b");
+ await wait(async()=> (await room(name)).settings.model==="account-b");
+ await page.screenshot({path:path.join(root,"codex-account.png")});
+ await openRoom();
+ assert.deepEqual(await options(models,"account-b"), ["跟随默认 · Account Beta",...labels.slice(1)]);
+ assert.equal(await models.inputValue(),"");
+ await emit(name,"account-switch","switch-model:account-a");
+ await wait(()=>completed(name,"account-switch"));
+ await wait(async()=> (await models.inputValue())==="account-a");
+ await emit(name,"account-next");
+ await wait(()=>completed(name,"account-next"));
+ assert.equal(lastTurn().params.model,"account-a");
+ const previousThread = lastTurn().params.threadId;
+ await page.screenshot({path:path.join(root,"codex-room.png")});
+ await openExtension();
+ await provider.click();
+ assert((await options(field,"fixture/room-a")).includes("room-a · Room fixture"));
+ assert.equal(await field.inputValue(),"fixture/room-a");
+ await openRoom();
+ assert.equal((await options(models,"fixture/room-b"))[0],"跟随默认 · room-a · Room fixture");
+ assert.equal(await models.inputValue(),"fixture/room-b");
+ await openExtension();
+ await account.click();
+ await options(field,"account-b");
+ assert.equal(await field.inputValue(),"account-b");
+ assert.equal((await room(name)).settings.model,"account-a");
+ await emit(name,"account-return");
+ await wait(()=>completed(name,"account-return"));
+ assert.notEqual(lastTurn().params.threadId,previousThread);
+ await page.locator("#agent-logout").click();
+ await page.locator(".agent-detail .room-error").waitFor({timeout:6000});
+ await assert.rejects(rpc("ListRoomModels",id));
+ assert.equal((await room(name)).settings.model,"account-a");
+ await provider.click();
+ await options(field,"fixture/room-a");
+ await assert.rejects(rpc("SetAgentSource","codex","account"));
+ assert.equal((await room(name)).settings.model,"fixture/room-b");
+ check("Codex source controls, model names, per-source defaults and Room overrides, MCP switching and sign-out isolation");
 }
 
 async function checkRealRoomAgents() {

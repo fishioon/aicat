@@ -11,6 +11,7 @@ import { t } from "../i18n";
 import {
   installedAgents as agents,
   defaultAgent,
+  defaultModelLabel,
   openAgent,
 } from "../state/room-models";
 import ToggleSwitch from "./ToggleSwitch.vue";
@@ -97,7 +98,11 @@ const {
     activeAgent.value?.modelApi ? state.value?.providersRevision : undefined,
   () =>
     settings.value.automatic && activeAgent.value?.installed
-      ? settings.value.agent
+      ? [
+          props.room.id,
+          settings.value.agent,
+          activeAgent.value.useAccount,
+        ].join(":")
       : undefined,
 );
 const modelMissing = computed(
@@ -448,41 +453,62 @@ async function saveModal() {
             id="room-model"
             ref="modelField"
             class="room-drawer-select"
-            :value="room.modelOverride ? settings.model : ''"
-            :disabled="saving || modelsLoading"
+            :value="!modelsLoading && room.modelOverride ? settings.model : ''"
+            :title="
+              room.modelOverride
+                ? models.find((m) => m.model === settings.model)?.displayName
+                : defaultModelLabel(models, activeAgent.defaultModel)
+            "
+            :aria-busy="modelsLoading"
+            :disabled="saving || modelsLoading || !!modelError"
             @change="changeModel"
           >
             <option value="">
               {{
-                activeAgent.defaultModel
-                  ? t("跟随默认 · {model}", { model: activeAgent.defaultModel })
-                  : t("跟随 Agent 默认模型")
+                modelsLoading
+                  ? t("正在读取…")
+                  : defaultModelLabel(models, activeAgent.defaultModel)
               }}
             </option>
-            <option v-if="modelMissing" :value="settings.model">
-              {{ settings.model }}
+            <option
+              v-if="!modelsLoading && modelMissing"
+              :value="settings.model"
+              disabled
+            >
+              {{ t("{model}（不可用）", { model: settings.model }) }}
             </option>
             <option
               v-for="model in models"
               :key="model.model"
               :value="model.model"
             >
-              {{ model.model }}
+              {{ model.displayName }}
             </option>
           </select>
         </div>
-        <p v-if="modelsLoading" class="t11 ink3" role="status">
-          {{ t("正在读取…") }}
-        </p>
-        <div v-else-if="modelError" class="room-drawer-row fx between">
+        <div
+          v-if="!modelsLoading && modelError"
+          class="room-drawer-row fx between"
+        >
           <span class="room-error" role="alert">{{ modelError }}</span>
-          <button class="btn" type="button" @click="loadModels">
+          <button
+            v-if="activeAgent?.useAccount"
+            class="btn"
+            type="button"
+            @click="openAgent(settings.agent)"
+          >
+            {{ t("查看扩展") }}
+          </button>
+          <button v-else class="btn" type="button" @click="loadModels">
             {{ t("重试") }}
           </button>
         </div>
         <p
           v-else-if="
-            activeAgent?.installed && activeAgent.modelApi && !models.length
+            !modelsLoading &&
+            activeAgent?.installed &&
+            activeAgent.modelApi &&
+            !models.length
           "
           class="t11 ink3"
           role="status"

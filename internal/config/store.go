@@ -1,12 +1,14 @@
 package config
 
 import (
+	"crypto/rand"
 	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
 	"sync"
 
+	"github.com/fishioon/aicat/internal/extension/agentcatalog"
 	"github.com/fishioon/aicat/internal/fileio"
 	"github.com/fishioon/aicat/internal/listenaddr"
 	"go.yaml.in/yaml/v4"
@@ -115,6 +117,24 @@ func SetDefaultAgent(home, id string) error {
 	return setSectionField(home, "roomDefaults", "agent", yaml.ScalarNode, id)
 }
 
+func SetAgentAccount(home, id string, enabled bool) error {
+	pkg, ok := agentcatalog.Lookup(id)
+	if !ok || !pkg.SupportsAccount {
+		return errors.New("该 Agent 不支持账号模型")
+	}
+	return updateSection(home, "extensions", func(exts *yaml.Node) error {
+		section := mapping(value(exts, id, yaml.MappingNode))
+		if section == nil {
+			return errors.New("Agent 配置格式错误")
+		}
+		if !enabled {
+			removeField(section, "accountSession")
+			return nil
+		}
+		return value(section, "accountSession", yaml.ScalarNode).Encode(rand.Text())
+	})
+}
+
 func SetAgentDefaultModel(home, id, model string) error {
 	if !ValidChannelID(id) {
 		return errors.New("无效的 Agent 标识")
@@ -127,14 +147,22 @@ func SetAgentDefaultModel(home, id, model string) error {
 		if section == nil {
 			return fmt.Errorf("extensions.%s must contain a mapping", id)
 		}
+		key := "defaultModel"
+		var ext Extension
+		if err := section.Decode(&ext); err != nil {
+			return err
+		}
+		if ext.AccountSession != "" {
+			key = "accountModel"
+		}
 		if model == "" {
-			removeField(section, "defaultModel")
+			removeField(section, key)
 			if len(section.Content) == 0 {
 				removeField(exts, id)
 			}
 			return nil
 		}
-		return value(section, "defaultModel", yaml.ScalarNode).Encode(model)
+		return value(section, key, yaml.ScalarNode).Encode(model)
 	})
 }
 

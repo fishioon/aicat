@@ -15,11 +15,26 @@ type Model struct {
 	IsDefault   bool   `json:"isDefault"`
 }
 
-func providerModels(store *provider.Store, api string) []Model {
-	models := []Model{}
-	for _, m := range store.ChatModels(api) {
+// ProviderModels keeps native catalogs, Room tools and selectors in sync.
+func ProviderModels(chat []provider.ChatModel) []Model {
+	models := make([]Model, len(chat))
+	for i, m := range chat {
 		name := cmp.Or(m.Name, m.ID)
-		models = append(models, Model{Model: m.Provider + "/" + m.ID, DisplayName: m.ProviderName + " / " + name})
+		models[i] = Model{Model: m.Provider + "/" + m.ID, DisplayName: name + " · " + cmp.Or(m.ProviderName, m.Provider)}
+	}
+	return labelModels(models)
+}
+
+func labelModels(models []Model) []Model {
+	counts := make(map[string]int, len(models))
+	for i, m := range models {
+		models[i].DisplayName = cmp.Or(m.DisplayName, m.Model)
+		counts[models[i].DisplayName]++
+	}
+	for i, m := range models {
+		if counts[m.DisplayName] > 1 {
+			models[i].DisplayName += " (" + m.Model + ")"
+		}
 	}
 	return models
 }
@@ -38,6 +53,9 @@ func (r *Runner) ListModels(ctx context.Context, id, workspace string) ([]Model,
 		return nil, errors.New("Agent 未启动")
 	}
 	release := r.acquire(id)
+	if release == nil {
+		return nil, errChanging
+	}
 	defer release()
 	cmd, err := resolveCommand(r.options.Home, id)
 	if err != nil {
@@ -51,7 +69,7 @@ func (r *Runner) listModels(ctx context.Context, id string, cmd Command, workspa
 		if r.options.Providers == nil {
 			return nil, errors.New("未配置模型供应商")
 		}
-		return providerModels(r.options.Providers, cmd.ModelAPI), nil
+		return ProviderModels(r.options.Providers.ChatModels(cmd.ModelAPI)), nil
 	}
 	driver, _, err := r.driver(id, cmd)
 	if err != nil {
@@ -66,7 +84,7 @@ func (r *Runner) listModels(ctx context.Context, id string, cmd Command, workspa
 		return nil, err
 	}
 	// A Room may override IsDefault. Keep a driver's cached models intact.
-	return slices.Clone(models), nil
+	return labelModels(slices.Clone(models)), nil
 }
 
 func (r *Runner) ValidateModel(ctx context.Context, id, workspace, model string) error {

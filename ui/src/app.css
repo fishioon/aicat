@@ -1398,6 +1398,10 @@ button.ov-row:hover,
   gap: 10px;
   padding: 4px 0;
 }
+#room-model {
+  max-width: calc(100% - 48px);
+  text-overflow: ellipsis;
+}
 .room-drawer-select {
   max-width: 175px;
   border: 0;

@@ -10,6 +10,17 @@ import {
   state,
 } from "./desktop";
 import { useList } from "./list";
+import type { Model } from "../generated/mygo";
+
+export function defaultModelLabel(models: Model[], selected?: string) {
+  const model = models.find((m) =>
+    selected ? m.model === selected : m.isDefault,
+  );
+  const name = model?.displayName || selected;
+  return name
+    ? t("跟随默认 · {model}", { model: name })
+    : t("跟随 Agent 默认模型");
+}
 
 export const installedAgents = computed(() =>
   (state.value?.extensions ?? []).filter(

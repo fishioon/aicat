@@ -2,6 +2,7 @@ package config
 
 import (
 	"crypto/sha256"
+	"errors"
 	"fmt"
 	"net"
 	"net/url"
@@ -80,11 +81,21 @@ func ValidUsername(u string) bool {
 	return u != "" && len(u) <= 256 && strings.TrimSpace(u) == u && !strings.ContainsAny(u, "\x00\r\n")
 }
 
+func (e Extension) ActiveModel() string {
+	if e.AccountSession != "" {
+		return e.AccountModel
+	}
+	return e.DefaultModel
+}
+
 type Extension struct {
-	DefaultModel string         `yaml:"defaultModel,omitempty"`
-	Channel      *Channel       `yaml:"channel,omitempty"`
-	Enabled      bool           `yaml:"enabled"`
-	Values       map[string]any `yaml:",inline"`
+	// AccountSession is a non-secret marker. Never resume a thread after a new login.
+	AccountSession string         `yaml:"accountSession,omitempty"`
+	AccountModel   string         `yaml:"accountModel,omitempty"`
+	DefaultModel   string         `yaml:"defaultModel,omitempty"`
+	Channel        *Channel       `yaml:"channel,omitempty"`
+	Enabled        bool           `yaml:"enabled"`
+	Values         map[string]any `yaml:",inline"`
 }
 
 type Config struct {
@@ -163,6 +174,13 @@ func Load(home string) (Config, error) {
 }
 
 func (c Config) validateMessageAgents() error {
+	for id, e := range c.Extensions {
+		if e.AccountSession != "" {
+			if pkg, ok := agentcatalog.Lookup(id); !ok || !pkg.SupportsAccount {
+				return errors.New("该 Agent 不支持账号模型")
+			}
+		}
+	}
 	// Package-backed defaults may be temporarily unavailable after uninstall.
 	if id := c.RoomDefaults.Settings().Agent; !ValidChannelID(id) {
 		return fmt.Errorf("无效的消息 Agent 标识 %q", id)

@@ -3,6 +3,7 @@ package extension
 import (
 	"context"
 	"errors"
+	"time"
 
 	"github.com/fishioon/aicat/internal/agent"
 	"github.com/fishioon/aicat/internal/channelplugin"
@@ -55,4 +56,25 @@ func (h *Host) SetAgentDefaultModel(ctx context.Context, id, model string) error
 		}
 		return config.SetAgentDefaultModel(h.home, id, model)
 	})
+}
+
+func (h *Host) SetAgentSource(ctx context.Context, id, source string, open func(string) error) error {
+	return h.saveAgentSetting(ctx, id, func() error {
+		ctx, cancel := context.WithTimeout(ctx, 5*time.Minute)
+		defer cancel()
+		stop := context.AfterFunc(h.ctx, cancel)
+		defer stop()
+		it := h.find(id)
+		it.loginCancel.Store(&cancel)
+		defer it.loginCancel.Store(nil)
+		return h.runner.SetSource(ctx, id, source, open)
+	})
+}
+
+func (h *Host) CancelAgentLogin(id string) {
+	if it := h.find(id); it != nil {
+		if cancel := it.loginCancel.Load(); cancel != nil {
+			(*cancel)()
+		}
+	}
 }

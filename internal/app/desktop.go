@@ -496,6 +496,16 @@ func (d *Desktop) SetAgentDefaultModel(ctx context.Context, id, model string) er
 	return d.readyNotify(func() error { return d.app.r.extensions.SetAgentDefaultModel(ctx, id, model) })
 }
 
+func (d *Desktop) SetAgentSource(ctx context.Context, id, source string) error {
+	return d.readyNotify(func() error {
+		return d.app.r.extensions.SetAgentSource(ctx, id, source, func(link string) error { return d.OpenLink(ctx, link) })
+	})
+}
+
+func (d *Desktop) CancelAgentLogin(ctx context.Context, id string) error {
+	return d.readyVoid(func() error { d.app.r.extensions.CancelAgentLogin(id); return nil })
+}
+
 func (d *Desktop) ListRooms(ctx context.Context) ([]messages.RoomSummary, error) {
 	return withReady(d, func() ([]messages.RoomSummary, error) { return d.app.r.extensions.ListRooms(ctx) })
 }

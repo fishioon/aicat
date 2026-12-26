@@ -39,9 +39,10 @@ func (p Prompts) Validate() error {
 }
 
 type RoomSettings struct {
-	Model        string `json:"model"`
-	Name         string `yaml:"name,omitempty" json:"name"`
-	RoomDefaults `yaml:",inline"`
+	AccountSession string `json:"-" yaml:"-"`
+	Model          string `json:"model"`
+	Name           string `yaml:"name,omitempty" json:"name"`
+	RoomDefaults   `yaml:",inline"`
 }
 
 type RoomDefaults struct {
