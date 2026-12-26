@@ -110,7 +110,17 @@ async function agentPackage({
     assert(fs.existsSync(current));
     assert.equal((await state()).enabled, false);
     assert.equal((await rpc("State")).certificate.trusted, false);
+    assert.equal((await state()).ready, false);
+    assert.equal((await state()).agentStatus, "setup");
+    await page.locator("#agent-source-account.btn.primary").waitFor();
+    assert.equal(await page.locator("#agent-default-model").count(), 0);
     await shot("codex-managed");
+    await page.locator("#agent-source-provider").click();
+    await wait(async () => (await state()).agentStatus === "models");
+    assert.equal((await state()).ready, false);
+    await page.locator("#agent-default-model").waitFor();
+    await shot("codex-needs-provider");
+    check("Installation offers sign-in first. Selecting providers without compatible models stays unready.");
     check(
       "Installed through the extension UI after cancellation without enabling interception",
     );

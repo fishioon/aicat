@@ -140,6 +140,7 @@ export interface EventItem {
 }
 
 export interface ExtensionState {
+  agentStatus?: string;
   supportsAccount?: boolean;
   useAccount?: boolean;
   defaultModel?: string;

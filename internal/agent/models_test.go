@@ -3,9 +3,12 @@ package agent
 import (
 	"context"
 	"errors"
+	"os"
+	"path/filepath"
 	"slices"
 	"testing"
 
+	"github.com/fishioon/aicat/internal/config"
 	"github.com/fishioon/aicat/internal/provider"
 )
 
@@ -91,4 +94,43 @@ func TestProviderModelNames(t *testing.T) {
 	if !slices.Equal(got, want) {
 		t.Fatalf("provider labels: %v", got)
 	}
+}
+
+func TestAutoProviderSelection(t *testing.T) {
+	home := t.TempDir()
+	for name, content := range map[string]string{
+		"providers.json":       `{"providers":[{"id":"fixture","name":"Test","enabled":["gpt-image-test","wrong","first","next"]}]}`,
+		"provider-models.json": `{"fixture":{"models":[{"id":"disabled"},{"id":"gpt-image-test"},{"id":"wrong","apis":["chat"]},{"id":"first","apis":["responses"]},{"id":"next"}]}}`,
+	} {
+		if err := os.WriteFile(filepath.Join(home, name), []byte(content), 0600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	store, err := provider.Open(home)
+	if err != nil {
+		t.Fatal(err)
+	}
+	r := New(Options{Runtime: Runtime{Providers: store}}, nil)
+	defer r.Close()
+	id := config.DefaultMessageAgent
+	check := func(s config.Extension, want string) {
+		t.Helper()
+		cfg := config.Config{Extensions: map[string]config.Extension{id: s}}
+		r.ResolveModelDefaults(&cfg)
+		if got := cfg.Extensions[id].ActiveModel(); got != want {
+			t.Fatalf("got %q want %q", got, want)
+		}
+	}
+	check(config.Extension{}, "")
+	check(config.Extension{AutoProvider: true, AccountSession: "signed-in"}, "")
+	check(config.Extension{DefaultModel: "fixture/disabled"}, "fixture/disabled")
+	check(config.Extension{AutoProvider: true}, "fixture/first")
+	if err = store.SetEnabled("fixture", []string{"next"}); err != nil {
+		t.Fatal(err)
+	}
+	check(config.Extension{AutoProvider: true}, "fixture/next")
+	if err = store.SetEnabled("fixture", nil); err != nil {
+		t.Fatal(err)
+	}
+	check(config.Extension{AutoProvider: true}, "")
 }

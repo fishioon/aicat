@@ -85,6 +85,7 @@ func (r *Runner) Reload(id string) {
 
 func (r *Runner) reset(id string) {
 	delete(r.reload, id)
+	delete(r.discovered, id)
 	if d := r.drivers[id]; d != nil {
 		delete(r.drivers, id)
 		d.Close()

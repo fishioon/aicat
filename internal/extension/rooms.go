@@ -14,11 +14,11 @@ import (
 )
 
 func (h *Host) ListRooms(ctx context.Context) ([]messages.RoomSummary, error) {
-	return messages.ListRooms(ctx, h.home)
+	return messages.ListRooms(ctx, h.home, h.runner)
 }
 
 func (h *Host) ReadRoomByID(ctx context.Context, id string) (messages.RoomSummary, error) {
-	return messages.ReadRoom(ctx, h.home, id)
+	return messages.ReadRoom(ctx, h.home, id, h.runner)
 }
 
 func (h *Host) ListRoomModels(ctx context.Context, id string) ([]agent.Model, error) {

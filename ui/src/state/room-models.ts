@@ -100,6 +100,10 @@ function needsModel(id: string, model: string) {
   const item = extensionOf(id);
   return (
     !item?.installed ||
+    item.agentStatus === "account" ||
+    (item.useAccount &&
+      item.agentStatus === "missing" &&
+      model === item.defaultModel) ||
     (item.modelApi ? !modelsFor(item.modelApi).has(model) : false)
   );
 }
@@ -116,8 +120,6 @@ export const suggestDefaultModel = computed(
   () =>
     enabledChannels.value.size > 0 &&
     state.value?.roomDefaultAutomatic &&
-    needsModel(
-      state.value.roomDefaultAgent,
-      defaultAgent.value?.defaultModel ?? "",
-    ),
+    !defaultAgent.value?.ready &&
+    defaultAgent.value?.agentStatus !== "checking",
 );

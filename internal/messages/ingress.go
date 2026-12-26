@@ -55,7 +55,7 @@ func (c *Channel) receiveRoom(selfID, room string, msgs []Message, d *Dispatcher
 	if err != nil || d == nil {
 		return err
 	}
-	snapshot, err := loadRoom(c.home, id)
+	snapshot, err := loadRoom(c.home, id, c.runner)
 	if err != nil {
 		slog.Error("room settings load failed", "channel", c.id, "room_id", id, "error", err)
 		return nil
@@ -137,7 +137,7 @@ func (c *Channel) ReceiveScheduled(ctx context.Context, room RoomIdentity, occur
 	if room.Channel != c.id || room.AccountID != accountID {
 		return errors.New("定时任务绑定的 Room 不属于当前渠道账号")
 	}
-	snapshot, err := loadRoom(c.home, room.ID)
+	snapshot, err := loadRoom(c.home, room.ID, c.runner)
 	if err != nil {
 		return err
 	}

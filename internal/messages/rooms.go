@@ -47,7 +47,7 @@ type roomSnapshot struct {
 	defaults, settings config.RoomSettings
 }
 
-func loadRoom(home, id string) (roomSnapshot, error) {
+func loadRoom(home, id string, runner *agent.Runner) (roomSnapshot, error) {
 	db, err := openRoomDB(home)
 	if err != nil {
 		return roomSnapshot{}, err
@@ -56,16 +56,17 @@ func loadRoom(home, id string) (roomSnapshot, error) {
 	if err != nil {
 		return roomSnapshot{}, err
 	}
-	s, err := row.RoomRecord.resolve(home)
+	s, err := row.RoomRecord.resolve(home, runner)
 	s.meta = row.Room
 	return s, err
 }
 
-func (r RoomRecord) resolve(home string) (roomSnapshot, error) {
+func (r RoomRecord) resolve(home string, runner *agent.Runner) (roomSnapshot, error) {
 	cfg, err := config.Load(home)
 	if err != nil {
 		return roomSnapshot{}, err
 	}
+	runner.ResolveModelDefaults(&cfg)
 	s := roomSnapshot{record: r, cfg: cfg}
 	s.defaults = r.channelSettings(home, cfg.RoomDefaults.Settings())
 	s.settings, err = effectiveRoomSettings(s.defaults, r.Settings, cfg.Extensions)
@@ -162,7 +163,7 @@ func UpdateRoomSettings(ctx context.Context, home, id string, patch RoomPatch, r
 	checkedAgent := ""
 	checkedAccount := ""
 	if patch.Model != nil && *patch.Model != "" {
-		room, err := loadRoom(home, id)
+		room, err := loadRoom(home, id, runner)
 		if err != nil {
 			return err
 		}
@@ -176,7 +177,7 @@ func UpdateRoomSettings(ctx context.Context, home, id string, patch RoomPatch, r
 		if err := ctx.Err(); err != nil {
 			return err
 		}
-		room, err := record.resolve(home)
+		room, err := record.resolve(home, runner)
 		if err != nil {
 			return err
 		}
@@ -213,7 +214,7 @@ func ListRoomModels(ctx context.Context, home, id string, runner *agent.Runner) 
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
-	room, err := loadRoom(home, id)
+	room, err := loadRoom(home, id, runner)
 	if err != nil {
 		return nil, err
 	}
@@ -288,7 +289,7 @@ func (p RoomPatch) merge(old *roomOverrides, defaults config.RoomSettings, previ
 	return changed(roomOverrides{}, res)
 }
 
-func ListRooms(ctx context.Context, home string) ([]RoomSummary, error) {
+func ListRooms(ctx context.Context, home string, runner *agent.Runner) ([]RoomSummary, error) {
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
@@ -304,6 +305,7 @@ func ListRooms(ctx context.Context, home string) ([]RoomSummary, error) {
 	if err != nil {
 		return nil, err
 	}
+	runner.ResolveModelDefaults(&cfg)
 	result := make([]RoomSummary, 0, len(rows))
 	defaults := map[[2]string]config.RoomSettings{}
 	for _, row := range rows {
@@ -325,7 +327,7 @@ func ListRooms(ctx context.Context, home string) ([]RoomSummary, error) {
 	return result, nil
 }
 
-func ReadRoom(ctx context.Context, home, id string) (RoomSummary, error) {
+func ReadRoom(ctx context.Context, home, id string, runner *agent.Runner) (RoomSummary, error) {
 	if err := ctx.Err(); err != nil {
 		return RoomSummary{}, err
 	}
@@ -337,7 +339,7 @@ func ReadRoom(ctx context.Context, home, id string) (RoomSummary, error) {
 	if err != nil {
 		return RoomSummary{}, err
 	}
-	room, err := row.RoomRecord.resolve(home)
+	room, err := row.RoomRecord.resolve(home, runner)
 	if err != nil {
 		return RoomSummary{}, err
 	}

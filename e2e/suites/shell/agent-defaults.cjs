@@ -36,8 +36,14 @@ module.exports = () =>
       });
       await rpc("InstallExtensionSource", { source: file });
       const agent = page.locator("select#default-agent");
-      await agent.selectOption("load");
+      assert.equal((await rpc("State")).roomDefaultAgent, "codex");
+      assert(!fs.existsSync(root+"/acp.jsonl"));
+      await navigate("extensions");
+      await page.locator("#extension-load").click();
+      await page.locator("button#agent-default-model").click();
       await wait(async () => (await rpc("State")).roomDefaultAgent === "load");
+      await navigate("settings");
+      check("A discovered Agent becomes the first ready default without running custom code on install.");
       await wait(
         async () =>
           (await agent.isEnabled()) && (await agent.inputValue()) === "load",

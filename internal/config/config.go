@@ -90,12 +90,14 @@ func (e Extension) ActiveModel() string {
 
 type Extension struct {
 	// AccountSession is a non-secret marker. Never resume a thread after a new login.
-	AccountSession string         `yaml:"accountSession,omitempty"`
-	AccountModel   string         `yaml:"accountModel,omitempty"`
-	DefaultModel   string         `yaml:"defaultModel,omitempty"`
-	Channel        *Channel       `yaml:"channel,omitempty"`
-	Enabled        bool           `yaml:"enabled"`
-	Values         map[string]any `yaml:",inline"`
+	AccountSession string `yaml:"accountSession,omitempty"`
+	AccountModel   string `yaml:"accountModel,omitempty"`
+	DefaultModel   string `yaml:"defaultModel,omitempty"`
+	// Distinguish opting into automatic provider billing from an unconfigured Agent.
+	AutoProvider bool           `yaml:"autoProvider,omitempty"`
+	Channel      *Channel       `yaml:"channel,omitempty"`
+	Enabled      bool           `yaml:"enabled"`
+	Values       map[string]any `yaml:",inline"`
 }
 
 type Config struct {

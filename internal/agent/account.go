@@ -9,9 +9,11 @@ import (
 )
 
 type AccountActions struct {
-	Login  func(context.Context, Command, Runtime, func(string) error) error
+	Login  func(context.Context, Command, Runtime, func(string) error) ([]Model, error)
 	Logout func(context.Context, Command, Runtime) error
 }
+
+var ErrSignInRequired = errors.New("请在 Agent 扩展中登录账号")
 
 var errChanging = errors.New("Agent 正在切换模型来源，请稍后重试")
 
@@ -26,9 +28,10 @@ func (r *Runner) SetSource(ctx context.Context, id, action string, open func(str
 	if err != nil {
 		return err
 	}
+	var models []Model
 	switch action {
 	case "account":
-		if err = def.Account.Login(ctx, cmd, r.options.Runtime, open); err != nil {
+		if models, err = def.Account.Login(ctx, cmd, r.options.Runtime, open); err != nil {
 			return err
 		}
 	case "provider", "logout":
@@ -50,7 +53,19 @@ func (r *Runner) SetSource(ctx context.Context, id, action string, open func(str
 	if action == "logout" {
 		ctx, cancel := context.WithTimeout(ctx, 20*time.Second)
 		defer cancel()
-		return def.Account.Logout(ctx, cmd, r.options.Runtime)
+		err := def.Account.Logout(ctx, cmd, r.options.Runtime)
+		r.mu.Lock()
+		r.discovered[id] = nil
+		r.mu.Unlock()
+		return err
 	}
-	return config.SetAgentAccount(r.options.Home, id, action == "account")
+	if err := config.SetAgentAccount(r.options.Home, id, action == "account"); err != nil {
+		return err
+	}
+	if action == "account" {
+		r.mu.Lock()
+		r.discovered[id] = models
+		r.mu.Unlock()
+	}
+	return nil
 }

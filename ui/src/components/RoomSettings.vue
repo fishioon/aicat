@@ -33,6 +33,9 @@ const props = defineProps<{
 const { saving, updateSettings, toggleSchedule, removeSchedule } =
   useRoomActions();
 const activeAgent = computed(() => extensionOf(props.room.settings.agent));
+const needsSetup = computed(
+  () => activeAgent.value?.agentStatus === "setup" && !props.room.modelOverride,
+);
 const membersExpanded = ref(false);
 const selectedMember = ref("");
 type Modal = "rules" | "prompt" | "context" | "schedule";
@@ -97,7 +100,9 @@ const {
   () =>
     activeAgent.value?.modelApi ? state.value?.providersRevision : undefined,
   () =>
-    settings.value.automatic && activeAgent.value?.installed
+    settings.value.automatic &&
+    activeAgent.value?.installed &&
+    !needsSetup.value
       ? [
           props.room.id,
           settings.value.agent,
@@ -437,8 +442,13 @@ async function saveModal() {
             </option>
           </select>
         </div>
-        <div v-if="!activeAgent?.installed" class="room-drawer-row fx between">
-          <span class="t11 ink3">{{ t("Agent 未安装") }}</span>
+        <div
+          v-if="!activeAgent?.installed || needsSetup"
+          class="room-drawer-row fx between"
+        >
+          <span class="t11 ink3">{{
+            needsSetup ? t("待配置") : t("Agent 未安装")
+          }}</span>
           <button
             class="btn"
             id="room-agent-settings"
@@ -507,6 +517,7 @@ async function saveModal() {
           v-else-if="
             !modelsLoading &&
             activeAgent?.installed &&
+            !needsSetup &&
             activeAgent.modelApi &&
             !models.length
           "

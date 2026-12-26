@@ -69,8 +69,21 @@ const modelWarning = computed(() => {
       label: t("查看扩展"),
       run: () => openAgent(current.settings.agent),
     };
-  if (!extension.modelApi) return;
-  if (!modelsFor(extension.modelApi).size)
+  if (extension.agentStatus === "setup" || extension.agentStatus === "account")
+    return {
+      text:
+        extension.agentStatus === "setup"
+          ? t("请先登录 {agent} 或选择 AICat 供应商。", {
+              agent: extension.name,
+            })
+          : t("请检查 {agent} 的登录状态和可用模型。", {
+              agent: extension.name,
+            }),
+      label: t("查看扩展"),
+      run: () => openAgent(current.settings.agent),
+    };
+  if (!extension.modelApi && !extension.useAccount) return;
+  if (extension.modelApi && !modelsFor(extension.modelApi).size)
     return {
       text: t("没有可用的对话模型，Agent 无法自动处理新消息。"),
       ...providerAction.value,
@@ -91,7 +104,11 @@ const modelWarning = computed(() => {
 async function openDefaultModel() {
   openAgent(state.value!.roomDefaultAgent);
   await nextTick();
-  document.getElementById("agent-default-model")?.focus();
+  document
+    .querySelector<HTMLElement>(
+      "#agent-default-model, .setup #agent-source-account",
+    )
+    ?.focus();
 }
 const {
   items: messages,
@@ -549,11 +566,13 @@ onBeforeUnmount(() => {
         >
           {{
             defaultAgent?.installed
-              ? t("提前设置默认模型，Agent 就能在新会话中处理消息。")
+              ? t("完成 {agent} 配置后即可自动处理新消息。", {
+                  agent: defaultAgent.name,
+                })
               : t("Agent 未安装")
           }}
           <button class="link" @click="openDefaultModel">
-            {{ defaultAgent?.installed ? t("设置默认模型") : t("查看扩展") }}
+            {{ t("查看扩展") }}
           </button>
         </p>
       </div>

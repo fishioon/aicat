@@ -24,6 +24,7 @@ import { locale, t } from "../i18n";
 import {
   accountsOf,
   active,
+  agentStatus,
   connected,
   extensionList,
   pluginId,
@@ -392,7 +393,9 @@ function accountMenu(event: MouseEvent, account: ExtensionState) {
               <span
                 v-if="active(x)"
                 class="ext-status-dot"
-                :title="t('已启用')"
+                :title="
+                  x.packageFormat === 'agent' ? agentStatus(x) : t('已启用')
+                "
               ></span>
             </SidebarItem>
           </li>
@@ -480,7 +483,7 @@ function accountMenu(event: MouseEvent, account: ExtensionState) {
                       <template v-if="current.publisher"
                         >{{ current.publisher }} ·
                       </template>
-                      {{ t(current.installed ? "已安装" : "未安装") }}
+                      {{ agentStatus(current) }}
                       <template v-if="current.installedVersion">
                         · {{ current.installedVersion }}</template
                       >

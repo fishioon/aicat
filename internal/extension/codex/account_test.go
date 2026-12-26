@@ -100,7 +100,7 @@ func TestAccountLogin(t *testing.T) {
 			ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
 			defer cancel()
 			opened := false
-			err := login(ctx, cmd, o, func(link string) error {
+			_, err := login(ctx, cmd, o, func(link string) error {
 				if link != "https://auth.openai.com/example" {
 					t.Fatal("opened an untrusted URL")
 				}

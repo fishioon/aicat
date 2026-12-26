@@ -7,7 +7,7 @@ import {
   type ExtensionSourceFilter,
 } from "../state/desktop";
 import { t } from "../i18n";
-import { active, extensionList } from "../extensions/groups";
+import { active, agentStatus, extensionList } from "../extensions/groups";
 import { extensionName } from "../extensions";
 import type { ExtensionState } from "../generated/mygo";
 import { installPackage, isInstalling } from "../state/packages";
@@ -213,13 +213,9 @@ function resetFilters() {
                   :class="{ on: active(x) }"
                 >
                   {{
-                    t(
-                      x.packageFormat === "agent"
-                        ? "已安装"
-                        : active(x)
-                          ? "已启用"
-                          : "未开启",
-                    )
+                    x.packageFormat === "agent"
+                      ? agentStatus(x)
+                      : t(active(x) ? "已启用" : "未开启")
                   }}
                 </span>
               </div>

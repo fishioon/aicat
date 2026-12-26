@@ -33,23 +33,22 @@ func signedIn(ctx context.Context, c *transport.Client) (bool, error) {
 	return resp.Account != nil && resp.Account.Type == "chatgpt", nil
 }
 
-func login(ctx context.Context, cmd agent.Command, o agent.Runtime, open func(string) error) error {
+func login(ctx context.Context, cmd agent.Command, o agent.Runtime, open func(string) error) ([]agent.Model, error) {
 	c, err := accountClient(cmd, o)
 	if err != nil {
-		return err
+		return nil, err
 	}
 	defer c.Stop()
 	ok, err := signedIn(ctx, c)
 	if err != nil {
-		return err
+		return nil, err
 	}
 	if !ok {
 		if err = startLogin(ctx, c, open); err != nil {
-			return err
+			return nil, err
 		}
 	}
-	_, err = accountModels(ctx, c)
-	return err
+	return accountModels(ctx, c)
 }
 
 func startLogin(ctx context.Context, c *transport.Client, open func(string) error) error {
@@ -121,7 +120,7 @@ func requireAccount(ctx context.Context, c *transport.Client) error {
 		return err
 	}
 	if !ok {
-		return errors.New("请在 Codex 扩展中登录账号")
+		return agent.ErrSignInRequired
 	}
 	return nil
 }

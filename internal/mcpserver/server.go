@@ -56,6 +56,7 @@ type AgentRooms interface {
 	ListRoomModels(context.Context, string) ([]agent.Model, error)
 	SetRoomModel(context.Context, string, string) error
 	ListRooms(context.Context) ([]messages.RoomSummary, error)
+	ReadRoomByID(context.Context, string) (messages.RoomSummary, error)
 	SendRoomMessage(context.Context, string, string) (messages.Receipt, error)
 	SendRoomFile(context.Context, string, string) (messages.Receipt, error)
 	GetRoomMedia(context.Context, string, string) (messages.RoomMedia, error)
@@ -357,7 +358,7 @@ func New(runCtx context.Context, home, token string, flows *traffic.Service, roo
 		if err != nil {
 			return RoomDetails{}, err
 		}
-		room, err := messages.ReadRoom(ctx, home, roomID)
+		room, err := rooms.ReadRoomByID(ctx, roomID)
 		if err != nil {
 			return RoomDetails{}, err
 		}

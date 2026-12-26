@@ -78,7 +78,7 @@ func (c *Channel) ReceiveRelay(ctx context.Context, sourceRoom RoomIdentity, req
 	if err != nil {
 		return RelayResult{}, err
 	}
-	targetSnap, err := loadRoom(c.home, targetRoom.ID)
+	targetSnap, err := loadRoom(c.home, targetRoom.ID, c.runner)
 	if err != nil {
 		return RelayResult{}, err
 	}

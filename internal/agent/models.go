@@ -6,6 +6,8 @@ import (
 	"errors"
 	"slices"
 
+	"github.com/fishioon/aicat/internal/config"
+	"github.com/fishioon/aicat/internal/extension/agentcatalog"
 	"github.com/fishioon/aicat/internal/provider"
 )
 
@@ -61,7 +63,13 @@ func (r *Runner) ListModels(ctx context.Context, id, workspace string) ([]Model,
 	if err != nil {
 		return nil, err
 	}
-	return r.listModels(ctx, id, cmd, workspace)
+	models, err := r.listModels(ctx, id, cmd, workspace)
+	// A third-party ACP catalog can be specific to one Room. Only the
+	// extension-level discovery should affect its global readiness.
+	if cmd.ModelAPI == "" && (cmd.AccountSession != "" || workspace == r.options.Home) && !errors.Is(ctx.Err(), context.Canceled) {
+		r.rememberModels(id, models)
+	}
+	return models, err
 }
 
 func (r *Runner) listModels(ctx context.Context, id string, cmd Command, workspace string) ([]Model, error) {
@@ -69,7 +77,7 @@ func (r *Runner) listModels(ctx context.Context, id string, cmd Command, workspa
 		if r.options.Providers == nil {
 			return nil, errors.New("未配置模型供应商")
 		}
-		return ProviderModels(r.options.Providers.ChatModels(cmd.ModelAPI)), nil
+		return r.providerModels(id, cmd.ModelAPI), nil
 	}
 	driver, _, err := r.driver(id, cmd)
 	if err != nil {
@@ -96,4 +104,67 @@ func (r *Runner) ValidateModel(ctx context.Context, id, workspace, model string)
 		return errors.New("模型不可用，请选择已启用且兼容的对话模型")
 	}
 	return nil
+}
+
+// Provider order is stable and visible to the user. Only native Agents that
+// support automatic selection opt in. ChatModels already filters incompatible APIs.
+func (r *Runner) providerModels(id, api string) []Model {
+	if r == nil || r.options.Providers == nil {
+		return nil
+	}
+	models := ProviderModels(r.options.Providers.ChatModels(api))
+	if pkg, ok := agentcatalog.Lookup(id); ok && pkg.ModelAPI == api && len(models) > 0 {
+		models[0].IsDefault = true
+	}
+	return models
+}
+
+// AvailableModels never starts an Agent while building the desktop snapshot.
+func (r *Runner) AvailableModels(id, api string) ([]Model, bool) {
+	if api != "" {
+		return r.providerModels(id, api), true
+	}
+	if r == nil {
+		return nil, false
+	}
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	models, checked := r.discovered[id]
+	return models, checked
+}
+
+// Resolve automatic choices only on a fresh runtime snapshot. Keep the saved
+// model empty so a provider catalog refresh cannot pin yesterday's selection.
+func (r *Runner) ResolveModelDefaults(cfg *config.Config) {
+	if r == nil || r.options.Providers == nil {
+		return
+	}
+	for _, pkg := range agentcatalog.Packages() {
+		s := cfg.Extensions[pkg.ID]
+		if !s.AutoProvider || s.AccountSession != "" || s.DefaultModel != "" {
+			continue
+		}
+		for _, m := range r.providerModels(pkg.ID, pkg.ModelAPI) {
+			if m.IsDefault {
+				s.DefaultModel = m.Model
+				cfg.Extensions[pkg.ID] = s
+				break
+			}
+		}
+	}
+}
+
+func (r *Runner) OnModelsChanged(fn func()) { r.modelsChanged.Subscribe(fn) }
+
+func (r *Runner) rememberModels(id string, models []Model) {
+	r.mu.Lock()
+	old, checked := r.discovered[id]
+	changed := !checked || !slices.Equal(old, models)
+	if changed {
+		r.discovered[id] = slices.Clone(models)
+	}
+	r.mu.Unlock()
+	if changed {
+		r.modelsChanged.Notify()
+	}
 }

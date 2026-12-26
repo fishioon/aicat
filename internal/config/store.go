@@ -117,6 +117,19 @@ func SetDefaultAgent(home, id string) error {
 	return setSectionField(home, "roomDefaults", "agent", yaml.ScalarNode, id)
 }
 
+// A concurrent manual selection always wins over initial discovery.
+func SetInitialAgent(home, id string) error {
+	if !ValidChannelID(id) {
+		return errors.New("无效的 Agent 标识")
+	}
+	return updateSection(home, "roomDefaults", func(n *yaml.Node) error {
+		if current := field(n, "agent"); current != nil && current.Value != "" {
+			return nil
+		}
+		return value(n, "agent", yaml.ScalarNode).Encode(id)
+	})
+}
+
 func SetAgentAccount(home, id string, enabled bool) error {
 	pkg, ok := agentcatalog.Lookup(id)
 	if !ok || !pkg.SupportsAccount {
@@ -129,6 +142,9 @@ func SetAgentAccount(home, id string, enabled bool) error {
 		}
 		if !enabled {
 			removeField(section, "accountSession")
+			if m := field(section, "defaultModel"); m == nil || m.Value == "" {
+				return value(section, "autoProvider", yaml.ScalarNode).Encode(true)
+			}
 			return nil
 		}
 		return value(section, "accountSession", yaml.ScalarNode).Encode(rand.Text())
@@ -154,6 +170,13 @@ func SetAgentDefaultModel(home, id, model string) error {
 		}
 		if ext.AccountSession != "" {
 			key = "accountModel"
+		}
+		if key == "defaultModel" {
+			if pkg, ok := agentcatalog.Lookup(id); ok && pkg.ModelAPI != "" && model == "" {
+				removeField(section, key)
+				return value(section, "autoProvider", yaml.ScalarNode).Encode(true)
+			}
+			removeField(section, "autoProvider")
 		}
 		if model == "" {
 			removeField(section, key)

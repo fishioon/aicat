@@ -1,4 +1,5 @@
 import { computed } from "vue";
+import { t } from "../i18n";
 import { state } from "../state/desktop";
 import type { ExtensionState } from "../generated/mygo";
 
@@ -23,6 +24,25 @@ export function accountsOf(x: ExtensionState) {
 }
 export const connected = (x: ExtensionState) =>
   state.value?.messageChannels[x.id]?.phase === "connected";
+export function agentStatus(x: ExtensionState) {
+  if (!x.installed) return t("未安装");
+  if (x.ready) return t("已就绪");
+  switch (x.agentStatus) {
+    case "checking":
+      return t("正在检查…");
+    case "account":
+      return t("请检查账号");
+    case "missing":
+      return t("请选择模型");
+    case "models":
+      return t("暂无可用模型");
+    case "unchecked":
+      return t("已安装");
+    default:
+      return t("待配置");
+  }
+}
+
 export function active(x: ExtensionState) {
   if (x.packageFormat === "agent") return x.ready;
   const accounts = accountsOf(x);

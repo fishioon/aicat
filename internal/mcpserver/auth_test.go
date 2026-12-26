@@ -25,6 +25,9 @@ type stubRooms struct {
 
 func (s *stubRooms) ListRoomModels(context.Context, string) ([]agent.Model, error) { return nil, nil }
 func (s *stubRooms) SetRoomModel(context.Context, string, string) error            { return nil }
+func (s *stubRooms) ReadRoomByID(context.Context, string) (messages.RoomSummary, error) {
+	return messages.RoomSummary{}, nil
+}
 func (s *stubRooms) ListRooms(context.Context) ([]messages.RoomSummary, error) {
 	return []messages.RoomSummary{}, nil
 }

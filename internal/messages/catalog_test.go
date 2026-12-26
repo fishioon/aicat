@@ -20,7 +20,7 @@ func TestRoomPreviewFollowsLatestMessage(t *testing.T) {
 	}
 	check := func(kind, preview string) {
 		t.Helper()
-		room, err := ReadRoom(context.Background(), home, id)
+		room, err := ReadRoom(context.Background(), home, id, nil)
 		if err != nil {
 			t.Fatal(err)
 		}

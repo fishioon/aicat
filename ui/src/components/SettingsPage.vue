@@ -12,6 +12,7 @@ import {
   toggleSystemProxy,
 } from "../state/desktop";
 import { host } from "../host";
+import { agentStatus } from "../extensions/groups";
 import { t } from "../i18n";
 import { installedAgents, defaultAgent, openAgent } from "../state/room-models";
 import WorkScreen from "./WorkScreen.vue";
@@ -211,7 +212,13 @@ const day = (value: string) => (value ? value.slice(0, 10) : "");
                 <h2>
                   <label for="default-agent">{{ t("默认 Agent") }}</label>
                 </h2>
-                <p>{{ t("未单独指定 Agent 的会话使用此设置。") }}</p>
+                <p v-if="defaultAgent?.installed && !defaultAgent.ready">
+                  {{ agentStatus(defaultAgent) }}
+                  <button class="link" @click="openAgent(defaultAgent.id)">
+                    {{ t("查看扩展") }}
+                  </button>
+                </p>
+                <p v-else>{{ t("未单独指定 Agent 的会话使用此设置。") }}</p>
               </div>
               <div class="ctl">
                 <select

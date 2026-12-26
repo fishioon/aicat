@@ -133,7 +133,7 @@ async function checkCodexSources(name, id) {
  assert((await options(field,"fixture/room-a")).includes("room-a · Room fixture"));
  assert.equal(await field.inputValue(),"fixture/room-a");
  await account.click();
- const labels = ["跟随默认 · Account Alpha","Account Alpha","Account Beta"];
+ const labels = ["自动 · Account Alpha","Account Alpha","Account Beta"];
  assert.deepEqual(await options(field,"account-b"), labels);
  assert.equal(await field.inputValue(),"");
  assert.equal((await room(name)).settings.model,"");
@@ -706,8 +706,9 @@ async function checkRestart(a, b, p, before) {
  await configure('chat-a',{model:''});
  assert.equal((await room('chat-a')).settings.model,'fixture/room-a');
  await rpc('SetAgentDefaultModel','codex','');
- await emit('chat-a','default-model');await wait(()=>completed('chat-a','default-model','failed'));
- check('missing Room model fails visibly without falling back to the personal Codex default',!trace().some(x=>x.method==='turn/start'&&x.params.clientUserMessageId==='default-model'));
+ assert.equal((await room('chat-a')).settings.model,'fixture/room-a');
+ await emit('chat-a','default-model');await wait(()=>completed('chat-a','default-model'));
+ check('Automatic provider selection uses the first enabled compatible model in the actual turn',trace().some(x=>x.method==='turn/start'&&x.params.clientUserMessageId==='default-model'&&x.params.model==='fixture/room-a'));
  await rpc('SetAgentDefaultModel','codex','fixture/room-a');
  await configure('chat-a',{model:'fixture/room-a'});
  await checkInboundStorage(a, storedTrigger);

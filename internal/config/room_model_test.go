@@ -35,3 +35,29 @@ func TestAgentDefaults(t *testing.T) {
 		}
 	}
 }
+
+func TestInitialAgentPreservesChoice(t *testing.T) {
+	home := t.TempDir()
+	if _, err := Load(home); err != nil {
+		t.Fatal(err)
+	}
+	for _, id := range []string{"first", DefaultMessageAgent} {
+		if err := SetInitialAgent(home, id); err != nil {
+			t.Fatal(err)
+		}
+	}
+	cfg, err := Load(home)
+	if err != nil || cfg.RoomDefaults.Agent != "first" {
+		t.Fatalf("initial choice was lost: %q %v", cfg.RoomDefaults.Agent, err)
+	}
+	if err := SetDefaultAgent(home, "manual"); err != nil {
+		t.Fatal(err)
+	}
+	if err := SetInitialAgent(home, "late"); err != nil {
+		t.Fatal(err)
+	}
+	cfg, err = Load(home)
+	if err != nil || cfg.RoomDefaults.Agent != "manual" {
+		t.Fatalf("overrode manual choice: %q %v", cfg.RoomDefaults.Agent, err)
+	}
+}

@@ -11,6 +11,7 @@ import (
 	"sync"
 
 	"github.com/fishioon/aicat/internal/config"
+	"github.com/fishioon/aicat/internal/kit"
 	"github.com/fishioon/aicat/internal/provider"
 )
 
@@ -90,14 +91,16 @@ type Definition struct {
 }
 
 type Runner struct {
-	mu          sync.Mutex
-	changing    map[string]bool
-	active      map[string]int
-	reload      map[string]bool
-	drivers     map[string]Driver
-	definitions map[string]Definition
-	options     Options
-	closed      bool
+	mu            sync.Mutex
+	changing      map[string]bool
+	active        map[string]int
+	reload        map[string]bool
+	drivers       map[string]Driver
+	discovered    map[string][]Model
+	modelsChanged kit.Notifier
+	definitions   map[string]Definition
+	options       Options
+	closed        bool
 }
 
 func New(options Options, definitions map[string]Definition) *Runner {
@@ -105,6 +108,7 @@ func New(options Options, definitions map[string]Definition) *Runner {
 		options:     options,
 		definitions: definitions,
 		drivers:     map[string]Driver{},
+		discovered:  map[string][]Model{},
 		active:      map[string]int{},
 		changing:    map[string]bool{},
 		reload:      map[string]bool{},
@@ -144,7 +148,7 @@ func (r *Runner) Open(ctx context.Context, room RoomSession, previous SessionSta
 	}
 	if cmd.ModelAPI != "" {
 		if room.Model == "" {
-			return nil, SessionState{}, errors.New("请在 Agent 扩展或会话中选择供应商模型")
+			return nil, SessionState{}, errors.New("请在 Agent 扩展中登录账号或启用供应商模型")
 		}
 		if r.options.Providers == nil || !slices.ContainsFunc(r.options.Providers.ChatModels(cmd.ModelAPI), func(m provider.ChatModel) bool { return m.Provider+"/"+m.ID == room.Model }) {
 			return nil, SessionState{}, fmt.Errorf("模型 %s 不可用，请选择已启用且兼容的对话模型", room.Model)
@@ -187,6 +191,9 @@ func (r *Runner) Open(ctx context.Context, room RoomSession, previous SessionSta
 	resume := Resume{ThreadID: previous.ThreadID, ContextChanged: previous.ContextHash != next.ContextHash}
 	opened, threadID, err := driver.Open(ctx, cmd, room, resume)
 	if err != nil {
+		if errors.Is(err, ErrSignInRequired) {
+			r.rememberModels(room.Agent, nil)
+		}
 		return nil, SessionState{}, err
 	}
 	next.ThreadID = threadID

@@ -209,7 +209,7 @@ func (d *Dispatcher) process(roomID string, q *roomQueue) {
 		if !waiting {
 			return
 		}
-		snapshot, err := loadRoom(d.rooms.home, roomID)
+		snapshot, err := loadRoom(d.rooms.home, roomID, d.channel.runner)
 		roomMeta := snapshot.meta
 		d.mu.Lock()
 		batch := d.popBatchLocked(q, roomMeta.Type, nil)
@@ -257,7 +257,7 @@ func (d *Dispatcher) process(roomID string, q *roomQueue) {
 				if !waiting || !d.connected() {
 					continue
 				}
-				current, loadErr := loadRoom(d.rooms.home, roomID)
+				current, loadErr := loadRoom(d.rooms.home, roomID, d.channel.runner)
 				if loadErr != nil || current.meta.Type != roomMeta.Type ||
 					current.cfg.Prompts.RoomPrompts != snapshot.cfg.Prompts.RoomPrompts ||
 					!reflect.DeepEqual(current.settings, snapshot.settings) {

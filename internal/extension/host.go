@@ -38,8 +38,9 @@ type Extension struct {
 }
 
 type State struct {
-	SupportsAccount bool `json:"supportsAccount,omitempty"`
-	UseAccount      bool `json:"useAccount,omitempty"`
+	AgentStatus     string `json:"agentStatus,omitempty"`
+	SupportsAccount bool   `json:"supportsAccount,omitempty"`
+	UseAccount      bool   `json:"useAccount,omitempty"`
 
 	DefaultModel string `json:"defaultModel,omitempty"`
 	ModelAPI     string `json:"modelApi,omitempty"`
@@ -108,6 +109,15 @@ func New(ctx context.Context, home string, runner *agent.Runner, builtins []*Ite
 		}
 		if err := h.addPackage(d); err != nil {
 			return nil, err
+		}
+	}
+	if runner != nil {
+		runner.OnModelsChanged(h.ModelsChanged)
+		h.chooseInitialAgent()
+		for id, s := range cfg.Extensions {
+			if s.AccountSession != "" && h.plugins.Statuses()[id].Installed {
+				h.checkAccount(id, s)
+			}
 		}
 	}
 	return h, nil
@@ -238,12 +248,9 @@ func (h *Host) Snapshot(cfg config.Config) ([]State, map[string]messages.State) 
 		if ext.PackageFormat == channelplugin.AgentFormat {
 			settings := cfg.Extensions[it.ID]
 			pkg, _ := agentcatalog.Lookup(it.ID)
-			api := d.ModelAPI
-			if settings.AccountSession != "" {
-				api = ""
-			}
+			api, status := h.agentStatus(it.ID, d, settings)
 			out = append(out, State{Extension: ext, DefaultModel: settings.ActiveModel(), ModelAPI: api, SupportsAccount: pkg.SupportsAccount, UseAccount: settings.AccountSession != "",
-				Installed: d.Installed, Ready: d.Installed, InstalledVersion: d.InstalledVersion, PackagePresent: d.Present,
+				Installed: d.Installed, Ready: status == "ready", AgentStatus: status, InstalledVersion: d.InstalledVersion, PackagePresent: d.Present,
 				Operation: h.plugins.Operation(it.ID), UpdateAvailable: d.Installed})
 			continue
 		}
@@ -529,6 +536,12 @@ func (h *Host) changePackage(ctx context.Context, id, action string, op func(con
 		if h.runner != nil && it.PackageFormat == channelplugin.AgentFormat && action == "update" && !h.plugins.Operation(id).Unchanged {
 			h.runner.Reload(id)
 		}
+		if it.PackageFormat == channelplugin.AgentFormat && action != "uninstall" {
+			h.chooseInitialAgent()
+			if cfg, err := config.Load(h.home); err == nil {
+				h.checkAccount(id, cfg.Extensions[id])
+			}
+		}
 		h.notifyRooms()
 	}
 	return err
@@ -569,6 +582,12 @@ func (h *Host) InstallSource(ctx context.Context, request channelplugin.SourceRe
 		if err := h.addPackage(d); err != nil {
 			return "", err
 		}
+	}
+	if d.Format == channelplugin.AgentFormat {
+		if h.runner != nil {
+			h.runner.Reload(d.ID)
+		}
+		h.chooseInitialAgent()
 	}
 	h.notifyRooms()
 	return d.ID, nil
