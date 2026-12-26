@@ -35,6 +35,7 @@ const createBackgroundTask = (outcome) => {
       state.childFinished = true;
       return text("Result sent through MCP.");
     }
+    assert.match(rendered, /<multi_agent_mode>[^<]*自主决定是否委派/, "Codex did not receive the Room delegation policy");
     assert.match(rendered, /子任务[^。]*messages_send[^。]*原会话[^。]*进展/, "missing direct progress reporting instructions");
     if (!rendered.includes(prefix + "-confirmed")) {
       if (!asked) { asked = true; return send(plan); }
@@ -79,7 +80,7 @@ exports.checkBackgroundTasks = async ({ seed, emit, completed, wait, sent, setPh
     assert.deepEqual(sent().slice(before).map(event => event.text.content), [task.plan]);
     assert.equal(task.release, undefined);
     const start = sent().length;
-    await emit({ ...seed, msgid: task.id + "-confirmed", text: { content: "确认，按这个方案开工，请委派后台子任务。" } });
+    await emit({ ...seed, msgid: task.id + "-confirmed", text: { content: "确认，按这个方案开工。" } });
     await completed(task.id + "-confirmed");
     await wait(() => task.release);
     if (outcome === "shutdown") {

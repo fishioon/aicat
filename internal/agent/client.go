@@ -114,6 +114,7 @@ func startCodexClient(cli CodexRuntime, workspace string, o Options) (*rpcClient
 		"-c", "model_auto_compact_token_limit=200000",
 		"-c", "model_post_turn_compact_threshold_percent=15",
 		"-c", "project_doc_max_bytes=0",
+		"-c", fmt.Sprintf("features.multi_agent_v2.multi_agent_mode_hint_text=%q", codexDelegation),
 	}
 	if o.MCPURL != "" {
 		args = append(args, "-c", fmt.Sprintf("mcp_servers.aicat.url=%q", o.MCPURL), "-c", `mcp_servers.aicat.tool_timeout_sec=200`, "-c", `mcp_servers.aicat.default_tools_approval_mode="approve"`)
