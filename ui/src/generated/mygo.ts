@@ -551,7 +551,6 @@ export interface RoomSummary {
   modelOverride: boolean;
   id: string;
   channel: string;
-  username: string;
   accountId: string;
   conversation: string;
   createdAt: string;
@@ -790,7 +789,7 @@ export const Desktop = {
   readExtensionConfig: bind<[string], Record<string, unknown>>("Desktop.ReadExtensionConfig", (id: string) => [id]),
   recheckCertificate: bind<[], void>("Desktop.RecheckCertificate", () => []),
   record: bind<[ID], TrafficRecord>("Desktop.Record", (id: ID) => [id]),
-  registerHTTPChannel: bind<[string, string, string, string, string], HTTPRegistration>("Desktop.RegisterHTTPChannel", (id: string, name: string, rawURL: string, username: string, password: string) => [id, name, rawURL, username, password]),
+  registerHTTPChannel: bind<[string, string, string, string], HTTPRegistration>("Desktop.RegisterHTTPChannel", (id: string, name: string, rawURL: string, password: string) => [id, name, rawURL, password]),
   removeHTTPChannel: bind<[string], void>("Desktop.RemoveHTTPChannel", (id: string) => [id]),
   requestCURL: bind<[ID], string>("Desktop.RequestCURL", (id: ID) => [id]),
   restart: bind<[], void>("Desktop.Restart", () => []),

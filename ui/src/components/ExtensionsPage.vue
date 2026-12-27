@@ -29,6 +29,7 @@ import {
   pluginId,
 } from "../extensions/groups";
 import { extensionName, uiOf } from "../extensions";
+import { useChannelRegistration } from "../channels/registration";
 import type { ExtensionState } from "../generated/mygo";
 import { cancelInstall, installPackage, isInstalling } from "../state/packages";
 import ChannelWebButton from "./ChannelWebButton.vue";
@@ -59,14 +60,7 @@ const plugin = computed(
 );
 const accounts = computed(() => (plugin.value ? accountsOf(plugin.value) : []));
 const multiple = computed(() => accounts.value.length > 1);
-const supportsAccounts = computed(() =>
-  plugin.value?.configFields?.some(
-    (f) => f.required && (f.key === "username" || f.type === "secret"),
-  ),
-);
-const accountList = computed(
-  () => !!accounts.value.length && (supportsAccounts.value || multiple.value),
-);
+const accountList = computed(() => accounts.value.length > 0);
 const current = computed(() => {
   if (adding.value) return plugin.value;
   return accounts.value.length === 1 ? accounts.value[0] : selected.value;
@@ -253,16 +247,20 @@ async function set(x: ExtensionState, on: boolean) {
   );
 }
 
+const {
+  register,
+  login: waiting,
+  cancel: cancelLogin,
+} = useChannelRegistration();
+watch(() => selected.value?.id, cancelLogin);
+
 async function toggle(x: ExtensionState) {
   if (quickSetup(x)) {
-    let id = "";
-    if (
-      await run(async () => {
-        id = (await host.configureMessageChannel(x.id, { values: {} })).id;
-      })
-    )
-      saved(id, true);
-    return;
+    if (waiting.value) return cancelLogin();
+    return register(
+      () => host.configureMessageChannel(x.id, { values: {} }),
+      (result) => saved(result.id, !result.existing),
+    );
   }
   if (multiple.value && !x.enabled && !x.enabling) choose(x.id);
   if (x.enabling) return host.cancelExtensionEnable(x.id).catch(problem);
@@ -311,9 +309,7 @@ function openAccount(account: ExtensionState) {
     const channel = state.value!.messageChannels[account.id];
     modal.value = {
       title: "账号详情",
-      message:
-        channel.error ||
-        t("当前账号 {id}", { id: channel.accountId || channel.username }),
+      message: channel.error || t("当前账号 {id}", { id: channel.accountId }),
       actions: [{ label: "关闭", run: closeDialog }],
     };
     return;
@@ -455,7 +451,7 @@ function accountMenu(event: MouseEvent, account: ExtensionState) {
                     <span v-else-if="adding" class="ink2">{{
                       t("添加账号")
                     }}</span>
-                    <span v-else-if="current.enabling" class="ink2">
+                    <span v-else-if="current.enabling || waiting" class="ink2">
                       {{ t("正在初始化") }}
                       <template v-if="progress?.steps?.length">
                         · {{ progress.current + 1 }} /
@@ -515,7 +511,7 @@ function accountMenu(event: MouseEvent, account: ExtensionState) {
               </div>
 
               <button
-                v-if="current.enabling && !multiple"
+                v-if="(current.enabling || waiting) && !multiple"
                 :id="'feature-' + current.id"
                 type="button"
                 class="btn flex-none"
@@ -641,7 +637,6 @@ function accountMenu(event: MouseEvent, account: ExtensionState) {
                 {{ t(adding ? "添加账号" : multiple ? "账号" : "当前账号") }}
               </h2>
               <button
-                v-if="supportsAccounts"
                 id="add-account"
                 type="button"
                 class="account-add fx g4"
@@ -721,8 +716,10 @@ function accountMenu(event: MouseEvent, account: ExtensionState) {
             </template>
           </section>
           <ChannelInitialization
-            v-if="current.enabling || (current.enabled && loginChannel)"
-            :progress="progress"
+            v-if="
+              waiting || current.enabling || (current.enabled && loginChannel)
+            "
+            :progress="waiting || progress"
             :login-channel="loginChannel"
             :messages="current.statusMessages?.[locale]"
           />

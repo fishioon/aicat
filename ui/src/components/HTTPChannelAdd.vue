@@ -5,14 +5,13 @@ import { ArrowUpRight } from "@lucide/vue";
 import { t } from "../i18n";
 import { host } from "../host";
 import ChannelInitialization from "./ChannelInitialization.vue";
-import { useHTTPRegistration } from "../channels/registration";
+import { useChannelRegistration } from "../channels/registration";
 import { shell, busy, problem } from "../state/desktop";
 
 const emit = defineEmits<{ added: [id: string] }>();
 
 const name = ref("");
 const rawURL = ref("");
-const username = ref("");
 const token = ref("");
 
 const supportedServices = [
@@ -24,15 +23,17 @@ const supportedServices = [
   },
 ];
 
-const { register, login, cancel } = useHTTPRegistration();
+const { register, login, cancel } = useChannelRegistration();
 function addHTTPChannel() {
   return register(
-    "",
-    name.value.trim(),
-    rawURL.value.trim(),
-    username.value.trim(),
-    token.value,
-    (id) => {
+    () =>
+      host.registerHTTPChannel(
+        "",
+        name.value.trim(),
+        rawURL.value.trim(),
+        token.value,
+      ),
+    ({ id }) => {
       shell.httpChannelAddOpen = false;
       emit("added", id);
     },
@@ -59,14 +60,13 @@ function addHTTPChannel() {
           prefix="http-add"
           v-model:name="name"
           v-model:url="rawURL"
-          v-model:username="username"
           v-model:token="token"
         />
         <div class="acts wide">
           <button
             id="http-channel-add"
             class="btn primary"
-            :disabled="busy || !rawURL.trim() || !username.trim()"
+            :disabled="busy || !rawURL.trim()"
           >
             {{ t("添加消息源") }}
           </button>

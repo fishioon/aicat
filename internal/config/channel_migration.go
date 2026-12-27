@@ -48,14 +48,16 @@ func migrateLegacyChannels(home string) error {
 				if err = db.QueryRow("PRAGMA user_version").Scan(&version); err != nil {
 					return err
 				}
-				if version != 5 && version != 6 {
+				if version == 7 {
+					db = nil
+				} else if version != 5 && version != 6 {
 					return fmt.Errorf("无法从 rooms.db 版本 %d 迁移账号", version)
 				}
 			}
 		} else if !os.IsNotExist(err) {
 			return err
 		}
-		for i := 0; i < len(exts.Content); i += 2 {
+		for i := len(exts.Content) - 2; i >= 0; i -= 2 {
 			key, node := exts.Content[i], exts.Content[i+1]
 			var entry Extension
 			if err := node.Decode(&entry); err != nil {
@@ -65,11 +67,36 @@ func migrateLegacyChannels(home string) error {
 			if ch == nil || key.Value == ch.ExtensionID() {
 				continue
 			}
+			if ch.PluginID != "" && key.Value == "setup@"+ch.PluginID && ch.AccountID == "" {
+				if err := backupChannels(home); err != nil {
+					return err
+				}
+				var profiles map[string]map[string]any
+				if n := field(node, "profiles"); n != nil {
+					if err := n.Decode(&profiles); err != nil {
+						return err
+					}
+				}
+				for id, settings := range profiles {
+					account := *ch
+					account.AccountID = id
+					account.Username = ""
+					if !account.Valid() || field(exts, account.ExtensionID()) != nil {
+						continue
+					}
+					migrated := Extension{Channel: &account, Values: map[string]any{"settings": settings}}
+					if err := value(exts, account.ExtensionID(), yaml.MappingNode).Encode(migrated); err != nil {
+						return err
+					}
+				}
+				removeField(exts, key.Value)
+				continue
+			}
 			source := ch.PluginID
 			if source == "" {
 				source = "http@" + ch.ID
 			}
-			if !ValidChannelID(ch.ID) || ch.PluginID != "" && !ValidChannelID(ch.PluginID) || !ValidUsername(ch.Username) || ch.AccountID != "" || key.Value != source+":"+ch.Username {
+			if !ValidChannelID(ch.ID) || ch.PluginID != "" && !ValidChannelID(ch.PluginID) || ch.Username == "" || ch.AccountID != "" || key.Value != source+":"+ch.Username {
 				return fmt.Errorf("无效渠道配置 %s", key.Value)
 			}
 			old := filepath.Join(home, "credentials", "channels", source, fmt.Sprintf("%x.json", sha256.Sum256([]byte(ch.Username))))
@@ -83,14 +110,14 @@ func migrateLegacyChannels(home string) error {
 					return errors.New("旧登录名对应多个平台账号，无法确定配置归属")
 				}
 			}
-			if ch.PluginID == "wecom-local" {
-				if settings := field(node, "settings"); settings != nil && ch.AccountID != "" {
-					profiles := value(node, "profiles", yaml.MappingNode)
-					profiles.Content = append(profiles.Content, &yaml.Node{Kind: yaml.ScalarNode, Tag: "!!str", Value: ch.AccountID}, settings)
-					removeField(node, "settings")
+			if ch.AccountID == "" {
+				if err := backupChannels(home); err != nil {
+					return err
 				}
-				ch.Username, ch.AccountID = "", ""
+				removeField(exts, key.Value)
+				continue
 			}
+			ch.Username = ""
 			if !ch.Valid() || field(exts, ch.ExtensionID()) != nil {
 				return fmt.Errorf("无法安全迁移渠道 %s", key.Value)
 			}
@@ -131,4 +158,22 @@ func migrateLegacyChannels(home string) error {
 		}
 	}
 	return nil
+}
+
+func backupChannels(home string) error {
+	path := filepath.Join(home, "aicat.yaml")
+	dst := path + ".before-channels"
+	data, err := os.ReadFile(path)
+	if err != nil {
+		return err
+	}
+	if saved, err := os.ReadFile(dst); err == nil {
+		if !bytes.Equal(data, saved) {
+			return errors.New("旧渠道配置备份已存在，无法覆盖")
+		}
+		return nil
+	} else if !os.IsNotExist(err) {
+		return err
+	}
+	return fileio.WriteAtomic(dst, data)
 }

@@ -41,8 +41,8 @@ func (c *Channel) Snapshot(pkg channelplugin.Status, cfg config.Extension) State
 		return s
 	}
 	account, err := c.credentials()
-	values := cfg.ChannelValues(s.AccountID)
-	s.Configured = pkg.Installed && (c.Account.AccountID != "" || !pkg.Manifest.RequiresLogin()) && err == nil && c.validatePluginSettings(pkg.Manifest, mergedSettings(values, account)) == nil
+	values := cfg.Values
+	s.Configured = pkg.Installed && err == nil && c.validatePluginSettings(pkg.Manifest, mergedSettings(values, account)) == nil
 	s.Validated = s.Configured
 	for _, f := range pkg.Manifest.Fields {
 		if v, _ := account.Values[f.Key].(string); f.Type == "secret" && v != "" {
@@ -71,8 +71,8 @@ func mergedSettings(values map[string]any, account AccountConfig) map[string]any
 	return merged
 }
 
-func (c *Channel) settings(selected string) (map[string]any, error) {
-	values, err := config.ReadChannel(c.home, c.Account, selected)
+func (c *Channel) settings() (map[string]any, error) {
+	values, err := config.ReadExtension(c.home, c.Account.ExtensionID())
 	if err != nil {
 		return nil, err
 	}
@@ -89,9 +89,6 @@ func (c *Channel) validatePluginSettings(m channelplugin.Manifest, settings map[
 	}
 	known := make(map[string]bool, len(m.Fields))
 	for _, field := range m.Fields {
-		if field.Key == "username" {
-			continue
-		}
 		known[field.Key] = true
 		val, exists := settings[field.Key]
 		if !exists {
@@ -127,11 +124,12 @@ func (c *Channel) PrepareManaged(ctx context.Context, m channelplugin.Manifest, 
 	settings := map[string]any{}
 	if previous != nil && previous.managed {
 		var err error
-		settings, err = previous.settings(previous.AccountID())
+		settings, err = previous.settings()
 		if err != nil {
 			return nil, nil, err
 		}
 	}
+	verify := previous == nil
 	for _, f := range m.Fields {
 		if value, ok := patch[f.Key].(string); f.Input == "url" && ok && value != settings[f.Key] {
 			delete(settings, "password")
@@ -139,13 +137,15 @@ func (c *Channel) PrepareManaged(ctx context.Context, m channelplugin.Manifest, 
 		if f.Type == "secret" && patch[f.Key] == "" {
 			delete(patch, f.Key)
 		}
+		if _, ok := patch[f.Key]; ok && (f.Type == "secret" || f.Input == "url" || f.Required) {
+			verify = true
+		}
 	}
 	maps.Copy(settings, patch)
-	delete(settings, "username")
 	if err := c.validatePluginSettings(m, settings); err != nil {
 		return nil, nil, err
 	}
-	if !m.RequiresLogin() {
+	if !verify {
 		return settings, nil, nil
 	}
 	proc, req, err := c.startManaged(ctx, maps.Clone(settings))
@@ -169,15 +169,11 @@ func (c *Channel) PrepareManaged(ctx context.Context, m channelplugin.Manifest, 
 		return nil, nil, errors.New("插件与配置的消息平台不一致")
 	}
 	c.Account.AccountID = info.AccountID
+	c.Account.Username = info.Username
 	return settings, nil, nil
 }
 
-func (c *Channel) SaveManaged(m channelplugin.Manifest, settings map[string]any, previous *Channel) error {
-	selected := ""
-	if previous != nil && c.Account.AccountID == "" {
-		selected = previous.AccountID()
-		c.state.AccountID = selected
-	}
+func (c *Channel) SaveManaged(m channelplugin.Manifest, settings map[string]any) error {
 	secrets := map[string]any{}
 	for _, field := range m.Fields {
 		if field.Type == "secret" {
@@ -187,56 +183,39 @@ func (c *Channel) SaveManaged(m channelplugin.Manifest, settings map[string]any,
 			}
 		}
 	}
-	var prior *config.Channel
-	if previous != nil {
-		prior = &previous.Account
-	}
-	save := func() error { return config.SaveChannel(c.home, c.Account, settings, selected, prior) }
-	if len(secrets) == 0 && c.Account.AccountID == "" {
+	save := func() error { return config.SaveChannel(c.home, c.Account, settings) }
+	if len(secrets) == 0 {
 		return save()
 	}
-	if err := saveCredentials(c.Account.CredentialPath(c.home), AccountConfig{Values: secrets}, save); err != nil {
-		return err
-	}
-	if prior != nil && prior.ExtensionID() != c.Account.ExtensionID() {
-		_ = os.Remove(prior.CredentialPath(c.home))
-	}
-	return nil
+	return saveCredentials(c.Account.CredentialPath(c.home), AccountConfig{Values: secrets}, save)
 }
 
 func (c *Channel) checkIdentity(info httpConnectResponse) error {
-	if info.ChannelID != c.id || !config.ValidAccountID(info.AccountID) || c.Account.AccountID != "" && info.AccountID != c.Account.AccountID {
-		return errors.New("无效的平台账号")
+	if info.ChannelID != c.id || !config.ValidAccountID(info.AccountID) || info.AccountID != c.Account.AccountID {
+		return errors.New("消息服务或账号已变化，请单独添加新账号")
 	}
 	db, err := openRoomDB(c.home)
 	if err != nil {
 		return err
 	}
-	source := c.Account
-	if c.managed && c.manifest != nil && !c.manifest.NeedsUsername() {
-		source.Username = ""
-	}
-	if err = db.updateAccount(source, info.AccountID); err != nil {
+	if err = db.updateAccount(c.Account); err != nil {
 		return err
 	}
 	c.mu.Lock()
-	c.state.AccountID = info.AccountID
-	c.state.Username = source.Username
+	c.state.Username = info.Username
 	c.mu.Unlock()
 	return nil
 }
 
 func (c *Channel) RegisterHTTP(conn HTTPHandshake, password string) error {
 	err := saveCredentials(c.Account.CredentialPath(c.home), AccountConfig{Secret: password}, func() error {
-		return config.SaveChannel(c.home, c.Account, nil, "", nil)
+		return config.SaveChannel(c.home, c.Account, nil)
 	})
 	if err != nil {
 		return err
 	}
 	if db, err := openRoomDB(c.home); err == nil {
-		if _, active := db.active.Load([2]string{c.id, conn.AccountID}); !active {
-			_ = db.updateAccount(c.Account, conn.AccountID)
-		}
+		_ = db.updateAccount(c.Account)
 	}
 	c.updateHTTPDisplay(conn.Name, conn.Icon)
 	return nil

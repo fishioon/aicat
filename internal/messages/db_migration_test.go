@@ -9,6 +9,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/fishioon/aicat/internal/channelplugin"
 	"github.com/fishioon/aicat/internal/config"
 )
 
@@ -44,6 +45,7 @@ func TestPlatformAccountAndCursorScope(t *testing.T) {
 	http := config.Channel{ID: "wechat", Endpoint: "https://example.org", Username: "test"}
 	connect := func(ch config.Channel, account string) *Channel {
 		t.Helper()
+		ch.AccountID = account
 		c := New(home, ch, nil, nil, nil)
 		if err := c.checkIdentity(httpConnectResponse{ChannelID: ch.ID, Username: ch.Username, AccountID: account}); err != nil {
 			t.Fatal(err)
@@ -98,6 +100,7 @@ func TestV5AccountMigration(t *testing.T) {
 		t.Fatal(err)
 	}
 	_, err = db.Exec(`PRAGMA user_version=5;
+ ALTER TABLE channel_accounts ADD COLUMN username TEXT;
  CREATE UNIQUE INDEX old_login ON channel_accounts(channel_id,plugin_id,username);
  INSERT INTO channel_accounts(channel_id,account_id,plugin_id,username,icon) VALUES
  ('wecom','12345','wecom-local','local','icon-a'),('wechat','wx-1','wechat-linux','alias','icon-b');
@@ -130,12 +133,12 @@ func TestV5AccountMigration(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		auto := cfg.Extensions["setup@wecom-local"]
-		if !auto.Enabled || auto.Channel == nil || auto.Channel.Username != "" || auto.Channel.AccountID != "" || auto.Profiles["12345"]["group_remark_pattern"] != "^team" {
+		auto := cfg.Extensions["channel@wecom:12345"]
+		if !auto.Enabled || auto.Channel == nil || auto.Channel.Username != "" || auto.Channel.AccountID != "12345" || auto.Values["settings"].(map[string]any)["group_remark_pattern"] != "^team" {
 			t.Fatalf("bad local migration: %+v", auto)
 		}
 		explicit := cfg.Extensions["channel@wechat:wx-1"].Channel
-		if explicit == nil || explicit.Username != "alias" || explicit.AccountID != "wx-1" {
+		if explicit == nil || explicit.Username != "" || explicit.AccountID != "wx-1" {
 			t.Fatalf("bad credential migration: %+v", explicit)
 		}
 		data, err := os.ReadFile(explicit.CredentialPath(home))
@@ -149,12 +152,6 @@ func TestV5AccountMigration(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if err = store.updateAccount(*auto.Channel, "67890"); err != nil {
-			t.Fatal(err)
-		}
-		if err = store.updateAccount(*explicit, "wx-2"); err != nil {
-			t.Fatal(err)
-		}
 		if id, err := store.ensureRoomID("wecom", "12345", "group"); err != nil || id != "0123456789abcdef0123456789abcdef" {
 			t.Fatal("room changed", id, err)
 		}
@@ -165,8 +162,47 @@ func TestV5AccountMigration(t *testing.T) {
 		if got, err := c.loadCursor(); err != nil || got != "42" {
 			t.Fatal("lost cursor", got, err)
 		}
-		if s, err := c.settings("67890"); err != nil || len(s) != 0 {
-			t.Fatal("inherited other account's rules", s, err)
+		if err := c.checkIdentity(httpConnectResponse{ChannelID: "wecom", AccountID: "67890"}); err == nil {
+			t.Fatal("accepted another account")
 		}
+	}
+}
+
+func TestEditSyncRuleAfterRestart(t *testing.T) {
+	home := t.TempDir()
+	if _, err := config.Load(home); err != nil {
+		t.Fatal(err)
+	}
+	ch := config.Channel{ID: "wecom", PluginID: "wecom-local", AccountID: "A"}
+	old := map[string]any{"direct_remark_pattern": "^oldprivate", "group_remark_pattern": "^oldgroup"}
+	if err := config.SaveChannel(home, ch, old); err != nil {
+		t.Fatal(err)
+	}
+	c := New(home, ch, nil, nil, nil)
+	before, err := c.settings()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if before["direct_remark_pattern"] != "^oldprivate" {
+		t.Fatal(before)
+	}
+	m := channelplugin.Manifest{ID: ch.PluginID, ChannelID: ch.ID, Fields: []channelplugin.Field{{Key: "group_remark_pattern", Type: "string"}, {Key: "direct_remark_pattern", Type: "string"}}}
+	next := New(home, ch, nil, nil, nil)
+	edited, _, err := next.PrepareManaged(t.Context(), m, map[string]any{"group_remark_pattern": "^newgroup"}, c)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := next.SaveManaged(m, edited); err != nil {
+		t.Fatal(err)
+	}
+	after, err := next.settings()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if after["group_remark_pattern"] != "^newgroup" {
+		t.Fatal(after)
+	}
+	if after["direct_remark_pattern"] != old["direct_remark_pattern"] {
+		t.Error("private rule lost")
 	}
 }

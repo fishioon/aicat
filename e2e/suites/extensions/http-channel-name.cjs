@@ -18,9 +18,9 @@ function upstream(req, res) {
     req.on("data", (chunk) => (raw += chunk));
     req.on("end", () => {
       const body = JSON.parse(raw || "{}");
-      if (body.password !== "fixture-token" || body.username !== "fixture-user") return res.writeHead(401).end();
+      if (body.password !== "fixture-token" || "username" in body) return res.writeHead(401).end();
       res.end(JSON.stringify({
-        channel_id: "fixture", username: body.username, name: "服务名称", token: "sess-fixture", account_id: "user", capabilities: [],
+        channel_id: "fixture", username: "display", name: "服务名称", token: "sess-fixture", account_id: "user", capabilities: [],
         icon: iconAvailable ? "data:image/png;base64," + png.toString("base64") : undefined,
       }));
     });
@@ -48,7 +48,6 @@ async function httpChannelName({ page, fixturePort, rpc, navigate, wait, check, 
   await page.locator("#channel-package-add").click();
   await page.getByText("接入 HTTP 消息源", { exact: true }).click();
   await page.locator("#http-add-url").fill(url);
-  await page.locator("#http-add-username").fill("fixture-user");
   await page.locator("#http-add-token").fill("fixture-token");
   await page.locator("#http-add-name").fill("  工作微信  ");
   await shot("http-add");
@@ -79,8 +78,8 @@ async function httpChannelName({ page, fixturePort, rpc, navigate, wait, check, 
   check("添加时保存渠道名称，清空后使用握手返回的服务名称");
 
   assert.equal(await page.locator("#http-channel-url, #http-channel-token").count(), 0);
-  await assert.rejects(rpc("RegisterHTTPChannel", id, "其他渠道", url + "/other", "fixture-user", ""), /请先停用/);
-  await assert.rejects(rpc("RegisterHTTPChannel", id, "其他渠道", url, "fixture-user", "other-token"), /请先停用/);
+  await assert.rejects(rpc("RegisterHTTPChannel", id, "其他渠道", url + "/other", ""), /请先停用/);
+  await assert.rejects(rpc("RegisterHTTPChannel", id, "其他渠道", url, "other-token"), /请先停用/);
   assert.equal((await channel()).name, "服务名称");
   await name.fill("团队消息");
   await save.click();
@@ -128,7 +127,7 @@ async function httpChannelName({ page, fixturePort, rpc, navigate, wait, check, 
 
   iconAvailable = false;
   await rpc("SetExtensionEnabled", id, false);
-  const duplicate = await rpc("RegisterHTTPChannel", "", "", url, "fixture-user", "fixture-token");
+  const duplicate = await rpc("RegisterHTTPChannel", "", "", url, "fixture-token");
   assert.equal(duplicate.existing,true);
   assert.equal(duplicate.id,id);
   await page.locator(`[id="directory-extension-${id}"]`).click();

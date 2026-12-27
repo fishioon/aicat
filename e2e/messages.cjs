@@ -16,6 +16,7 @@ const { root, home, channel, report, check, start, stop, rpc, wait, list, room, 
 report.pageErrors = [];
 let browser, page, preview;
 const registries = [];
+const channelKeys = new Map();
 
 const screenshot = (name) => page.screenshot({ path: path.join(root, name + ".png"), fullPage: true });
 async function checkDrawerBounds() {
@@ -36,13 +37,14 @@ async function installChannel(id, name) {
     name: pkg, version: "1.0.0", type: "module",
     aicat: {
       api: 4, id, channel_id: id, entry: "index.mjs",
-      fields: [{ key: "username", type: "string", required: true, label: "账号" }],
+      fields: [{ key: "accountId", type: "string", required: true, label: "账号" }],
        room: { trigger: { chat: { enabled: true }, regex: { enabled: true, pattern: ".*" } } },
     },
   }, `import {fixtureChannel} from './channel-control.cjs';fixtureChannel()`, { control: true, archiveName: "channel.tgz" });
   registries.push(reg);
   await rpc("InstallChannelPackage", { id, name, package: pkg, version: "1.0.0", format: "aicat", registry: reg.url, publisher: "fixture" });
-  const {id:key}=await rpc("ConfigureMessageChannel", id, { accountId: "", secret: "", values: { username: "fixture-account" } });
+  const {id:key}=await rpc("ConfigureMessageChannel", id, { accountId: "", secret: "", values: { accountId: "fixture-account" } });
+  channelKeys.set(id,key);
   await rpc("SetExtensionEnabled", key, true);
   await wait(async () => (await rpc("State")).messageChannels[key].phase === "connected");
 }
@@ -107,7 +109,7 @@ async function checkChannelFilter() {
   await page.locator("#nav-overview").click();
   await page.locator("#nav-messages").click();
   const rows = page.locator(".room-item"), previews = () => rows.locator(".room-summary").allTextContents();
-  const toggle = page.locator("#room-channel-filter"), option = (id) => page.locator(`[role=menuitemcheckbox][data-channel="${id&&(id+':fixture-account')}"]`);
+  const toggle = page.locator("#room-channel-filter"), option = (id) => page.locator(`[role=menuitemcheckbox][data-channel="${id && channelKeys.get(id)}"]`);
   await wait(async () => (await rows.count()) === 5);
   assert.deepEqual((await previews()).slice(0, 3), ["发布公告", "构建完成", "确认发货时间"]);
   assert.equal(await rows.nth(3).locator("time").innerText(), "昨天");
@@ -385,7 +387,7 @@ async function checkChannelFilter() {
     const cfg = path.join(home, "aicat.yaml");
     fs.writeFileSync(cfg, fs.readFileSync(cfg, "utf8").replace('"automatic": true', '"automatic": false'));
     preview = await start();
-    await wait(async () => (await rpc("State")).messageChannels[channel+":fixture-account"].phase === "connected");
+    await wait(async () => (await rpc("State")).messageChannels[channelKeys.get(channel)].phase === "connected");
     const yesterday = new Date(); yesterday.setDate(yesterday.getDate() - 1); yesterday.setHours(12, 0, 0, 0);
     await emit("opt-out", "opt-out-1", "遵循全局关闭设置", { msgtime: yesterday.getTime() });
     assert.equal((await room("opt-out")).settings.automatic, false);

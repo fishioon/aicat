@@ -34,16 +34,14 @@ func TestHostHTTPChannelLifecycle(t *testing.T) {
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.Method == http.MethodPost && r.URL.Path == "/v1/connect" {
 			var req struct {
-				Username string `json:"username"`
 				Password string `json:"password"`
 			}
-			if err := json.NewDecoder(r.Body).Decode(&req); err != nil || req.Password != password || req.Username == "" {
+			if err := json.NewDecoder(r.Body).Decode(&req); err != nil || req.Password != password {
 				w.WriteHeader(http.StatusUnauthorized)
 				return
 			}
 			_ = json.NewEncoder(w).Encode(map[string]any{
 				"channel_id":   "wechat",
-				"username":     req.Username,
 				"name":         "微信",
 				"token":        sessionToken,
 				"capabilities": []string{"rooms", "send", "media"},
@@ -109,14 +107,11 @@ func TestHostHTTPChannelLifecycle(t *testing.T) {
 	}
 	defer host.Close()
 
-	if _, err := host.RegisterHTTPChannel(ctx, "", "test", "invalid", "fish", password); err == nil {
+	if _, err := host.RegisterHTTPChannel(ctx, "", "test", "invalid", password); err == nil {
 		t.Fatal("accepted invalid URL")
 	}
-	if _, err := host.RegisterHTTPChannel(ctx, "", "test", srv.URL, "", password); err == nil {
-		t.Fatal("accepted empty username")
-	}
 	ch := config.Channel{ID: "wechat", AccountID: "wxid_me", Username: "fish", Endpoint: srv.URL}
-	if registration, err := host.RegisterHTTPChannel(ctx, "", "Linux 微信", srv.URL, "fish", password); err != nil || registration.ID != ch.ExtensionID() {
+	if registration, err := host.RegisterHTTPChannel(ctx, "", "Linux 微信", srv.URL, password); err != nil || registration.ID != ch.ExtensionID() {
 		t.Fatalf("registration %+v, err=%v", registration, err)
 	}
 	if err := host.SetEnabled(ch.ExtensionID(), true); err != nil {
@@ -164,13 +159,12 @@ func TestHostHTTPChannelLifecycle(t *testing.T) {
 
 func TestHTTPEndpointChangePreservesRoomAndSchedule(t *testing.T) {
 	ctx, home := t.Context(), t.TempDir()
-	const channelID, username, account, conversation = "fixture.inbox", "alice", "u-10001", "chat-1"
+	const channelID, account, conversation = "fixture.inbox", "u-10001", "chat-1"
 
 	var sentFirst atomic.Bool
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.Method == "POST" && strings.HasSuffix(r.URL.Path, "/v1/connect") {
 			var req struct {
-				Username string `json:"username"`
 				Password string `json:"password"`
 			}
 			_ = json.NewDecoder(r.Body).Decode(&req)
@@ -180,9 +174,8 @@ func TestHTTPEndpointChangePreservesRoomAndSchedule(t *testing.T) {
 			}
 			_ = json.NewEncoder(w).Encode(map[string]any{
 				"channel_id":   kind,
-				"username":     req.Username,
 				"name":         "Inbox",
-				"token":        "sess-" + req.Username,
+				"token":        "sess-alice",
 				"capabilities": []string{},
 				"account_id":   account,
 			})
@@ -213,7 +206,7 @@ func TestHTTPEndpointChangePreservesRoomAndSchedule(t *testing.T) {
 	}
 	defer host.Close()
 
-	reg, err := host.RegisterHTTPChannel(ctx, "", "", server.URL, username, "")
+	reg, err := host.RegisterHTTPChannel(ctx, "", "", server.URL, "")
 	key := "channel@" + channelID + ":" + account
 	if err != nil || reg.ID != key {
 		t.Fatalf("register failed: %+v %v", reg, err)
@@ -237,18 +230,14 @@ func TestHTTPEndpointChangePreservesRoomAndSchedule(t *testing.T) {
 	}
 
 	// Same (channel_id, account_id) with same or different URL returns Existing without overwriting.
-	if dup, err := host.RegisterHTTPChannel(ctx, "", "", server.URL, username, ""); err != nil || !dup.Existing || dup.ID != key {
+	if dup, err := host.RegisterHTTPChannel(ctx, "", "", server.URL, ""); err != nil || !dup.Existing || dup.ID != key {
 		t.Fatalf("expected Existing for same URL, got %+v %v", dup, err)
 	}
-	if movedDup, err := host.RegisterHTTPChannel(ctx, "", "", server.URL+"/moved", username, ""); err != nil || !movedDup.Existing || movedDup.ID != key {
+	if movedDup, err := host.RegisterHTTPChannel(ctx, "", "", server.URL+"/moved", ""); err != nil || !movedDup.Existing || movedDup.ID != key {
 		t.Fatalf("expected Existing for different URL, got %+v %v", movedDup, err)
 	}
 
-	if other, err := host.RegisterHTTPChannel(ctx, "", "", server.URL, "bob", ""); err != nil || other.ID != key || !other.Existing {
-		t.Fatalf("other username reg: %+v %v", other, err)
-	}
-	// Different channel_id with same username gets a separate channel.
-	if second, err := host.RegisterHTTPChannel(ctx, "", "", server.URL, username, "second"); err != nil || second.ID != "channel@second:"+account || second.Existing {
+	if second, err := host.RegisterHTTPChannel(ctx, "", "", server.URL, "second"); err != nil || second.ID != "channel@second:"+account || second.Existing {
 		t.Fatalf("second channel reg: %+v %v", second, err)
 	}
 
@@ -256,7 +245,7 @@ func TestHTTPEndpointChangePreservesRoomAndSchedule(t *testing.T) {
 	if err := host.SetEnabled(key, false); err != nil {
 		t.Fatal(err)
 	}
-	if edited, err := host.RegisterHTTPChannel(ctx, key, "", server.URL+"/moved", username, ""); err != nil || edited.ID != key {
+	if edited, err := host.RegisterHTTPChannel(ctx, key, "", server.URL+"/moved", ""); err != nil || edited.ID != key {
 		t.Fatalf("edit endpoint failed: %+v %v", edited, err)
 	}
 	if err := host.SetEnabled(key, true); err != nil {
@@ -282,10 +271,10 @@ func TestChannelIdentityContinuity(t *testing.T) {
 			srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 				switch r.URL.Path {
 				case "/v1/connect":
-					var input struct{ Username string }
+					var input struct{ Password string }
 					json.NewDecoder(r.Body).Decode(&input)
 					connects.Add(1)
-					json.NewEncoder(w).Encode(map[string]any{"channel_id": "review-inbox", "username": input.Username, "token": "mock", "name": "Fixture", "account_id": platform.Load().(string), "capabilities": []string{"send"}})
+					json.NewEncoder(w).Encode(map[string]any{"channel_id": "review-inbox", "username": "label-" + input.Password, "token": "mock", "name": "Fixture", "account_id": platform.Load().(string), "capabilities": []string{"send"}})
 				case "/v1/room":
 					io.WriteString(w, `{"id":"chat-1","type":"direct","name":"Chat 1"}`)
 				case "/v1/messages":
@@ -318,7 +307,7 @@ func TestChannelIdentityContinuity(t *testing.T) {
 				t.Fatal(err)
 			}
 			defer h.Close()
-			reg := func(u string) (HTTPRegistration, error) { return h.RegisterHTTPChannel(ctx, "", "", srv.URL, u, "") }
+			reg := func() (HTTPRegistration, error) { return h.RegisterHTTPChannel(ctx, "", "", srv.URL, "") }
 			poll := func() string {
 				select {
 				case v := <-polls:
@@ -328,7 +317,7 @@ func TestChannelIdentityContinuity(t *testing.T) {
 					return ""
 				}
 			}
-			one, e := reg("alice")
+			one, e := reg()
 			if e != nil {
 				t.Fatal(e)
 			}
@@ -359,15 +348,18 @@ func TestChannelIdentityContinuity(t *testing.T) {
 				t.Fatal(err)
 			}
 			if mode == "rename" {
-				renamed, err := h.RegisterHTTPChannel(ctx, one.ID, "", srv.URL, "new-name", "")
+				renamed, err := h.RegisterHTTPChannel(ctx, one.ID, "", srv.URL, "new-key")
 				if err != nil {
 					t.Fatal(err)
+				}
+				if h.find(renamed.ID).channel.Account.Username != "label-new-key" {
+					t.Fatal("display label not refreshed")
 				}
 				if err = h.SetEnabled(renamed.ID, true); err != nil {
 					t.Fatal(err)
 				}
 				rooms, err = h.ListRooms(ctx)
-				if err != nil || len(rooms) != 1 || rooms[0].ID != rid || rooms[0].Username != "new-name" || rooms[0].AccountID != "u1" || poll() != "43" {
+				if err != nil || len(rooms) != 1 || rooms[0].ID != rid || rooms[0].AccountID != "u1" || poll() != "43" {
 					t.Fatal("rename lost history or cursor", rooms, err)
 				}
 				if err = h.DeliverScheduled(ctx, rid, scheduler.Occurrence{ScheduleID: "daily", Name: "daily"}); err != nil {
@@ -382,12 +374,12 @@ func TestChannelIdentityContinuity(t *testing.T) {
 				platform.Store("u2")
 			} else {
 				platform.Store("u-other")
-				if _, err = reg("bob"); err != nil {
+				if _, err = reg(); err != nil {
 					t.Fatal(err)
 				}
 				platform.Store("u1")
 			}
-			next, err := reg("alice")
+			next, err := reg()
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -412,10 +404,12 @@ func TestChannelIdentityContinuity(t *testing.T) {
 	}
 }
 
-func TestLoginAliasDoesNotIdentifyAccounts(t *testing.T) {
+func TestDisplayNameDoesNotIdentifyAccounts(t *testing.T) {
+	var display atomic.Value
 	home := t.TempDir()
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		var req struct{ Username, Password string }
+		label := display.Load().(string)
+		var req struct{ Password string }
 		if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
 			t.Error(err)
 			return
@@ -424,7 +418,7 @@ func TestLoginAliasDoesNotIdentifyAccounts(t *testing.T) {
 		if req.Password == "secret-b" {
 			account = "second"
 		}
-		json.NewEncoder(w).Encode(map[string]any{"channel_id": "test", "account_id": account, "username": req.Username, "token": "session", "capabilities": []string{}, "name": "Test"})
+		json.NewEncoder(w).Encode(map[string]any{"channel_id": "test", "account_id": account, "username": label, "token": "session", "capabilities": []string{}, "name": "Test"})
 	}))
 	defer srv.Close()
 	h, err := New(t.Context(), home, nil, nil)
@@ -432,7 +426,8 @@ func TestLoginAliasDoesNotIdentifyAccounts(t *testing.T) {
 		t.Fatal(err)
 	}
 	open := func(user, pw string) HTTPRegistration {
-		r, err := h.RegisterHTTPChannel(t.Context(), "", "", srv.URL, user, pw)
+		display.Store(user)
+		r, err := h.RegisterHTTPChannel(t.Context(), "", "", srv.URL, pw)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -461,15 +456,15 @@ func TestLoginAliasDoesNotIdentifyAccounts(t *testing.T) {
 	}
 }
 
-func TestFirstVerifiedLoginMovesLegacySetup(t *testing.T) {
+func TestDuplicateSourcePreservesCredentials(t *testing.T) {
 	home := t.TempDir()
-	ch := config.Channel{ID: "test", PluginID: "test-plugin", Username: "alias"}
-	manifest := channelplugin.Manifest{Fields: []channelplugin.Field{{Key: "password", Type: "secret", Required: true}}}
 	if _, err := config.Load(home); err != nil {
 		t.Fatal(err)
 	}
-	setup := messages.New(home, ch, nil, nil, nil)
-	if err := setup.SaveManaged(manifest, map[string]any{"password": "secret"}, nil); err != nil {
+	ch := config.Channel{ID: "wechat", PluginID: "wechat-linux", Username: "a", AccountID: "A"}
+	m := channelplugin.Manifest{ID: ch.PluginID, ChannelID: ch.ID, Fields: []channelplugin.Field{{Key: "password", Type: "secret", Required: true}}}
+	c := messages.New(home, ch, nil, nil, nil)
+	if err := c.SaveManaged(m, map[string]any{"password": "old-test", "group_remark_pattern": "^team"}); err != nil {
 		t.Fatal(err)
 	}
 	h, err := New(t.Context(), home, nil, nil)
@@ -477,22 +472,25 @@ func TestFirstVerifiedLoginMovesLegacySetup(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer h.Close()
-	verified := ch
-	verified.AccountID = "real-id"
-	result, err := h.saveAccount(ch.ExtensionID(), verified, func(c, old *messages.Channel) error {
-		return c.SaveManaged(manifest, map[string]any{"password": "secret"}, old)
-	})
-	if err != nil || result.ID != verified.ExtensionID() || h.find(ch.ExtensionID()) != nil {
-		t.Fatal(result, err)
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		io.WriteString(w, `{"channel_id":"wechat","account_id":"A","name":"fake","username":"a","capabilities":[],"token":"test"}`)
+	}))
+	defer srv.Close()
+	res, err := h.RegisterHTTPChannel(t.Context(), "", "", srv.URL, "new-test")
+	if err != nil {
+		t.Fatal(err)
 	}
 	cfg, err := config.Load(home)
-	if err != nil || cfg.Extensions[ch.ExtensionID()].Channel != nil || cfg.Extensions[result.ID].Channel == nil {
-		t.Fatal("setup was not moved", err)
+	if err != nil {
+		t.Fatal(err)
 	}
-	if _, err := os.Stat(ch.CredentialPath(home)); !os.IsNotExist(err) {
-		t.Fatal("old setup credentials remain", err)
+	e := cfg.Extensions[ch.ExtensionID()]
+	data, err := os.ReadFile(ch.CredentialPath(home))
+	if err != nil {
+		t.Fatal(err)
 	}
-	if data, err := os.ReadFile(verified.CredentialPath(home)); err != nil || !strings.Contains(string(data), "secret") {
-		t.Fatal("missing credentials", err)
+
+	if !res.Existing || !strings.Contains(string(data), "old-test") || e.Values["settings"] == nil || e.Channel.PluginID != ch.PluginID {
+		t.Error("add replaced saved plugin")
 	}
 }

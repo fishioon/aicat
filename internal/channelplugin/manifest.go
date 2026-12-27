@@ -22,7 +22,6 @@ type Manifest struct {
 	StatusMessages map[string]map[string]string `json:"statusMessages,omitempty"`
 	API            int                          `json:"api"`
 	ID             string                       `json:"id"`
-	Username       string                       `json:"username,omitempty"`
 	Entry          string                       `json:"entry"`
 	Room           *config.RoomTemplate         `json:"room,omitempty"`
 	Fields         []Field                      `json:"fields"`
@@ -185,15 +184,6 @@ func inspectManifest(packageDir string, d Descriptor) (Manifest, string, error) 
 		}
 		fields[f.Key] = f
 	}
-	if m.Username != "" {
-		if !config.ValidUsername(m.Username) || fields["username"].Key != "" {
-			return Manifest{}, "", errors.New("渠道固定 username 无效")
-		}
-	} else if uf, ok := fields["username"]; ok {
-		if !uf.Required || uf.Type != "string" {
-			return Manifest{}, "", errors.New("渠道 username 必须是必填文本字段")
-		}
-	}
 	entry, err := safeEntry(packageDir, m.Entry)
 	return m, entry, err
 }
@@ -223,17 +213,4 @@ func inspectOpenClaw(packageDir string, d Descriptor) (string, error) {
 		return "", errors.New("渠道插件未声明目标渠道")
 	}
 	return safeEntry(packageDir, manifest.OpenClaw.Extensions[0])
-}
-
-func (m Manifest) NeedsUsername() bool {
-	return slices.ContainsFunc(m.Fields, func(f Field) bool { return f.Key == "username" })
-}
-
-func (m Manifest) RequiresLogin() bool {
-	for _, field := range m.Fields {
-		if field.Required && (field.Key == "username" || field.Type == "secret") {
-			return true
-		}
-	}
-	return false
 }

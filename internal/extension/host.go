@@ -414,10 +414,7 @@ func (h *Host) ReadConfig(id string) (map[string]any, error) {
 	if it == nil || it.channel == nil {
 		return nil, fmt.Errorf("扩展没有配置：%s", id)
 	}
-	if it.channel.Account.ID == "" {
-		return config.ReadExtension(h.home, id)
-	}
-	return config.ReadChannel(h.home, it.channel.Account, it.channel.AccountID())
+	return config.ReadExtension(h.home, id)
 }
 
 func (h *Host) notifyChange() {

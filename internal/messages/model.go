@@ -614,7 +614,6 @@ func (r Room) Member(id string) (User, bool) {
 type RoomIdentity struct {
 	ID           string `json:"id"`
 	Channel      string `json:"channel"`
-	Username     string `json:"username"`
 	AccountID    string `json:"accountId"`
 	Conversation string `json:"conversation"`
 	CreatedAt    string `json:"createdAt"`

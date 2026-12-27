@@ -257,7 +257,7 @@ async function main() {
   report.codex = execFileSync(codex, ["--version"], { encoding: "utf8" }).trim();
   registry = await createRegistry(root, {
     name: "@fixture/room-attachments", version: "1.0.0", type: "module",
-    aicat: { api: 4, id: channel, channel_id: channel, entry: "index.mjs",   fields: [{ key: "username", type: "string", required: true, label: "测试账号" }] },
+    aicat: { api: 4, id: channel, channel_id: channel, entry: "index.mjs",   fields: [{ key: "accountId", type: "string", required: true, label: "测试账号" }] },
   }, `import { fixtureChannel } from "./channel-control.cjs"; import fs from "node:fs"; import path from "node:path"; import crypto from "node:crypto";
 fixtureChannel({sent:${JSON.stringify(sentLog)},async media(id){
   if(id==="image-probe")return new Response(Bun.file(${JSON.stringify(imageFile)}),{headers:{"content-type":"image/png","content-disposition":"attachment; filename*=UTF-8''"+encodeURIComponent(${JSON.stringify(eagerFilename)})}});
@@ -289,7 +289,7 @@ fixtureChannel({sent:${JSON.stringify(sentLog)},async media(id){
   });
   const modelID = providerID + "/" + upstreamModel;
   await rpc("InstallChannelPackage", { id: channel, name: "图片渠道夹具", package: "@fixture/room-attachments", version: "1.0.0", format: "aicat", registry: registry.url, publisher: "fixture", summary: "Room 图片附件验收" });
-  ({id:key}=await rpc("ConfigureMessageChannel", channel, { accountId: "", values: { username: "synthetic-account" } }));
+  ({id:key}=await rpc("ConfigureMessageChannel", channel, { accountId: "", values: { accountId: "synthetic-account" } }));
   await rpc("SetExtensionEnabled", key, true);
   await wait(async () => (await rpc("State")).messageChannels[key].phase === "connected");
   const seed = { msgid: "room-seed", roomid, room_type: "direct", from: imageSender, msgtype: "text", text: { content: "seed" } };

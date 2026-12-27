@@ -47,7 +47,7 @@ func New(home string, account config.Channel, runner *agent.Runner, changed, roo
 	return c
 }
 
-func (c *Channel) AccountID() string { c.mu.Lock(); defer c.mu.Unlock(); return c.state.AccountID }
+func (c *Channel) AccountID() string { return c.Account.AccountID }
 
 func (c *Channel) connectedLocked() bool {
 	return c.httpSession != nil && c.state.Phase == "connected"

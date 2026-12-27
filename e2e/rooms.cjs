@@ -158,7 +158,7 @@ async function installRoomChannel(p) {
  const archives={};
  for(const [name,api] of [['room-channel',4],['bad-channel',1],['bad-entry',4],['bad-template',4],['bad-field',4],['bad-status',4]]){
   const dir=path.join(root,name,'package');fs.mkdirSync(dir,{recursive:true});
-  fs.writeFileSync(path.join(dir,'package.json'),JSON.stringify({name:'@fixture/'+name,version:'1.0.0',type:'module',scripts:{postinstall:"touch INSTALL_SCRIPT_RAN"},aicat:{api,channel_id:'fixture.'+name,id:'fixture.'+name,scenes:{direct:'SCENE_DIRECT',group:'SCENE_GROUP'},entry:name==='bad-entry'?'../index.mjs':'index.mjs',fields:[{key:'username',type:'string',required:true,label:'账号'},...(name==='bad-field'?[{key:'a.b',type:'string'}]:[])],statusMessages:name==='bad-status'?{en:{INVALID:'x'.repeat(1025)}}:undefined,room:{automatic:name==='bad-template',trigger:{chat:{enabled:true},regex:{enabled:true,pattern:'.*'}}}}}));
+  fs.writeFileSync(path.join(dir,'package.json'),JSON.stringify({name:'@fixture/'+name,version:'1.0.0',type:'module',scripts:{postinstall:"touch INSTALL_SCRIPT_RAN"},aicat:{api,channel_id:'fixture.'+name,id:'fixture.'+name,scenes:{direct:'SCENE_DIRECT',group:'SCENE_GROUP'},entry:name==='bad-entry'?'../index.mjs':'index.mjs',fields:[{key:'accountId',type:'string',required:true,label:'账号'},...(name==='bad-field'?[{key:'a.b',type:'string'}]:[])],statusMessages:name==='bad-status'?{en:{INVALID:'x'.repeat(1025)}}:undefined,room:{automatic:name==='bad-template',trigger:{chat:{enabled:true},regex:{enabled:true,pattern:'.*'}}}}}));
   fs.copyFileSync(path.join(__dirname, "fixtures/channel-control.cjs"), path.join(dir, "channel-control.cjs"));
   fs.writeFileSync(path.join(dir,'index.mjs'),`import {fixtureChannel} from './channel-control.cjs';fixtureChannel()`);
   const tgz=path.join(root,name+'.tgz');execFileSync('tar',['-czf',tgz,'-C',path.dirname(dir),'package']);archives[name]=fs.readFileSync(tgz);
@@ -182,7 +182,7 @@ async function installRoomChannel(p) {
  check('installation rejects escaping entry points, self-authorized templates, execution settings in channel fields and non-fixed versions');
  await rpc('InstallChannelPackage',descriptor('room-channel'));
  check('third-party NPM channel installs without rebuilding host and installation scripts stay disabled',!fs.existsSync(path.join(home,'extensions',channel,'1.0.0/node_modules/@fixture/room-channel/INSTALL_SCRIPT_RAN')));
- ({id:key}=await rpc('ConfigureMessageChannel',channel,{accountId:'',secret:'',values:{username:'account-a'}}));await rpc('SetExtensionEnabled',key,true);await wait(async()=> (await rpc('State')).messageChannels[key].phase==='connected');
+ ({id:key}=await rpc('ConfigureMessageChannel',channel,{accountId:'',secret:'',values:{accountId:'account-a'}}));await rpc('SetExtensionEnabled',key,true);await wait(async()=> (await rpc('State')).messageChannels[key].phase==='connected');
 }
 
 async function checkInboundStorage(a, storedTrigger) {
@@ -666,7 +666,7 @@ async function checkRestart(a, b, p, before) {
  await checkRestart(a, b, p, before);
  await checkRoomAgents();
  await rpc('SetExtensionEnabled',key,false);assert((await tool('messages_send',sendArgs(a.id,'off'))).result.isError);await rpc('UninstallExtension',channel);check('disabled or uninstalled channel rejects sending and retains Room history',(await messages('chat-a')).length===before);
- await rpc('InstallExtension',channel);({id:key}=await rpc('ConfigureMessageChannel',channel,{accountId:'',secret:'',values:{username:'account-b'}}));await rpc('SetExtensionEnabled',key,true);await wait(async()=> (await rpc('State')).messageChannels[key].phase==='connected');await emit('chat-a','account-b-seed');const isolated=(await list()).filter(x=>x.conversation==='chat-a'&&x.channel===channel);check('same conversation under another account creates isolated Room with safe defaults',isolated.length===2&&isolated.some(x=>x.id!==a.id&&!x.settings.automatic));const old=await tool('messages_send',sendArgs(a.id,'old'));check('old account task cannot send into another account Room',old.result.isError);
+ await rpc('InstallExtension',channel);({id:key}=await rpc('ConfigureMessageChannel',channel,{accountId:'',secret:'',values:{accountId:'account-b'}}));await rpc('SetExtensionEnabled',key,true);await wait(async()=> (await rpc('State')).messageChannels[key].phase==='connected');await emit('chat-a','account-b-seed');const isolated=(await list()).filter(x=>x.conversation==='chat-a'&&x.channel===channel);check('same conversation under another account creates isolated Room with safe defaults',isolated.length===2&&isolated.some(x=>x.id!==a.id&&!x.settings.automatic));const old=await tool('messages_send',sendArgs(a.id,'old'));check('old account task cannot send into another account Room',old.result.isError);
  await rpc('SetExtensionEnabled',key,false);await rpc('InstallChannelPackage',{...descriptor('room-channel'),version:'1.0.1'});
  check('an installed third-party channel updates to a separately versioned NPM package without changing Room history',(await rpc('State')).extensions.find(x=>x.id===channel).installedVersion==='1.0.1'&&rows(path.join(home,'rooms',a.id,'context/messages.log')).length===before);
  report.passed=true;

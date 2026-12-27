@@ -12,17 +12,15 @@ func setupRelayFixture(t *testing.T) (*Channel, string, string, RoomIdentity, Ro
 	t.Helper()
 	home := t.TempDir()
 	const (
-		chID     = "wecom"
-		username = "local"
-		selfID   = "bot-1"
-		peerID   = "user-alice"
-		group    = "R:group-1"
-		direct   = "S:bot-1_user-alice"
+		chID   = "wecom"
+		selfID = "bot-1"
+		peerID = "user-alice"
+		group  = "R:group-1"
+		direct = "S:bot-1_user-alice"
 	)
-	ch := New(home, config.Channel{ID: chID, PluginID: "wecom-local", Username: username}, nil, func() {}, func() {})
+	ch := New(home, config.Channel{ID: chID, PluginID: "wecom-local", AccountID: selfID}, nil, func() {}, func() {})
 	ch.dispatcher = newDispatcher(context.Background(), ch, selfID)
 
-	ch.state.AccountID = selfID
 	ch.state.Phase = "connected"
 	ch.httpSession = &httpSession{selfID: selfID}
 
@@ -133,7 +131,7 @@ func TestRelayDirectFlow(t *testing.T) {
 }
 
 func TestRelayRejectsArchiveOnlySources(t *testing.T) {
-	ch, home, username, group, direct := setupRelayFixture(t)
+	ch, home, accountID, group, direct := setupRelayFixture(t)
 	for kind, payload := range map[MessageType]Payload{
 		TypeSystem: {System: &System{}}, TypeEvent: {Event: &Event{}}, TypeRevoke: {Revoke: &Revoke{}}, TypeUnknown: {Unknown: &Unknown{MsgType: "other"}},
 	} {
@@ -144,7 +142,7 @@ func TestRelayRejectsArchiveOnlySources(t *testing.T) {
 		if err := m.validateExternal(); err != nil {
 			t.Fatal(err)
 		}
-		if _, err := ch.rooms.appendRoom(username, group.Conversation, []Message{m}); err != nil {
+		if _, err := ch.rooms.appendRoom(accountID, group.Conversation, []Message{m}); err != nil {
 			t.Fatal(err)
 		}
 		if _, err := ch.ReceiveRelay(t.Context(), group, RelayRequest{SourceMessageID: m.MsgID}); err == nil {

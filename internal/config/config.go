@@ -60,9 +60,6 @@ func (c Channel) CursorSource() string {
 }
 
 func (c Channel) ExtensionID() string {
-	if c.AccountID == "" {
-		return "setup@" + c.PluginID
-	}
 	return "channel@" + c.ID + ":" + url.QueryEscape(c.AccountID)
 }
 
@@ -75,27 +72,18 @@ func (c Channel) StateDir(home string) string {
 }
 
 func (c Channel) CredentialPath(home string) string {
-	dir, key := c.ID, c.AccountID
-	if key == "" {
-		dir, key = "@setup", c.PluginID
-	}
-	return filepath.Join(home, "credentials", "accounts", dir, fmt.Sprintf("%x.json", sha256.Sum256([]byte(key))))
+	return filepath.Join(home, "credentials", "accounts", c.ID, fmt.Sprintf("%x.json", sha256.Sum256([]byte(c.AccountID))))
 }
 
 func ValidAccountID(id string) bool {
 	return id != "" && strings.TrimSpace(id) == id && !strings.ContainsAny(id, "\x00\r\n")
 }
 
-func ValidUsername(u string) bool {
-	return u != "" && len(u) <= 256 && strings.TrimSpace(u) == u && !strings.ContainsAny(u, "\x00\r\n")
-}
-
 type Extension struct {
-	DefaultModel string                    `yaml:"defaultModel,omitempty"`
-	Profiles     map[string]map[string]any `yaml:"profiles,omitempty"`
-	Channel      *Channel                  `yaml:"channel,omitempty"`
-	Enabled      bool                      `yaml:"enabled"`
-	Values       map[string]any            `yaml:",inline"`
+	DefaultModel string         `yaml:"defaultModel,omitempty"`
+	Channel      *Channel       `yaml:"channel,omitempty"`
+	Enabled      bool           `yaml:"enabled"`
+	Values       map[string]any `yaml:",inline"`
 }
 
 type Config struct {
@@ -193,7 +181,7 @@ func ValidChannelID(id string) bool {
 func (c Channel) Valid() bool {
 	managed := ValidChannelID(c.PluginID) && c.Endpoint == ""
 	http := c.PluginID == "" && c.Endpoint != ""
-	return (managed || http) && ValidChannelID(c.ID) && (ValidUsername(c.Username) || managed && c.Username == "") && (ValidAccountID(c.AccountID) || managed && c.AccountID == "")
+	return (managed || http) && ValidChannelID(c.ID) && ValidAccountID(c.AccountID)
 }
 
 func (c Config) validateChannels() error {

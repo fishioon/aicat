@@ -1,13 +1,10 @@
 <script setup lang="ts">
-import { computed, ref, watch, onUnmounted } from "vue";
+import { computed, ref, watch } from "vue";
+import { useChannelRegistration } from "./registration";
 import { host } from "../host";
-import { busy, run, say, state } from "../state/desktop";
+import { busy, say, state } from "../state/desktop";
 import { t } from "../i18n";
-import type {
-  HTTPRegistration,
-  ExtensionState,
-  Field,
-} from "../generated/mygo";
+import type { ExtensionState, Field } from "../generated/mygo";
 import ChannelInitialization from "../components/ChannelInitialization.vue";
 import ChannelField from "./ChannelField.vue";
 import SyncRule from "./SyncRule.vue";
@@ -69,7 +66,7 @@ const dirty = computed(() =>
 defineExpose({ dirty });
 
 watch(
-  () => JSON.stringify([fields.value, channel.value?.accountId]),
+  () => JSON.stringify(fields.value),
   async (_, __, onCleanup) => {
     let cancelled = false;
     onCleanup(() => {
@@ -83,10 +80,7 @@ watch(
       const settings = config.settings as Record<string, unknown> | undefined;
       const next: Values = {};
       for (const f of fields.value) {
-        const v =
-          f.key === "username"
-            ? channel.value?.username
-            : (settings?.[f.key] ?? f.defaultValue);
+        const v = settings?.[f.key] ?? f.defaultValue;
         next[f.key] =
           f.type === "boolean"
             ? !!v
@@ -110,18 +104,8 @@ watch(
   { immediate: true },
 );
 
-const login = ref<HTTPRegistration["login"]>();
-let retry: ReturnType<typeof setTimeout>;
-let revision = 0;
-function cancelLogin() {
-  clearTimeout(retry);
-  login.value = undefined;
-  revision++;
-}
-onUnmounted(cancelLogin);
-async function save() {
-  cancelLogin();
-  const current = revision;
+const { register, login, cancel: cancelLogin } = useChannelRegistration();
+function save() {
   const patch = Object.fromEntries(
     fields.value
       .filter(
@@ -131,29 +115,15 @@ async function save() {
       )
       .map((f) => [f.key, valueFor(f.key)]),
   );
-  let result!: HTTPRegistration;
-  if (
-    !(await run(async () => {
-      result = await host.configureMessageChannel(id, {
-        values: patch,
-      });
-    }))
-  )
-    return;
-  if (current !== revision) return;
-  if (result.login) {
-    login.value = result.login;
-    retry = setTimeout(save, 2000);
-    return;
-  }
-  for (const f of fields.value)
-    values.value[f.key] = f.type === "secret" ? "" : valueFor(f.key);
-  initial.value = { ...values.value };
-  emit("saved", result.id);
-  say(
-    result.existing
-      ? t("该账号已接入，已打开原渠道")
-      : t("渠道配置已保存，可以启用"),
+  return register(
+    () => host.configureMessageChannel(id, { values: patch }),
+    (result) => {
+      for (const f of fields.value)
+        values.value[f.key] = f.type === "secret" ? "" : valueFor(f.key);
+      initial.value = { ...values.value };
+      emit("saved", result.id);
+      if (!result.existing) say(t("渠道配置已保存，可以启用"));
+    },
   );
 }
 </script>

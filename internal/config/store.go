@@ -202,55 +202,17 @@ func SetExtensionEnabled(home, id string, enabled bool) error {
 	})
 }
 
-func SaveChannel(home string, ch Channel, settings map[string]any, selected string, previous *Channel) error {
+func SaveChannel(home string, ch Channel, settings map[string]any) error {
 	if !ch.Valid() {
 		return errors.New("无效渠道账号配置")
 	}
 	return updateSection(home, "extensions", func(exts *yaml.Node) error {
-		// A pre-v6 setup may have saved credentials before its first successful login.
-		if previous != nil && previous.ExtensionID() != ch.ExtensionID() {
-			if previous.AccountID != "" || previous.PluginID != ch.PluginID || previous.ID != ch.ID || field(exts, ch.ExtensionID()) != nil {
-				return errors.New("渠道账号已变化")
-			}
-			removeField(exts, previous.ExtensionID())
+		entry := Extension{Channel: &ch}
+		if len(settings) > 0 {
+			entry.Values = map[string]any{"settings": settings}
 		}
-		section := value(exts, ch.ExtensionID(), yaml.MappingNode)
-		ext := Extension{Channel: &ch}
-		if ch.AccountID == "" {
-			if err := section.Decode(&ext); err != nil {
-				return err
-			}
-			ext.Channel = &ch
-		}
-		if ch.AccountID == "" && selected != "" {
-			if ext.Profiles == nil {
-				ext.Profiles = map[string]map[string]any{}
-			}
-			ext.Profiles[selected] = settings
-			delete(ext.Values, "settings")
-		} else if len(settings) > 0 {
-			ext.Values = map[string]any{"settings": settings}
-		}
-		return section.Encode(ext)
+		return value(exts, ch.ExtensionID(), yaml.MappingNode).Encode(entry)
 	})
-}
-
-func (ext Extension) ChannelValues(selected string) map[string]any {
-	if ext.Channel != nil && ext.Channel.AccountID == "" && selected != "" && ext.Profiles != nil {
-		return map[string]any{"settings": ext.Profiles[selected]}
-	}
-	if ext.Values == nil {
-		return map[string]any{}
-	}
-	return ext.Values
-}
-
-func ReadChannel(home string, ch Channel, selected string) (map[string]any, error) {
-	cfg, err := Load(home)
-	if err != nil {
-		return nil, err
-	}
-	return cfg.Extensions[ch.ExtensionID()].ChannelValues(selected), nil
 }
 
 func RemoveChannel(home, key string) error {

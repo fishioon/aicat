@@ -5,7 +5,7 @@ const { buildTarball } = require("./_helpers.cjs");
 
 async function channelSync({ page, root, rpc, wait, check, shot }) {
   const id = "wecom-local";
-  const key = "setup@" + id;
+  const key = "channel@wecom:A";
   const accountFile=path.join(root,"signed-in");
   const requests=path.join(root,"sync-requests");
   fs.writeFileSync(accountFile,"A");
@@ -118,8 +118,10 @@ async function channelSync({ page, root, rpc, wait, check, shot }) {
   assert.equal((await config()).group_remark_pattern, "");
   check("明确保存空字符串后群聊保持关闭，私聊可切回全部同步");
   const switchTo=async account=>{
+    const key = "channel@wecom:"+account;
     fs.writeFileSync(accountFile,account);
     fs.writeFileSync(requests,"");
+    assert.equal((await rpc("ConfigureMessageChannel",id,{values:{}})).id,key);
     await rpc("SetExtensionEnabled",key,true);
     await wait(()=>fs.readFileSync(requests,"utf8").trim().split("\n").length>=2);
     assert.equal((await rpc("State")).messageChannels[key].accountId,account);
@@ -133,13 +135,14 @@ async function channelSync({ page, root, rpc, wait, check, shot }) {
   assert.deepEqual(second.settings,{});
   const other=(await rpc("ListRooms")).find(r=>r.accountId==="B");
   assert(other && other.id!==first.id);
-  await rpc("ConfigureMessageChannel",key,{values:{group_remark_pattern:"^other"}});
+  await rpc("ConfigureMessageChannel","channel@wecom:B",{values:{group_remark_pattern:"^other"}});
   const back=await switchTo("A");
   assert.equal(back.cursor,"from-A");
   assert.equal(back.settings.group_remark_pattern,"");
   assert.equal((await rpc("ListRooms")).length,2);
   assert.equal((await rpc("ReadRoomByID",first.id)).accountId,"A");
   check("切换账号不需要解绑，同名会话隔离，切回后恢复同步规则和游标");
+  await page.locator('[data-account="channel@wecom:A"] button.trunc').click();
   await rpc("SetPreferences", { language: "en", theme: "dark" });
   await page.setViewportSize({ width: 820, height: 720 });
   await form.getByRole("combobox", { name: "Sync scope for Group chats" }).selectOption({ label: "Match remarks" });

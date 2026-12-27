@@ -164,10 +164,10 @@ func convert(home string, accounts []binding) error {
 		a.Channel.AccountID = a.Me
 		ch := a.Channel
 		if !config.ValidChannelID(a.Old) || !ch.Valid() || strings.TrimSpace(a.Me) == "" || a.Source == "" || used[a.Old] || exts[ch.ExtensionID()] != nil {
-			return fmt.Errorf("invalid or conflicting mapping %q / %q", a.Old, ch.Username)
+			return fmt.Errorf("invalid or conflicting mapping %q / %q", a.Old, ch.AccountID)
 		}
 		used[a.Old] = true
-		if _, err = db.Exec("INSERT INTO channel_accounts(channel_id,plugin_id,username,account_id) VALUES(?,?,?,?)", ch.ID, ch.PluginID, ch.Username, a.Me); err != nil {
+		if _, err = db.Exec("INSERT INTO channel_accounts(channel_id,plugin_id,account_id) VALUES(?,?,?)", ch.ID, ch.PluginID, a.Me); err != nil {
 			return err
 		}
 		if err = moveAccount(db, home, exts, a); err != nil {
@@ -372,11 +372,11 @@ func moveAccount(db *sql.DB, home string, exts document, a binding) error {
 				return err
 			}
 		} else {
-			var b struct{ ChannelID, Username, AccountID, Password string }
+			var b struct{ ChannelID, AccountID, Password string }
 			if err = json.Unmarshal(data, &b); err != nil {
 				return err
 			}
-			if b.ChannelID != ch.ID || b.Username != ch.Username || b.AccountID != a.Me {
+			if b.ChannelID != ch.ID || b.AccountID != a.Me {
 				return errors.New("stored identity mismatch")
 			}
 			credentials.Secret = b.Password
@@ -433,9 +433,6 @@ func moveAccount(db *sql.DB, home string, exts document, a binding) error {
 			settings = nil
 			credentials.Values = nil
 		}
-	}
-	if ch.PluginID == "wecom-local" {
-		ch.Username, ch.AccountID = "", ""
 	}
 	if err := writeJSON(ch.CredentialPath(home), credentials); err != nil {
 		return err

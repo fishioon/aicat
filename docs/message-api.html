@@ -145,18 +145,18 @@ footer{padding:17px 0 28px;border-top:1px solid var(--line)}
 </section>
 <section id="api">
   <div class="heading"><h2>HTTP 接口</h2><button type="button" id="toggle" hidden>展开全部示例</button></div>
-  <p>托管插件使用 <code>api: 4</code>，清单的 <code>aicat.id</code> 标识插件（如 <code>wechat-linux</code>），<code>aicat.channel_id</code> 标识平台（如 <code>wechat</code>），必须与连接响应的 <code>channel_id</code> 一致。同一账号通过不同插件或 HTTP 服务接入时，须返回一致的 <code>channel_id</code> 和 <code>account_id</code>。仅在登录需要用户名时声明必填文本字段 <code>username</code>。本机自动识别账号的插件省略该字段。每个账号独立运行 Bun 进程，监听 127.0.0.1 随机端口，将地址写入 <code>AICAT_PORT_FILE</code>。平台登录状态保存在私有的 <code>AICAT_STATE_DIR</code>。</p>
+  <p>托管插件使用 <code>api: 4</code>，清单的 <code>aicat.id</code> 标识插件（如 <code>wechat-linux</code>），<code>aicat.channel_id</code> 标识平台（如 <code>wechat</code>），必须与连接响应的 <code>channel_id</code> 一致。同一账号通过不同插件或 HTTP 服务接入时，须返回一致的 <code>channel_id</code> 和 <code>account_id</code>。每个账号独立运行 Bun 进程，监听 127.0.0.1 随机端口，将地址写入 <code>AICAT_PORT_FILE</code>。平台登录状态保存在私有的 <code>AICAT_STATE_DIR</code>。</p>
   <p>托管插件可在清单的 <code>aicat.scenes</code> 中按 <code>direct</code> 和 <code>group</code> 描述会话场景，每项最多 4096 字节。宿主只向 Agent 传递匹配的描述，供回复和交付参考，不改变 Room 设置或授权。</p>
-  <p>独立服务通过地址与 username 接入，远程使用 HTTPS。两种方式都先调用 <code>POST /v1/connect</code>，成功后轮询消息，按 <code>capabilities</code> 调用可选消息接口。</p>
+  <p>独立服务通过地址和服务凭据接入，远程使用 HTTPS。两种方式都先调用 <code>POST /v1/connect</code>，成功后轮询消息，按 <code>capabilities</code> 调用可选消息接口。</p>
   <p class="note">托管握手使用宿主提供的 <code>AICAT_TOKEN</code> 作 Bearer 凭据。握手成功后，所有业务请求（含媒体）均使用服务签发的 <code>Authorization: Bearer &lt;token&gt;</code>。会话 Token 仅保存在内存。查询参数使用 URL 编码，除媒体流外均为 JSON。</p>
   <div class="endpoints">
     <details>
       <summary><b>POST</b><code>/v1/connect</code><span>确认服务与当前身份</span><em>必需</em></summary>
       <div class="example">
-        <p>独立 HTTP 服务和需要登录名的插件须传 <code>username</code> 并在响应中原样返回。<code>password</code> 和 <code>config</code> 按需提供。服务校验凭据，重复握手保留登录进度。</p>
-        <pre data-json>{"username":"alice","password":"example-key","config":{}}</pre>
+        <p><code>password</code> 和 <code>config</code> 按需提供。服务校验凭据，重复握手保留登录进度。</p>
+        <pre data-json>{"password":"example-key","config":{}}</pre>
         <p>响应必须提供稳定的 <code>channel_id</code>、<code>name</code>、会话 <code>token</code>、平台原始 <code>account_id</code> 和字符串数组 <code>capabilities</code>。字符串均非空，能力数组可为空。</p>
-        <p><code>username</code> 用于登录，可以是别名。连接后以 <code>(channel_id, account_id)</code> 识别账号，以平台会话 ID 区分 Room。同一账号只能有一个活动连接。自动识别账号的插件每次启用时按当前身份加载同步设置，轮询前可能再次握手。运行期间重连若返回不同账号，停止收发，确认当前身份后重新启用。停用后编辑登录名、凭据或地址，核验账号一致后沿用原 Room 和定时任务。游标按插件 ID 或 HTTP 服务地址分别保存。</p>
+        <p>响应中的 <code>username</code> 可选，仅用于显示。添加时以响应的 <code>(channel_id, account_id)</code> 识别账号，按平台会话 ID 区分 Room。重复添加会打开已有连接并保留配置和凭据。启用和重连时核对平台和账号，身份变化时停止收发。游标按插件 ID 或 HTTP 服务地址分别保存。</p>
         <p>宿主给托管插件提供渠道根目录 <code>AICAT_STATE_DIR</code>。插件根据已核验的 <code>account_id</code> 隔离账号状态。需要后台收消息时，在首次 <code>GET /v1/messages</code> 时启动。</p>
         <p>成功响应可提供 <code>url</code>，表示当前账号支持<a href="#web-page">打开网页</a>。它是申请一次性网页地址的接口路径，无需增加 <code>capabilities</code>。省略时隐藏入口。</p>
         <p>可选的 <code>icon</code> 为 PNG、JPEG 或 WebP 的 Base64 Data URL，解码后最多 256 KiB。AICat 缓存图标，缺失或无效时显示默认图标。</p>

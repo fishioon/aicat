@@ -5,7 +5,6 @@
   "使用供应商模型处理消息和定时任务": "Handle messages and scheduled tasks with provider models",
   "移除渠道配置，保留 Room、消息记录和定时任务。": "Remove the account configuration and keep rooms, messages and schedules.",
   "密码或 API Key（可选）": "Password or API key (optional)",
-  "登录账号": "Login username",
   "密码或 API Key": "Password or API key",
   "连接设置": "Connection settings",
   "停用后可修改服务地址和登录凭据。": "Disable this channel to edit its service URL and credentials.",

@@ -47,7 +47,7 @@ func TestHTTPChannelEndToEnd(t *testing.T) {
 				t.Errorf("expected POST, got %s", r.Method)
 			}
 			var req httpConnectRequest
-			if err := json.NewDecoder(r.Body).Decode(&req); err != nil || req.Password != token || req.Username != "fish" {
+			if err := json.NewDecoder(r.Body).Decode(&req); err != nil || req.Password != token {
 				w.WriteHeader(http.StatusUnauthorized)
 				_ = json.NewEncoder(w).Encode(map[string]string{"error": "unauthorized"})
 				return
@@ -63,7 +63,7 @@ func TestHTTPChannelEndToEnd(t *testing.T) {
 			}
 			_ = json.NewEncoder(w).Encode(httpConnectResponse{
 				ChannelID:    "wechat-http",
-				Username:     req.Username,
+				Username:     "new-display",
 				Name:         "微信 HTTP",
 				Token:        "sess-" + token,
 				Capabilities: []string{"rooms", "send", "media", "local_file"},
@@ -195,7 +195,7 @@ func TestHTTPChannelEndToEnd(t *testing.T) {
 	})
 
 	var sawLoginURL atomic.Bool
-	ch := New(home, config.Channel{ID: "wechat-http", Username: "fish", Endpoint: srv.URL}, nil, func() {}, func() {})
+	ch := New(home, config.Channel{ID: "wechat-http", Username: "fish", AccountID: "u1", Endpoint: srv.URL}, nil, func() {}, func() {})
 	ch.changed = func() {
 		ch.mu.Lock()
 		phase, p := ch.state.Phase, ch.state.Progress
@@ -239,13 +239,13 @@ func TestHTTPChannelEndToEnd(t *testing.T) {
 	}
 	mu.Unlock()
 
-	username := ch.AccountID()
-	internalID, err := ch.rooms.resolveID(username, extRoomID)
+	accountID := ch.AccountID()
+	internalID, err := ch.rooms.resolveID(accountID, extRoomID)
 	if err != nil || internalID == "" {
 		t.Fatalf("resolveID failed: %q %v", internalID, err)
 	}
 
-	msgs, err := ch.rooms.readMessages(username, extRoomID, 20)
+	msgs, err := ch.rooms.readMessages(accountID, extRoomID, 20)
 	if err != nil {
 		t.Fatalf("readMessages failed: %v", err)
 	}
@@ -352,7 +352,7 @@ func TestHTTPReconnectRejectsChangedAccount(t *testing.T) {
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.Method == http.MethodPost && r.URL.Path == "/v1/connect" {
 			var req httpConnectRequest
-			if err := json.NewDecoder(r.Body).Decode(&req); err != nil || req.Password != token || req.Username != "fish" {
+			if err := json.NewDecoder(r.Body).Decode(&req); err != nil || req.Password != token {
 				w.WriteHeader(http.StatusUnauthorized)
 				return
 			}
@@ -361,7 +361,7 @@ func TestHTTPReconnectRejectsChangedAccount(t *testing.T) {
 				me = "u2"
 			}
 			_ = json.NewEncoder(w).Encode(httpConnectResponse{
-				ChannelID: "wechat-http", Username: req.Username, Name: "微信", Token: "sess-" + token, Capabilities: []string{}, AccountID: me,
+				ChannelID: "wechat-http", Username: "new-display", Name: "微信", Token: "sess-" + token, Capabilities: []string{}, AccountID: me,
 			})
 			return
 		}
@@ -379,7 +379,7 @@ func TestHTTPReconnectRejectsChangedAccount(t *testing.T) {
 
 	var loginHint string
 	var mu sync.Mutex
-	ch := New(home, config.Channel{ID: "wechat-http", Username: "fish", Endpoint: srv.URL}, nil, func() {}, func() {})
+	ch := New(home, config.Channel{ID: "wechat-http", Username: "fish", AccountID: "u1", Endpoint: srv.URL}, nil, func() {}, func() {})
 	ch.changed = func() {
 		ch.mu.Lock()
 		p := ch.state.Progress
@@ -412,7 +412,7 @@ func TestHTTPReconnectRejectsChangedAccount(t *testing.T) {
 		}
 		time.Sleep(10 * time.Millisecond)
 	}
-	if ch.Account.Username != "fish" {
+	if ch.AccountID() != "u1" {
 		t.Fatal("binding changed on reconnect")
 	}
 	mu.Lock()
@@ -447,7 +447,7 @@ func TestConnectRequiresAccount(t *testing.T) {
 		srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			io.WriteString(w, `{"channel_id":"wechat-linux","username":"alice","name":"Inbox","token":"sess-1","capabilities":[],`+field+`}`)
 		}))
-		_, err := ConnectHTTP(t.Context(), srv.URL, "alice", "")
+		_, err := ConnectHTTP(t.Context(), srv.URL, "")
 		srv.Close()
 		if err == nil || !strings.Contains(err.Error(), "account_id") {
 			t.Fatalf("field=%s err=%v", field, err)
@@ -733,7 +733,7 @@ func TestInvalidExternalMessage(t *testing.T) {
 func TestFileDeliveryStopsWhenSessionChanges(t *testing.T) {
 	ch := New(t.TempDir(), config.Channel{ID: "inbox", Username: "alice"}, nil, func() {}, func() {})
 	bindTestAccount(t, ch, "alice")
-	room := RoomIdentity{ID: newID(), Channel: ch.id, AccountID: "alice", Username: "alice", Conversation: "chat"}
+	room := RoomIdentity{ID: newID(), Channel: ch.id, AccountID: "alice", Conversation: "chat"}
 	dir := ch.rooms.dirByID(room.ID)
 	if err := os.MkdirAll(dir, 0700); err != nil {
 		t.Fatal(err)
@@ -767,6 +767,7 @@ func TestFileDeliveryStopsWhenSessionChanges(t *testing.T) {
 
 func bindTestAccount(t *testing.T, ch *Channel, id string) *roomDB {
 	t.Helper()
+	ch.Account.AccountID = id
 	if err := ch.checkIdentity(httpConnectResponse{ChannelID: ch.id, Username: ch.Account.Username, AccountID: id}); err != nil {
 		t.Fatal(err)
 	}
@@ -954,7 +955,7 @@ func TestHTTPWebPage(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			info, err := client.Connect(t.Context(), httpConnectRequest{Username: "alice"})
+			info, err := client.Connect(t.Context(), httpConnectRequest{})
 			if err != nil {
 				t.Fatal(err)
 			}

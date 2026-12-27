@@ -1,8 +1,9 @@
 <script setup lang="ts">
+import { host } from "../host";
 import HTTPFields from "./HTTPFields.vue";
 import { computed, ref, watch } from "vue";
 import ChannelInitialization from "../components/ChannelInitialization.vue";
-import { useHTTPRegistration } from "./registration";
+import { useChannelRegistration } from "./registration";
 import { busy, say, state } from "../state/desktop";
 import type { ExtensionState } from "../generated/mygo";
 import { t } from "../i18n";
@@ -16,20 +17,11 @@ const channel = computed(() =>
 const name = ref("");
 const url = ref("");
 const token = ref("");
-const username = ref("");
-watch(
-  () => channel.value?.username,
-  (v) => (username.value = v ?? ""),
-  { immediate: true },
-);
 const nameChanged = computed(
   () => name.value.trim() !== (ext.value?.customName ?? ""),
 );
 const connectionChanged = computed(
-  () =>
-    username.value.trim() !== channel.value?.username ||
-    url.value.trim() !== (channel.value?.endpoint ?? "") ||
-    !!token.value,
+  () => url.value.trim() !== (channel.value?.endpoint ?? "") || !!token.value,
 );
 const dirty = computed(() => nameChanged.value || connectionChanged.value);
 const renameOnly = computed(
@@ -48,18 +40,20 @@ watch(
   { immediate: true },
 );
 
-const { register, login, cancel } = useHTTPRegistration();
+const { register, login, cancel } = useChannelRegistration();
 function save() {
   const id = ext.value?.id;
   if (!id) return;
   const rename = renameOnly.value;
   return register(
-    id,
-    name.value.trim(),
-    url.value.trim(),
-    username.value.trim(),
-    token.value,
-    (savedId) => {
+    () =>
+      host.registerHTTPChannel(
+        id,
+        name.value.trim(),
+        url.value.trim(),
+        token.value,
+      ),
+    ({ id: savedId }) => {
       token.value = "";
       if (rename) say(t("渠道名称已保存"));
       else emit("saved", savedId, true);
@@ -83,7 +77,6 @@ function save() {
         :endpoint="channel?.endpoint"
         v-model:name="name"
         v-model:url="url"
-        v-model:username="username"
         v-model:token="token"
       />
       <p class="wide t12 ink2">

@@ -4,7 +4,6 @@ import { busy } from "../state/desktop";
 defineProps<{ prefix: string; enabled?: boolean; endpoint?: string }>();
 const name = defineModel<string>("name", { required: true });
 const url = defineModel<string>("url", { required: true });
-const username = defineModel<string>("username", { required: true });
 const token = defineModel<string>("token", { required: true });
 </script>
 <template>
@@ -26,16 +25,6 @@ const token = defineModel<string>("token", { required: true });
       :disabled="busy"
       placeholder="http://127.0.0.1:8080"
       autocomplete="off"
-      spellcheck="false"
-      required
-    />
-    <label :for="prefix + '-username'">{{ t("登录账号") }}</label>
-    <input
-      :id="prefix + '-username'"
-      class="field"
-      v-model="username"
-      :disabled="busy"
-      :autocomplete="endpoint ? 'username' : 'off'"
       spellcheck="false"
       required
     />

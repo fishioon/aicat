@@ -31,7 +31,6 @@ import (
 const roomPresentationTTL = 10 * time.Minute
 
 type httpConnectRequest struct {
-	Username string         `json:"username,omitempty"`
 	Password string         `json:"password,omitempty"`
 	Config   map[string]any `json:"config,omitempty"`
 }
@@ -281,10 +280,6 @@ func (c *httpSourceClient) doJSON(ctx context.Context, timeout time.Duration, me
 }
 
 func (c *httpSourceClient) Connect(ctx context.Context, req httpConnectRequest) (httpConnectResponse, error) {
-	req.Username = strings.TrimSpace(req.Username)
-	if req.Username != "" && !config.ValidUsername(req.Username) {
-		return httpConnectResponse{}, errors.New("请填写有效的渠道 username")
-	}
 	payload, err := jsonPayload(req)
 	if err != nil {
 		return httpConnectResponse{}, err
@@ -297,8 +292,8 @@ func (c *httpSourceClient) Connect(ctx context.Context, req httpConnectRequest) 
 
 	out.Name = strings.TrimSpace(out.Name)
 	out.Token = strings.TrimSpace(out.Token)
-	out.AccountID = strings.TrimSpace(out.AccountID)
-	if !config.ValidChannelID(out.ChannelID) || out.Username != req.Username ||
+	out.Username = strings.TrimSpace(out.Username)
+	if !config.ValidChannelID(out.ChannelID) ||
 		out.Token == "" || !config.ValidAccountID(out.AccountID) || out.AccountID == InternalFrom || out.Name == "" || out.Capabilities == nil {
 		return out, errors.New("消息服务必须提供有效的 channel_id、name、token、account_id 和 capabilities")
 	}
@@ -507,16 +502,12 @@ type HTTPHandshake struct {
 	Login    *Progress
 }
 
-func ConnectHTTP(ctx context.Context, endpoint, username, password string) (HTTPHandshake, error) {
-	username = strings.TrimSpace(username)
-	if username == "" {
-		return HTTPHandshake{}, errors.New("请填写渠道 username")
-	}
+func ConnectHTTP(ctx context.Context, endpoint, password string) (HTTPHandshake, error) {
 	client, err := newHTTPSourceClient(endpoint, "")
 	if err != nil {
 		return HTTPHandshake{}, err
 	}
-	info, err := client.Connect(ctx, httpConnectRequest{Username: username, Password: password})
+	info, err := client.Connect(ctx, httpConnectRequest{Password: password})
 	var failure *httpAPIError
 	if errors.As(err, &failure) && failure.Status == http.StatusServiceUnavailable {
 		return HTTPHandshake{Login: httpLoginProgress(failure.Message, client.resolveURL(failure.URL))}, nil
@@ -608,11 +599,7 @@ func (c *Channel) startManaged(ctx context.Context, cfg map[string]any) (*channe
 	extra := map[string]string{"AICAT_ROOMS_DIR": roomsDir}
 	addNativeTestContext(extra)
 	proc, err := channelhost.Start(ctx, filepath.Join(c.home, "state", "channels", c.Account.PluginID), plugin, extra)
-	username := m.Username
-	if m.NeedsUsername() {
-		username = c.Account.Username
-	}
-	return proc, httpConnectRequest{Username: username, Password: password, Config: cfg}, err
+	return proc, httpConnectRequest{Password: password, Config: cfg}, err
 }
 
 func (c *Channel) runHTTP(ctx context.Context, first func(activate func() error) error) error {
@@ -639,11 +626,6 @@ func (c *Channel) runHTTP(ctx context.Context, first func(activate func() error)
 		return err
 	}
 
-	db, err := openRoomDB(c.home)
-	if err != nil {
-		return err
-	}
-	expected := c.Account.AccountID
 	for attempt := 0; ctx.Err() == nil; attempt++ {
 		c.httpConnecting(nil)
 
@@ -656,7 +638,7 @@ func (c *Channel) runHTTP(ctx context.Context, first func(activate func() error)
 		)
 		if c.managed {
 			var settings map[string]any
-			settings, err = c.settings(expected)
+			settings, err = c.settings()
 			if err == nil {
 				proc, connectReq, err = c.startManaged(ctx, settings)
 			}
@@ -675,34 +657,15 @@ func (c *Channel) runHTTP(ctx context.Context, first func(activate func() error)
 			}
 		} else {
 			client, err = newHTTPSourceClient(c.Account.Endpoint, "")
-			connectReq = httpConnectRequest{Username: c.Account.Username, Password: credentials.Secret}
+			connectReq = httpConnectRequest{Password: credentials.Secret}
 		}
 
 		var info httpConnectResponse
 		if err == nil {
 			info, err = c.awaitHTTPConnect(ctx, client, connectReq)
 		}
-		if err == nil && (info.ChannelID != c.id || expected != "" && info.AccountID != expected) {
-			err = errors.New("消息服务或账号已变化，请重新启用")
-		}
-		if err == nil && dispatcher == nil {
-			key := [2]string{c.id, info.AccountID}
-			if _, busy := db.active.LoadOrStore(key, true); busy {
-				err = errors.New("该平台账号已有活动连接")
-			} else {
-				if c.managed && expected == "" {
-					err = c.selectSettings(ctx, client, connectReq, &info)
-				}
-				if err == nil {
-					err = c.checkIdentity(info)
-				}
-				if err != nil {
-					db.active.Delete(key)
-				} else {
-					defer db.active.Delete(key)
-					expected = info.AccountID
-				}
-			}
+		if err == nil {
+			err = c.checkIdentity(info)
 		}
 		if err != nil {
 			if proc != nil {
@@ -946,30 +909,4 @@ func waitDuration(ctx context.Context, d time.Duration) bool {
 	case <-timer.C:
 		return true
 	}
-}
-
-func (c *Channel) selectSettings(ctx context.Context, client *httpSourceClient, req httpConnectRequest, info *httpConnectResponse) error {
-	cfg, err := config.Load(c.home)
-	if err != nil {
-		return err
-	}
-	ext := cfg.Extensions[c.Account.ExtensionID()]
-	if ext.Channel == nil {
-		return nil
-	}
-	if pending, ok := ext.Values["settings"].(map[string]any); ok {
-		return config.SaveChannel(c.home, c.Account, pending, info.AccountID, nil)
-	}
-	if settings := ext.Profiles[info.AccountID]; len(settings) > 0 {
-		req.Config = mergedSettings(ext.ChannelValues(info.AccountID), AccountConfig{Values: req.Config})
-		again, err := client.Connect(ctx, req)
-		if err != nil {
-			return err
-		}
-		if again.ChannelID != c.id || again.AccountID != info.AccountID {
-			return errors.New("账号已变化，请重新启用")
-		}
-		*info = again
-	}
-	return nil
 }

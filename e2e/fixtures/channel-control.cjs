@@ -11,7 +11,7 @@ function fixtureChannel({ media, sent, me } = {}) {
   let dir, profileFile, profiles;
   const uploads = new Map(),
     queue = [];
-  let waiting, username;
+  let waiting, accountId;
   const reply = Response.json;
   const server = Bun.serve({
     hostname: "127.0.0.1",
@@ -36,14 +36,15 @@ function fixtureChannel({ media, sent, me } = {}) {
             waiting?.();
           });
         }
-        return reply({ account: username });
+        return reply({ account: accountId });
       }
       if (
         route === "/v1/connect" &&
         auth === "Bearer " + process.env.AICAT_TOKEN
       ) {
-        username = (await req.json()).username;
-        dir = path.join(root, createHash("sha256").update(me || username).digest("hex"));
+        const {config} = await req.json();
+        accountId = me || config?.accountId;
+        dir = path.join(root, createHash("sha256").update(accountId).digest("hex"));
         fs.mkdirSync(dir, { recursive: true });
         profileFile = path.join(dir, "profiles.json");
         profiles = new Map(fs.existsSync(profileFile) ? JSON.parse(fs.readFileSync(profileFile)) : []);
@@ -52,11 +53,10 @@ function fixtureChannel({ media, sent, me } = {}) {
         });
         return reply({
           channel_id: id,
-          username,
           name: id,
           token: session,
           capabilities: ["rooms", "send", "media"],
-          account_id: me || username,
+          account_id: accountId,
         });
       }
       if (auth !== "Bearer " + session)

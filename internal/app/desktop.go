@@ -456,9 +456,9 @@ func (d *Desktop) ConfigureMessageChannel(ctx context.Context, id string, accoun
 		return d.app.r.extensions.ConfigureMessageChannel(ctx, id, account)
 	})
 }
-func (d *Desktop) RegisterHTTPChannel(ctx context.Context, id, name, rawURL, username, password string) (extension.HTTPRegistration, error) {
+func (d *Desktop) RegisterHTTPChannel(ctx context.Context, id, name, rawURL, password string) (extension.HTTPRegistration, error) {
 	return withReadyNotify(d, func() (extension.HTTPRegistration, error) {
-		return d.app.r.extensions.RegisterHTTPChannel(ctx, id, name, rawURL, username, password)
+		return d.app.r.extensions.RegisterHTTPChannel(ctx, id, name, rawURL, password)
 	})
 }
 func (d *Desktop) RemoveHTTPChannel(ctx context.Context, id string) error {

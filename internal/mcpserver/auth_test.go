@@ -99,7 +99,7 @@ func TestShutdownEndsMCPEventStream(t *testing.T) {
 	}
 }
 
-func TestRoomUsernameIsOptionalMetadata(t *testing.T) {
+func TestRoomIgnoresUsername(t *testing.T) {
 	tokens := NewRoomTokens()
 	headers := map[string]string{"X-Aicat-Room": "room", "X-Aicat-Channel": "test", "X-Aicat-Account-Id": "bot"}
 	token := tokens.Issue(headers)
@@ -114,7 +114,7 @@ func TestRoomUsernameIsOptionalMetadata(t *testing.T) {
 		req.Set("X-Aicat-Username", "client-supplied")
 		scope := resolveAuthScope(req, "", tokens)
 		forwarded := RoomHeadersFromContext(withAuthScope(t.Context(), scope))
-		if !scope.isRoom || forwarded["X-Aicat-Username"] != name || forwarded["X-Aicat-Account-Id"] != "bot" {
+		if !scope.isRoom || forwarded["X-Aicat-Username"] != "" || forwarded["X-Aicat-Account-Id"] != "bot" {
 			t.Fatalf("unexpected upstream context: %v", forwarded)
 		}
 	}

@@ -16,7 +16,7 @@ import (
 	_ "modernc.org/sqlite"
 )
 
-const roomsSchemaVersion = 6
+const roomsSchemaVersion = 7
 
 var (
 	roomDBMu    sync.Mutex
@@ -34,7 +34,6 @@ type roomDB struct {
 	info    os.FileInfo
 	sql     *sql.DB
 	idCache map[roomKey]string
-	active  sync.Map
 }
 
 type roomRow struct {
@@ -103,7 +102,6 @@ func InitRoomSchema(db *sql.DB) error {
 	const ddl = `
 CREATE TABLE IF NOT EXISTS channel_accounts (
  channel_id TEXT NOT NULL,
- username TEXT,
  account_id TEXT NOT NULL,
  plugin_id TEXT NOT NULL DEFAULT '',
  icon TEXT NOT NULL DEFAULT '',
@@ -151,7 +149,7 @@ CREATE INDEX IF NOT EXISTS idx_rooms_list
 		return err
 	}
 	defer tx.Rollback()
-	if version == 5 {
+	if version == 5 || version == 6 {
 		if _, err = tx.Exec("ALTER TABLE channel_accounts RENAME TO legacy_accounts"); err != nil {
 			return err
 		}
@@ -159,9 +157,9 @@ CREATE INDEX IF NOT EXISTS idx_rooms_list
 	if _, err = tx.Exec(ddl); err != nil {
 		return err
 	}
-	if version == 5 {
-		if _, err = tx.Exec(`INSERT INTO channel_accounts(channel_id,account_id,username,plugin_id,icon)
- SELECT channel_id,account_id,username,plugin_id,icon FROM legacy_accounts;
+	if version == 5 || version == 6 {
+		if _, err = tx.Exec(`INSERT INTO channel_accounts(channel_id,account_id,plugin_id,icon)
+ SELECT channel_id,account_id,plugin_id,icon FROM legacy_accounts;
  DROP TABLE legacy_accounts`); err != nil {
 			return err
 		}
@@ -241,7 +239,7 @@ func scanRoomRow(scanner interface{ Scan(...any) error }) (roomRow, error) {
 		runtimeJSON  string
 	)
 	err := scanner.Scan(
-		&row.ID, &row.Channel, &row.Username, &row.pluginID, &row.AccountID, &row.Conversation,
+		&row.ID, &row.Channel, &row.pluginID, &row.AccountID, &row.Conversation,
 		&row.Room.Type, &row.Room.Name, &row.Room.Avatar,
 		&row.LastMessage, &row.LastMessageType, &row.MessageBytes, &row.CreatedAt, &row.UpdatedAtMs,
 		&membersJSON, &settingsJSON, &runtimeJSON,
@@ -269,7 +267,7 @@ func scanRoomRow(scanner interface{ Scan(...any) error }) (roomRow, error) {
 }
 
 const roomAccounts = ` FROM rooms LEFT JOIN channel_accounts USING(channel_id,account_id)`
-const roomSelect = `SELECT room_id, channel_id, coalesce(username,''), coalesce(plugin_id,''), account_id, conversation, kind, name, avatar, last_message, last_message_type, message_bytes, created_at, updated_at_ms, members_json, settings_json, runtime_json` + roomAccounts
+const roomSelect = `SELECT room_id, channel_id, coalesce(plugin_id,''), account_id, conversation, kind, name, avatar, last_message, last_message_type, message_bytes, created_at, updated_at_ms, members_json, settings_json, runtime_json` + roomAccounts
 
 func (d *roomDB) getRegistered(id string) (roomRow, error) {
 	if !config.ValidRoomID(id) {
@@ -488,7 +486,7 @@ func (d *roomDB) findDirectRoom(ctx context.Context, channel, accountID, peerID 
 	d.mu.Lock()
 	defer d.mu.Unlock()
 	rows, err := d.sql.QueryContext(ctx, `
-SELECT room_id, channel_id, coalesce(username,''), account_id, conversation, created_at`+roomAccounts+`
+SELECT room_id, channel_id, account_id, conversation, created_at`+roomAccounts+`
 WHERE channel_id = ? AND account_id = ? AND registered = 1 AND kind = 'direct' AND peer_id = ?
 LIMIT 2
 `, channel, accountID, peerID)
@@ -499,7 +497,7 @@ LIMIT 2
 	var matched []RoomIdentity
 	for rows.Next() {
 		var r RoomIdentity
-		if err := rows.Scan(&r.ID, &r.Channel, &r.Username, &r.AccountID, &r.Conversation, &r.CreatedAt); err != nil {
+		if err := rows.Scan(&r.ID, &r.Channel, &r.AccountID, &r.Conversation, &r.CreatedAt); err != nil {
 			return RoomIdentity{}, err
 		}
 		matched = append(matched, r)
@@ -516,8 +514,8 @@ LIMIT 2
 	return matched[0], nil
 }
 
-func (d *roomDB) updateAccount(ch config.Channel, actual string) error {
-	_, err := d.sql.Exec(`INSERT INTO channel_accounts(channel_id,account_id,plugin_id,username) VALUES(?,?,?,?)
- ON CONFLICT(channel_id,account_id) DO UPDATE SET plugin_id=excluded.plugin_id, username=excluded.username`, ch.ID, actual, ch.PluginID, ch.Username)
+func (d *roomDB) updateAccount(ch config.Channel) error {
+	_, err := d.sql.Exec(`INSERT INTO channel_accounts(channel_id,account_id,plugin_id) VALUES(?,?,?)
+ ON CONFLICT(channel_id,account_id) DO UPDATE SET plugin_id=excluded.plugin_id`, ch.ID, ch.AccountID, ch.PluginID)
 	return err
 }

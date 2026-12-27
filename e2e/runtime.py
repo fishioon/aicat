@@ -84,9 +84,9 @@ def main():
         )
         package = {
             'name': '@fixture/runtime', 'version': '1.0.0', 'type': 'module',
-            'aicat': {'api': 4, 'id': CHANNEL, 'channel_id': CHANNEL, 'username': 'local', 'entry': 'index.mjs', 'fields': []},
+            'aicat': {'api': 4, 'id': CHANNEL, 'channel_id': CHANNEL, 'entry': 'index.mjs', 'fields': []},
         }
-        entry = "import {fixtureChannel} from './control.cjs';fixtureChannel();"
+        entry = "import {fixtureChannel} from './control.cjs';fixtureChannel({me:\"runtime-user\"});"
         archive = io.BytesIO()
         with tarfile.open(fileobj=archive, mode='w:gz') as tar:
             for name, data in {

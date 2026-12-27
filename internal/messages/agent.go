@@ -353,7 +353,6 @@ func roomHeaders(record RoomRecord, trigger Message, roomMeta Room, selfID strin
 		"X-Aicat-Room":          record.ID,
 		"X-Aicat-Room-Kind":     c.kind,
 		"X-Aicat-Channel":       record.Channel,
-		"X-Aicat-Username":      url.PathEscape(record.Username),
 		"X-Aicat-Account-Id":    url.PathEscape(selfID),
 		"X-Aicat-Peer":          c.peer,
 		"X-Aicat-Peer-Identity": c.identity,

@@ -214,7 +214,7 @@ python3 scripts/release-macos.py finish-dmg "$release"
 
 ## 渠道账号迁移
 
-版本 5 升级到 6 时，宿主自动按平台账号迁移渠道配置和凭据，保留 Room、定时任务及各来源的游标。升级前备份完整 Home，回退时一起恢复。更早版本须先停机并离线迁移。托管插件的 `plugin_id` 对应清单的 `aicat.id`，平台与账号按 [Channel API v1](message-api.html) 核对。切勿仅根据登录名合并账号。
+版本 5、6 升级到 7 时，宿主自动按平台账号迁移渠道配置和凭据，保留 Room、定时任务及各来源的游标。升级前备份完整 Home，回退时一起恢复。旧配置中从未验证过的账号需重新添加。原配置保存在 `aicat.yaml.before-channels`，未匹配的凭据保留在原路径。版本 6 的本机账号迁移后需手动启用。更早版本须先停机并离线迁移。托管插件的 `plugin_id` 对应清单的 `aicat.id`，平台与账号按 [Channel API v1](message-api.html) 核对。切勿仅根据登录名合并账号。
 
 ### 版本 1 和 2 离线迁移
 
@@ -241,7 +241,7 @@ go run ./cmd/migrate-rooms -home /backup/old -out /backup/new -accounts /backup/
 
 Agent 通过 Room ID 和 Room Token 连接本地 MCP 网关。网关在会话调用 HTTP 上游时自动发送由会话身份生成的 `X-Aicat-*` 请求头，请只接入可信的服务。上游使用自己的服务凭据，不接收 Room Token。连接测试、工具发现和 stdio 不发送会话身份头。
 
-`X-Aicat-Channel` 是渠道 ID，`X-Aicat-Account-Id` 传递路径转义的平台账号 ID。`X-Aicat-Username` 可附带路径转义的登录名，仅作为连接信息转发，不参与 MCP 鉴权或 Room 绑定校验。私聊 MCP 的 `X-Aicat-Peer` 只取非本人入站消息的 `from`，不从 Room ID 反推。
+`X-Aicat-Channel` 是渠道 ID，`X-Aicat-Account-Id` 传递路径转义的平台账号 ID。私聊 MCP 的 `X-Aicat-Peer` 只取非本人入站消息的 `from`，不从 Room ID 反推。
 渠道可在 `GET /v1/room` 响应的 `members` 数组中按平台账号 ID 提供成员资料。
 宿主仅将发送者的姓名和头像 编码为 UTF-8 JSON 的无填充 base64url，置于 `X-Aicat-Peer-Profile`；
 资料用于账户展示，不参与授权。会话资料和头像不能用来推断账号。
