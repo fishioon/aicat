@@ -87,7 +87,7 @@ async function act(action: Action) {
   try {
     if (!props.agent.installed) {
       step.value = "install";
-      await host.installExtension(id);
+      await host.installProviderExtension(id);
       await refresh();
       if (cancelled) return;
     }

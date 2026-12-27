@@ -335,7 +335,7 @@ async function runCoreProvider(mode) {
       await ticks.first().uncheck();
       await wait(async () => (await anthropic()).enabled.join() === "claude-other");
       assert.equal((await anthropic()).picked, true);
-      assert.deepEqual(JSON.parse(fs.readFileSync(secrets)).providers.find((p) => p.id === "anthropic").enabled, ["claude-other"]);
+      assert.deepEqual(JSON.parse(fs.readFileSync(secrets)).providers.find((p) => p.id === "anthropic").disabled, ["claude-test"]);
       assert.deepEqual(await ids({ "anthropic-version": "2023-06-01" }), ["openai/saved-test", "openai/saved-other", "anthropic/claude-other"]);
       assert.equal((await message("claude-test")).status, 400);
       assert.equal((await message("anthropic/claude-test")).status, 200);
@@ -652,11 +652,13 @@ async function runModelState() {
       await page.locator("#provider-models-filter").fill("");
       assert.equal(selections, before);
 
+      await tick("alpha").uncheck();
+      await wait(async () => (await saved()).enabled.join() === "beta"); await settled();
       models = ["alpha", "beta", "gamma"];
       await page.locator("#provider-sync").click();
       await wait(async () => (await saved()).models.models.length === 3);
-      assert.deepEqual((await saved()).enabled, ["alpha", "beta"]);
-      assert(!(await tick("gamma").isChecked()));
+      assert.deepEqual((await saved()).enabled, ["beta", "gamma"]);
+      assert(await tick("gamma").isChecked());
       assert(!(await page.locator("#provider-status").innerText()).includes("密钥有效"));
       modelStatus = 503; await page.locator("#provider-sync").click();
       await page.locator("#provider-status.warn").waitFor();
@@ -677,7 +679,7 @@ async function runModelState() {
       await page.locator("#provider-save").click();
       await wait(async () => (await saved()).keyHint.endsWith("-key"));
       await page.waitForFunction(() => !document.querySelector("#provider-name").disabled);
-      assert.deepEqual((await saved()).enabled, ["alpha", "beta"]);
+      assert.deepEqual((await saved()).enabled, ["beta", "gamma"]);
       await page.locator("#provider-url").fill(origin + "/b/v1");
       await page.locator("#provider-save").click();
       await wait(async () => (await saved()).baseUrl === origin + "/b/v1");

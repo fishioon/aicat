@@ -40,7 +40,7 @@ func (adapter) Configure(s *cliagent.Session) error {
 		}
 	}
 	cfg := filepath.Join(s.Home, ".codebuddy")
-	s.Env = append(s.Env, "ENABLE_TOOL_SEARCH=false", "CODEBUDDY_DEFER_TOOL_LOADING=false", "CODEBUDDY_CONFIG_DIR="+cfg, "WORKBUDDY_CONFIG_DIR="+cfg)
+	s.Env = append(s.Env, "DISABLE_AUTOUPDATER=1", "ENABLE_TOOL_SEARCH=false", "CODEBUDDY_DEFER_TOOL_LOADING=false", "CODEBUDDY_CONFIG_DIR="+cfg, "WORKBUDDY_CONFIG_DIR="+cfg)
 	model := map[string]any{"id": s.Room.Model, "name": s.Room.Model, "vendor": "aicat", "url": s.ModelURL + "/chat/completions", "apiKey": "aicat", "maxInputTokens": 128000, "maxOutputTokens": 8192, "supportsToolCall": true, "supportsImages": true}
 	if _, err := s.Config(".codebuddy/models.json", map[string]any{"models": []any{model}}); err != nil {
 		return err

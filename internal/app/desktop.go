@@ -496,8 +496,8 @@ func (d *Desktop) SetAgentDefaultModel(ctx context.Context, id, model string) er
 	return d.readyNotify(func() error { return d.app.r.extensions.SetAgentDefaultModel(ctx, id, model) })
 }
 
-func (d *Desktop) SetAgentProvider(ctx context.Context, id, provider string) error {
-	return d.readyNotify(func() error { return d.app.r.extensions.SetAgentProvider(ctx, id, provider) })
+func (d *Desktop) InstallProviderExtension(ctx context.Context, id string) error {
+	return d.readyNotify(func() error { return d.app.r.extensions.InstallProvider(ctx, id) })
 }
 func (d *Desktop) SetAccountModels(ctx context.Context, id string, models []string) error {
 	return d.readyNotify(func() error { return d.app.r.extensions.SetAccountModels(ctx, id, models) })

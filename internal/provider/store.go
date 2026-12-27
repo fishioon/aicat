@@ -23,16 +23,17 @@ import (
 )
 
 type entry struct {
-	ID      string    `json:"id"`
-	Name    string    `json:"name"`
-	BaseURL string    `json:"baseUrl"`
-	Key     string    `json:"key"`
-	Icon    string    `json:"icon,omitempty"`
-	Enabled *[]string `json:"enabled,omitempty"`
+	ID       string    `json:"id"`
+	Name     string    `json:"name"`
+	BaseURL  string    `json:"baseUrl"`
+	Key      string    `json:"key"`
+	Icon     string    `json:"icon,omitempty"`
+	Enabled  *[]string `json:"enabled,omitempty"` // Previously saved selections.
+	Disabled []string  `json:"disabled,omitempty"`
 }
 
 func (e entry) offers(id string) bool {
-	return e.Enabled == nil || slices.Contains(*e.Enabled, id)
+	return !slices.Contains(e.Disabled, id)
 }
 
 type Input struct {
@@ -104,7 +105,28 @@ func Open(home string) (*Store, error) {
 			delete(s.models, id)
 		}
 	}
+	for i, e := range s.entries {
+		if e.Enabled != nil {
+			s.entries[i].Disabled = disabledModels(s.models[e.ID].Models, *e.Enabled, nil)
+			s.entries[i].Enabled = nil
+		}
+	}
 	return s, nil
+}
+
+func disabledModels(models []Model, enabled, previous []string) []string {
+	var disabled []string
+	for _, id := range previous {
+		if !slices.ContainsFunc(models, func(m Model) bool { return m.ID == id }) {
+			disabled = append(disabled, id)
+		}
+	}
+	for _, m := range models {
+		if !slices.Contains(enabled, m.ID) {
+			disabled = append(disabled, m.ID)
+		}
+	}
+	return disabled
 }
 
 func (s *Store) OnChange(fn func()) func() { return s.changes.Subscribe(fn) }
@@ -145,7 +167,7 @@ func (s *Store) Snapshot() ([]Provider, uint64) {
 		}
 		views = append(views, Provider{
 			ID: e.ID, Name: e.Name, BaseURL: e.BaseURL, KeyHint: hint, Icon: e.Icon,
-			Models: list, Enabled: enabled, Picked: e.Enabled != nil, Syncing: s.syncing[e.ID],
+			Models: list, Enabled: enabled, Picked: len(e.Disabled) > 0, Syncing: s.syncing[e.ID],
 		})
 	}
 	return views, s.revision
@@ -179,7 +201,7 @@ func (s *Store) Save(ctx context.Context, in Input) (string, error) {
 		}
 		old = s.entries[i]
 		e.Key = cmp.Or(e.Key, old.Key)
-		e.Enabled = old.Enabled
+		e.Disabled = old.Disabled
 		if old.BaseURL == e.BaseURL {
 			e.Icon = old.Icon
 		}
@@ -213,7 +235,7 @@ func (s *Store) Save(ctx context.Context, in Input) (string, error) {
 		return "", saveError(err)
 	}
 	if old.BaseURL != e.BaseURL {
-		e.Enabled = nil
+		e.Disabled = nil
 	}
 	next := slices.Clone(s.entries)
 	if in.ID == "" {
@@ -259,7 +281,7 @@ func (s *Store) SetEnabled(id string, models []string) error {
 		return fmt.Errorf("供应商 %s 尚未保存", id)
 	}
 	next := slices.Clone(s.entries)
-	next[i].Enabled = &enabled
+	next[i].Disabled = disabledModels(s.models[id].Models, enabled, next[i].Disabled)
 	return s.saveLocked(next)
 }
 

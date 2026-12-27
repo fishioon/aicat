@@ -94,7 +94,7 @@ func inspect(dir string, d Descriptor) (pluginFiles, error) {
 		return pluginFiles{}, err
 	}
 	if d.Format == AgentFormat {
-		files, err := inspectAgent(packageDir, d)
+		files, err := inspectAgent(dir, packageDir, d)
 		files.dir = dir
 		return files, err
 	}

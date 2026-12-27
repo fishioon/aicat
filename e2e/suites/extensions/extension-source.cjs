@@ -230,7 +230,7 @@ async function extensionSource({ page, root, home, rpc, wait, launch, stop, erro
       [registry + "/redirect-auth", /插件安装失败/],
       [registry + "/not-found", /插件安装失败/],
       [registry + "/invalid.tgz", /渠道 API/],
-      [registry + "/collision.tgz", /Codex 仅支持官方 npm 包/],
+      [registry + "/collision.tgz", /此 Agent 仅支持官方安装包/],
       [registry + "/identity.tgz", /扩展标识/],
       [registry + "/unsafe.tgz", /声明|安装失败/],
       ["--global", /有效的安装来源/],

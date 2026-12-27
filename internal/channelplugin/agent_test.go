@@ -37,7 +37,7 @@ func TestAgentManifest(t *testing.T) {
 		if err := os.WriteFile(filepath.Join(dir, "package.json"), []byte(data), 0600); err != nil {
 			t.Fatal(err)
 		}
-		files, err := inspectAgent(dir, d)
+		files, err := inspectAgent(root, dir, d)
 		if (err == nil) != tc.ok || (tc.ok && filepath.Base(files.entry) != "index.js") {
 			t.Errorf("%s: %+v %v", data, files, err)
 		}

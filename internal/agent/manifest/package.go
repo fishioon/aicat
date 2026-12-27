@@ -6,6 +6,8 @@ type Package struct {
 	Protocol, Bin, ModelAPI, VersionPrefix string
 	ProviderID, ProviderName               string
 	ProviderAPIs                           []string
-	LocalPaths                             []string
+	PlatformBinary                         bool
+	VersionSuffix, ArchiveEntry            string
+	ReleaseManifest, ReleasePrefix         string
 	UserAgents                             []string
 }

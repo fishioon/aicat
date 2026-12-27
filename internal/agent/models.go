@@ -104,18 +104,18 @@ func (r *Runner) ValidateModel(ctx context.Context, id, workspace, model string)
 	return nil
 }
 
-// Models builds the same scoped catalog for the desktop, Room tools and
+// Models builds the same compatible catalog for the desktop, Room tools and
 // execution. The owning Agent always uses its own native account driver.
 func (r *Runner) Models(id, api string, s config.Extension) []Model {
 	if r == nil {
 		return nil
 	}
-	pkg, native := agentcatalog.Lookup(id)
+	pkg, _ := agentcatalog.Lookup(id)
 	var models []Model
-	if s.AccountSession != "" && pkg.ProviderID != "" && (s.Provider == "" || s.Provider == pkg.ProviderID) {
+	if s.AccountSession != "" && pkg.ProviderID != "" {
 		account, _ := r.Discovered(id)
 		for _, m := range account {
-			if s.AccountEnabled != nil && !slices.Contains(*s.AccountEnabled, m.Model) {
+			if s.AccountShared && slices.Contains(s.AccountDisabled, m.Model) {
 				continue
 			}
 			m.DisplayName = cmp.Or(m.DisplayName, m.Model) + " · " + pkg.ProviderName
@@ -124,31 +124,17 @@ func (r *Runner) Models(id, api string, s config.Extension) []Model {
 		}
 	}
 	if r.options.Providers != nil {
-		for _, m := range ProviderModels(r.options.Providers.ChatModels(api)) {
-			if s.Provider == "" || ModelProvider(m.Model) == s.Provider {
-				models = append(models, m)
-			}
-		}
+		models = append(models, ProviderModels(r.options.Providers.ChatModels(api))...)
 	}
 	if api != "" {
 		for _, m := range r.SharedModels(api) {
-			if m.Provider != pkg.ProviderID && (s.Provider == "" || s.Provider == m.Provider) {
+			if m.Provider != pkg.ProviderID {
 				models = append(models, Model{Model: m.Provider + "/" + m.ID, DisplayName: m.Name + " · " + m.ProviderName})
 			}
 		}
 	}
-	if native && api == pkg.ModelAPI && len(models) > 0 {
-		source := cmp.Or(s.AutoProvider, s.Provider, ModelProvider(models[0].Model))
-		best := -1
-		for i, m := range models {
-			if ModelProvider(m.Model) == source && (best < 0 || m.IsDefault) {
-				best = i
-			}
-			models[i].IsDefault = false
-		}
-		if best >= 0 {
-			models[best].IsDefault = true
-		}
+	for i := range models {
+		models[i].IsDefault = models[i].Model == s.DefaultModel
 	}
 	return labelModels(models)
 }
@@ -166,25 +152,6 @@ func (r *Runner) Discovered(id string) ([]Model, bool) {
 	defer r.mu.Unlock()
 	models, checked := r.discovered[id]
 	return slices.Clone(models), checked
-}
-
-func (r *Runner) ResolveModelDefaults(cfg *config.Config) {
-	if r == nil {
-		return
-	}
-	for _, pkg := range agentcatalog.Packages() {
-		s := cfg.Extensions[pkg.ID]
-		if s.AutoProvider == "" || s.DefaultModel != "" {
-			continue
-		}
-		for _, m := range r.Models(pkg.ID, pkg.ModelAPI, s) {
-			if m.IsDefault {
-				s.DefaultModel = m.Model
-				cfg.Extensions[pkg.ID] = s
-				break
-			}
-		}
-	}
 }
 
 func (r *Runner) OnModelsChanged(fn func()) { r.modelsChanged.Subscribe(fn) }

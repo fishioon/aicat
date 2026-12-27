@@ -58,11 +58,11 @@ func TestResolveAndCatalogProperties(t *testing.T) {
 					}
 				}
 			}
-			var enabled *[]string
+			var disabled []string
 			if i%2 == 0 {
-				enabled = &picked
+				disabled = picked
 			}
-			s.entries = append(s.entries, entry{ID: id, Name: id, BaseURL: "https://example.com/v1", Enabled: enabled})
+			s.entries = append(s.entries, entry{ID: id, Name: id, BaseURL: "https://example.com/v1", Disabled: disabled})
 			s.models[id] = ModelList{Models: ms}
 		}
 

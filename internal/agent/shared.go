@@ -34,7 +34,7 @@ func (r *Runner) SharedModels(api string) []provider.ChatModel {
 		}
 		models, _ := r.Discovered(p.ID)
 		for _, m := range models {
-			if s.AccountEnabled != nil && !slices.Contains(*s.AccountEnabled, m.Model) {
+			if slices.Contains(s.AccountDisabled, m.Model) {
 				continue
 			}
 			out = append(out, provider.ChatModel{Provider: p.ProviderID, ProviderName: p.ProviderName, Model: provider.Model{ID: m.Model, Name: cmp.Or(m.DisplayName, m.Model), APIs: p.ProviderAPIs}})

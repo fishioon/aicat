@@ -14,13 +14,15 @@ curl --proxy http://127.0.0.1:9981 http://example.com
 - **HTTPS 解密**：在「设置 → 代理」安装证书，再到「扩展 → 流量」添加要解密的域名（支持 `*.example.com`）；也可在流量详情里对某个 CONNECT 记录直接启用。未列入的域名保持直通。
 - **模型供应商**：在主页点击「供应商」旁的 +，添加供应商并保存密钥，然后让 Agent 指向 aicat（`ANTHROPIC_BASE_URL=http://127.0.0.1:9981` 或 `OPENAI_BASE_URL=http://127.0.0.1:9981/v1`），在「主页 → 接入指南 → 模型 API」选择并复制 `供应商ID/模型ID`。本机调用无需密钥，客户端强制要求填写时可用 `aicat` 占位。
 - **订阅账号** 在「扩展 → Codex」登录 ChatGPT，或在 WorkBuddy 扩展登录国内账号，默认仅供该 Agent 使用。选择「加入供应商」，或从「主页 → 供应商 → +」登录并加入，其他 Agent 和本机应用就能通过本机网关调用已启用的模型，消耗该账号额度。使用完整模型 ID（如 `@chatgpt/gpt-6.3-astra`）。移出供应商会停止共享，保留登录与会话选择。退出或卸载也会停止共享。
-- **Agent** 在「扩展」中安装所需的 Agent。WorkBuddy、Claude Code 和 Antigravity CLI 分别复用本机的 `codebuddy`、`claude` 和 `agy`。后两者只使用网关模型。ChatGPT 支持这三个客户端，WorkBuddy 账号支持 Chat Completions 客户端。在各自的扩展中选择全部兼容模型或指定供应商，再设置默认模型。自动选择只在同一供应商内生效。退出登录或缩小范围后，超出范围的 Room 指定模型会保留并标记为不可用。首次就绪的 Agent 会成为默认，多项同时就绪时优先 Codex。可在「设置 → 通用」更改。
+- **Agent** AICat 在「扩展」中独立安装和更新 Agent，不需要预装命令行。第一个主动安装的 Agent 自动成为默认，从「供应商」接入账号不会设置默认 Agent。可在扩展详情中点击「设为默认」。Claude Code 和 Antigravity CLI 使用网关模型。
+- **默认模型** 每个 Agent 首次获得可用模型时保存第一个兼容模型。之后可在扩展详情中修改。登录、同步或停用模型都不会替换已有选择。模型失效时，需要手动重新选择。
+- **模型启用范围** 加入供应商后，所有 Agent 都遵循该供应商的勾选设置。新增模型自动启用。移出后，原 Agent 可再次使用账号提供的全部兼容模型。ChatGPT 支持 Responses、Chat Completions 和 Messages，WorkBuddy 账号支持 Chat Completions。
 - **Room** 默认跟随全局 Agent 和该 Agent 的默认模型。可在会话设置中单独选择 Agent 和模型，也可在对话中请 Agent 列出模型、切换模型或恢复默认。切换只影响当前 Room，从下一轮生效。
 - **MCP**：地址为 `http://127.0.0.1:9981/mcp`（Streamable HTTP），`Authorization: Bearer <token>`，token 在数据目录的 `mcp-token`。在「主页 → 接入指南 → MCP 服务」复制地址和令牌。只将令牌交给可信应用。
 
 MCP 随 aicat 启动。要接入外部工具，打开「设置 → 外部 MCP 服务」，添加 HTTP 或 stdio 服务并选择要共享的工具。每个服务都可以单独停用，内置工具仍然可用。
 
-供应商页面同步完整模型列表，模型 API 和 Room 的会话模型选择器只列出已启用的对话模型。升级后，在「主页 → 供应商 → netcat」点击「重新同步」。如果之前手动选过模型，请勾选 `gpt-image-2.6-sunburst` 和 `gpt-image-2.6-flare`。
+供应商页面同步完整模型列表，模型 API 和 Room 的会话模型选择器只列出已启用的对话模型。升级后，在「主页 → 供应商 → netcat」点击「重新同步」。如果之前手动禁用了图片模型，可重新勾选 `gpt-image-2.6-sunburst` 和 `gpt-image-2.6-flare`。
 
 所有 Room Agent 都可以用 `images_models_list` 查看该供应商已启用的 GPT Image 模型，首项是默认值。`images_generate` 使用 `prompt` 绘图，默认优先选 Sunburst，快速出图可指定 `model` 为 `gpt-image-2.6-flare`。工具返回请求的模型 ID 和当前 Room 内的 PNG 路径。支持文件发送的渠道可用 `messages_send` 的 `file.path` 发回图片。
 

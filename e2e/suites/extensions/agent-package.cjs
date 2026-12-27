@@ -96,6 +96,16 @@ async function agentPackage({
     await wait(async () => (await state()).operation.status === "cancelled");
     assert(!fs.existsSync(current));
     stall = false;
+    assert.equal((await rpc("State")).roomDefaultAgent, "");
+    await rpc("InstallProviderExtension","codex");
+    assert.equal((await rpc("State")).roomDefaultAgent, "");
+    await stop();
+    await start();
+    assert.equal((await rpc("State")).roomDefaultAgent, "");
+    await page.locator("#agent-set-default").click();
+    await wait(async () => (await rpc("State")).roomDefaultAgent==="codex");
+    await rpc("UninstallExtension","codex");
+    check("Provider-only installation and restart leave the global Agent unset until selected in the Agent extension.");
     await page.locator("#extension-install:enabled").click();
     await wait(async () => (await state()).operation.status !== "running");
     await page
@@ -113,7 +123,7 @@ async function agentPackage({
     assert.equal((await state()).ready, false);
     assert.equal((await state()).agentStatus,"models");
     assert.equal((await state()).accountProvider.name,"ChatGPT");
-    await page.locator("#agent-provider").waitFor();
+    await page.locator("#agent-default-model").waitFor();
     await shot("codex-managed");
     await page.locator("#agent-login").waitFor();
     await page.locator("#nav-overview").click();

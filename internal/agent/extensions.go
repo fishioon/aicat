@@ -30,7 +30,7 @@ func resolveCommand(home, id string) (Command, error) {
 	}
 	args := append([]string{"--no-install", "--no-env-file", plugin.Entry}, plugin.Agent.Args...)
 	cmd := Command{Command: channelplugin.BunPath(rt), Args: args, RoomArgs: plugin.Agent.RoomArgs, ModelAPI: plugin.Agent.ModelAPI, Protocol: plugin.Agent.Protocol}
-	if plugin.Agent.Protocol == "cli" {
+	if spec, ok := agentcatalog.Lookup(id); ok && (spec.PlatformBinary || spec.ReleaseManifest != "") {
 		cmd.Command, cmd.Args = plugin.Entry, nil
 	}
 	cfg, err := config.Load(home)
@@ -105,21 +105,6 @@ func (r *Runner) closeDriver(key driverKey) {
 	}
 }
 
-// A native client can load its API catalog only at process start. Invalidate
-// that client on a scope change without discarding the signed-in catalog.
-func (r *Runner) ChangeProvider(id string, save func() error) error {
-	r.mu.Lock()
-	defer r.mu.Unlock()
-	if r.closed || r.active[id] > 0 || r.changing[id] {
-		return errors.New("Agent 正在处理任务，请稍后切换模型来源")
-	}
-	if err := save(); err != nil {
-		return err
-	}
-	r.closeDriver(driverKey{id, false})
-	return nil
-}
-
 func (r *Runner) Close() {
 	r.mu.Lock()
 	defer r.mu.Unlock()
@@ -151,9 +136,6 @@ func (r *Runner) driver(id string, cmd Command) (Driver, Definition, error) {
 	if r.drivers[key] == nil {
 		runtime := r.options.Runtime
 		runtime.UseAccount = cmd.AccountSession != ""
-		if !runtime.UseAccount {
-			runtime.ProviderID = cmd.Settings.Provider
-		}
 		r.drivers[key] = def.New(runtime)
 	}
 	return r.drivers[key], def, nil

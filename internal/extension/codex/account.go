@@ -127,7 +127,7 @@ func requireAccount(ctx context.Context, c *transport.Client) error {
 
 func (r *codexRunner) ListModels(ctx context.Context, cmd agent.Command, _ string) ([]agent.Model, error) {
 	if !r.options.UseAccount {
-		return nil, errors.New("请先选择账号模型来源")
+		return nil, errors.New("请先登录 ChatGPT")
 	}
 	workspace := filepath.Join(r.options.Home, "rooms")
 	if err := os.MkdirAll(workspace, 0700); err != nil {

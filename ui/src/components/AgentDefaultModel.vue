@@ -2,12 +2,10 @@
 import { computed, ref } from "vue";
 import { host } from "../host";
 import { t } from "../i18n";
-import { busy, run, say } from "../state/desktop";
+import { busy, run, say, state } from "../state/desktop";
 import ProviderLogin from "./ProviderLogin.vue";
 import { useList } from "../state/list";
 import {
-  providerChoices,
-  providerName,
   agentProviderAction,
   providerAction as apiAction,
 } from "../state/room-models";
@@ -16,7 +14,7 @@ const props = defineProps<{ agent: ExtensionState }>();
 const requested = ref(false);
 const autoLoad = computed(() => !!props.agent.modelApi);
 const selected = computed(() => props.agent.defaultModel ?? "");
-const providers = computed(() => providerChoices(props.agent));
+
 const providerAction = computed(() =>
   props.agent.accountProvider && !props.agent.accountProvider.linked
     ? apiAction.value
@@ -33,23 +31,10 @@ const models = computed(() =>
 const unavailable = computed(
   () => selected.value && !models.value.some((m) => m.model === selected.value),
 );
-const automaticLabel = computed(() => {
-  const model = models.value.find((m) => m.isDefault);
-  if (model) return t("自动 · {model}", { model: model.displayName });
-  if (props.agent.autoProvider)
-    return t("{model}（不可用）", {
-      model: providerName(props.agent.autoProvider),
-    });
-  return autoLoad.value ? t("未设置") : t("跟随 Agent 默认模型");
-});
-async function changeProvider(event: Event) {
-  const field = event.target as HTMLSelectElement;
-  const next = field.value;
-  field.value = props.agent.provider ?? "";
-  if (await run(() => host.setAgentProvider(props.agent.id, next)))
+async function setDefault() {
+  if (await run(() => host.setDefaultAgent(props.agent.id)))
     say(t("设置已保存"));
 }
-
 async function change(event: Event) {
   const field = event.target as HTMLSelectElement;
   const next = field.value;
@@ -66,35 +51,6 @@ async function change(event: Event) {
     :agent="agent"
     :account="agent.accountProvider"
   />
-  <div v-if="autoLoad" class="row">
-    <div>
-      <h2>
-        <label for="agent-provider">{{ t("模型来源") }}</label>
-      </h2>
-      <p>
-        {{ t("会话只能选择此范围内的模型。") }}
-      </p>
-    </div>
-    <select
-      id="agent-provider"
-      class="field"
-      :disabled="busy"
-      :value="agent.provider ?? ''"
-      @change="changeProvider"
-    >
-      <option value="">{{ t("全部可用模型") }}</option>
-      <option
-        v-if="agent.provider && !providers.some((p) => p.id === agent.provider)"
-        disabled
-        :value="agent.provider"
-      >
-        {{ t("{model}（不可用）", { model: providerName(agent.provider) }) }}
-      </option>
-      <option v-for="p in providers" :key="p.id" :value="p.id">
-        {{ p.name }}
-      </option>
-    </select>
-  </div>
   <div class="row">
     <div>
       <h2>
@@ -133,8 +89,8 @@ async function change(event: Event) {
         :value="loading ? '' : selected"
         @change="change"
       >
-        <option value="" :disabled="loading">
-          {{ loading ? t("正在读取…") : automaticLabel }}
+        <option v-if="loading || !selected" disabled value="">
+          {{ loading ? t("正在读取…") : t("未设置") }}
         </option>
         <option v-if="!loading && unavailable" :value="selected" disabled>
           {{ t("{model}（不可用）", { model: selected }) }}
@@ -163,6 +119,24 @@ async function change(event: Event) {
       @click="providerAction.run"
     >
       {{ providerAction.label }}
+    </button>
+  </div>
+  <div class="row">
+    <div>
+      <h2>{{ t("默认 Agent") }}</h2>
+      <p>{{ t("未单独指定 Agent 的会话使用此设置。") }}</p>
+    </div>
+    <span v-if="state?.roomDefaultAgent === agent.id" class="ink2">{{
+      t("已设为默认")
+    }}</span>
+    <button
+      v-else
+      id="agent-set-default"
+      class="btn"
+      :disabled="busy"
+      @click="setDefault"
+    >
+      {{ t("设为默认") }}
     </button>
   </div>
 </template>

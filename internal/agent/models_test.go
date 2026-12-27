@@ -96,45 +96,6 @@ func TestProviderModelNames(t *testing.T) {
 	}
 }
 
-func TestAutoProviderSelection(t *testing.T) {
-	home := t.TempDir()
-	for name, content := range map[string]string{
-		"providers.json":       `{"providers":[{"id":"fixture","name":"Test","enabled":["gpt-image-test","wrong","first","next"]}]}`,
-		"provider-models.json": `{"fixture":{"models":[{"id":"disabled"},{"id":"gpt-image-test"},{"id":"wrong","apis":["chat"]},{"id":"first","apis":["responses"]},{"id":"next"}]}}`,
-	} {
-		if err := os.WriteFile(filepath.Join(home, name), []byte(content), 0600); err != nil {
-			t.Fatal(err)
-		}
-	}
-	store, err := provider.Open(home)
-	if err != nil {
-		t.Fatal(err)
-	}
-	r := New(Options{Runtime: Runtime{Providers: store}}, nil)
-	defer r.Close()
-	id := config.DefaultMessageAgent
-	check := func(s config.Extension, want string) {
-		t.Helper()
-		cfg := config.Config{Extensions: map[string]config.Extension{id: s}}
-		r.ResolveModelDefaults(&cfg)
-		if got := cfg.Extensions[id].DefaultModel; got != want {
-			t.Fatalf("got %q want %q", got, want)
-		}
-	}
-	check(config.Extension{}, "")
-	check(config.Extension{AutoProvider: "@chatgpt", AccountSession: "signed-in"}, "")
-	check(config.Extension{DefaultModel: "fixture/disabled"}, "fixture/disabled")
-	check(config.Extension{AutoProvider: "fixture"}, "fixture/first")
-	if err = store.SetEnabled("fixture", []string{"next"}); err != nil {
-		t.Fatal(err)
-	}
-	check(config.Extension{AutoProvider: "fixture"}, "fixture/next")
-	if err = store.SetEnabled("fixture", nil); err != nil {
-		t.Fatal(err)
-	}
-	check(config.Extension{AutoProvider: "fixture"}, "")
-}
-
 func TestSubscriptionAndAPICatalog(t *testing.T) {
 	home := t.TempDir()
 	for name, data := range map[string]string{
@@ -151,33 +112,31 @@ func TestSubscriptionAndAPICatalog(t *testing.T) {
 	}
 	r := New(Options{Runtime: Runtime{Providers: store}}, nil)
 	defer r.Close()
-	id := config.DefaultMessageAgent
+	id := "codex"
 	r.rememberModels(id, []Model{{Model: "first"}, {Model: "same", IsDefault: true}})
-	s := config.Extension{AccountSession: "linked", AutoProvider: "@chatgpt"}
+	s := config.Extension{AccountSession: "linked", DefaultModel: "@chatgpt/same"}
 	models := r.Models(id, "responses", s)
 	if len(models) != 3 || models[1].Model != "@chatgpt/same" || !models[1].IsDefault || models[2].Model != "chatgpt/same" || models[2].IsDefault {
 		t.Fatalf("mixed catalog: %+v", models)
 	}
-	s.AccountEnabled = &[]string{}
-	if got := r.Models(id, "responses", s); len(got) != 1 || got[0].IsDefault {
-		t.Fatalf("automatic billing fallback: %+v", got)
+	s.AccountDisabled = []string{"same"}
+	s.AccountShared = true
+	if got := r.Models(id, "responses", s); len(got) != 2 || got[0].IsDefault || got[1].IsDefault {
+		t.Fatal("changed billing source", got)
 	}
-	s.AccountEnabled = nil
-	s.Provider = "chatgpt"
-	s.AutoProvider = "chatgpt"
-	if got := r.Models(id, "responses", s); len(got) != 1 || !got[0].IsDefault || got[0].Model != "chatgpt/same" {
-		t.Fatalf("API scope: %+v", got)
+	s.AccountShared = false
+	if got := r.Models(id, "responses", s); len(got) != 3 || !got[1].IsDefault {
+		t.Fatal("private account still restricted", got)
 	}
-	s.Provider = "@chatgpt"
 	s.AccountSession = ""
-	if got := r.Models(id, "responses", s); len(got) != 0 {
-		t.Fatalf("signed out: %+v", got)
+	if got := r.Models(id, "responses", s); len(got) != 1 || got[0].IsDefault {
+		t.Fatal("signed out", got)
 	}
 }
 
 func TestAccountSharing(t *testing.T) {
 	home := t.TempDir()
-	id := config.DefaultMessageAgent
+	id := "codex"
 	r := New(Options{Runtime: Runtime{Home: home}}, nil)
 	defer r.Close()
 	r.rememberModels(id, []Model{{Model: "alpha"}, {Model: "beta"}})
@@ -192,23 +151,29 @@ func TestAccountSharing(t *testing.T) {
 		t.Fatal("old membership granted access")
 	}
 	must(config.SetAccountShared(home, id, true))
-	must(config.SetAccountModels(home, id, []string{"beta"}))
+	must(config.SetAccountDisabled(home, id, []string{"alpha"}))
 	for _, api := range []string{"chat", "responses", "anthropic"} {
 		got := r.Models("packaged", api, config.Extension{})
 		if len(got) != 1 || got[0].Model != "@chatgpt/beta" {
 			t.Fatal(api, got)
 		}
 	}
-	if len(r.Models("packaged", "chat", config.Extension{Provider: "other"})) != 0 || len(r.SharedModels("unknown")) != 0 {
-		t.Fatal("ignored scope or API")
+	if len(r.SharedModels("unknown")) != 0 {
+		t.Fatal("ignored API")
 	}
 	cfg, err := config.Load(home)
 	must(err)
 	if got := r.Models(id, "responses", cfg.Extensions[id]); len(got) != 1 {
 		t.Fatal("duplicate", got)
 	}
+	r.rememberModels(id, []Model{{Model: "alpha"}, {Model: "beta"}, {Model: "new"}})
+	if got := r.SharedModels("chat"); len(got) != 2 || got[0].ID != "beta" || got[1].ID != "new" {
+		t.Fatal("new models should be enabled and previous exclusions retained", got)
+	}
 	must(config.SetAccountShared(home, id, false))
-	if len(r.SharedModels("")) != 0 || len(r.Models(id, "responses", cfg.Extensions[id])) != 1 {
+	cfg, err = config.Load(home)
+	must(err)
+	if len(r.SharedModels("")) != 0 || len(r.Models(id, "responses", cfg.Extensions[id])) != 3 {
 		t.Fatal("remove must keep owning Agent")
 	}
 }

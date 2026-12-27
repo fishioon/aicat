@@ -1,7 +1,6 @@
 package extension
 
 import (
-	"cmp"
 	"context"
 	"errors"
 	"log/slog"
@@ -49,7 +48,7 @@ func (h *Host) saveAgentSetting(ctx context.Context, id string, save func() erro
 	if err := save(); err != nil {
 		return err
 	}
-	h.chooseInitialAgent()
+	h.initializeModels()
 	h.notifyRooms()
 	return nil
 }
@@ -60,57 +59,10 @@ func (h *Host) SetDefaultAgent(ctx context.Context, id string) error {
 
 func (h *Host) SetAgentDefaultModel(ctx context.Context, id, model string) error {
 	return h.saveAgentSetting(ctx, id, func() error {
-		cfg, err := config.Load(h.home)
-		if err != nil {
+		if err := h.runner.ValidateModel(ctx, id, h.home, model); err != nil {
 			return err
 		}
-		s := cfg.Extensions[id]
-		automatic := ""
-		if model != "" {
-			if err := h.runner.ValidateModel(ctx, id, h.home, model); err != nil {
-				return err
-			}
-		} else if pkg, ok := agentcatalog.Lookup(id); ok && pkg.ModelAPI != "" {
-			s.AutoProvider = ""
-			models := h.runner.Models(id, pkg.ModelAPI, s)
-			if len(models) == 0 {
-				return errors.New("没有可用模型")
-			}
-			automatic = agent.ModelProvider(models[0].Model)
-		}
-		return config.SetAgentSelection(h.home, id, s.Provider, model, automatic, false)
-	})
-}
-
-func (h *Host) SetAgentProvider(ctx context.Context, id, provider string) error {
-	return h.saveAgentSetting(ctx, id, func() error {
-		cfg, err := config.Load(h.home)
-		if err != nil {
-			return err
-		}
-		s := cfg.Extensions[id]
-		api := h.plugins.Statuses()[id].ModelAPI
-		if api == "" {
-			return errors.New("该 Agent 自行管理模型")
-		}
-		s.Provider = provider
-		models := h.runner.Models(id, api, s)
-		if len(models) == 0 && provider != "" {
-			return errors.New("供应商没有可用的兼容模型")
-		}
-		current := cmp.Or(s.AutoProvider, agent.ModelProvider(s.DefaultModel))
-		if len(models) > 0 && (current == "" || provider != "" && current != provider) {
-			if _, native := agentcatalog.Lookup(id); native {
-				s.DefaultModel = ""
-				s.AutoProvider = agent.ModelProvider(models[0].Model)
-			} else {
-				s.DefaultModel = models[0].Model
-				s.AutoProvider = ""
-			}
-		}
-		return h.runner.ChangeProvider(id, func() error {
-			return config.SetAgentSelection(h.home, id, provider, s.DefaultModel, s.AutoProvider, false)
-		})
+		return config.SetAgentModel(h.home, id, model, false)
 	})
 }
 
@@ -140,7 +92,7 @@ func (h *Host) accountProvider(id string, s config.Extension) *AccountProvider {
 		p.Checking = !checked
 		for _, m := range models {
 			p.Models = append(p.Models, m)
-			if s.AccountEnabled == nil || slices.Contains(*s.AccountEnabled, m.Model) {
+			if !s.AccountShared || !slices.Contains(s.AccountDisabled, m.Model) {
 				p.Enabled = append(p.Enabled, m.Model)
 			}
 		}
@@ -166,7 +118,18 @@ func (h *Host) SetAccountModels(ctx context.Context, id string, models []string)
 				return errors.New("未知账号模型")
 			}
 		}
-		return config.SetAccountModels(h.home, id, models)
+		var disabled []string
+		for _, missing := range cfg.Extensions[id].AccountDisabled {
+			if !slices.ContainsFunc(p.Models, func(m agent.Model) bool { return m.Model == missing }) {
+				disabled = append(disabled, missing)
+			}
+		}
+		for _, m := range p.Models {
+			if !slices.Contains(models, m.Model) {
+				disabled = append(disabled, m.Model)
+			}
+		}
+		return config.SetAccountDisabled(h.home, id, disabled)
 	})
 }
 
@@ -224,7 +187,7 @@ func (h *Host) agentStatus(id string, d channelplugin.Status, s config.Extension
 		return api, "ready", nil
 	}
 	models := h.runner.Models(id, api, s)
-	if p := h.accountProvider(id, s); p != nil && cmp.Or(s.AutoProvider, agent.ModelProvider(s.DefaultModel), s.Provider) == p.ID {
+	if p := h.accountProvider(id, s); p != nil && agent.ModelProvider(s.DefaultModel) == p.ID {
 		if p.Checking {
 			return api, "checking", models
 		}
@@ -236,54 +199,48 @@ func (h *Host) agentStatus(id string, d channelplugin.Status, s config.Extension
 		return api, "models", models
 	}
 	for _, m := range models {
-		if m.Model == s.DefaultModel || (s.DefaultModel == "" && s.AutoProvider != "" && m.IsDefault) {
+		if m.Model == s.DefaultModel {
 			return api, "ready", models
 		}
 	}
 	return api, "missing", models
 }
 
-// Persist the first working choice only. Losing access never redirects existing
-// conversations to another Agent or billing source.
-func (h *Host) chooseInitialAgent() {
-	if h.ctx.Err() != nil {
+// Discovery fills missing defaults. Only an explicit Agent install selects a global Agent.
+func (h *Host) initializeModels() {
+	if h.ctx.Err() != nil || h.runner == nil {
 		return
 	}
 	cfg, err := config.Load(h.home)
 	if err != nil {
 		return
 	}
-	packages := h.plugins.Statuses()
-	selected := ""
-	for _, it := range h.registered() {
-		if it.PackageFormat != channelplugin.AgentFormat {
+	for id, pkg := range h.plugins.Statuses() {
+		if !pkg.Installed || pkg.Format != channelplugin.AgentFormat {
 			continue
 		}
-		s := cfg.Extensions[it.ID]
-		api, status, models := h.agentStatus(it.ID, packages[it.ID], s)
-		if pkg, ok := agentcatalog.Lookup(it.ID); ok && api == pkg.ModelAPI && s.AutoProvider == "" && s.DefaultModel == "" && s.Provider == "" && len(models) > 0 {
-			if err := config.SetAgentSelection(h.home, it.ID, "", "", agent.ModelProvider(models[0].Model), true); err != nil {
-				slog.Warn("could not save initial provider", "err", err)
+		s := cfg.Extensions[id]
+		if s.DefaultModel != "" {
+			continue
+		}
+		models, checked := h.runner.Discovered(id)
+		if pkg.ModelAPI != "" {
+			if s.AccountSession != "" && !checked {
 				continue
 			}
-			status = "ready"
+			models = h.runner.Models(id, pkg.ModelAPI, s)
 		}
-		if cfg.RoomDefaults.Agent != "" {
+		if len(models) == 0 {
 			continue
 		}
-		if status == "ready" && (selected == "" || it.ID == config.DefaultMessageAgent) {
-			selected = it.ID
-		}
-	}
-	if selected != "" {
-		if err := config.SetInitialAgent(h.home, selected); err != nil {
-			slog.Warn("could not save initial Agent", "err", err)
+		if err := config.SetAgentModel(h.home, id, models[0].Model, true); err != nil {
+			slog.Warn("could not initialize Agent model", "agent", id, "err", err)
 		}
 	}
 }
 
 func (h *Host) ModelsChanged() {
-	h.chooseInitialAgent()
+	h.initializeModels()
 	h.notifyRooms()
 	h.notifyChange()
 }

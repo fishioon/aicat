@@ -118,13 +118,13 @@ func (s *Store) verified(d Descriptor) (pluginFiles, error) {
 }
 
 func (s *Store) verifyFiles(d Descriptor, inst Installation) (pluginFiles, error) {
-	if spec, ok := d.nativeAgent(); ok && len(spec.LocalPaths) > 0 {
-		return resolveLocal(spec, inst)
-	}
 	dir := filepath.Join(s.root(d.ID), installDir(inst))
 	var stamp Installation
 	if kit.ReadJSON(filepath.Join(dir, "installation.json"), &stamp) != nil || stamp != inst {
 		return pluginFiles{}, errors.New("插件安装记录不一致，请重新安装")
+	}
+	if spec, ok := d.nativeAgent(); ok && spec.ReleaseManifest != "" {
+		return verifyRelease(dir, spec, inst)
 	}
 	hash, err := lockHash(dir)
 	if err != nil {
@@ -205,9 +205,6 @@ func (s *Store) Install(ctx context.Context, id string) error {
 			}
 			return bindRuntime(files.dir, rt)
 		}
-		if spec, ok := d.nativeAgent(); ok && len(spec.LocalPaths) > 0 {
-			return s.bindLocal(ctx, spec, nil)
-		}
 		_, err := s.prepare(ctx, d, nil, nil)
 		return err
 	})
@@ -222,9 +219,6 @@ func (s *Store) Update(ctx context.Context, id string) error {
 		current, err := s.current(d)
 		if err != nil {
 			return err
-		}
-		if spec, ok := d.nativeAgent(); ok && len(spec.LocalPaths) > 0 {
-			return s.bindLocal(ctx, spec, &current)
 		}
 		if _, err = s.verifyFiles(d, current); err != nil {
 			return err
@@ -282,6 +276,9 @@ func (s *Store) prepare(ctx context.Context, d Descriptor, current *Installation
 	defer os.RemoveAll(stage)
 	if err = s.stage(ctx, op, "downloading"); err != nil {
 		return Descriptor{}, err
+	}
+	if spec, ok := d.nativeAgent(); ok && spec.ReleaseManifest != "" {
+		return d, s.installRelease(ctx, d, spec, stage, current)
 	}
 	// Legacy locks point to a temporary tarball or the former registry package.
 	if current == nil || (d.Source != "" && (current.SourceSHA256 != "" || current.Directory == "")) {
@@ -457,7 +454,7 @@ func inspectInstallation(ctx context.Context, stage string, d Descriptor) (Insta
 	if err != nil {
 		return Installation{}, err
 	}
-	if spec, native := d.nativeAgent(); native && spec.VersionPrefix != "" {
+	if spec, native := d.nativeAgent(); native {
 		err = verifyAgentVersion(ctx, stage, files, spec)
 	}
 	if err != nil {

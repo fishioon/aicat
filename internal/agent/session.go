@@ -53,7 +53,6 @@ type Steerable interface {
 
 // Runtime contains process configuration. The host alone issues credentials and selects workspace grants.
 type Runtime struct {
-	ProviderID   string
 	UseAccount   bool
 	Home         string
 	ModelBaseURL string

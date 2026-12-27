@@ -64,7 +64,7 @@ const modelWarning = computed(() => {
   const extension = extensionOf(current.settings.agent);
   if (!extension?.installed)
     return {
-      text: t("Agent 未安装"),
+      text: current.settings.agent ? t("Agent 未安装") : t("未设置默认 Agent"),
       label: t("查看扩展"),
       run: () => openAgent(current.settings.agent),
     };
@@ -93,9 +93,7 @@ const modelWarning = computed(() => {
 async function openDefaultModel() {
   openAgent(state.value!.roomDefaultAgent);
   await nextTick();
-  document
-    .querySelector<HTMLElement>("#agent-default-model, #agent-provider")
-    ?.focus();
+  document.querySelector<HTMLElement>("#agent-default-model")?.focus();
 }
 const {
   items: messages,
@@ -556,7 +554,9 @@ onBeforeUnmount(() => {
               ? t("完成 {agent} 配置后即可自动处理新消息。", {
                   agent: defaultAgent.name,
                 })
-              : t("Agent 未安装")
+              : state?.roomDefaultAgent
+                ? t("Agent 未安装")
+                : t("未设置默认 Agent")
           }}
           <button class="link" @click="openDefaultModel">
             {{ t("查看扩展") }}

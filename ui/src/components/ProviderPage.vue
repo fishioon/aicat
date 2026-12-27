@@ -431,8 +431,8 @@ const tickShown = (on: boolean) =>
               <p v-if="!shownModels.length" class="dim">
                 {{ t("没有匹配的模型") }}
               </p>
-              <p v-if="saved?.picked">
-                {{ t("供应商新增的模型不会自动启用。") }}
+              <p v-if="saved?.picked || account?.listed">
+                {{ t("新增模型会自动启用，已禁用的模型保持关闭。") }}
               </p>
             </template>
           </section>

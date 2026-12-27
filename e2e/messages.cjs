@@ -82,8 +82,8 @@ async function checkModelHints(orders) {
   await page.locator("#nav-extensions").click();
   await page.locator("#extension-codex").click();
   await field.locator('option[value="@chatgpt/account-a"]').waitFor({state:"attached"});
-  assert.equal(await field.inputValue(),"");
-  assert.equal(await field.locator("option:checked").innerText(),"自动 · Account Alpha · ChatGPT");
+  assert.equal(await field.inputValue(),"@chatgpt/account-a");
+  assert.equal(await field.locator("option:checked").innerText(),"Account Alpha · ChatGPT");
   check("Account readiness and model enablement survive restart alongside API providers.");
   await page.locator("#nav-overview").click();
   await page.locator('[data-provider-id="@chatgpt"]').click();
@@ -92,17 +92,18 @@ async function checkModelHints(orders) {
   await page.locator('[data-provider-id="@chatgpt"]').waitFor({state:"detached"});
   await badge.waitFor();
   assert.equal((await codex()).ready,false);
-  assert.equal((await room("orders")).settings.model,"");
+  assert.equal((await room("orders")).settings.model,"@chatgpt/account-a");
   await page.locator("#nav-extensions").click();
   await page.locator("#extension-codex").click();
-  await page.locator("#agent-provider").selectOption("fixture");
+  await field.selectOption("fixture/room-a");
   await badge.waitFor({ state: "hidden" });
   await field.locator('option[value="fixture/room-a"]').waitFor({state:"attached"});
-  assert.equal(await field.locator("option:checked").innerText(),"自动 · room-a · Room fixture");
+  assert.equal(await field.locator("option:checked").innerText(),"room-a · Room fixture");
   assert.equal((await room("orders")).settings.model, "fixture/room-a");
   await screenshot("codex-auto");
   await rpc("SetProviderModels", "fixture", ["room-b"]);
-  await wait(async()=> (await room("orders")).settings.model==="fixture/room-b");
+  await badge.waitFor();
+  assert.equal((await room("orders")).settings.model,"fixture/room-a");
   await rpc("SetProviderModels", "fixture", ["room-a","room-b"]);
   await page.locator("#nav-messages").click();
   await openRoom(orders.id);
@@ -112,8 +113,8 @@ async function checkModelHints(orders) {
   await page.locator("#room-drawer-toggle").click();
   await page.locator("#nav-extensions").click();
   await page.locator("#extension-codex").click();
-  assert.equal(await field.inputValue(), "");
-  check("First sign-in, sign-out and automatic selection track the current source and enabled models.");
+  assert.equal(await field.inputValue(), "fixture/room-a");
+  check("First model initializes once. Sign-out and disabling models never change it.");
   await field.selectOption("fixture/room-b");
   await badge.waitFor({ state: "hidden" });
   await wait(async () => (await field.inputValue()) === "fixture/room-b");
@@ -134,7 +135,7 @@ async function checkModelHints(orders) {
   await page.locator("#extension-codex").click();
   await page.locator("#agent-default-model:enabled").waitFor();
   assert.equal(await field.inputValue(), "fixture/room-b");
-  await field.selectOption("");
+  await field.selectOption("fixture/room-a");
   await wait(async()=> (await room("notice")).settings.model==="fixture/room-a");
   await badge.waitFor({state:"hidden"});
   await page.locator("#nav-messages").click();
@@ -238,7 +239,7 @@ async function checkChannelFilter() {
 
     await installChannel(channel, "验收渠道");
     await page.locator(".room-default-hint button").click();
-    await page.locator("#agent-provider:focus").waitFor();
+    await page.locator("#agent-default-model:focus").waitFor();
     await page.locator("#history-back").click();
     await page.locator("#messages-page").waitFor();
     const orderPres = (name) => ({ roomid: "orders", name: "订单协作群", kind: "group", avatar: "", members: { "member-a": { name: "成员甲" }, "member-b": { name } } });

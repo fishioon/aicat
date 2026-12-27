@@ -116,9 +116,6 @@ func defaultRoomDefaults() RoomDefaults {
 func (d RoomDefaults) Validate() error { return d.Settings().Validate() }
 
 func (d RoomDefaults) Settings() RoomSettings {
-	if d.Agent == "" {
-		d.Agent = DefaultMessageAgent
-	}
 	d.Context = cloneContext(d.Context)
 	return RoomSettings{RoomDefaults: d}
 }

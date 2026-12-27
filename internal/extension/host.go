@@ -39,8 +39,6 @@ type Extension struct {
 
 type State struct {
 	AgentStatus     string           `json:"agentStatus,omitempty"`
-	Provider        string           `json:"provider,omitempty"`
-	AutoProvider    string           `json:"autoProvider,omitempty"`
 	AccountProvider *AccountProvider `json:"accountProvider,omitempty"`
 	Models          []agent.Model    `json:"models,omitempty"`
 	DefaultModel    string           `json:"defaultModel,omitempty"`
@@ -114,7 +112,7 @@ func New(ctx context.Context, home string, runner *agent.Runner, builtins []*Ite
 	}
 	if runner != nil {
 		runner.OnModelsChanged(h.ModelsChanged)
-		h.chooseInitialAgent()
+		h.initializeModels()
 		for id, s := range cfg.Extensions {
 			if s.AccountSession != "" && h.plugins.Statuses()[id].Installed {
 				h.checkAccount(id, s)
@@ -161,8 +159,8 @@ func (h *Host) addPackage(d channelplugin.Descriptor) error {
 	}
 	if d.Format == channelplugin.AgentFormat {
 		item.Categories = []string{"Agent"}
-		if pkg, ok := agentcatalog.Lookup(d.ID); ok && len(pkg.LocalPaths) > 0 {
-			item.PackageSource = "local"
+		if pkg, ok := agentcatalog.Lookup(d.ID); ok && pkg.ReleaseManifest != "" {
+			item.PackageSource = "release"
 			item.PackageOrigin = pkg.Bin
 			item.Registry = ""
 		}
@@ -242,7 +240,7 @@ func (h *Host) Snapshot(cfg config.Config) ([]State, map[string]messages.State) 
 		}
 		if ok {
 			ext.Version, ext.Name, ext.Summary, ext.Lede, ext.PackageOrigin = d.Version, d.Name, d.Summary, d.Summary, d.Registry
-			if ext.PackageSource == "local" {
+			if ext.PackageSource == "release" {
 				ext.PackageOrigin = it.PackageOrigin
 			}
 			if d.Source != "" {
@@ -261,7 +259,7 @@ func (h *Host) Snapshot(cfg config.Config) ([]State, map[string]messages.State) 
 			if account != nil && !d.Installed {
 				account.Checking = false
 			}
-			out = append(out, State{Extension: ext, DefaultModel: settings.DefaultModel, Provider: settings.Provider, AutoProvider: settings.AutoProvider, ModelAPI: api, Models: models, AccountProvider: account,
+			out = append(out, State{Extension: ext, DefaultModel: settings.DefaultModel, ModelAPI: api, Models: models, AccountProvider: account,
 				Installed: d.Installed, Ready: status == "ready", AgentStatus: status, InstalledVersion: d.InstalledVersion, PackagePresent: d.Present,
 				Operation: h.plugins.Operation(it.ID), UpdateAvailable: d.Installed})
 			continue
@@ -486,6 +484,28 @@ func (h *Host) packageActive(id string) bool {
 }
 
 func (h *Host) Install(ctx context.Context, id string) error {
+	if err := h.changePackage(ctx, id, "install", h.plugins.Install); err != nil {
+		return err
+	}
+	if pkg, ok := h.plugins.Descriptor(id); ok && pkg.Format == channelplugin.AgentFormat {
+		return h.selectFirstAgent(id)
+	}
+	return nil
+}
+
+func (h *Host) selectFirstAgent(id string) error {
+	if err := config.SetInitialAgent(h.home, id); err != nil {
+		return err
+	}
+	h.notifyRooms()
+	return nil
+}
+
+// A provider connection may need the package, but does not opt into Room automation.
+func (h *Host) InstallProvider(ctx context.Context, id string) error {
+	if pkg, ok := agentcatalog.Lookup(id); !ok || pkg.ProviderID == "" {
+		return errors.New("该扩展不提供账号登录")
+	}
 	return h.changePackage(ctx, id, "install", h.plugins.Install)
 }
 func (h *Host) Update(ctx context.Context, id string) error {
@@ -558,7 +578,7 @@ func (h *Host) changePackage(ctx context.Context, id, action string, op func(con
 			h.runner.Reload(id)
 		}
 		if it.PackageFormat == channelplugin.AgentFormat && action != "uninstall" {
-			h.chooseInitialAgent()
+			h.initializeModels()
 			if cfg, err := config.Load(h.home); err == nil {
 				h.checkAccount(id, cfg.Extensions[id])
 			}
@@ -608,7 +628,10 @@ func (h *Host) InstallSource(ctx context.Context, request channelplugin.SourceRe
 		if h.runner != nil {
 			h.runner.Reload(d.ID)
 		}
-		h.chooseInitialAgent()
+		h.initializeModels()
+		if err := h.selectFirstAgent(d.ID); err != nil {
+			return "", err
+		}
 	}
 	h.notifyRooms()
 	return d.ID, nil

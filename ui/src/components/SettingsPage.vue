@@ -235,9 +235,11 @@ const day = (value: string) => (value ? value.slice(0, 10) : "");
                     :value="state.roomDefaultAgent"
                   >
                     {{
-                      t("{model}（不可用）", {
-                        model: defaultAgent?.name ?? state.roomDefaultAgent,
-                      })
+                      !state.roomDefaultAgent
+                        ? t("未设置默认 Agent")
+                        : t("{model}（不可用）", {
+                            model: defaultAgent?.name ?? state.roomDefaultAgent,
+                          })
                     }}
                   </option>
                   <option

@@ -123,7 +123,7 @@ func validateDescriptor(d Descriptor) error {
 		return errors.New("渠道包标识、版本或格式无效")
 	}
 	if _, reserved := agentcatalog.Lookup(d.ID); reserved {
-		return errors.New("此 Agent 仅支持官方 npm 包")
+		return errors.New("此 Agent 仅支持官方安装包")
 	}
 	if !validPackage(d.Package) {
 		return errors.New("NPM 包名无效")

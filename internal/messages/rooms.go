@@ -65,7 +65,6 @@ func (r RoomRecord) resolve(home string, runner *agent.Runner) (roomSnapshot, er
 	if err != nil {
 		return roomSnapshot{}, err
 	}
-	runner.ResolveModelDefaults(&cfg)
 	s := roomSnapshot{record: r, cfg: cfg}
 	s.defaults = r.channelSettings(home, cfg.RoomDefaults.Settings())
 	s.settings, err = effectiveRoomSettings(s.defaults, r.Settings, cfg.Extensions)
@@ -154,7 +153,6 @@ func UpdateRoomSettings(ctx context.Context, home, id string, patch RoomPatch, r
 	// A plugin may start a process to list its models. Never hold a Room write lock during discovery.
 	checkedAgent := ""
 	checkedAccount := ""
-	checkedScope := ""
 	if patch.Model != nil && *patch.Model != "" {
 		room, err := loadRoom(home, id, runner)
 		if err != nil {
@@ -162,7 +160,6 @@ func UpdateRoomSettings(ctx context.Context, home, id string, patch RoomPatch, r
 		}
 		checkedAgent = patch.targetAgent(room)
 		checkedAccount = room.cfg.Extensions[checkedAgent].AccountSession
-		checkedScope = room.cfg.Extensions[checkedAgent].Provider
 		if err := runner.ValidateModel(ctx, checkedAgent, filepath.Join(home, "rooms", id), *patch.Model); err != nil {
 			return err
 		}
@@ -179,7 +176,7 @@ func UpdateRoomSettings(ctx context.Context, home, id string, patch RoomPatch, r
 		applyPtr(&next.Name, patch.Name)
 		next.Agent = patch.targetAgent(room)
 		next.AccountSession = room.cfg.Extensions[next.Agent].AccountSession
-		if checkedAgent != "" && (checkedAgent != next.Agent || checkedAccount != next.AccountSession || checkedScope != room.cfg.Extensions[next.Agent].Provider) {
+		if checkedAgent != "" && (checkedAgent != next.Agent || checkedAccount != next.AccountSession) {
 			return errors.New("会话 Agent 已更改，请重新选择模型")
 		}
 		if patch.Agent != nil && *patch.Agent != "" && checkedAgent == "" {
@@ -295,7 +292,6 @@ func ListRooms(ctx context.Context, home string, runner *agent.Runner) ([]RoomSu
 	if err != nil {
 		return nil, err
 	}
-	runner.ResolveModelDefaults(&cfg)
 	result := make([]RoomSummary, 0, len(rows))
 	defaults := map[[2]string]config.RoomSettings{}
 	for _, row := range rows {

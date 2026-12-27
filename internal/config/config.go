@@ -18,8 +18,6 @@ import (
 	"golang.org/x/net/idna"
 )
 
-const DefaultMessageAgent = agentcatalog.DefaultID
-
 type MessageExecution struct {
 	TriggerMaxAge string `yaml:"triggerMaxAge,omitempty"`
 }
@@ -83,16 +81,13 @@ func ValidUsername(u string) bool {
 
 type Extension struct {
 	// AccountSession is a non-secret marker. Never resume a thread after a new login.
-	AccountSession string    `yaml:"accountSession,omitempty"`
-	AccountShared  bool      `yaml:"accountShared,omitempty"`
-	AccountEnabled *[]string `yaml:"accountEnabled,omitempty"`
-	Provider       string    `yaml:"provider,omitempty"`
-	DefaultModel   string    `yaml:"defaultModel,omitempty"`
-	// Pin automatic model selection to one billing source.
-	AutoProvider string         `yaml:"autoProvider,omitempty"`
-	Channel      *Channel       `yaml:"channel,omitempty"`
-	Enabled      bool           `yaml:"enabled"`
-	Values       map[string]any `yaml:",inline"`
+	AccountSession  string         `yaml:"accountSession,omitempty"`
+	AccountShared   bool           `yaml:"accountShared,omitempty"`
+	AccountDisabled []string       `yaml:"accountDisabled,omitempty"`
+	DefaultModel    string         `yaml:"defaultModel,omitempty"`
+	Channel         *Channel       `yaml:"channel,omitempty"`
+	Enabled         bool           `yaml:"enabled"`
+	Values          map[string]any `yaml:",inline"`
 }
 
 type Config struct {
@@ -179,7 +174,7 @@ func (c Config) validateMessageAgents() error {
 		}
 	}
 	// Package-backed defaults may be temporarily unavailable after uninstall.
-	if id := c.RoomDefaults.Settings().Agent; !ValidChannelID(id) {
+	if id := c.RoomDefaults.Agent; id != "" && !ValidChannelID(id) {
 		return fmt.Errorf("无效的消息 Agent 标识 %q", id)
 	}
 	return nil

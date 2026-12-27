@@ -12,17 +12,17 @@ func TestAgentDefaults(t *testing.T) {
 	if err := os.WriteFile(path, []byte("roomDefaults:\n  automatic: false\n  prompt: keep\n  trigger:\n    chat:\n      enabled: false\n"), 0600); err != nil {
 		t.Fatal(err)
 	}
-	if err := SetAgentSelection(home, "other", "", "fixture/b", "", false); err != nil {
+	if err := SetAgentModel(home, "other", "fixture/b", false); err != nil {
 		t.Fatal(err)
 	}
 	if err := SetDefaultAgent(home, "other"); err != nil {
 		t.Fatal(err)
 	}
-	for _, model := range []string{"fixture/chat", ""} {
-		if err := SetAgentSelection(home, DefaultMessageAgent, "", model, "", false); err != nil {
+	for _, model := range []string{"fixture/chat", "fixture/other"} {
+		if err := SetAgentModel(home, "codex", model, false); err != nil {
 			t.Fatal(err)
 		}
-		if SetAgentSelection(home, "../other", "", "stale", "", false) == nil || SetAgentSelection(home, DefaultMessageAgent, "", "bad\nmodel", "", false) == nil {
+		if SetAgentModel(home, "../other", "stale", false) == nil || SetAgentModel(home, "codex", "bad\nmodel", false) == nil {
 			t.Fatal("accepted a bad agent or invalid model")
 		}
 		cfg, err := Load(home)
@@ -30,8 +30,33 @@ func TestAgentDefaults(t *testing.T) {
 			t.Fatal(err)
 		}
 		d := cfg.RoomDefaults
-		if d.Agent != "other" || cfg.Extensions["other"].DefaultModel != "fixture/b" || cfg.Extensions[DefaultMessageAgent].DefaultModel != model || d.Automatic || d.Prompt != "keep" || d.Trigger.Chat.Enabled {
+		if d.Agent != "other" || cfg.Extensions["other"].DefaultModel != "fixture/b" || cfg.Extensions["codex"].DefaultModel != model || d.Automatic || d.Prompt != "keep" || d.Trigger.Chat.Enabled {
 			t.Fatalf("unexpected defaults: %+v", d)
+		}
+	}
+}
+
+func TestFirstCompatibleModelIsSticky(t *testing.T) {
+	home := t.TempDir()
+	if _, err := Load(home); err != nil {
+		t.Fatal(err)
+	}
+	for _, step := range []struct {
+		model   string
+		initial bool
+		want    string
+	}{
+		{"one/first", true, "one/first"},
+		{"two/second", true, "one/first"},
+		{"two/manual", false, "two/manual"},
+		{"one/later", true, "two/manual"},
+	} {
+		if err := SetAgentModel(home, "cli", step.model, step.initial); err != nil {
+			t.Fatal(err)
+		}
+		cfg, err := Load(home)
+		if err != nil || cfg.Extensions["cli"].DefaultModel != step.want || cfg.RoomDefaults.Settings().Agent != "" {
+			t.Fatalf("choice after %v: %+v %v", step, cfg.Extensions["cli"], err)
 		}
 	}
 }
@@ -41,7 +66,7 @@ func TestInitialAgentPreservesChoice(t *testing.T) {
 	if _, err := Load(home); err != nil {
 		t.Fatal(err)
 	}
-	for _, id := range []string{"first", DefaultMessageAgent} {
+	for _, id := range []string{"first", "codex"} {
 		if err := SetInitialAgent(home, id); err != nil {
 			t.Fatal(err)
 		}
@@ -63,7 +88,7 @@ func TestInitialAgentPreservesChoice(t *testing.T) {
 }
 
 func TestAccountSharingPreservesSessionAndSelection(t *testing.T) {
-	home, id := t.TempDir(), DefaultMessageAgent
+	home, id := t.TempDir(), "codex"
 	read := func() Extension {
 		t.Helper()
 		cfg, err := Load(home)
@@ -79,10 +104,10 @@ func TestAccountSharingPreservesSessionAndSelection(t *testing.T) {
 	if err := SetAgentAccount(home, id, true, false); err != nil {
 		t.Fatal(err)
 	}
-	if err := SetAgentSelection(home, id, "", "", "@chatgpt", false); err != nil {
+	if err := SetAgentModel(home, id, "@chatgpt/second", false); err != nil {
 		t.Fatal(err)
 	}
-	if err := SetAccountModels(home, id, []string{"first"}); err != nil {
+	if err := SetAccountDisabled(home, id, []string{"first"}); err != nil {
 		t.Fatal(err)
 	}
 	original := read()
@@ -94,14 +119,14 @@ func TestAccountSharingPreservesSessionAndSelection(t *testing.T) {
 			t.Fatal(err)
 		}
 		got := read()
-		if got.AccountShared != listed || got.AccountSession != original.AccountSession || got.AutoProvider != original.AutoProvider || got.AccountEnabled == nil || len(*got.AccountEnabled) != 1 || (*got.AccountEnabled)[0] != "first" {
+		if got.AccountShared != listed || got.AccountSession != original.AccountSession || got.DefaultModel != original.DefaultModel || len(got.AccountDisabled) != 1 || got.AccountDisabled[0] != "first" {
 			t.Fatal("listing changed login or model settings")
 		}
 	}
 	if err := SetAgentAccount(home, id, false, false); err != nil {
 		t.Fatal(err)
 	}
-	if got := read(); got.AccountShared || got.AccountSession != "" || got.AccountEnabled != nil || got.AutoProvider != original.AutoProvider {
+	if got := read(); got.AccountShared || got.AccountSession != "" || len(got.AccountDisabled) != 0 || got.DefaultModel != original.DefaultModel {
 		t.Fatal("sign-out must clear membership without switching providers")
 	}
 }

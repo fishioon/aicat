@@ -6,8 +6,10 @@ const ID = "agy"
 
 func Package() manifest.Package {
 	return manifest.Package{
-		ID: ID, Name: "Antigravity CLI", Publisher: "Google", Summary: "使用本机 agy，通过 AICat 网关调用对话模型",
+		ID: ID, Name: "Antigravity CLI", Publisher: "Google", Summary: "使用 Antigravity CLI，通过 AICat 网关调用对话模型",
 		NPM: "@aicat/agy", Protocol: "cli", Bin: "agy", ModelAPI: "chat",
-		LocalPaths: []string{"agy", "/Applications/Gemini.app/Contents/Helpers/agy", "/Applications/Antigravity.app/Contents/Helpers/agy"}, UserAgents: []string{"agy"},
+		ArchiveEntry:    "antigravity",
+		ReleaseManifest: "https://antigravity-cli-auto-updater-974169037036.us-central1.run.app/manifests/",
+		ReleasePrefix:   "https://storage.googleapis.com/antigravity-public/antigravity-cli/", UserAgents: []string{"agy"},
 	}
 }

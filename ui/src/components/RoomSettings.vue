@@ -101,9 +101,7 @@ const {
       ? [
           props.room.id,
           settings.value.agent,
-          activeAgent.value.provider,
           activeAgent.value.defaultModel,
-          activeAgent.value.autoProvider,
           JSON.stringify(activeAgent.value.models),
         ].join(":")
       : undefined,
@@ -423,9 +421,12 @@ async function saveModal() {
           >
             <option value="">
               {{
-                t("跟随全局 · {agent}", {
-                  agent: defaultAgent?.name ?? state?.roomDefaultAgent ?? "",
-                })
+                !state?.roomDefaultAgent
+                  ? t("未设置默认 Agent")
+                  : t("跟随全局 · {agent}", {
+                      agent:
+                        defaultAgent?.name ?? state?.roomDefaultAgent ?? "",
+                    })
               }}
             </option>
             <option
@@ -441,7 +442,9 @@ async function saveModal() {
           </select>
         </div>
         <div v-if="!activeAgent?.installed" class="room-drawer-row fx between">
-          <span class="t11 ink3">{{ t("Agent 未安装") }}</span>
+          <span class="t11 ink3">{{
+            settings.agent ? t("Agent 未安装") : t("未设置默认 Agent")
+          }}</span>
           <button
             class="btn"
             id="room-agent-settings"

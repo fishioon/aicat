@@ -9,8 +9,6 @@ import (
 	workbuddy "github.com/fishioon/aicat/internal/extension/workbuddy/spec"
 )
 
-const DefaultID = codex.ID
-
 func Packages() []manifest.Package {
 	return []manifest.Package{codex.Package(), workbuddy.Package(), claude.Package(), agy.Package()}
 }

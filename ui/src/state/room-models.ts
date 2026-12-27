@@ -73,47 +73,13 @@ export const allModels = computed(() => {
   return ids;
 });
 
-export function providerChoices(agent: ExtensionState) {
-  const ids = matchingModels(agent.modelApi);
-  const choices = (state.value?.providers ?? [])
-    .filter((p) => p.enabled.some((id) => ids.has(p.id + "/" + id)))
-    .map(({ id, name }) => ({ id, name }));
-  for (const { account } of visibleAccounts.value) {
-    if (
-      account.id !== agent.accountProvider?.id &&
-      account.enabled.length &&
-      agent.modelApi &&
-      account.apis.includes(agent.modelApi)
-    )
-      choices.push({ id: account.id, name: account.name });
-  }
-  const account = agent.accountProvider;
-  if (account?.enabled.length)
-    choices.unshift({
-      id: account.id,
-      name: account.listed
-        ? account.name
-        : t("{name} 账号", { name: account.name }),
-    });
-  return choices;
-}
-
-export function providerName(id: string) {
-  return (
-    accountProviders.value.find((x) => x.account.id === id)?.account.name ??
-    state.value?.providers.find((x) => x.id === id)?.name ??
-    id
-  );
-}
-
 export function openProvider(id = "") {
   navigate("provider", { provider: id });
 }
 
 export function agentProviderAction(agent: ExtensionState) {
   const account = agent.accountProvider;
-  const id =
-    agent.provider || agent.autoProvider || agent.defaultModel?.split("/")[0];
+  const id = agent.defaultModel?.split("/")[0];
   if (
     account &&
     (id === account.id || (!id && account.linked && !account.enabled.length))
@@ -123,7 +89,7 @@ export function agentProviderAction(agent: ExtensionState) {
         ? t("查看扩展")
         : t("查看 {name}", { name: account.name }),
       run: () =>
-        !account.linked ? openAgent(agent.id) : openProvider(account.id),
+        !account.listed ? openAgent(agent.id) : openProvider(account.id),
     };
   const owner = accountProviders.value.find((x) => x.account.id === id);
   if (owner)

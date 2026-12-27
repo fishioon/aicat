@@ -158,7 +158,6 @@ function installLabel(x: ExtensionState) {
         ? "重新安装"
         : "安装",
     );
-  if (x.packageSource === "local") return t("重新检测");
   return x.packageSource === "registry" && x.version
     ? t("更新至 {version}", { version: x.version })
     : t("检查更新");
@@ -172,9 +171,7 @@ function uninstall(x: ExtensionState) {
           "卸载会退出 {name} 账号并移除关联的供应商。使用该账号的会话将暂停，消息记录会保留。",
           { name: x.accountProvider.name },
         )
-      : x.packageSource === "local"
-        ? t("仅移除 AICat 的接入，保留本机应用和会话记录。")
-        : "删除扩展安装包和自定义安装来源，保留配置、凭据和消息数据。",
+      : "删除扩展安装包和自定义安装来源，保留配置、凭据和消息数据。",
     async () => {
       if (await run(() => host.uninstallExtension(x.id))) {
         if (current.value?.id === x.id)
@@ -810,8 +807,8 @@ function accountMenu(event: MouseEvent, account: ExtensionState) {
                 {{
                   plugin.builtin
                     ? t("内置")
-                    : plugin.packageSource === "local"
-                      ? t("本机命令行")
+                    : plugin.packageSource === "release"
+                      ? t("官方发行包")
                       : plugin.packageSource === "github"
                         ? "GitHub"
                         : plugin.packageSource === "custom"
@@ -826,17 +823,15 @@ function accountMenu(event: MouseEvent, account: ExtensionState) {
                 {{
                   plugin.installedVersion ||
                   plugin.version ||
-                  (plugin.packageSource === "local"
-                    ? t("安装时检测")
-                    : plugin.packageSource === "github"
-                      ? t("默认分支")
-                      : plugin.packageFormat === "agent"
-                        ? "latest"
-                        : t("随 aicat 发布"))
+                  (plugin.packageSource === "github"
+                    ? t("默认分支")
+                    : plugin.packageFormat === "agent"
+                      ? "latest"
+                      : t("随 aicat 发布"))
                 }}
               </dd>
-              <template v-if="plugin.packageSource === 'local'">
-                <dt>{{ t("本机命令行") }}</dt>
+              <template v-if="plugin.packageSource === 'release'">
+                <dt>{{ t("命令行程序") }}</dt>
                 <dd>
                   <code>{{ plugin.packageOrigin }}</code>
                 </dd>

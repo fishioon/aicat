@@ -152,8 +152,6 @@ export interface EventItem {
 
 export interface ExtensionState {
   agentStatus?: string;
-  provider?: string;
-  autoProvider?: string;
   accountProvider?: AccountProvider;
   models?: Model[];
   defaultModel?: string;
@@ -795,6 +793,7 @@ export const Desktop = {
   installCertificate: bind<[], void>("Desktop.InstallCertificate", () => []),
   installExtension: bind<[string], void>("Desktop.InstallExtension", (id: string) => [id]),
   installExtensionSource: bind<[SourceRequest], string>("Desktop.InstallExtensionSource", (request: SourceRequest) => [request]),
+  installProviderExtension: bind<[string], void>("Desktop.InstallProviderExtension", (id: string) => [id]),
   listAgentModels: bind<[string], Model[]>("Desktop.ListAgentModels", (id: string) => [id]),
   listRoomMessages: bind<[string, number], Message[]>("Desktop.ListRoomMessages", (id: string, limit: number) => [id, limit]),
   listRoomModels: bind<[string], Model[]>("Desktop.ListRoomModels", (id: string) => [id]),
@@ -817,7 +816,6 @@ export const Desktop = {
   saveProvider: bind<[Input], string>("Desktop.SaveProvider", (in_: Input) => [in_]),
   setAccountModels: bind<[string, string[]], void>("Desktop.SetAccountModels", (id: string, models: string[]) => [id, models]),
   setAgentDefaultModel: bind<[string, string], void>("Desktop.SetAgentDefaultModel", (id: string, model: string) => [id, model]),
-  setAgentProvider: bind<[string, string], void>("Desktop.SetAgentProvider", (id: string, provider: string) => [id, provider]),
   setDecryptionDomain: bind<[string, boolean], void>("Desktop.SetDecryptionDomain", (host: string, enabled: boolean) => [host, enabled]),
   setDefaultAgent: bind<[string], void>("Desktop.SetDefaultAgent", (id: string) => [id]),
   setDomainPins: bind<[string[]], void>("Desktop.SetDomainPins", (values: string[]) => [values]),

@@ -39,7 +39,7 @@ func (adapter) Configure(s *cliagent.Session) error {
 		return err
 	}
 	s.Cleanup = closeServer
-	s.Env = append(s.Env, "GEMINI_API_KEY=aicat", "GOOGLE_GEMINI_BASE_URL="+url)
+	s.Env = append(s.Env, "AGY_CLI_DISABLE_AUTO_UPDATE=1", "GEMINI_API_KEY=aicat", "GOOGLE_GEMINI_BASE_URL="+url)
 	settings := object{"modelProvider": "gemini", "customModelsConfig": object{"customModels": object{"aicat/room": object{"apiProvider": "API_PROVIDER_GOOGLE_GEMINI", "modelName": "room"}}}, "permissions": object{"allow": []string{"mcp(aicat/*)"}, "deny": []string{"command(*)", "read_file(*)", "write_file(*)"}}}
 	file, err := s.Config("agy.json", settings)
 	if err != nil {

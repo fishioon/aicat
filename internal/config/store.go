@@ -155,7 +155,7 @@ func SetAgentAccount(home, id string, enabled, listed bool) error {
 		return errors.New("该扩展不提供账号登录")
 	}
 	return editAgent(home, id, func(section *yaml.Node) error {
-		removeField(section, "accountEnabled")
+		removeField(section, "accountDisabled")
 		if err := setAccountSharing(section, enabled && listed); err != nil {
 			return err
 		}
@@ -186,32 +186,29 @@ func setAccountSharing(section *yaml.Node, listed bool) error {
 	return value(section, "accountShared", yaml.ScalarNode).Encode(true)
 }
 
-func SetAccountModels(home, id string, models []string) error {
+func SetAccountDisabled(home, id string, disabled []string) error {
 	return editAgent(home, id, func(section *yaml.Node) error {
-		return value(section, "accountEnabled", yaml.SequenceNode).Encode(models)
+		if len(disabled) == 0 {
+			removeField(section, "accountDisabled")
+			return nil
+		}
+		return value(section, "accountDisabled", yaml.SequenceNode).Encode(disabled)
 	})
 }
 
-// Change the filter and its default atomically. A missing provider must not
-// redirect an existing Room to a different account.
-func SetAgentSelection(home, id, scope, model, automatic string, initial bool) error {
+// Initialize only once, even if catalogs change concurrently with a manual choice.
+func SetAgentModel(home, id, model string, initial bool) error {
+	if model == "" {
+		return errors.New("请选择可用模型")
+	}
 	if err := (RoomSettings{Model: model}).Validate(); err != nil {
 		return err
 	}
 	return editAgent(home, id, func(section *yaml.Node) error {
-		if initial && (field(section, "defaultModel") != nil || field(section, "autoProvider") != nil || field(section, "provider") != nil) {
+		if current := field(section, "defaultModel"); initial && current != nil && current.Value != "" {
 			return nil
 		}
-		for _, pair := range [][2]string{{"provider", scope}, {"defaultModel", model}, {"autoProvider", automatic}} {
-			if pair[1] == "" {
-				removeField(section, pair[0])
-				continue
-			}
-			if err := value(section, pair[0], yaml.ScalarNode).Encode(pair[1]); err != nil {
-				return err
-			}
-		}
-		return nil
+		return value(section, "defaultModel", yaml.ScalarNode).Encode(model)
 	})
 }
 
