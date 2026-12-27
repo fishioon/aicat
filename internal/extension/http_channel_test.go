@@ -145,15 +145,16 @@ func TestHostHTTPChannelLifecycle(t *testing.T) {
 	if err := host.SetEnabled(ch.ExtensionID(), false); err != nil {
 		t.Fatalf("disable failed: %v", err)
 	}
-	if err := host.RemoveHTTPChannel(ch.ExtensionID()); err != nil {
-		t.Fatalf("RemoveHTTPChannel failed: %v", err)
-	}
-	if _, err := os.Stat(ch.CredentialPath(home)); !os.IsNotExist(err) {
-		t.Fatal("credentials retained after removal")
-	}
 	cfg, err := config.Load(home)
-	if err != nil || cfg.Extensions[ch.ExtensionID()].Channel != nil {
-		t.Fatalf("expected channel removed after removal: %+v err=%v", cfg.Extensions, err)
+	if err != nil {
+		t.Fatal(err)
+	}
+	saved := cfg.Extensions[ch.ExtensionID()]
+	if saved.Enabled || saved.Channel == nil || saved.Channel.AccountID != ch.AccountID {
+		t.Fatal("disabled account was not preserved")
+	}
+	if err := host.SetEnabled(ch.ExtensionID(), true); err != nil {
+		t.Fatalf("re-enable with saved credentials: %v", err)
 	}
 }
 
@@ -367,9 +368,6 @@ func TestChannelIdentityContinuity(t *testing.T) {
 				}
 				return
 			}
-			if err = h.RemoveHTTPChannel(one.ID); err != nil {
-				t.Fatal(err)
-			}
 			if mode == "accountChange" {
 				platform.Store("u2")
 			} else {
@@ -383,8 +381,9 @@ func TestChannelIdentityContinuity(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			if (next.ID == one.ID) == (mode == "accountChange") {
-				t.Fatal("unexpected binding", next)
+			wantExisting := mode == "reorder"
+			if next.Existing != wantExisting || (next.ID == one.ID) != wantExisting {
+				t.Fatal("unexpected account registration", next)
 			}
 			if err = h.SetEnabled(next.ID, true); err != nil {
 				t.Fatal(err)

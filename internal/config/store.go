@@ -215,10 +215,6 @@ func SaveChannel(home string, ch Channel, settings map[string]any) error {
 	})
 }
 
-func RemoveChannel(home, key string) error {
-	return updateSection(home, "extensions", func(exts *yaml.Node) error { removeField(exts, key); return nil })
-}
-
 func ReadExtension(home, id string) (map[string]any, error) {
 	cfg, err := Load(home)
 	if err != nil {

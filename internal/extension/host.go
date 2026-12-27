@@ -154,30 +154,6 @@ func (h *Host) addPackage(d channelplugin.Descriptor) error {
 	return nil
 }
 
-func (h *Host) RemoveHTTPChannel(id string) error {
-	if !h.packageMu.TryLock() {
-		return errors.New("扩展正在执行其他操作")
-	}
-	defer h.packageMu.Unlock()
-	it := h.find(id)
-	if it == nil || it.channel == nil || it.channel.Account.ID == "" {
-		return fmt.Errorf("没有这个渠道账号：%s", id)
-	}
-	if !it.mu.TryLock() {
-		return errors.New("扩展正在执行其他操作")
-	}
-	defer it.mu.Unlock()
-	if it.on.Load() {
-		return errors.New("请先停用渠道再删除")
-	}
-	if err := it.channel.RemoveConfig(); err != nil {
-		return err
-	}
-	h.removeItem(id)
-	h.notifyChange()
-	return nil
-}
-
 func (h *Host) removeItem(id string) {
 	h.itemsMu.Lock()
 	h.items = slices.DeleteFunc(h.items, func(it *Item) bool { return it.ID == id })

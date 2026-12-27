@@ -221,17 +221,6 @@ func (c *Channel) RegisterHTTP(conn HTTPHandshake, password string) error {
 	return nil
 }
 
-func (c *Channel) RemoveConfig() error {
-	if err := config.RemoveChannel(c.home, c.Account.ExtensionID()); err != nil {
-		return err
-	}
-	err := os.Remove(c.Account.CredentialPath(c.home))
-	if os.IsNotExist(err) {
-		return nil
-	}
-	return err
-}
-
 func saveCredentials(file string, account any, commit func() error) error {
 	previous, err := os.ReadFile(file)
 	if err != nil && !os.IsNotExist(err) {

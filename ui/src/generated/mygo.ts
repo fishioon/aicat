@@ -790,7 +790,6 @@ export const Desktop = {
   recheckCertificate: bind<[], void>("Desktop.RecheckCertificate", () => []),
   record: bind<[ID], TrafficRecord>("Desktop.Record", (id: ID) => [id]),
   registerHTTPChannel: bind<[string, string, string, string], HTTPRegistration>("Desktop.RegisterHTTPChannel", (id: string, name: string, rawURL: string, password: string) => [id, name, rawURL, password]),
-  removeHTTPChannel: bind<[string], void>("Desktop.RemoveHTTPChannel", (id: string) => [id]),
   requestCURL: bind<[ID], string>("Desktop.RequestCURL", (id: ID) => [id]),
   restart: bind<[], void>("Desktop.Restart", () => []),
   resumeHTTPLogin: bind<[string], void>("Desktop.ResumeHTTPLogin", (id: string) => [id]),

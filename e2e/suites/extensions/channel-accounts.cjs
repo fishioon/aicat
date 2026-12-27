@@ -118,14 +118,16 @@ async function accounts({home, root, rpc, wait, check, page, shot}) {
     assert(!fs.readdirSync(dirs).some(n=>n.startsWith(".run-")));
     check("停用清理进程临时目录");
     await selectPlugin.click();
-    await page.locator('[data-account="'+bob+'"] .icon-btn').click();
-    await page.getByText("移除账号",{exact:true}).click();
-    await page.getByRole("button",{name:"确定",exact:true}).click();
-    await page.locator(`.xd-head-top [id="feature-${alice}"]`).waitFor();
-    assert.equal(await page.locator(".account-row").count(),1);
-    assert(!(await state(bob)));
-    await shot("one-account");
-    check("移除第二个账号后单账号恢复顶部开关");
+    const toggles=page.locator('.account-row [role="switch"][aria-checked="false"]');
+    await wait(async()=>await toggles.count()===2);
+    assert.equal(await page.locator(".account-row .icon-btn").count(),0);
+    await page.locator(`[id="feature-${bob}"]`).click();
+    await connected(bob);
+    assert.equal(await toggles.count(),1);
+    assert.equal((await state(alice)).phase,"stopped");
+    assert.deepEqual((await rpc("ListRooms")).map(r=>r.id).sort(),rooms.map(r=>r.id).sort());
+    await shot("bob-only");
+    check("停用保留两个账号和各自的会话，可单独重新启用");
   }finally{server.closeAllConnections();server.close()}
 }
 module.exports={fn:accounts,opts:{}};

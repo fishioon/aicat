@@ -78,16 +78,6 @@ const quickSetup = (x: ExtensionState) =>
   x.installed &&
   x.packageSource !== "managed" &&
   !x.configFields?.length;
-function removeAccount(id: string) {
-  const parent = plugin.value!.id;
-  confirmDestructive(
-    "移除账号",
-    "移除渠道配置，保留 Room、消息记录和定时任务。",
-    async () => {
-      if (await run(() => host.removeHTTPChannel(id))) choose(parent);
-    },
-  );
-}
 const installedOpen = ref(true);
 const ui = computed(() => uiOf(current.value));
 const installedExtensions = computed(() =>
@@ -315,21 +305,6 @@ function openAccount(account: ExtensionState) {
     return;
   }
   choose(account.id);
-}
-
-function accountMenu(event: MouseEvent, account: ExtensionState) {
-  popup(event.currentTarget as Element, [
-    { label: "账号详情", run: () => openAccount(account) },
-    {
-      label: "移除账号",
-      disabled:
-        account.enabled ||
-        account.enabling ||
-        busy.value ||
-        pending.has(account.id),
-      run: () => removeAccount(account.id),
-    },
-  ]);
 }
 </script>
 
@@ -707,11 +682,6 @@ function accountMenu(event: MouseEvent, account: ExtensionState) {
                     />
                   </template>
                 </template>
-                <IconButton
-                  icon="more"
-                  :label="t('更多操作')"
-                  @click="accountMenu($event, a)"
-                />
               </div>
             </template>
           </section>
