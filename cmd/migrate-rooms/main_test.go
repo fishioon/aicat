@@ -91,6 +91,7 @@ func TestOfflineMigration(t *testing.T) {
 			t.Fatal("history changed", err)
 		}
 	}
+	ch.AccountID = a.Me
 	if _, err = os.Stat(filepath.Join(ch.StateDir(out), "oauth.json")); err != nil {
 		t.Fatal(err)
 	}

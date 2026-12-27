@@ -137,7 +137,6 @@ async function httpChannelName({ page, fixturePort, rpc, navigate, wait, check, 
   await page.locator("#http-channel-token").fill("fixture-token");
   await save.click();
   await wait(async () => (await rpc("State")).messageChannels[id].endpoint === url + "/next");
-  await rpc("SetExtensionEnabled", id, true);
   await wait(async () => (await rpc("State")).messageChannels[id].phase === "connected");
   assert.equal((await rpc("State")).messageChannels[id].endpoint,url+"/next");
   assert.deepEqual((await rpc("ListRooms")).map(x=>x.id),[room.id]);

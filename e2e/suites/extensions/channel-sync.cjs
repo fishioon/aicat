@@ -1,15 +1,20 @@
+const fs = require("node:fs");
+const path = require("node:path");
 const assert = require("node:assert/strict");
 const { buildTarball } = require("./_helpers.cjs");
 
 async function channelSync({ page, root, rpc, wait, check, shot }) {
   const id = "wecom-local";
-  const key = id + ":local";
+  const key = "setup@" + id;
+  const accountFile=path.join(root,"signed-in");
+  const requests=path.join(root,"sync-requests");
+  fs.writeFileSync(accountFile,"A");
   const field = { section: "消息同步", type: "string", input: "regex" };
   const { file } = buildTarball(root, id, {
     "package.json": JSON.stringify({
       name: "@aicat/wecom-local", version: "1.0.0", type: "module",
       aicat: {
-        id, channel_id: "wecom", api: 4, username: "local", entry: "index.mjs",
+        id, channel_id: "wecom", api: 4, entry: "index.mjs",
         fields: [
           { ...field, key: "direct_remark_pattern", label: "私聊备注正则" },
           { ...field, key: "group_remark_pattern", label: "群聊备注正则", defaultValue: "^ai\\." },
@@ -21,15 +26,24 @@ async function channelSync({ page, root, rpc, wait, check, shot }) {
       },
     }),
     "index.mjs": `import fs from "node:fs";
+      const account=fs.readFileSync(${JSON.stringify(accountFile)},"utf8");
+      let settings;
       const server = Bun.serve({
         hostname: "127.0.0.1", port: 0,
         async fetch(req) {
           const url = new URL(req.url);
-          if (url.pathname === "/v1/connect")
-            return Response.json({ channel_id: "wecom", username: "local", name: "Fixture", token: "fixture", account_id: "1000000000000001", capabilities: [] });
+          if (url.pathname === "/v1/connect") {
+            const body=await req.json();
+            if("username" in body) return new Response(null,{status:400});
+            settings=body.config ?? {};
+            return Response.json({ channel_id: "wecom", name: "Fixture", token: "fixture", account_id: account, capabilities: [] });
+          }
           if (url.pathname === "/v1/messages") {
             await Bun.sleep(150);
-            return Response.json({ cursor: url.searchParams.get("cursor") || "1", messages: [] });
+            const cursor=url.searchParams.get("cursor");
+            fs.appendFileSync(${JSON.stringify(requests)},JSON.stringify({account,cursor,settings})+"\\n");
+            const messages=cursor?[]:[{roomid:"same",msgid:"one",from:"peer",msgtype:"text",msgtime:1,text:{content:account}}];
+            return Response.json({cursor:"from-"+account,messages});
           }
           return new Response(null, { status: 404 });
         },
@@ -57,8 +71,9 @@ async function channelSync({ page, root, rpc, wait, check, shot }) {
   await shot("edit");
   const remove = page.locator('[data-action="extension-menu-remove-channel"]');
   await page.locator("#extension-menu").click();
-  await remove.click();
-  await page.getByRole("button", { name: "取消", exact: true }).click();
+  await page.locator("#popup").waitFor();
+  assert.equal(await remove.count(), 0);
+  await page.keyboard.press("Escape");
   await toggle.click();
   await page.locator(".xd-state-text").filter({ hasText: "已连接" }).waitFor();
   await form.getByText("停用后可编辑").waitFor();
@@ -71,7 +86,7 @@ async function channelSync({ page, root, rpc, wait, check, shot }) {
   await page.locator("#popup").waitFor();
   assert.equal(await remove.count(), 0);
   await page.keyboard.press("Escape");
-  check("停用后可从更多菜单发起并取消删除，启用后隐藏该操作");
+  check("停用和启用时均无删除渠道操作");
   check("默认全部私聊和群备注前缀以只读文本展示");
   await toggle.click();
   await direct.selectOption({ label: "按备注匹配" });
@@ -102,6 +117,29 @@ async function channelSync({ page, root, rpc, wait, check, shot }) {
   await wait(async () => (await config()).direct_remark_pattern === "");
   assert.equal((await config()).group_remark_pattern, "");
   check("明确保存空字符串后群聊保持关闭，私聊可切回全部同步");
+  const switchTo=async account=>{
+    fs.writeFileSync(accountFile,account);
+    fs.writeFileSync(requests,"");
+    await rpc("SetExtensionEnabled",key,true);
+    await wait(()=>fs.readFileSync(requests,"utf8").trim().split("\n").length>=2);
+    assert.equal((await rpc("State")).messageChannels[key].accountId,account);
+    await rpc("SetExtensionEnabled",key,false);
+    return JSON.parse(fs.readFileSync(requests,"utf8").split("\n")[0]);
+  };
+  const first=(await rpc("ListRooms")).find(r=>r.accountId==="A");
+  assert(first);
+  const second=await switchTo("B");
+  assert.equal(second.cursor,null);
+  assert.deepEqual(second.settings,{});
+  const other=(await rpc("ListRooms")).find(r=>r.accountId==="B");
+  assert(other && other.id!==first.id);
+  await rpc("ConfigureMessageChannel",key,{values:{group_remark_pattern:"^other"}});
+  const back=await switchTo("A");
+  assert.equal(back.cursor,"from-A");
+  assert.equal(back.settings.group_remark_pattern,"");
+  assert.equal((await rpc("ListRooms")).length,2);
+  assert.equal((await rpc("ReadRoomByID",first.id)).accountId,"A");
+  check("切换账号不需要解绑，同名会话隔离，切回后恢复同步规则和游标");
   await rpc("SetPreferences", { language: "en", theme: "dark" });
   await page.setViewportSize({ width: 820, height: 720 });
   await form.getByRole("combobox", { name: "Sync scope for Group chats" }).selectOption({ label: "Match remarks" });

@@ -161,6 +161,7 @@ func convert(home string, accounts []binding) error {
 	ids := map[string]bool{}
 	used := map[string]bool{}
 	for _, a := range accounts {
+		a.Channel.AccountID = a.Me
 		ch := a.Channel
 		if !config.ValidChannelID(a.Old) || !ch.Valid() || strings.TrimSpace(a.Me) == "" || a.Source == "" || used[a.Old] || exts[ch.ExtensionID()] != nil {
 			return fmt.Errorf("invalid or conflicting mapping %q / %q", a.Old, ch.Username)
@@ -424,9 +425,6 @@ func moveAccount(db *sql.DB, home string, exts document, a binding) error {
 			}
 		}
 		if ch.PluginID == "wecom-local" {
-			if ch.Username != "local" {
-				return errors.New("expected username local")
-			}
 			if key := credentials.Values["key"]; key != nil {
 				if err := writeJSON(filepath.Join(state, "account.json"), document{"accountId": a.Me, "key": key, "dataDir": settings["dataDir"]}); err != nil {
 					return err
@@ -435,6 +433,9 @@ func moveAccount(db *sql.DB, home string, exts document, a binding) error {
 			settings = nil
 			credentials.Values = nil
 		}
+	}
+	if ch.PluginID == "wecom-local" {
+		ch.Username, ch.AccountID = "", ""
 	}
 	if err := writeJSON(ch.CredentialPath(home), credentials); err != nil {
 		return err

@@ -60,7 +60,9 @@ const plugin = computed(
 const accounts = computed(() => (plugin.value ? accountsOf(plugin.value) : []));
 const multiple = computed(() => accounts.value.length > 1);
 const supportsAccounts = computed(() =>
-  plugin.value?.configFields?.some((f) => f.key === "username"),
+  plugin.value?.configFields?.some(
+    (f) => f.required && (f.key === "username" || f.type === "secret"),
+  ),
 );
 const accountList = computed(
   () => !!accounts.value.length && (supportsAccounts.value || multiple.value),
@@ -85,7 +87,7 @@ const quickSetup = (x: ExtensionState) =>
 function removeAccount(id: string) {
   const parent = plugin.value!.id;
   confirmDestructive(
-    "删除渠道",
+    "移除账号",
     "移除渠道配置，保留 Room、消息记录和定时任务。",
     async () => {
       if (await run(() => host.removeHTTPChannel(id))) choose(parent);
@@ -290,19 +292,6 @@ function openExtensionMenu(event: MouseEvent, x: ExtensionState) {
       id: "extension-info",
       label: "扩展信息",
       run: () => information.value?.showModal(),
-    });
-  const account = current.value;
-  if (
-    !inDir &&
-    account?.packageSource === "managed" &&
-    !account.enabled &&
-    !supportsAccounts.value
-  )
-    entries.push({
-      id: "extension-menu-remove-channel",
-      label: "删除渠道",
-      disabled: busy.value || account.enabling || pending.has(account.id),
-      run: () => removeAccount(account.id),
     });
   if (x.packagePresent)
     entries.push({
@@ -676,17 +665,22 @@ function accountMenu(event: MouseEvent, account: ExtensionState) {
               >
                 <span class="account-avatar" aria-hidden="true">{{
                   Array.from(
-                    state.messageChannels[a.id]?.username || "?",
+                    state.messageChannels[a.id]?.username ||
+                      state.messageChannels[a.id]?.accountId ||
+                      "?",
                   )[0].toUpperCase()
                 }}</span>
                 <div class="col g4 flex-1 min0">
                   <button class="trunc" @click="openAccount(a)">
-                    {{ state.messageChannels[a.id]?.username }}
+                    {{
+                      state.messageChannels[a.id]?.username ||
+                      state.messageChannels[a.id]?.accountId
+                    }}
                   </button>
                   <span
                     class="ink2 t12 trunc"
                     v-if="
-                      a.enabled &&
+                      state.messageChannels[a.id]?.username &&
                       state.messageChannels[a.id]?.accountId &&
                       state.messageChannels[a.id]?.accountId !==
                         state.messageChannels[a.id]?.username

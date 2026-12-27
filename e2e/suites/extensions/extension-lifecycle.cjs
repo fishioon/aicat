@@ -19,7 +19,11 @@ async function extensionLifecycle({ page, root, home, rpc, wait, launch, stop, e
         aicat: {api:4, id:"xchat",channel_id:"xchat",username:"fixture",entry:"index.mjs",fields:[{key:"password",type:"secret",required:true}]},
         scripts: { postinstall: "node -e \"require('fs').writeFileSync('INSTALL_SCRIPT_RAN','bad')\"" },
       }),
-      "index.mjs": 'throw Error("INSTALL_MUST_NOT_LOAD_PLUGIN");\n',
+      "index.mjs": `import fs from "node:fs";
+        const server=Bun.serve({hostname:"127.0.0.1",port:0,fetch(){
+         return Response.json({channel_id:"xchat",username:"fixture",account_id:"fixture",name:"Fixture",token:"session",capabilities:[]})
+        }});
+        fs.writeFileSync(process.env.AICAT_PORT_FILE,"http://127.0.0.1:"+server.port+"\\n");`,
     });
     archives.set(version, buf);
   }
@@ -130,12 +134,12 @@ async function extensionLifecycle({ page, root, home, rpc, wait, launch, stop, e
     assert.equal(fs.readFileSync(path.join(home, "aicat.yaml"), "utf8"), before);
     await assert.rejects(rpc("UpdateExtensionConfig", "codex", { agent: { enabled: true } }), /unknown method/);
     await assert.rejects(rpc("UpdateExtension", "codex"));
-    await assert.rejects(rpc("UninstallExtension", "codex"));
+    await assert.rejects(rpc("UninstallExtension", "traffic"));
     checks.push("channel config preserves sibling fields, rejects invalid fields, keeps built-in package ops unavailable");
 
     const {id:binding}=await rpc("ConfigureMessageChannel","xchat",{values:{password:"retained-private-secret"}});
     const digest=crypto.createHash("sha256").update("fixture").digest("hex");
-    const credentials=path.join(home,"credentials/channels/xchat",digest+".json");
+    const credentials=path.join(home,"credentials/accounts/xchat",digest+".json");
     const cursor=path.join(home,"state/channels/xchat",digest,"cursor.json");
     const credential=fs.readFileSync(credentials,"utf8");
     await stop();

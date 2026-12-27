@@ -44,18 +44,12 @@ type PublicContent struct {
 }
 
 type Channel struct {
-	PluginID string `yaml:"plugin_id,omitempty" json:"plugin_id,omitempty"`
-	ID       string `yaml:"channel_id" json:"channel_id"`
-	Username string `yaml:"username" json:"username"`
-	Endpoint string `yaml:"endpoint,omitempty" json:"endpoint,omitempty"`
-	Name     string `yaml:"name,omitempty" json:"name,omitempty"`
-}
-
-func (c Channel) SourceID() string {
-	if c.PluginID != "" {
-		return c.PluginID
-	}
-	return "http@" + c.ID
+	PluginID  string `yaml:"plugin_id,omitempty" json:"plugin_id,omitempty"`
+	ID        string `yaml:"channel_id" json:"channel_id"`
+	AccountID string `yaml:"account_id,omitempty" json:"account_id,omitempty"`
+	Username  string `yaml:"username,omitempty" json:"username,omitempty"`
+	Endpoint  string `yaml:"endpoint,omitempty" json:"endpoint,omitempty"`
+	Name      string `yaml:"name,omitempty" json:"name,omitempty"`
 }
 
 func (c Channel) CursorSource() string {
@@ -65,15 +59,31 @@ func (c Channel) CursorSource() string {
 	return c.Endpoint
 }
 
-func (c Channel) ExtensionID() string { return c.SourceID() + ":" + c.Username }
-
-func (c Channel) UsernameKey() string { return fmt.Sprintf("%x", sha256.Sum256([]byte(c.Username))) }
+func (c Channel) ExtensionID() string {
+	if c.AccountID == "" {
+		return "setup@" + c.PluginID
+	}
+	return "channel@" + c.ID + ":" + url.QueryEscape(c.AccountID)
+}
 
 func (c Channel) StateDir(home string) string {
-	return filepath.Join(home, "state", "channels", c.SourceID(), c.UsernameKey())
+	source := c.PluginID
+	if source == "" {
+		source = "http@" + c.ID
+	}
+	return filepath.Join(home, "state", "channels", source, fmt.Sprintf("%x", sha256.Sum256([]byte(c.AccountID))))
 }
+
 func (c Channel) CredentialPath(home string) string {
-	return filepath.Join(home, "credentials", "channels", c.SourceID(), c.UsernameKey()+".json")
+	dir, key := c.ID, c.AccountID
+	if key == "" {
+		dir, key = "@setup", c.PluginID
+	}
+	return filepath.Join(home, "credentials", "accounts", dir, fmt.Sprintf("%x.json", sha256.Sum256([]byte(key))))
+}
+
+func ValidAccountID(id string) bool {
+	return id != "" && strings.TrimSpace(id) == id && !strings.ContainsAny(id, "\x00\r\n")
 }
 
 func ValidUsername(u string) bool {
@@ -81,10 +91,11 @@ func ValidUsername(u string) bool {
 }
 
 type Extension struct {
-	DefaultModel string         `yaml:"defaultModel,omitempty"`
-	Channel      *Channel       `yaml:"channel,omitempty"`
-	Enabled      bool           `yaml:"enabled"`
-	Values       map[string]any `yaml:",inline"`
+	DefaultModel string                    `yaml:"defaultModel,omitempty"`
+	Profiles     map[string]map[string]any `yaml:"profiles,omitempty"`
+	Channel      *Channel                  `yaml:"channel,omitempty"`
+	Enabled      bool                      `yaml:"enabled"`
+	Values       map[string]any            `yaml:",inline"`
 }
 
 type Config struct {
@@ -137,6 +148,11 @@ func Load(home string) (Config, error) {
 	if err != nil {
 		return c, fmt.Errorf("read %s: %w", path, err)
 	}
+	if migrated, err := migrateChannelKeys(home, c.Extensions); err != nil {
+		return c, err
+	} else if migrated {
+		return Load(home)
+	}
 	if files := c.Gateway.Public; files != nil && files.BaseURL != "" {
 		u, err := url.Parse(files.BaseURL)
 		if err != nil || (u.Scheme != "http" && u.Scheme != "https") || u.Hostname() == "" ||
@@ -177,7 +193,7 @@ func ValidChannelID(id string) bool {
 func (c Channel) Valid() bool {
 	managed := ValidChannelID(c.PluginID) && c.Endpoint == ""
 	http := c.PluginID == "" && c.Endpoint != ""
-	return (managed || http) && ValidChannelID(c.ID) && ValidUsername(c.Username)
+	return (managed || http) && ValidChannelID(c.ID) && (ValidUsername(c.Username) || managed && c.Username == "") && (ValidAccountID(c.AccountID) || managed && c.AccountID == "")
 }
 
 func (c Config) validateChannels() error {

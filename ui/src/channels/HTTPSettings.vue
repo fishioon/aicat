@@ -3,15 +3,7 @@ import HTTPFields from "./HTTPFields.vue";
 import { computed, ref, watch } from "vue";
 import ChannelInitialization from "../components/ChannelInitialization.vue";
 import { useHTTPRegistration } from "./registration";
-import { host } from "../host";
-import {
-  busy,
-  confirmDestructive,
-  navigate,
-  run,
-  say,
-  state,
-} from "../state/desktop";
+import { busy, say, state } from "../state/desktop";
 import type { ExtensionState } from "../generated/mygo";
 import { t } from "../i18n";
 
@@ -74,21 +66,6 @@ function save() {
     },
   );
 }
-
-function remove() {
-  const x = ext.value;
-  if (!x) return;
-  confirmDestructive(
-    "删除 HTTP 消息源",
-    "移除该 HTTP 消息源配置，已保存的 Room 消息记录会保留。",
-    async () => {
-      if (await run(() => host.removeHTTPChannel(x.id))) {
-        navigate("extensions", {});
-        say(t("已删除 {name}", { name: x.name }));
-      }
-    },
-  );
-}
 </script>
 
 <template>
@@ -125,16 +102,6 @@ function remove() {
           :disabled="busy || !url.trim() || (ext?.enabled && !nameChanged)"
         >
           {{ renameOnly ? t("保存名称") : t("保存并启用") }}
-        </button>
-        <button
-          v-if="!ext?.enabled && channel?.endpoint"
-          id="http-channel-remove"
-          class="btn"
-          type="button"
-          :disabled="busy"
-          @click="remove"
-        >
-          {{ t("删除渠道") }}
         </button>
       </div>
     </form>

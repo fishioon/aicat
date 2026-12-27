@@ -239,7 +239,7 @@ func TestHTTPChannelEndToEnd(t *testing.T) {
 	}
 	mu.Unlock()
 
-	username := ch.BoundID()
+	username := ch.AccountID()
 	internalID, err := ch.rooms.resolveID(username, extRoomID)
 	if err != nil || internalID == "" {
 		t.Fatalf("resolveID failed: %q %v", internalID, err)

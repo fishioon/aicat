@@ -31,7 +31,7 @@ import (
 const roomPresentationTTL = 10 * time.Minute
 
 type httpConnectRequest struct {
-	Username string         `json:"username"`
+	Username string         `json:"username,omitempty"`
 	Password string         `json:"password,omitempty"`
 	Config   map[string]any `json:"config,omitempty"`
 }
@@ -282,7 +282,7 @@ func (c *httpSourceClient) doJSON(ctx context.Context, timeout time.Duration, me
 
 func (c *httpSourceClient) Connect(ctx context.Context, req httpConnectRequest) (httpConnectResponse, error) {
 	req.Username = strings.TrimSpace(req.Username)
-	if !config.ValidUsername(req.Username) {
+	if req.Username != "" && !config.ValidUsername(req.Username) {
 		return httpConnectResponse{}, errors.New("请填写有效的渠道 username")
 	}
 	payload, err := jsonPayload(req)
@@ -298,9 +298,9 @@ func (c *httpSourceClient) Connect(ctx context.Context, req httpConnectRequest) 
 	out.Name = strings.TrimSpace(out.Name)
 	out.Token = strings.TrimSpace(out.Token)
 	out.AccountID = strings.TrimSpace(out.AccountID)
-	if !config.ValidChannelID(out.ChannelID) || out.Username == "" || out.Username != req.Username ||
-		out.Token == "" || out.AccountID == "" || out.AccountID == InternalFrom || strings.ContainsRune(out.AccountID, 0) || out.Name == "" || out.Capabilities == nil {
-		return out, errors.New("消息服务必须提供有效的 channel_id、username、name、token、account_id 和 capabilities")
+	if !config.ValidChannelID(out.ChannelID) || out.Username != req.Username ||
+		out.Token == "" || !config.ValidAccountID(out.AccountID) || out.AccountID == InternalFrom || out.Name == "" || out.Capabilities == nil {
+		return out, errors.New("消息服务必须提供有效的 channel_id、name、token、account_id 和 capabilities")
 	}
 	out.Icon = channelIcon(out.Icon)
 	if !strings.HasPrefix(out.URL, "/") || out.URL == "/" || out.URL == "/v1/connect" ||
@@ -474,7 +474,7 @@ func (c *Channel) updateHTTPDisplay(name, icon string) {
 	c.mu.Unlock()
 	if changed {
 		if db, err := openRoomDB(c.home); err == nil {
-			_, _ = db.sql.Exec("UPDATE channel_accounts SET icon=? WHERE channel_id=? AND account_id=?", icon, c.id, c.BoundID())
+			_, _ = db.sql.Exec("UPDATE channel_accounts SET icon=? WHERE channel_id=? AND account_id=?", icon, c.id, c.AccountID())
 		}
 	}
 }
@@ -485,7 +485,7 @@ func (c *Channel) loadCursor() (string, error) {
 		return "", err
 	}
 	var cursor string
-	err = db.sql.QueryRow("SELECT cursor FROM channel_cursors WHERE channel_id=? AND account_id=? AND source=?", c.id, c.BoundID(), c.Account.CursorSource()).Scan(&cursor)
+	err = db.sql.QueryRow("SELECT cursor FROM channel_cursors WHERE channel_id=? AND account_id=? AND source=?", c.id, c.AccountID(), c.Account.CursorSource()).Scan(&cursor)
 	if errors.Is(err, sql.ErrNoRows) {
 		return "", nil
 	}
@@ -497,7 +497,7 @@ func (c *Channel) saveCursor(cursor string) error {
 	if err != nil {
 		return err
 	}
-	_, err = db.sql.Exec("INSERT INTO channel_cursors(channel_id,account_id,source,cursor) VALUES(?,?,?,?) ON CONFLICT(channel_id,account_id,source) DO UPDATE SET cursor=excluded.cursor", c.id, c.BoundID(), c.Account.CursorSource(), cursor)
+	_, err = db.sql.Exec("INSERT INTO channel_cursors(channel_id,account_id,source,cursor) VALUES(?,?,?,?) ON CONFLICT(channel_id,account_id,source) DO UPDATE SET cursor=excluded.cursor", c.id, c.AccountID(), c.Account.CursorSource(), cursor)
 	return err
 }
 
@@ -608,7 +608,11 @@ func (c *Channel) startManaged(ctx context.Context, cfg map[string]any) (*channe
 	extra := map[string]string{"AICAT_ROOMS_DIR": roomsDir}
 	addNativeTestContext(extra)
 	proc, err := channelhost.Start(ctx, filepath.Join(c.home, "state", "channels", c.Account.PluginID), plugin, extra)
-	return proc, httpConnectRequest{Username: c.Account.Username, Password: password, Config: cfg}, err
+	username := m.Username
+	if m.NeedsUsername() {
+		username = c.Account.Username
+	}
+	return proc, httpConnectRequest{Username: username, Password: password, Config: cfg}, err
 }
 
 func (c *Channel) runHTTP(ctx context.Context, first func(activate func() error) error) error {
@@ -635,6 +639,11 @@ func (c *Channel) runHTTP(ctx context.Context, first func(activate func() error)
 		return err
 	}
 
+	db, err := openRoomDB(c.home)
+	if err != nil {
+		return err
+	}
+	expected := c.Account.AccountID
 	for attempt := 0; ctx.Err() == nil; attempt++ {
 		c.httpConnecting(nil)
 
@@ -647,7 +656,7 @@ func (c *Channel) runHTTP(ctx context.Context, first func(activate func() error)
 		)
 		if c.managed {
 			var settings map[string]any
-			settings, err = c.settings()
+			settings, err = c.settings(expected)
 			if err == nil {
 				proc, connectReq, err = c.startManaged(ctx, settings)
 			}
@@ -673,8 +682,27 @@ func (c *Channel) runHTTP(ctx context.Context, first func(activate func() error)
 		if err == nil {
 			info, err = c.awaitHTTPConnect(ctx, client, connectReq)
 		}
-		if err == nil {
-			err = c.checkIdentity(info)
+		if err == nil && (info.ChannelID != c.id || expected != "" && info.AccountID != expected) {
+			err = errors.New("消息服务或账号已变化，请重新启用")
+		}
+		if err == nil && dispatcher == nil {
+			key := [2]string{c.id, info.AccountID}
+			if _, busy := db.active.LoadOrStore(key, true); busy {
+				err = errors.New("该平台账号已有活动连接")
+			} else {
+				if c.managed && expected == "" {
+					err = c.selectSettings(ctx, client, connectReq, &info)
+				}
+				if err == nil {
+					err = c.checkIdentity(info)
+				}
+				if err != nil {
+					db.active.Delete(key)
+				} else {
+					defer db.active.Delete(key)
+					expected = info.AccountID
+				}
+			}
 		}
 		if err != nil {
 			if proc != nil {
@@ -918,4 +946,30 @@ func waitDuration(ctx context.Context, d time.Duration) bool {
 	case <-timer.C:
 		return true
 	}
+}
+
+func (c *Channel) selectSettings(ctx context.Context, client *httpSourceClient, req httpConnectRequest, info *httpConnectResponse) error {
+	cfg, err := config.Load(c.home)
+	if err != nil {
+		return err
+	}
+	ext := cfg.Extensions[c.Account.ExtensionID()]
+	if ext.Channel == nil {
+		return nil
+	}
+	if pending, ok := ext.Values["settings"].(map[string]any); ok {
+		return config.SaveChannel(c.home, c.Account, pending, info.AccountID, nil)
+	}
+	if settings := ext.Profiles[info.AccountID]; len(settings) > 0 {
+		req.Config = mergedSettings(ext.ChannelValues(info.AccountID), AccountConfig{Values: req.Config})
+		again, err := client.Connect(ctx, req)
+		if err != nil {
+			return err
+		}
+		if again.ChannelID != c.id || again.AccountID != info.AccountID {
+			return errors.New("账号已变化，请重新启用")
+		}
+		*info = again
+	}
+	return nil
 }

@@ -3,7 +3,6 @@ package messages
 import (
 	"context"
 	"log/slog"
-
 	"sync"
 
 	"github.com/fishioon/aicat/internal/agent"
@@ -37,19 +36,18 @@ func New(home string, account config.Channel, runner *agent.Runner, changed, roo
 	c := &Channel{
 		home: home, id: account.ID, Account: account, managed: account.PluginID != "", runner: runner,
 		changed: changed, roomsChanged: roomsChanged, rooms: rooms,
-		state: State{Phase: "stopped", Username: account.Username, Endpoint: account.Endpoint},
+		state: State{Phase: "stopped", AccountID: account.AccountID, Username: account.Username, Endpoint: account.Endpoint},
 	}
-	if account.Username == "" {
+	if account.ID == "" {
 		return c
 	}
-	if db, err := openRoomDB(home); err == nil {
-		c.state.AccountID, _ = db.accountID(account)
+	if db, err := openRoomDB(home); err == nil && account.AccountID != "" {
 		_ = db.sql.QueryRow("SELECT icon FROM channel_accounts WHERE channel_id=? AND account_id=?", c.id, c.state.AccountID).Scan(&c.state.Icon)
 	}
 	return c
 }
 
-func (c *Channel) BoundID() string { c.mu.Lock(); defer c.mu.Unlock(); return c.state.AccountID }
+func (c *Channel) AccountID() string { c.mu.Lock(); defer c.mu.Unlock(); return c.state.AccountID }
 
 func (c *Channel) connectedLocked() bool {
 	return c.httpSession != nil && c.state.Phase == "connected"

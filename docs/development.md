@@ -214,7 +214,7 @@ python3 scripts/release-macos.py finish-dmg "$release"
 
 ## 渠道账号迁移
 
-`rooms.db` 版本 5 按平台和账号保存 Room，按接入来源保存游标。旧库必须先停机备份并离线迁移，启动时不会改写旧库。托管插件的 `plugin_id` 对应清单的 `aicat.id`，平台与账号按 [Channel API v1](message-api.html) 核对。切勿仅根据登录名合并账号。
+版本 5 升级到 6 时，宿主自动按平台账号迁移渠道配置和凭据，保留 Room、定时任务及各来源的游标。升级前备份完整 Home，回退时一起恢复。更早版本须先停机并离线迁移。托管插件的 `plugin_id` 对应清单的 `aicat.id`，平台与账号按 [Channel API v1](message-api.html) 核对。切勿仅根据登录名合并账号。
 
 ### 版本 1 和 2 离线迁移
 
@@ -223,7 +223,7 @@ python3 scripts/release-macos.py finish-dmg "$release"
 ```yaml
 - old_channel: wecom-local
   source: "从旧库原样复制的 source"
-  channel: {plugin_id: wecom-local, channel_id: wecom, username: local}
+  channel: {plugin_id: wecom-local, channel_id: wecom}
   me_id: "平台原始账号 ID"
   state_dir: state/wecom-local/旧账号目录
   cursor_file: state/wecom-local/旧账号目录/cursor-旧标识.json

@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, ref, watch } from "vue";
+import { computed, ref, watch, onUnmounted } from "vue";
 import { host } from "../host";
 import { busy, run, say, state } from "../state/desktop";
 import { t } from "../i18n";
@@ -8,6 +8,7 @@ import type {
   ExtensionState,
   Field,
 } from "../generated/mygo";
+import ChannelInitialization from "../components/ChannelInitialization.vue";
 import ChannelField from "./ChannelField.vue";
 import SyncRule from "./SyncRule.vue";
 import { Lock } from "@lucide/vue";
@@ -68,7 +69,7 @@ const dirty = computed(() =>
 defineExpose({ dirty });
 
 watch(
-  () => JSON.stringify(fields.value),
+  () => JSON.stringify([fields.value, channel.value?.accountId]),
   async (_, __, onCleanup) => {
     let cancelled = false;
     onCleanup(() => {
@@ -109,7 +110,18 @@ watch(
   { immediate: true },
 );
 
+const login = ref<HTTPRegistration["login"]>();
+let retry: ReturnType<typeof setTimeout>;
+let revision = 0;
+function cancelLogin() {
+  clearTimeout(retry);
+  login.value = undefined;
+  revision++;
+}
+onUnmounted(cancelLogin);
 async function save() {
+  cancelLogin();
+  const current = revision;
   const patch = Object.fromEntries(
     fields.value
       .filter(
@@ -128,6 +140,12 @@ async function save() {
     }))
   )
     return;
+  if (current !== revision) return;
+  if (result.login) {
+    login.value = result.login;
+    retry = setTimeout(save, 2000);
+    return;
+  }
   for (const f of fields.value)
     values.value[f.key] = f.type === "secret" ? "" : valueFor(f.key);
   initial.value = { ...values.value };
@@ -143,7 +161,7 @@ async function save() {
   <section id="native-channel-settings" :aria-busy="!ready && !error">
     <p v-if="!ready && !error" class="ink2 t12">{{ t("加载中…") }}</p>
     <p v-if="error" role="alert">{{ error }}</p>
-    <form v-if="ready" class="form" @submit.prevent="save">
+    <form v-if="ready" class="form" @input="cancelLogin" @submit.prevent="save">
       <h2 v-if="required.length" class="wide">{{ t("连接设置") }}</h2>
       <ChannelField
         v-for="field in required"
@@ -197,24 +215,21 @@ async function save() {
       <div
         v-if="
           !extension.enabled &&
-          (required.length || dirty || !channel?.username || channel.endpoint)
+          (required.length || dirty || !channel?.configured || channel.endpoint)
         "
         class="acts wide"
       >
         <button
           class="btn primary"
           :disabled="
-            busy ||
-            (!dirty &&
-              !!channel?.username &&
-              !channel.endpoint &&
-              channel.configured)
+            busy || (!dirty && !channel?.endpoint && channel?.configured)
           "
         >
           {{ t("保存渠道配置") }}
         </button>
       </div>
     </form>
+    <ChannelInitialization v-if="login" :progress="login" />
   </section>
 </template>
 <style scoped>

@@ -123,7 +123,7 @@ func (h *Host) findAccount(channel, accountID string) *Item {
 	h.itemsMu.RLock()
 	defer h.itemsMu.RUnlock()
 	for _, it := range h.items {
-		if it.channel != nil && it.channel.Account.ID == channel && accountID != "" && it.channel.BoundID() == accountID {
+		if it.on.Load() && it.channel != nil && it.channel.Account.ID == channel && accountID != "" && it.channel.AccountID() == accountID {
 			return it
 		}
 	}
@@ -160,7 +160,7 @@ func (h *Host) RemoveHTTPChannel(id string) error {
 	}
 	defer h.packageMu.Unlock()
 	it := h.find(id)
-	if it == nil || it.channel == nil || it.channel.Account.Username == "" {
+	if it == nil || it.channel == nil || it.channel.Account.ID == "" {
 		return fmt.Errorf("没有这个渠道账号：%s", id)
 	}
 	if !it.mu.TryLock() {
@@ -211,7 +211,10 @@ func (h *Host) Snapshot(cfg config.Config) ([]State, map[string]messages.State) 
 		if ext.PackageSource == "managed" {
 			ch := it.channel.Snapshot(d, cfg.Extensions[it.ID])
 			channels[it.ID] = ch
-			ext.Name = cmp.Or(d.Name, ext.PluginID) + " · " + ch.Username
+			ext.Name = cmp.Or(d.Name, ext.PluginID)
+			if ch.AccountID != "" {
+				ext.Name += " · " + ch.AccountID
+			}
 			ext.Package = d.Package
 			ext.ConfigFields = d.Manifest.Fields
 			ext.StatusMessages = d.Manifest.StatusMessages
@@ -312,7 +315,7 @@ func (h *Host) set(id string, on, persist bool) error {
 	}
 	defer it.mu.Unlock()
 	if on && it.channel != nil && (persist || !it.on.Load()) {
-		if it.channel.Account.Username == "" {
+		if it.channel.Account.ID == "" {
 			return errors.New("请先添加渠道账号")
 		}
 		if it.PackageFormat == "aicat" {
@@ -411,7 +414,10 @@ func (h *Host) ReadConfig(id string) (map[string]any, error) {
 	if it == nil || it.channel == nil {
 		return nil, fmt.Errorf("扩展没有配置：%s", id)
 	}
-	return config.ReadExtension(h.home, id)
+	if it.channel.Account.ID == "" {
+		return config.ReadExtension(h.home, id)
+	}
+	return config.ReadChannel(h.home, it.channel.Account, it.channel.AccountID())
 }
 
 func (h *Host) notifyChange() {

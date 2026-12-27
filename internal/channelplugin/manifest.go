@@ -189,10 +189,9 @@ func inspectManifest(packageDir string, d Descriptor) (Manifest, string, error) 
 		if !config.ValidUsername(m.Username) || fields["username"].Key != "" {
 			return Manifest{}, "", errors.New("渠道固定 username 无效")
 		}
-	} else {
-		uf, ok := fields["username"]
-		if !ok || !uf.Required || uf.Type != "string" {
-			return Manifest{}, "", errors.New("未声明固定 username 的渠道插件必须提供必填文本字段 username")
+	} else if uf, ok := fields["username"]; ok {
+		if !uf.Required || uf.Type != "string" {
+			return Manifest{}, "", errors.New("渠道 username 必须是必填文本字段")
 		}
 	}
 	entry, err := safeEntry(packageDir, m.Entry)
@@ -224,4 +223,17 @@ func inspectOpenClaw(packageDir string, d Descriptor) (string, error) {
 		return "", errors.New("渠道插件未声明目标渠道")
 	}
 	return safeEntry(packageDir, manifest.OpenClaw.Extensions[0])
+}
+
+func (m Manifest) NeedsUsername() bool {
+	return slices.ContainsFunc(m.Fields, func(f Field) bool { return f.Key == "username" })
+}
+
+func (m Manifest) RequiresLogin() bool {
+	for _, field := range m.Fields {
+		if field.Required && (field.Key == "username" || field.Type == "secret") {
+			return true
+		}
+	}
+	return false
 }

@@ -27,7 +27,7 @@ func (c *Channel) ReceiveRelay(ctx context.Context, sourceRoom RoomIdentity, req
 	if err := ctx.Err(); err != nil {
 		return RelayResult{}, err
 	}
-	accountID := c.BoundID()
+	accountID := c.AccountID()
 	if sourceRoom.Channel != c.id || sourceRoom.AccountID != accountID {
 		return RelayResult{}, errors.New("当前 Room 不属于已连接的渠道账号")
 	}

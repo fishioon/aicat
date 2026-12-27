@@ -65,7 +65,7 @@ func (c *Channel) receiveRoom(selfID, room string, msgs []Message, d *Dispatcher
 }
 
 func (c *Channel) Deliver(ctx context.Context, room RoomIdentity, text, filePath string, enabled func() bool) (Receipt, error) {
-	if room.Channel != c.id || room.AccountID != c.BoundID() || !config.ValidRoomID(room.ID) || !validDisplayText(room.Conversation, 256) || room.Conversation == "" {
+	if room.Channel != c.id || room.AccountID != c.AccountID() || !config.ValidRoomID(room.ID) || !validDisplayText(room.Conversation, 256) || room.Conversation == "" {
 		return Receipt{}, errors.New("发送绑定的 Room 或账号无效")
 	}
 	if (text == "") == (filePath == "") || (strings.TrimSpace(text) == "" && strings.TrimSpace(filePath) == "") || len(text) > MaxMessageBytes || !utf8.ValidString(text) {
@@ -133,7 +133,7 @@ func (c *Channel) ReceiveScheduled(ctx context.Context, room RoomIdentity, occur
 	if err := ctx.Err(); err != nil {
 		return err
 	}
-	accountID := c.BoundID()
+	accountID := c.AccountID()
 	if room.Channel != c.id || room.AccountID != accountID {
 		return errors.New("定时任务绑定的 Room 不属于当前渠道账号")
 	}

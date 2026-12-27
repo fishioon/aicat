@@ -16,7 +16,7 @@ import (
 	_ "modernc.org/sqlite"
 )
 
-const roomsSchemaVersion = 5
+const roomsSchemaVersion = 6
 
 var (
 	roomDBMu    sync.Mutex
@@ -34,6 +34,7 @@ type roomDB struct {
 	info    os.FileInfo
 	sql     *sql.DB
 	idCache map[roomKey]string
+	active  sync.Map
 }
 
 type roomRow struct {
@@ -93,7 +94,7 @@ func InitRoomSchema(db *sql.DB) error {
 	if err := db.QueryRow("SELECT EXISTS(SELECT 1 FROM sqlite_master WHERE type='table' AND name='rooms')").Scan(&exists); err != nil {
 		return err
 	}
-	if exists && version < roomsSchemaVersion {
+	if exists && version < 5 {
 		return errors.New("请先离线迁移 rooms.db 再启动 AICat")
 	}
 	if version > roomsSchemaVersion {
@@ -106,8 +107,7 @@ CREATE TABLE IF NOT EXISTS channel_accounts (
  account_id TEXT NOT NULL,
  plugin_id TEXT NOT NULL DEFAULT '',
  icon TEXT NOT NULL DEFAULT '',
- PRIMARY KEY(channel_id,account_id),
- UNIQUE(channel_id,plugin_id,username)
+ PRIMARY KEY(channel_id,account_id)
 );
 CREATE TABLE IF NOT EXISTS channel_cursors (
  channel_id TEXT NOT NULL,
@@ -151,8 +151,20 @@ CREATE INDEX IF NOT EXISTS idx_rooms_list
 		return err
 	}
 	defer tx.Rollback()
+	if version == 5 {
+		if _, err = tx.Exec("ALTER TABLE channel_accounts RENAME TO legacy_accounts"); err != nil {
+			return err
+		}
+	}
 	if _, err = tx.Exec(ddl); err != nil {
 		return err
+	}
+	if version == 5 {
+		if _, err = tx.Exec(`INSERT INTO channel_accounts(channel_id,account_id,username,plugin_id,icon)
+ SELECT channel_id,account_id,username,plugin_id,icon FROM legacy_accounts;
+ DROP TABLE legacy_accounts`); err != nil {
+			return err
+		}
 	}
 	if _, err = tx.Exec(fmt.Sprintf("PRAGMA user_version = %d", roomsSchemaVersion)); err != nil {
 		return err
@@ -504,42 +516,8 @@ LIMIT 2
 	return matched[0], nil
 }
 
-func (d *roomDB) checkAccount(ch config.Channel, actual, previous string, save func() error) error {
-	tx, err := d.sql.Begin()
-	if err != nil {
-		return err
-	}
-	defer tx.Rollback()
-	if _, err = tx.Exec(`INSERT INTO channel_accounts(channel_id,plugin_id,username,account_id) VALUES(?,?,?,?)
- ON CONFLICT(channel_id,account_id) DO UPDATE SET username=excluded.username,plugin_id=excluded.plugin_id
- WHERE channel_accounts.username IS NULL OR (channel_accounts.plugin_id=excluded.plugin_id AND channel_accounts.username=?)
- ON CONFLICT(channel_id,plugin_id,username) DO NOTHING`, ch.ID, ch.PluginID, ch.Username, actual, previous); err != nil {
-		return err
-	}
-	var stored string
-	err = tx.QueryRow("SELECT account_id FROM channel_accounts WHERE channel_id=? AND plugin_id=? AND username=?", ch.ID, ch.PluginID, ch.Username).Scan(&stored)
-	if errors.Is(err, sql.ErrNoRows) {
-		return errors.New("该渠道账号已添加，请勿重复添加")
-	}
-	if err != nil {
-		return err
-	}
-	if stored != actual {
-		return errors.New("消息服务或账号已变化，请单独添加新账号")
-	}
-	if save != nil {
-		if err = save(); err != nil {
-			return err
-		}
-	}
-	return tx.Commit()
-}
-
-func (d *roomDB) accountID(ch config.Channel) (string, error) {
-	var id string
-	err := d.sql.QueryRow("SELECT account_id FROM channel_accounts WHERE channel_id=? AND plugin_id=? AND username=?", ch.ID, ch.PluginID, ch.Username).Scan(&id)
-	if errors.Is(err, sql.ErrNoRows) {
-		return "", nil
-	}
-	return id, err
+func (d *roomDB) updateAccount(ch config.Channel, actual string) error {
+	_, err := d.sql.Exec(`INSERT INTO channel_accounts(channel_id,account_id,plugin_id,username) VALUES(?,?,?,?)
+ ON CONFLICT(channel_id,account_id) DO UPDATE SET plugin_id=excluded.plugin_id, username=excluded.username`, ch.ID, actual, ch.PluginID, ch.Username)
+	return err
 }

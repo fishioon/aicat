@@ -1,8 +1,12 @@
 package messages
 
 import (
+	"crypto/sha256"
 	"database/sql"
+	"fmt"
+	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/fishioon/aicat/internal/config"
@@ -37,9 +41,8 @@ func TestPlatformAccountAndCursorScope(t *testing.T) {
 		t.Fatal(err)
 	}
 	linux := config.Channel{ID: "wechat", PluginID: "wechat-linux", Username: "test"}
-	ipad := config.Channel{ID: "wechat", PluginID: "wechat-ipad", Username: "test"}
 	http := config.Channel{ID: "wechat", Endpoint: "https://example.org", Username: "test"}
-	bind := func(ch config.Channel, account string) *Channel {
+	connect := func(ch config.Channel, account string) *Channel {
 		t.Helper()
 		c := New(home, ch, nil, nil, nil)
 		if err := c.checkIdentity(httpConnectResponse{ChannelID: ch.ID, Username: ch.Username, AccountID: account}); err != nil {
@@ -47,7 +50,7 @@ func TestPlatformAccountAndCursorScope(t *testing.T) {
 		}
 		return c
 	}
-	first := bind(linux, "one")
+	first := connect(linux, "one")
 	if err := first.saveCursor("linux-42"); err != nil {
 		t.Fatal(err)
 	}
@@ -55,21 +58,11 @@ func TestPlatformAccountAndCursorScope(t *testing.T) {
 	if err := db.recordMessages(room, "wechat", "one", "group", "", []Message{{MsgID: "first", From: "peer"}}, 10); err != nil {
 		t.Fatal(err)
 	}
-	for _, alt := range []config.Channel{ipad, http} {
-		if alt.ExtensionID() == linux.ExtensionID() || alt.CredentialPath(home) == linux.CredentialPath(home) {
-			t.Fatal("shared login slot")
-		}
-		if err := db.checkAccount(alt, "one", "", nil); err == nil {
-			t.Fatal("duplicate owner")
-		}
-	}
-	other := bind(ipad, "two")
-	if other.BoundID() != "two" || first.BoundID() != "one" {
+	other := connect(linux, "two")
+	if other.AccountID() != "two" || first.AccountID() != "one" {
 		t.Fatal("crossed accounts")
 	}
-	if err := first.RemoveConfig(); err != nil {
-		t.Fatal(err)
-	}
+
 	check := func(c *Channel, want string) {
 		t.Helper()
 		if row, err := db.getRegistered(room); err != nil || row.pluginID != c.Account.PluginID {
@@ -78,21 +71,102 @@ func TestPlatformAccountAndCursorScope(t *testing.T) {
 		if got, err := c.loadCursor(); err != nil || got != want {
 			t.Fatalf("cursor=%q, want %q: %v", got, want, err)
 		}
-		if id, err := db.ensureRoomID(c.id, c.BoundID(), "group"); err != nil || id != room {
+		if id, err := db.ensureRoomID(c.id, c.AccountID(), "group"); err != nil || id != room {
 			t.Fatal("lost original room", err)
 		}
 	}
-	remote := bind(http, "one")
+	remote := connect(http, "one")
 	check(remote, "")
 	if err := remote.saveCursor("remote-4"); err != nil {
 		t.Fatal(err)
 	}
 	moved := http
 	moved.Endpoint += "/other"
-	check(bind(moved, "one"), "")
-	check(bind(http, "one"), "remote-4")
-	if err := remote.RemoveConfig(); err != nil {
+	check(connect(moved, "one"), "")
+	check(connect(http, "one"), "remote-4")
+
+	check(connect(linux, "one"), "linux-42")
+}
+
+func TestV5AccountMigration(t *testing.T) {
+	home := t.TempDir()
+	db, err := sql.Open("sqlite", filepath.Join(home, "rooms.db"))
+	if err != nil {
 		t.Fatal(err)
 	}
-	check(bind(linux, "one"), "linux-42")
+	if err = InitRoomSchema(db); err != nil {
+		t.Fatal(err)
+	}
+	_, err = db.Exec(`PRAGMA user_version=5;
+ CREATE UNIQUE INDEX old_login ON channel_accounts(channel_id,plugin_id,username);
+ INSERT INTO channel_accounts(channel_id,account_id,plugin_id,username,icon) VALUES
+ ('wecom','12345','wecom-local','local','icon-a'),('wechat','wx-1','wechat-linux','alias','icon-b');
+ INSERT INTO channel_cursors VALUES('wecom','12345','wecom-local','42');
+ INSERT INTO rooms(room_id,channel_id,account_id,conversation,registered) VALUES ('0123456789abcdef0123456789abcdef','wecom','12345','group',1);`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err = db.Close(); err != nil {
+		t.Fatal(err)
+	}
+	if err = os.WriteFile(filepath.Join(home, "aicat.yaml"), []byte(`extensions:
+  wecom-local:local:
+    enabled: true
+    channel: {plugin_id: wecom-local, channel_id: wecom, username: local}
+    settings: {group_remark_pattern: "^team"}
+  wechat-linux:alias:
+    enabled: false
+    channel: {plugin_id: wechat-linux, channel_id: wechat, username: alias}
+    settings: {endpoint: "https://example.org"}
+`), 0600); err != nil {
+		t.Fatal(err)
+	}
+	old := filepath.Join(home, "credentials", "channels", "wechat-linux", fmt.Sprintf("%x.json", sha256.Sum256([]byte("alias"))))
+	if err := writeJSON(old, AccountConfig{Values: map[string]any{"password": "example-secret"}}); err != nil {
+		t.Fatal(err)
+	}
+	for range 2 {
+		cfg, err := config.Load(home)
+		if err != nil {
+			t.Fatal(err)
+		}
+		auto := cfg.Extensions["setup@wecom-local"]
+		if !auto.Enabled || auto.Channel == nil || auto.Channel.Username != "" || auto.Channel.AccountID != "" || auto.Profiles["12345"]["group_remark_pattern"] != "^team" {
+			t.Fatalf("bad local migration: %+v", auto)
+		}
+		explicit := cfg.Extensions["channel@wechat:wx-1"].Channel
+		if explicit == nil || explicit.Username != "alias" || explicit.AccountID != "wx-1" {
+			t.Fatalf("bad credential migration: %+v", explicit)
+		}
+		data, err := os.ReadFile(explicit.CredentialPath(home))
+		if err != nil || !strings.Contains(string(data), "example-secret") {
+			t.Fatal("missing credential", err)
+		}
+		if _, err = os.Stat(old); !os.IsNotExist(err) {
+			t.Fatal("legacy credentials retained")
+		}
+		store, err := openRoomDB(home)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err = store.updateAccount(*auto.Channel, "67890"); err != nil {
+			t.Fatal(err)
+		}
+		if err = store.updateAccount(*explicit, "wx-2"); err != nil {
+			t.Fatal(err)
+		}
+		if id, err := store.ensureRoomID("wecom", "12345", "group"); err != nil || id != "0123456789abcdef0123456789abcdef" {
+			t.Fatal("room changed", id, err)
+		}
+		c := New(home, *auto.Channel, nil, nil, nil)
+		if err = c.checkIdentity(httpConnectResponse{ChannelID: "wecom", AccountID: "12345"}); err != nil {
+			t.Fatal(err)
+		}
+		if got, err := c.loadCursor(); err != nil || got != "42" {
+			t.Fatal("lost cursor", got, err)
+		}
+		if s, err := c.settings("67890"); err != nil || len(s) != 0 {
+			t.Fatal("inherited other account's rules", s, err)
+		}
+	}
 }

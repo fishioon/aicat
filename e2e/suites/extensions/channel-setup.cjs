@@ -65,8 +65,8 @@ async function channelSetup({ page, root, rpc, wait }) {
   assert.deepEqual((await rpc("ReadExtensionConfig", key)).settings, { port: "6081" });
   await toggle.click();
   await page.locator(".xd-state-text").filter({hasText:"已连接"}).waitFor();
-  assert.equal(await page.locator(`[id="extension-${key}"], #add-account`).count(),0);
-  await page.locator(`[id="${key}-status"]`).filter({ hasText: "fixture-user" }).waitFor();
+  assert.equal(await page.locator(`[id="extension-${key}"]`).count(),0);
+  await page.locator(`[data-account="${key}"]`).filter({ hasText: "fixture-user" }).waitFor();
   assert.equal(await form.count(), 0);
   assert.match(await page.locator(".extension-detail").innerText(), /接入完成/);
   return { passed: true, checks: ["API 4 托管 HTTP 插件必填凭据与高级设置独立展示，启用后只读显示账号"] };

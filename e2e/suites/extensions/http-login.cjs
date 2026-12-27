@@ -37,7 +37,7 @@ function upstream(req, res) {
 
 async function httpLogin({ page, fixturePort, rpc, navigate, wait, check, shot }) {
   const address = "http://127.0.0.1:" + fixturePort;
-  const id = "http@http-login:alice";
+  const id = "channel@http-login:alice";
   const loginURL = address + "/login#fixture";
   const opens = [], resumes = [];
   await page.route("**/rpc", route => {
