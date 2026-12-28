@@ -9,15 +9,15 @@ func TestACPSourceModels(t *testing.T) {
 	}
 	const id = "acp-test"
 	var last string
-	check := func(want string) {
+	check := func(want string, gateway bool) {
 		t.Helper()
 		cfg, err := Load(home)
 		if err != nil {
 			t.Fatal(err)
 		}
 		s := cfg.Extensions[id]
-		if s.DefaultModel != want || s.ACPRevision == last || s.ACPRevision == "" || s.AccountSession != "" {
-			t.Fatalf("unexpected native profile %+v", s)
+		if s.DefaultModel != want || s.ACPGateway != gateway || s.ACPRevision == last || s.ACPRevision == "" || s.AccountSession != "" {
+			t.Fatalf("unexpected ACP profile %+v", s)
 		}
 		last = s.ACPRevision
 	}
@@ -29,15 +29,15 @@ func TestACPSourceModels(t *testing.T) {
 	}
 	must(SetAgentModel(home, id, "native", false))
 	must(ChangeACPProfile(home, id, nil))
-	check("native")
+	check("native", false)
 	gateway := true
 	must(ChangeACPProfile(home, id, &gateway))
-	check("")
+	check("", true)
 	must(SetAgentModel(home, id, "provider/model", false))
 	gateway = false
 	must(ChangeACPProfile(home, id, &gateway))
-	check("native")
+	check("native", false)
 	gateway = true
 	must(ChangeACPProfile(home, id, &gateway))
-	check("provider/model")
+	check("provider/model", true)
 }

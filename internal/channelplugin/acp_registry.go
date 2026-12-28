@@ -31,7 +31,6 @@ type ACPLaunch struct {
 	NativeOnly bool              `json:"-"` // Installed npm wrapper using the CLI's ACP account, not a Registry source.
 	Args       []string          `json:"args,omitempty"`
 	Env        map[string]string `json:"env,omitempty"`
-	Gateway    bool              `json:"gateway,omitempty"`
 }
 
 type ACPEntry struct {
@@ -180,8 +179,6 @@ func matchACP(entries []ACPEntry, source, expected string, old *Descriptor) (Des
 			if semver.Compare("v"+d.Version, "v"+old.Version) < 0 {
 				return Descriptor{}, errors.New("ACP Registry 版本低于已安装版本")
 			}
-			// Preserve the original profile directory for older gateway-first installs.
-			d.ACP.Gateway = old.ACP.Gateway
 			if old.Version == d.Version && slices.Equal(old.ACP.Args, e.Args) && maps.Equal(old.ACP.Env, e.Env) {
 				return d, errUnchanged
 			}
@@ -220,22 +217,16 @@ func probeACP(ctx context.Context, files pluginFiles, d Descriptor, network []st
 	return nil
 }
 
-// Older installations selected a source at installation. A saved preference
-// takes precedence and survives package upgrades.
-func (a *ACPLaunch) ModelAPI(s config.Extension, fallback string) string {
-	if a == nil || a.NativeOnly || s.ACPGateway == nil {
-		return fallback
-	}
-	if *s.ACPGateway {
+func (a *ACPLaunch) ModelAPI(s config.Extension, declared string) string {
+	if a != nil && !a.NativeOnly && s.ACPGateway {
 		return "chat"
 	}
-	return ""
+	return declared
 }
 
-// Keep the original profile for the original source. Gateway credentials and
-// native subscriptions must not compete for the same configuration.
+// Keep gateway credentials separate from native subscriptions.
 func (a *ACPLaunch) Home(home, id, api string) string {
-	if a != nil && a.Gateway != (api != "") {
+	if a != nil && api != "" {
 		return filepath.Join(home, "agent-sessions-alt", id)
 	}
 	return AgentHome(home, id)

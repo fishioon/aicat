@@ -74,9 +74,6 @@ func inspectAgent(dir string, d Descriptor) (pluginFiles, error) {
 		a = &AgentManifest{Protocol: spec.Protocol, Bin: spec.Bin, ModelAPI: spec.ModelAPI}
 	} else if d.ACP != nil {
 		a = &AgentManifest{Protocol: "acp", Args: d.ACP.Args, Bin: filepath.Base(pkg.Name)}
-		if d.ACP.Gateway {
-			a.ModelAPI = "chat"
-		}
 	} else {
 		if _, reserved := agentcatalog.Lookup(d.ID); reserved || pkg.Aicat == nil || pkg.Aicat.API != 1 || pkg.Aicat.ID != d.ID || pkg.Aicat.ChannelID != "" || pkg.Aicat.Agent == nil || pkg.Aicat.Agent.Protocol != "acp" {
 			return pluginFiles{}, errors.New("Agent 扩展须声明 API 1 和 ACP 协议")

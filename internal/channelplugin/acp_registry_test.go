@@ -28,7 +28,7 @@ func TestACPIndex(t *testing.T) {
 		t.Fatal(entries, err)
 	}
 	d, err := matchACP(entries, "acp:test", "@aicat/example@1.0.0", nil)
-	if err != nil || d.ID != "acp-test" || d.trustedDependency() != "" || d.Package != "@aicat/example" || d.ACP.Gateway || !slices.Equal(d.ACP.Args, []string{"--acp"}) || d.ACP.Env["CLI_DISABLE_AUTO_UPDATE"] != "1" {
+	if err != nil || d.ID != "acp-test" || d.trustedDependency() != "" || d.Package != "@aicat/example" || !slices.Equal(d.ACP.Args, []string{"--acp"}) || d.ACP.Env["CLI_DISABLE_AUTO_UPDATE"] != "1" {
 		t.Fatal(d, err)
 	}
 	if _, err = parseACPIndex(index(entry, entry)); err == nil {
@@ -52,9 +52,8 @@ func TestACPUpdateIdentity(t *testing.T) {
 		t.Fatal("empty launch settings forced a reinstall", err)
 	}
 	e.Version = "1.10.0"
-	d.ACP.Gateway = true
-	if next, err := matchACP([]ACPEntry{e}, d.Source, "", &d); err != nil || !next.ACP.Gateway {
-		t.Fatal("lost the original profile during upgrade", next, err)
+	if next, err := matchACP([]ACPEntry{e}, d.Source, "", &d); err != nil || next.Version != e.Version {
+		t.Fatal("failed to advance the registry version", next, err)
 	}
 	e.Version = "1.8.0"
 	if update(e) == nil {

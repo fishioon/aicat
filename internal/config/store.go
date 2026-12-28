@@ -178,8 +178,6 @@ func ChangeACPProfile(home, id string, gateway *bool) error {
 
 func SetAgentAccount(home, id, session string) error {
 	return editAgent(home, id, func(section *yaml.Node) error {
-		removeField(section, "accountShared")
-		removeField(section, "accountDisabled")
 		if session == "" {
 			removeField(section, "accountSession")
 			return nil

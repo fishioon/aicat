@@ -103,8 +103,6 @@ func TestNativeAccountIsolation(t *testing.T) {
   codex:
     defaultModel: "@chatgpt/same"
     accountSession: linked
-    accountShared: true
-    accountDisabled: [same]
   other:
     defaultModel: "@chatgpt/same"
 `,
@@ -147,8 +145,8 @@ func TestNativeAccountIsolation(t *testing.T) {
 		t.Fatal(err)
 	}
 	s = cfg.Extensions[id]
-	if s.AccountSession != "" || s.DefaultModel != "@chatgpt/same" || s.Values["accountShared"] != nil || s.Values["accountDisabled"] != nil {
-		t.Fatal("sign-out must clear obsolete settings and preserve model selection")
+	if s.AccountSession != "" || s.DefaultModel != "@chatgpt/same" {
+		t.Fatal("sign-out must clear the account session and preserve model selection")
 	}
 	if got := r.Models(id, "responses", s); len(got) != 1 || got[0].IsDefault {
 		t.Fatal("signed out", got)

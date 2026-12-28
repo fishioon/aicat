@@ -58,7 +58,7 @@ func TestLiveNativeACP(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			if key != "acp-"+id || resolved.Version != version || resolved.ACP == nil || resolved.ACP.Gateway || resolved.Agent.ModelAPI != "" || resolved.Agent.Protocol != "acp" {
+			if key != "acp-"+id || resolved.Version != version || resolved.ACP == nil || resolved.Agent.ModelAPI != "" || resolved.Agent.Protocol != "acp" {
 				t.Fatalf("unexpected native registration for %s: %+v", key, resolved)
 			}
 			if err := host.Update(ctx, key); err != nil {

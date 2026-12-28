@@ -77,7 +77,7 @@ func ValidAccountID(id string) bool {
 }
 
 type Extension struct {
-	ACPGateway        *bool  `yaml:"acpGateway,omitempty"`
+	ACPGateway        bool   `yaml:"acpGateway,omitempty"`
 	ACPAlternateModel string `yaml:"acpAlternateModel,omitempty"`
 	ACPRevision       string `yaml:"acpRevision,omitempty"`
 	// AccountSession is a non-secret marker. Never resume a thread after a new login.
