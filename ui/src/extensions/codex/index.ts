@@ -1,7 +1,12 @@
+import { darkTheme } from "../../state/desktop";
 import type { ExtensionUI } from "../types";
-import iconImage from "./assets/codex.png";
+// Codex app (com.openai.codex 26.1218.51550), Contents/Resources.
+import light from "./assets/icon-codex-light.png";
+import dark from "./assets/icon-codex-dark-color.png";
 
 const ui: ExtensionUI = {
-  iconImage,
+  get iconImage() {
+    return darkTheme.value ? dark : light;
+  },
 };
 export default ui;

@@ -26,6 +26,9 @@ img,
 .channel-app::after {
   position: absolute;
   inset: 0;
+}
+.channel-app:not(.unframed) img,
+.channel-app:not(.unframed)::after {
   border-radius: 23%;
 }
 img {
@@ -33,7 +36,7 @@ img {
   height: 100%;
   object-fit: contain;
 }
-.channel-app::after {
+.channel-app:not(.unframed)::after {
   content: "";
   box-shadow: inset 0 0 0 var(--hairline) var(--line);
 }

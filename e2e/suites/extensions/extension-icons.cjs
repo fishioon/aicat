@@ -15,6 +15,7 @@ async function extensionIcons({ page, root, home, url, rpc, wait, errors }) {
     shapes: svg.innerHTML,
   }));
   const channels = ["xchat", "wecom-local"];
+  const codexSources = {};
   const rooms = channels.map((channel, i) => ({
     channel, username:"", id: channel, conversation: channel, settings: {},
     room: { type: "direct", name: channel, members: [] },
@@ -51,15 +52,20 @@ async function extensionIcons({ page, root, home, url, rpc, wait, errors }) {
       const source = await detail.locator("img").getAttribute("src");
       const asset = id === "wecom-local" ? "wecom" : id;
       const folder = path.resolve(__dirname, "../../../ui/src/extensions", asset, "assets");
-      if (id === "dsh") {
-        const prefix = "data:image/svg+xml,";
-        assert(source.startsWith(prefix));
-        assert.equal(decodeURIComponent(source.slice(prefix.length)), fs.readFileSync(path.join(folder, "dsh.svg"), "utf8"));
-      } else {
-        assert(source.startsWith("/assets/"));
-        const imageResponse = await page.request.get(new URL(source, page.url()).href);
-        assert(imageResponse.ok());
-        assert.deepEqual(await imageResponse.body(), fs.readFileSync(path.join(folder, asset + ".png")));
+      const file = id === "codex"
+        ? (theme === "dark" ? "icon-codex-dark-color.png" : "icon-codex-light.png")
+        : asset + ".png";
+      assert(source.startsWith("/assets/"));
+      const imageResponse = await page.request.get(new URL(source, page.url()).href);
+      assert(imageResponse.ok());
+      assert.deepEqual(await imageResponse.body(), fs.readFileSync(path.join(folder, file)));
+      if (id === "codex") codexSources[theme] = source;
+      if (id === "codex" || id === "dsh") {
+        assert(await detail.evaluate((el) => {
+          const img = getComputedStyle(el.querySelector("img"));
+          return img.padding === "0px" && img.borderRadius === "0px" &&
+            getComputedStyle(el, "::after").content === "none";
+        }), id + " preserves the app icon's own margins and corners");
       }
       assert.equal(dirSource, source);
       assert(await detail.isVisible());
@@ -92,6 +98,13 @@ async function extensionIcons({ page, root, home, url, rpc, wait, errors }) {
     await page.keyboard.press("Escape");
     await page.locator("#nav-extensions").click();
   }
+  await rpc("SetPreferences", { language: "zh-Hans", theme: "system" });
+  await page.locator("#extensions-all").click();
+  for (const colorScheme of ["light", "dark"]) {
+    await page.emulateMedia({ colorScheme });
+    await wait(async () => (await page.locator("#directory-extension-codex img").getAttribute("src")) === codexSources[colorScheme]);
+  }
+  checks.push("Codex switches official artwork with the system appearance while the directory stays open");
   assert.deepEqual(errors, []);
   assert.deepEqual(await page.evaluate(() => window.trafficView.metrics.errors), []);
   assert.deepEqual(external, []);

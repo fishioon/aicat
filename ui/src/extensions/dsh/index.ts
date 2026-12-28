@@ -1,8 +1,8 @@
 import type { ExtensionUI } from "../types";
-// https://api-docs.deepseek.com/img/favicon.svg
-import whale from "./assets/dsh.svg?raw";
+// https://github.com/deepseek-ai/deepseek-harness/blob/master/apps/desktop/resources/icon-macos.png
+import iconImage from "./assets/dsh.png";
 
 const ui: ExtensionUI = {
-  iconImage: `data:image/svg+xml,${encodeURIComponent(whale)}`,
+  iconImage,
 };
 export default ui;

@@ -211,10 +211,11 @@ export async function run(
   }
 }
 const dark = matchMedia("(prefers-color-scheme: dark)");
+export const darkTheme = shallowRef(false);
 function applyTheme() {
   const pref = state.value?.preferences.theme ?? "system";
-  document.documentElement.dataset.theme =
-    pref === "dark" || (pref === "system" && dark.matches) ? "dark" : "light";
+  darkTheme.value = pref === "dark" || (pref === "system" && dark.matches);
+  document.documentElement.dataset.theme = darkTheme.value ? "dark" : "light";
 }
 watch(state, applyTheme);
 dark.addEventListener("change", applyTheme);
