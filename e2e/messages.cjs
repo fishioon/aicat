@@ -266,7 +266,9 @@ async function checkChannelFilter() {
     await page.locator("#nav-messages").click();
     await page.locator("#room-empty-add-channel").waitFor();
     await screenshot("empty");
-    assert.equal(await page.locator(".room-default-hint, .model-warning-badge").count(), 0);
+    const defaultModelAction = page.locator("#messages-page").getByRole("button", { name: "查看扩展", exact: true });
+    assert.equal(await defaultModelAction.count(), 0);
+    assert.equal(await page.locator(".model-warning-badge").count(), 0);
 
     assert.equal(await page.locator("#room-add-channel").count(), 0);
     await page.locator("#sidebar-toggle").click();
@@ -292,7 +294,7 @@ async function checkChannelFilter() {
     await page.getByText("正在等待第一条消息").waitFor();
     assert.equal(await page.locator("#room-empty-add-channel").count(), 0);
     await page.locator("#room-add-channel").waitFor();
-    await page.locator(".room-default-hint button").click();
+    await defaultModelAction.click();
     await page.locator("#agent-default-model:focus").waitFor();
     await page.locator("#history-back").click();
     await page.locator("#messages-page").waitFor();
