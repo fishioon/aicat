@@ -18,11 +18,11 @@ import (
 	"testing"
 	"time"
 
+	"github.com/fishioon/aicat-plugins/plugins/deepseek"
 	"github.com/fishioon/aicat/internal/agent"
 	"github.com/fishioon/aicat/internal/certificate"
 	"github.com/fishioon/aicat/internal/config"
 	"github.com/fishioon/aicat/internal/extension"
-	"github.com/fishioon/aicat/internal/extension/dsh"
 	"github.com/fishioon/aicat/internal/gateway"
 	"github.com/fishioon/aicat/internal/gateway/addons/api"
 	"github.com/fishioon/aicat/internal/provider"
@@ -167,11 +167,11 @@ data: [DONE]
 	must(err)
 	defer host.Close()
 	defer runner.Close()
-	must(host.Install(ctx, dsh.ID))
+	must(host.Install(ctx, deepseek.ID))
 	cfg, err := config.Load(home)
 	must(err)
 	room := agent.RoomSession{Workspace: t.TempDir(), Headers: map[string]string{"X-Aicat-Room": "fixture-room"}}
-	room.Agent, room.Model = dsh.ID, cfg.Extensions[dsh.ID].DefaultModel
+	room.Agent, room.Model = deepseek.ID, cfg.Extensions[deepseek.ID].DefaultModel
 	if room.Model != id+"/fixture" {
 		t.Fatalf("default model %q", room.Model)
 	}
@@ -199,7 +199,7 @@ data: [DONE]
 	for scanner.Scan() {
 		var r usage.Record
 		must(json.Unmarshal(scanner.Bytes(), &r))
-		if r.Agent != dsh.ID || r.Failed() || r.Input != 7 || r.Output != 3 {
+		if r.Agent != deepseek.ID || r.Failed() || r.Input != 7 || r.Output != 3 {
 			t.Fatalf("usage = %+v", r)
 		}
 		count++

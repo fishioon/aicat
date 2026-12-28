@@ -2,13 +2,17 @@
 package agentcatalog
 
 import (
+	"github.com/fishioon/aicat-plugins/plugins/deepseek"
 	"github.com/fishioon/aicat/internal/agent/manifest"
 	codex "github.com/fishioon/aicat/internal/extension/codex/spec"
-	"github.com/fishioon/aicat/internal/extension/dsh"
 )
 
 func Packages() []manifest.Package {
-	return []manifest.Package{codex.Package(), dsh.Package()}
+	return []manifest.Package{
+		codex.Package(),
+		{ID: deepseek.ID, Name: "DeepSeek Harness", Publisher: "DeepSeek", Summary: "使用 AICat 网关的 Chat Completions 模型，无需登录 DeepSeek",
+			NPM: deepseek.NPM, Version: deepseek.Version, Bin: deepseek.ID, Protocol: "acp", ModelAPI: "chat"},
+	}
 }
 
 func Lookup(id string) (manifest.Package, bool) {

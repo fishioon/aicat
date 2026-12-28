@@ -7,11 +7,11 @@ import (
 	"slices"
 	"time"
 
+	"github.com/fishioon/aicat-plugins/plugins/deepseek"
 	"github.com/fishioon/aicat/internal/agent"
 	"github.com/fishioon/aicat/internal/channelplugin"
 	"github.com/fishioon/aicat/internal/config"
 	"github.com/fishioon/aicat/internal/extension/codex"
-	"github.com/fishioon/aicat/internal/extension/dsh"
 )
 
 func NewAgentRunner(options agent.Options) *agent.Runner {
@@ -20,8 +20,8 @@ func NewAgentRunner(options agent.Options) *agent.Runner {
 
 func nativeDrivers() map[string]agent.Definition {
 	return map[string]agent.Definition{
-		codex.ID: codex.Definition(),
-		dsh.ID:   {ConfigureGateway: dsh.Configure},
+		codex.ID:    codex.Definition(),
+		deepseek.ID: {ConfigureGateway: deepseek.Configure},
 	}
 }
 
