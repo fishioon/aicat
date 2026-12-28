@@ -10,6 +10,7 @@ interface ExtensionWorkArea {
 
 export interface ExtensionUI {
   iconImage?: string;
+  iconLayout?: "macos";
   recovery?(
     error: string,
     messages: ExtensionState["statusMessages"],

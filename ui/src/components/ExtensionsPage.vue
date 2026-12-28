@@ -929,10 +929,6 @@ function openAccount(account: ExtensionState) {
   color: var(--brand-ink);
   font-size: var(--t13);
 }
-.account-add .icon {
-  width: 15px;
-  height: 15px;
-}
 .account-avatar {
   display: grid;
   place-items: center;

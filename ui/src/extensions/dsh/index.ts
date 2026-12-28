@@ -3,6 +3,7 @@ import type { ExtensionUI } from "../types";
 import iconImage from "./assets/dsh.png";
 
 const ui: ExtensionUI = {
+  iconLayout: "macos",
   iconImage,
 };
 export default ui;

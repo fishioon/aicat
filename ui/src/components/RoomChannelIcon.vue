@@ -19,8 +19,8 @@ const image = computed(() => uiOf(extensionOf(props.channel)).iconImage);
 .channel-icon {
   display: grid;
   flex: none;
-  width: 14px;
-  height: 14px;
+  width: var(--icon-sm);
+  height: var(--icon-sm);
 }
 .initial {
   height: 100%;

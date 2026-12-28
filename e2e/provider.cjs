@@ -101,12 +101,14 @@ async function runCoreProvider(mode) {
         const row = page.locator('#module-sidebar [data-provider-id="openai"]');
         await row.waitFor();
         assert.equal(await row.locator(".provider-icon svg").count(), 1);
+        assert.equal((await row.locator(".provider-icon").boundingBox()).width, 16);
         await shot("provider-default-icon-list-light");
         await row.click();
         const detailIcon = page.locator(".provider-heading .provider-icon svg");
         assert.equal(await detailIcon.count(), 1);
         const bounds = await detailIcon.boundingBox();
         assert(bounds.width > 0 && bounds.height > 0);
+        assert.equal((await page.locator(".provider-heading .provider-icon").boundingBox()).width, 20);
         await shot("provider-default-icon-detail-light");
         await page.locator("#home-overview").click();
         await page.locator("#connect-provider").click();

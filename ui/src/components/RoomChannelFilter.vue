@@ -183,8 +183,8 @@ function step(delta: number) {
   margin-top: 2px;
 }
 .channels .channel-icon {
-  width: 16px;
-  height: 16px;
+  width: var(--icon-md);
+  height: var(--icon-md);
 }
 .channels .num {
   margin-left: auto;

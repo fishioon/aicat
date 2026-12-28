@@ -20,6 +20,10 @@ Go、Bun 和 UI 依赖版本分别以 `go.mod`、`runtime/channel-host/bun.json`
 
 前端开发可分别运行 `npm --prefix ui run dev` 和 `MYGO_DEV_URL=http://127.0.0.1:5173 bin/aicat-dev --home <隔离目录>`；先生成绑定和开发二进制。生产构建忽略开发 URL。生成绑定不能启动服务、读取 Home 或操作 OS。
 
+## 界面图标
+
+同一位置按可见底板对齐，尺寸从 [共享样式](../ui/src/app.css) 的 `--icon-*` 变量取值。保留官方图案的长宽比和内边距。带 macOS 标准画布留白的内置图标在扩展声明中设置 `iconLayout: "macos"`，由[图标组件](../ui/src/components/ChannelIcon.vue)统一扣除外留白。新图标用 [extension-icons](../e2e/suites/extensions/extension-icons.cjs) 核对浅色和深色下的实际边界，避免只看图片宽高。
+
 ## Room 的 Codex 运行时
 
 Room 使用 Codex 时，回复结束后若上下文已占有效窗口的 15%（百万窗口约 15 万 Token），就提前压缩，为下一轮留出空间。执行中仍保留 20 万 Token 的自动压缩上限，小窗口模型可能更早触发。[启动参数](../internal/extension/codex/client.go)仅作用于 Room 启动的进程，不修改全局 Codex 配置。

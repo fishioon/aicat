@@ -6,15 +6,14 @@ import ChannelIcon from "./ChannelIcon.vue";
 import Icon from "./Icon.vue";
 
 const props = defineProps<{ extension: ExtensionState }>();
-const image = computed(() => uiOf(props.extension).iconImage);
+const ui = computed(() => uiOf(props.extension));
+const image = computed(() => ui.value.iconImage);
 </script>
 <template>
   <ChannelIcon
     v-if="extension.package || extension.packageFormat === 'http'"
     class="xicon"
-    :class="{
-      unframed: extension.packageFormat === 'agent' && !extension.iconImage,
-    }"
+    :class="{ 'macos-icon': ui.iconLayout === 'macos' && !extension.iconImage }"
     :channel="extension.id"
     :src="image"
   >

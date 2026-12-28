@@ -5,6 +5,7 @@ import light from "./assets/icon-codex-light.png";
 import dark from "./assets/icon-codex-dark-color.png";
 
 const ui: ExtensionUI = {
+  iconLayout: "macos",
   get iconImage() {
     return darkTheme.value ? dark : light;
   },
