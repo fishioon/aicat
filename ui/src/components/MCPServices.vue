@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import PageEmpty from "./PageEmpty.vue";
 import { onMounted, ref } from "vue";
 import {
   type MCPServiceInput,
@@ -129,7 +130,20 @@ onMounted(() => act(refresh));
 </script>
 
 <template>
-  <div id="mcp-services" class="doc">
+  <p v-if="!draft && !targets.length && busy" class="doc" role="status">
+    {{ t("正在加载…") }}
+  </p>
+  <PageEmpty
+    v-else-if="!draft && !targets.length && !problem"
+    id="mcp-services"
+    :title="t('还没有添加外部 MCP 服务')"
+    :description="t('添加后，你可以选择让 Agent 使用哪些工具。')"
+  >
+    <button type="button" class="btn primary" @click="edit()">
+      {{ t("添加 MCP 服务") }}
+    </button>
+  </PageEmpty>
+  <div v-else id="mcp-services" class="doc">
     <p class="lede">
       {{
         t(

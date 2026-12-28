@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import ServiceAccess from "./ServiceAccess.vue";
 import { chatModels, providerAction } from "../state/room-models";
+import PageEmpty from "./PageEmpty.vue";
 import MainHeader from "./MainHeader.vue";
 import { computed, ref, onMounted, onUnmounted, watch } from "vue";
 import { state, navigate } from "../state/desktop";
@@ -115,6 +116,26 @@ const modelTop = computed(() =>
   Math.max(1, ...(usage.value?.models ?? []).map(tokens)),
 );
 const empty = computed(() => !total.value?.requests);
+const emptyUsage = computed(() => {
+  if (!state.value?.providers.length)
+    return {
+      title: t("还没有接入供应商"),
+      description: t("接入后，本机应用就能使用供应商提供的模型。"),
+    };
+  if (!chatModels.value.size)
+    return {
+      title: t("暂无可用的对话模型"),
+      description: t("在供应商设置中启用对话模型。"),
+    };
+  return {
+    title: t(
+      usage.value?.hasHistory ? "这段时间还没有模型调用" : "还没有模型调用",
+    ),
+    description: t(
+      "通过 AICat 网关调用模型后，这里会显示 Token 用量和响应时间。",
+    ),
+  };
+});
 let timer: ReturnType<typeof setInterval> | undefined;
 const onVisibility = () => {
   if (!document.hidden) void loadUsage();
@@ -319,29 +340,7 @@ watch(period, () => void loadUsage());
             </ul>
           </div>
         </section>
-        <section v-else-if="usage" class="ov-empty">
-          <strong>{{
-            t(
-              !state!.providers.length
-                ? "还没有接入供应商"
-                : !chatModels.size
-                  ? "暂无可用的对话模型。"
-                  : usage.hasHistory
-                    ? "这段时间还没有模型调用"
-                    : "还没有模型调用",
-            )
-          }}</strong>
-          <p>
-            {{
-              t(
-                !state!.providers.length
-                  ? "添加供应商后，就能在本机应用中使用它的模型。"
-                  : !chatModels.size
-                    ? "在供应商设置中启用对话模型。"
-                    : "通过 AICat 网关调用模型后，这里会显示 Token 用量和响应时间。",
-              )
-            }}
-          </p>
+        <PageEmpty v-else-if="usage" class="ov-empty" v-bind="emptyUsage">
           <button
             v-if="!chatModels.size"
             class="btn primary"
@@ -349,7 +348,7 @@ watch(period, () => void loadUsage());
           >
             {{ providerAction.label }}
           </button>
-        </section>
+        </PageEmpty>
         <div class="ov-cols" v-if="usage && !empty">
           <section>
             <h2>{{ t("按供应商") }}</h2>

@@ -3,8 +3,42 @@ const fs = require("node:fs");
 const path = require("node:path");
 const { runE2E, setLocale } = require("../../lib/harness.cjs");
 
+async function checkFirstUse(page) {
+  let reference;
+  for (const route of ["overview", "messages", "schedules", "traffic", "mcp"]) {
+    if (route === "mcp") {
+      await page.locator("#nav-settings").click();
+      await page.locator("#settings-mcp").click();
+    } else if (route === "schedules") {
+      await page.locator("#room-schedules-entry").click();
+    } else {
+      await page.locator("#nav-" + route).click();
+    }
+    const main = page.locator("#module-page > .split > .main:visible");
+    const panel = main.locator(".page-empty");
+    await panel.getByRole("heading").waitFor();
+    const bounds = await main.boundingBox();
+    const layout = [];
+    for (const selector of [".brand-mark", "h2", "p", "button"]) {
+      const part = panel.locator(selector);
+      if (route === "schedules" && selector === "button") {
+        assert.equal(await part.count(), 0);
+        continue;
+      }
+      const box = await part.boundingBox();
+      assert(box && Math.abs(box.x + box.width / 2 - bounds.x - bounds.width / 2) < 1, route + " " + selector);
+      layout.push([Math.round(box.y), box.height]);
+    }
+    reference ??= layout;
+    assert.deepEqual(layout, reference.slice(0, layout.length), route);
+  }
+  await page.locator("#nav-overview").click();
+}
+
 module.exports = () => runE2E({ scenario: "overview" }, async ({ page, root, home, stop, launch, wait, shot, check }) => {
     await setLocale(page, "zh-Hans");
+    await checkFirstUse(page);
+    check("First use aligns the mark, title, description and available actions across five pages");
     let mode = "fail", held;
     const calls = [];
     await page.route("**/rpc", async (route) => {
@@ -33,10 +67,10 @@ module.exports = () => runE2E({ scenario: "overview" }, async ({ page, root, hom
 
     mode = "hold"; await page.locator("#usage-retry").click();
     await wait(() => held); await page.locator("#usage-loading").waitFor();
-    assert.equal(await page.locator(".ov-empty strong").count(), 0);
+    assert.equal(await page.locator(".ov-empty h2").count(), 0);
     await shot("initial-loading");
     mode = "pass"; held.release();
-    await page.locator(".ov-empty strong").waitFor();
+    await page.locator(".ov-empty h2").waitFor();
     assert.equal(await page.locator("#usage-error").count(), 0);
     await page.locator(".ov-empty").getByRole("button", {name: "接入供应商"}).click();
     await page.locator("#provider-name").waitFor();
@@ -59,7 +93,7 @@ module.exports = () => runE2E({ scenario: "overview" }, async ({ page, root, hom
     await page.locator("#usage-period-7d").click();
     await wait(() => held); await page.locator("#usage-loading").waitFor();
     assert.equal(await page.locator("#usage-requests").count(), 0);
-    assert.equal(await page.locator(".ov-empty strong").count(), 0);
+    assert.equal(await page.locator(".ov-empty h2").count(), 0);
     await shot("period-loading");
     mode = "pass"; await page.locator("#usage-period-30d").click();
     await wait(async () => (await page.locator("#usage-requests").innerText()) === "3");

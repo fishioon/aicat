@@ -106,8 +106,5 @@ function remove(item: View, event: MouseEvent) {
         </button>
       </details>
     </article>
-    <p v-if="!items.length" class="room-empty-state">
-      {{ t("暂无定时规则。") }}
-    </p>
   </div>
 </template>

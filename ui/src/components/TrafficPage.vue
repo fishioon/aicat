@@ -41,7 +41,7 @@ import { dot, status, type, duration, size, reasons } from "../state/format";
 import { host } from "../host";
 import { useFollowLatest } from "../state/follow-latest";
 import { t } from "../i18n";
-import BrandMark from "./BrandMark.vue";
+import PageEmpty from "./PageEmpty.vue";
 import SearchField from "./SearchField.vue";
 import MainHeader from "./MainHeader.vue";
 import IconButton from "./IconButton.vue";
@@ -306,17 +306,18 @@ async function key(event: KeyboardEvent) {
                 </div>
               </div>
             </div>
-            <div id="list-empty" class="empty" v-if="!filtered.length">
-              <BrandMark v-if="!recordCount" />
-              <template v-if="recordCount"
-                ><h2>{{ t("没有符合条件的请求") }}</h2>
-                <p>
-                  {{
-                    t("共 {n} 个请求，都被当前的搜索或筛选排除了。", {
-                      n: recordCount,
-                    })
-                  }}
-                </p>
+            <template v-if="!filtered.length">
+              <PageEmpty
+                v-if="recordCount"
+                id="list-empty"
+                hide-mark
+                :title="t('没有符合条件的请求')"
+                :description="
+                  t('共 {n} 个请求，都被当前的搜索或筛选排除了。', {
+                    n: recordCount,
+                  })
+                "
+              >
                 <button
                   v-if="filteredOut"
                   id="reset-filters"
@@ -324,30 +325,38 @@ async function key(event: KeyboardEvent) {
                   @click="navigate('traffic', { query: '' })"
                 >
                   {{ t("清除筛选") }}
-                </button></template
+                </button>
+              </PageEmpty>
+              <PageEmpty
+                v-else-if="!state?.recording"
+                id="list-empty"
+                :title="
+                  t(state?.captureStarted ? '采集已暂停' : '尚未开始采集')
+                "
+                :description="
+                  state?.captureStarted
+                    ? t('代理仍在转发请求，只是不再记录。')
+                    : t('开始采集后，经过代理的请求会显示在这里。')
+                "
               >
-              <template v-else-if="!state?.recording"
-                ><h2>
-                  {{ t(state?.captureStarted ? "采集已暂停" : "尚未开始采集") }}
-                </h2>
-                <p>{{ t("代理仍在转发请求，只是不再记录。") }}</p>
                 <button
                   class="btn primary"
-                  :disabled="busy"
+                  :disabled="busy || !state?.trafficEnabled"
                   @click="run(() => host.setRecording(true))"
                 >
-                  <Icon name="play" />{{ t(recordingAction) }}
-                </button></template
+                  {{ t(recordingAction) }}
+                </button>
+              </PageEmpty>
+              <PageEmpty
+                v-else
+                id="list-empty"
+                :title="t('还没有请求经过网关')"
+                :description="
+                  t(
+                    '让客户端使用 AICat 的代理地址，或复制下面的命令发送测试请求。',
+                  )
+                "
               >
-              <template v-else
-                ><h2>{{ t("还没有请求经过网关") }}</h2>
-                <p>
-                  {{
-                    t(
-                      "让客户端使用 aicat 的代理地址，请求就会出现在这里。可以先用下面这条命令试一下。",
-                    )
-                  }}
-                </p>
                 <div class="copyline">
                   <code>{{ curl }}</code><IconButton
                     icon="copy"
@@ -356,8 +365,8 @@ async function key(event: KeyboardEvent) {
                     @click="copy('curl', curl)"
                   />
                 </div>
-              </template>
-            </div>
+              </PageEmpty>
+            </template>
           </div>
         </section>
         <template v-if="open">

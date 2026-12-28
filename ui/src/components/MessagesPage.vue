@@ -29,7 +29,7 @@ import {
   suggestDefaultModel,
 } from "../state/room-models";
 import type { Message, MessageType } from "../generated/mygo";
-import BrandMark from "./BrandMark.vue";
+import PageEmpty from "./PageEmpty.vue";
 import SearchField from "./SearchField.vue";
 import MainHeader from "./MainHeader.vue";
 import RoomSidebar from "./RoomSidebar.vue";
@@ -63,6 +63,22 @@ const attention = computed(
     channels.value.find((x) => x.phase === "error") ??
     channels.value.find((x) => x.phase !== "connected"),
 );
+
+const emptyInbox = computed(() => {
+  if (!channels.value.length)
+    return {
+      title: t("还没有接入消息渠道"),
+      description: t("接入后，收到的消息会按会话显示在这里。"),
+    };
+  if (connected.value.length)
+    return {
+      title: t("正在等待第一条消息"),
+      description: t("{name} 已连接，收到新消息后会显示在这里。", {
+        name: connected.value.map((x) => x.name).join(" · "),
+      }),
+    };
+  return { title: t("消息渠道尚未连接") };
+});
 
 function openChannel(id = "") {
   shell.customInstallOpen = shell.httpChannelAddOpen = false;
@@ -448,8 +464,15 @@ onBeforeUnmount(() => {
         >
           {{ t("正在加载…") }}
         </p>
+        <PageEmpty
+          v-else-if="!schedules.length && !schedulesError"
+          :title="t('还没有定时规则')"
+          :description="
+            t('在会话中请 Agent 创建定时任务，就能在这里管理规则。')
+          "
+        />
         <ScheduleList
-          v-else-if="!schedulesError || schedules.length"
+          v-else-if="schedules.length"
           :items="schedules"
           :rooms="rooms"
           @open-room="choose"
@@ -477,13 +500,16 @@ onBeforeUnmount(() => {
             <p v-if="messagesLoading && !messages.length" class="room-empty">
               {{ t("正在加载消息") }}
             </p>
-            <p v-else-if="!filteredMessages.length" class="room-empty">
-              <BrandMark v-if="!messages.length" />
-              {{
-                messages.length
-                  ? t("没有匹配的消息")
-                  : t("这个会话还没有消息。")
-              }}
+            <PageEmpty
+              v-else-if="!messages.length && !messagesError"
+              :title="t('这个会话还没有消息')"
+              :description="t('收到新消息后，会在这里显示。')"
+            />
+            <p
+              v-else-if="messages.length && !filteredMessages.length"
+              class="room-empty"
+            >
+              {{ t("没有匹配的消息") }}
             </p>
             <div v-if="filteredMessages.length" class="msg-group-card">
               <div
@@ -618,57 +644,36 @@ onBeforeUnmount(() => {
         />
       </div>
 
-      <div
-        v-else-if="!roomsError"
-        class="room-empty wrap scroll-empty"
-        role="status"
-      >
-        <BrandMark v-if="!loading" />
-        <p v-if="loading">{{ t("正在加载 Room") }}</p>
-        <template v-else-if="!channels.length">
-          <h2>{{ t("接收第一条消息") }}</h2>
-          <p>{{ t("添加消息渠道后，会话会显示在这里。") }}</p>
-          <button
-            class="btn primary"
-            id="room-empty-add-channel"
-            @click="openChannel()"
-          >
-            {{ t("添加消息渠道") }}
-          </button>
-        </template>
-        <template v-else>
-          <template v-if="connected.length">
-            <h2>{{ t("正在等待第一条消息") }}</h2>
-            <p>
-              {{
-                t("{name} 已连接，收到新消息后会显示在这里。", {
-                  name: connected.map((x) => x.name).join(" · "),
-                })
-              }}
-            </p>
-          </template>
-          <p v-if="attention" class="room-default-hint">
-            {{ attention.name }} ·
-            {{
-              t(
-                attention.phase === "error"
-                  ? "未连接"
-                  : attention.phase === "disabled"
-                    ? "已停用"
-                    : attention.phase === "standby"
-                      ? "等待切换"
-                      : "正在连接",
-              )
-            }}
-            <button class="link" @click="openChannel(attention.id)">
-              {{ t("查看渠道") }}
-            </button>
-          </p>
-        </template>
-        <p
-          v-if="!loading && !roomsError && suggestDefaultModel"
-          class="room-default-hint"
+      <p v-else-if="!roomsError && loading" class="room-empty" role="status">
+        {{ t("正在加载会话…") }}
+      </p>
+      <PageEmpty v-else-if="!roomsError" v-bind="emptyInbox" role="status">
+        <button
+          v-if="!channels.length"
+          class="btn primary"
+          id="room-empty-add-channel"
+          @click="openChannel()"
         >
+          {{ t("添加消息渠道") }}
+        </button>
+        <p v-else-if="attention">
+          {{ attention.name }} ·
+          {{
+            t(
+              attention.phase === "error"
+                ? "未连接"
+                : attention.phase === "disabled"
+                  ? "已停用"
+                  : attention.phase === "standby"
+                    ? "等待切换"
+                    : "正在连接",
+            )
+          }}
+          <button class="link" @click="openChannel(attention.id)">
+            {{ t("查看渠道") }}
+          </button>
+        </p>
+        <p v-if="suggestDefaultModel">
           {{
             defaultAgent?.installed
               ? t("完成 {agent} 配置后即可自动处理新消息。", {
@@ -682,7 +687,7 @@ onBeforeUnmount(() => {
             {{ t("查看扩展") }}
           </button>
         </p>
-      </div>
+      </PageEmpty>
     </section>
   </div>
 </template>
