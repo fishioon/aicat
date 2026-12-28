@@ -273,7 +273,7 @@ func (s *Store) prepare(ctx context.Context, d Descriptor, current *Installation
 	if err != nil {
 		return Descriptor{}, err
 	}
-	defer func() { os.RemoveAll(stage) }()
+	defer os.RemoveAll(stage)
 	if err = s.stage(ctx, op, "downloading"); err != nil {
 		return Descriptor{}, err
 	}
@@ -283,11 +283,8 @@ func (s *Store) prepare(ctx context.Context, d Descriptor, current *Installation
 			return Descriptor{}, err
 		}
 	}
-	if d.ACP != nil {
-		stage, err = downloadACP(ctx, stage, func(ctx context.Context, dir string) error {
-			return s.addPackage(ctx, dir, d)
-		})
-	} else if current == nil || (d.Source == "" && d.Format == AgentFormat && d.Version != "") || (d.Source != "" && (current.SourceSHA256 != "" || current.Directory == "")) {
+	// Registry releases are pinned. Legacy locks can point to a temporary archive.
+	if current == nil || d.ACP != nil || (d.Source == "" && d.Format == AgentFormat && d.Version != "") || (d.Source != "" && (current.SourceSHA256 != "" || current.Directory == "")) {
 		err = s.addPackage(ctx, stage, d)
 	} else {
 		err = s.updatePackage(ctx, stage, d, *current)
