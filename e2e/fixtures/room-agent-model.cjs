@@ -186,10 +186,7 @@ async function startRoomAgentModel(root) {
       dsh: { command: "dsh", args: ["acp"] },
     },
     env: {
-      HOME: home,
-      PATH: process.env.PATH,
-      LANG: "en_US.UTF-8",
-      TMPDIR: process.env.TMPDIR || "/tmp",
+      ...require("../lib/cli-env.cjs").fixtureEnv(home),
       DSH_HOME: path.join(home, ".dsh"),
       DEEPSEEK_BASE_URL: url,
       DEEPSEEK_API_KEY: "fixture",
