@@ -98,6 +98,7 @@ async function launch() {
   proc = spawn(binary, ["--home", home], {
     env: {
       ...process.env,
+      ...require("./lib/cli-env.cjs").gitEnv,
       MYGO_AUTOMATION: sockFile,
       AICAT_E2E_OS_STATE: stateFile,
       AICAT_E2E_PREVIEW: previewFile,

@@ -4,6 +4,8 @@ package channelplugin
 
 import "os"
 
+const useUserGitCredentials = false
+
 func registry() string {
 	if value := os.Getenv("AICAT_E2E_PLUGIN_REGISTRY"); value != "" {
 		return value

@@ -171,7 +171,9 @@ async function installRoomChannel(p) {
    const archive = require('./suites/extensions/_helpers.cjs').buildTarball(root,'agent-'+id,{
      'package.json':JSON.stringify({name:'@fixture/'+id,version:'1.0.0',bin:{agent:'index.mjs'},
        aicat:{api:1,id,agent:{protocol:'acp',bin:'agent',args,roomArgs}}}),
-     'index.mjs':'const child=Bun.spawn(['+JSON.stringify(command)+',...process.argv.slice(2)],{stdin:"inherit",stdout:"inherit",stderr:"inherit"});process.exit(await child.exited);',
+     'index.mjs':`const child = Bun.spawn([${JSON.stringify(command)}, ...process.argv.slice(2)], {
+       env: ${JSON.stringify(cliFixture?.env)}, stdin: "inherit", stdout: "inherit", stderr: "inherit"
+     }); process.exit(await child.exited);`,
    });
    await rpc('InstallExtensionSource',{source:archive.file});
  }
