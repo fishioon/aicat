@@ -9,11 +9,13 @@ const { scenarios, summarize } = require("./fixtures/room-prompt.cjs");
 const model = process.env.AICAT_TEST_MODEL;
 if (!model || !process.env.AICAT_TEST_PROVIDER_URL || !process.env.AICAT_TEST_PROVIDER_KEY)
   throw Error("Set AICAT_TEST_PROVIDER_URL, AICAT_TEST_PROVIDER_KEY and AICAT_TEST_MODEL for real-model regression");
-const codex = execFileSync(process.env.AICAT_CODEX_BINARY || "codex", ["--version"], { encoding: "utf8" }).trim();
 const base = execFileSync("git", ["rev-parse", "--verify", "--end-of-options",
   (process.env.AICAT_PROMPT_BASE || "origin/main") + "^{commit}"], { encoding: "utf8" }).trim();
 const root = fs.mkdtempSync(path.join(os.tmpdir(), "aicat-prompt-"));
 const output = fs.mkdtempSync("build/prompt-");
+const codex = execFileSync(process.env.AICAT_CODEX_BINARY || "codex", ["--version"], {
+  env: require("./lib/cli-env.cjs").codexEnv(root), encoding: "utf8",
+}).trim();
 const report = { base, model, codex, passed: false, results: [] };
 const save = () => fs.writeFileSync(output + "/report.json", JSON.stringify(report, null, 2) + "\n", { mode: 0o600 });
 

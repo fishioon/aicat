@@ -44,13 +44,14 @@ async function extensionSource({ page, root, home, rpc, wait, launch, stop, erro
   archives.set("unsafe", fs.readFileSync(malicious));
 
   const repository = path.join(root, "fixtures", "git", "package");
-  const git = (...args) => execFileSync("git", ["-c", "user.name=Fixture", "-c", "user.email=test@example.invalid", "-c", "commit.gpgsign=false", ...args], { cwd: repository });
+  const gitEnv = require("../../lib/cli-env.cjs").fixtureEnv(home);
+  const git = (...args) => execFileSync("git", ["-c", "user.name=Fixture", "-c", "user.email=test@example.invalid", "-c", "commit.gpgsign=false", ...args], { cwd: repository, env: gitEnv });
   git("init", "-b", "stable");
   git("add", ".");
   git("commit", "-m", "first");
   git("branch", "main");
   const gitServer = net.createServer((socket) => {
-    const proc = spawn("git", ["daemon", "--inetd", "--export-all", "--base-path=" + path.dirname(repository), repository], { stdio: ["pipe", "pipe", "ignore"] });
+    const proc = spawn("git", ["daemon", "--inetd", "--export-all", "--base-path=" + path.dirname(repository), repository], { env: gitEnv, stdio: ["pipe", "pipe", "ignore"] });
     socket.on("error", () => socket.destroy());
     proc.stdin.on("error", () => socket.destroy());
     socket.pipe(proc.stdin);

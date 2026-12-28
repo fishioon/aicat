@@ -37,6 +37,7 @@ jobs:
           node-version: 26
           cache: npm
           cache-dependency-path: ui/package-lock.json
+      - run: node --test e2e/cli-env.test.cjs
       - run: npm --prefix ui ci --ignore-scripts
       - run: npm --prefix ui run check
 
