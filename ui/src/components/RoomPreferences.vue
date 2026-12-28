@@ -64,6 +64,12 @@ const inheritedModel = computed(() => {
     ? account.model
     : activeAgent.value?.defaultModel;
 });
+const modelDefault = computed(() => {
+  const account = accountDefaults.value;
+  const fromAccount =
+    account?.agent === settings.value.agent && account.modelOverride;
+  return defaultModelLabel(models.value, inheritedModel.value, fromAccount);
+});
 const catalog = computed(() =>
   !room.value &&
   activeAgent.value?.installed &&
@@ -118,7 +124,9 @@ const modal = ref<Modal | "">("");
 const modalError = ref("");
 const draftPrompt = ref("");
 const draftContext = ref("{}");
-const promptTitle = computed(() => (room.value ? "Room prompt" : "Prompt"));
+const promptTitle = computed(() =>
+  room.value ? t("会话指令") : t("默认指令"),
+);
 const modalTitle = computed(() =>
   modal.value === "rules"
     ? t("正则匹配")
@@ -241,7 +249,7 @@ async function saveModal() {
   } else if (modal.value === "prompt") {
     ok = await props.save(
       { prompt: draftPrompt.value },
-      room.value ? t("Room prompt 已保存") : t("Prompt 已保存"),
+      room.value ? t("会话指令已保存") : t("默认指令已保存"),
     );
   } else if (modal.value === "context") {
     try {
@@ -293,6 +301,100 @@ async function saveModal() {
         )
       }}
     </p>
+    <div v-if="settings.automatic" class="room-agent-selection">
+      <div class="room-drawer-row fx between">
+        <label :for="prefix + '-agent'">Agent</label>
+        <select
+          :id="prefix + '-agent'"
+          class="room-drawer-select"
+          :value="source.agentOverride ? settings.agent : ''"
+          :disabled="saving"
+          @change="changeAgent"
+        >
+          <option value="">
+            {{ inheritedAgentLabel }}
+          </option>
+          <option
+            v-if="source.agentOverride && !activeAgent?.installed"
+            :value="settings.agent"
+            disabled
+          >
+            {{ t("{model}（不可用）", { model: settings.agent }) }}
+          </option>
+          <option v-for="agent in agents" :key="agent.id" :value="agent.id">
+            {{ agent.name }}
+          </option>
+        </select>
+      </div>
+      <div v-if="!activeAgent?.installed" class="room-drawer-row fx between">
+        <span class="t11 ink3">{{
+          settings.agent ? t("Agent 未安装") : t("未设置默认 Agent")
+        }}</span>
+        <button
+          class="btn"
+          :id="prefix + '-agent-settings'"
+          @click="openAgent(settings.agent)"
+        >
+          {{ t("查看扩展") }}
+        </button>
+      </div>
+      <div v-else class="room-drawer-row fx between">
+        <label :for="prefix + '-model'">{{ t("模型") }}</label>
+        <select
+          :id="prefix + '-model'"
+          ref="modelField"
+          class="room-drawer-select room-model-select"
+          :value="!modelsLoading && source.modelOverride ? settings.model : ''"
+          :title="
+            source.modelOverride
+              ? models.find((m) => m.model === settings.model)?.displayName
+              : modelDefault
+          "
+          :aria-busy="modelsLoading"
+          :disabled="saving || modelsLoading || !!modelError"
+          @change="changeModel"
+        >
+          <option value="">
+            {{ modelsLoading ? t("正在读取…") : modelDefault }}
+          </option>
+          <option
+            v-if="!modelsLoading && modelMissing"
+            :value="settings.model"
+            disabled
+          >
+            {{ t("{model}（不可用）", { model: settings.model }) }}
+          </option>
+          <option
+            v-for="model in models"
+            :key="model.model"
+            :value="model.model"
+          >
+            {{ model.displayName }}
+          </option>
+        </select>
+      </div>
+      <div
+        v-if="!modelsLoading && modelError"
+        class="room-drawer-row fx between"
+      >
+        <span class="room-error" role="alert">{{ modelError }}</span>
+        <button class="btn" type="button" @click="loadModels">
+          {{ t("重试") }}
+        </button>
+      </div>
+      <p
+        v-else-if="
+          !modelsLoading &&
+          activeAgent?.installed &&
+          activeAgent.modelApi &&
+          !models.length
+        "
+        class="t11 ink3"
+        role="status"
+      >
+        {{ t("请先在主页接入供应商并启用模型。") }}
+      </p>
+    </div>
   </section>
 
   <section v-if="settings.automatic" class="room-drawer-section">
@@ -332,96 +434,6 @@ async function saveModal() {
 
   <slot v-if="settings.automatic" />
   <section v-if="settings.automatic" class="room-drawer-section">
-    <h2 class="room-drawer-heading t11 ink2">{{ t("高级配置") }}</h2>
-    <div class="room-drawer-row fx between">
-      <label :for="prefix + '-agent'">Agent</label>
-      <select
-        :id="prefix + '-agent'"
-        class="room-drawer-select"
-        :value="source.agentOverride ? settings.agent : ''"
-        :disabled="saving"
-        @change="changeAgent"
-      >
-        <option value="">
-          {{ inheritedAgentLabel }}
-        </option>
-        <option
-          v-if="source.agentOverride && !activeAgent?.installed"
-          :value="settings.agent"
-          disabled
-        >
-          {{ t("{model}（不可用）", { model: settings.agent }) }}
-        </option>
-        <option v-for="agent in agents" :key="agent.id" :value="agent.id">
-          {{ agent.name }}
-        </option>
-      </select>
-    </div>
-    <div v-if="!activeAgent?.installed" class="room-drawer-row fx between">
-      <span class="t11 ink3">{{
-        settings.agent ? t("Agent 未安装") : t("未设置默认 Agent")
-      }}</span>
-      <button
-        class="btn"
-        :id="prefix + '-agent-settings'"
-        @click="openAgent(settings.agent)"
-      >
-        {{ t("查看扩展") }}
-      </button>
-    </div>
-    <div v-else class="room-drawer-row fx between">
-      <label :for="prefix + '-model'">{{ t("模型") }}</label>
-      <select
-        :id="prefix + '-model'"
-        ref="modelField"
-        class="room-drawer-select room-model-select"
-        :value="!modelsLoading && source.modelOverride ? settings.model : ''"
-        :title="
-          source.modelOverride
-            ? models.find((m) => m.model === settings.model)?.displayName
-            : defaultModelLabel(models, inheritedModel)
-        "
-        :aria-busy="modelsLoading"
-        :disabled="saving || modelsLoading || !!modelError"
-        @change="changeModel"
-      >
-        <option value="">
-          {{
-            modelsLoading
-              ? t("正在读取…")
-              : defaultModelLabel(models, inheritedModel)
-          }}
-        </option>
-        <option
-          v-if="!modelsLoading && modelMissing"
-          :value="settings.model"
-          disabled
-        >
-          {{ t("{model}（不可用）", { model: settings.model }) }}
-        </option>
-        <option v-for="model in models" :key="model.model" :value="model.model">
-          {{ model.displayName }}
-        </option>
-      </select>
-    </div>
-    <div v-if="!modelsLoading && modelError" class="room-drawer-row fx between">
-      <span class="room-error" role="alert">{{ modelError }}</span>
-      <button class="btn" type="button" @click="loadModels">
-        {{ t("重试") }}
-      </button>
-    </div>
-    <p
-      v-else-if="
-        !modelsLoading &&
-        activeAgent?.installed &&
-        activeAgent.modelApi &&
-        !models.length
-      "
-      class="t11 ink3"
-      role="status"
-    >
-      {{ t("请先在主页接入供应商并启用模型。") }}
-    </p>
     <button
       type="button"
       class="room-drawer-block"

@@ -755,7 +755,7 @@ function openAccount(account: ExtensionState) {
             <p class="ink2 t12">
               {{
                 t(
-                  "Room 单独修改的设置优先，其他设置跟随账号。关闭 Agent 仍会接收消息。",
+                  "会话单独修改的设置优先，其他设置跟随账号。关闭 Agent 仍会接收消息。",
                 )
               }}
             </p>

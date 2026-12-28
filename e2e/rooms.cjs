@@ -167,7 +167,7 @@ async function checkCodexSources(name,id){
  await wait(async()=> (await room(name)).settings.model==="@chatgpt/account-b");
  await page.screenshot({path:path.join(root,"codex-account.png")});
  await openRoom();
- assert.deepEqual((await options(models,"@chatgpt/account-b")).slice(0,3),["跟随默认 · Account Beta · ChatGPT","Account Alpha · ChatGPT","Account Beta · ChatGPT"]);
+ assert.deepEqual((await options(models,"@chatgpt/account-b")).slice(0,3),["跟随 Agent · Account Beta · ChatGPT","Account Alpha · ChatGPT","Account Beta · ChatGPT"]);
  await emit(name,"account-switch","switch-model:@chatgpt/account-a");
  await wait(()=>completed(name,"account-switch"));
  await wait(async()=> (await models.inputValue())==="@chatgpt/account-a");

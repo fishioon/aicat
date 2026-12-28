@@ -82,13 +82,13 @@ function roomTime(value: string) {
     v-model:query="query"
     :search="
       rooms.length || query
-        ? { id: 'room-search', label: t('搜索 Room') }
+        ? { id: 'room-search', label: t('搜索会话') }
         : undefined
     "
     :heading="t('消息')"
     class="room-sidebar"
     id="module-sidebar"
-    :aria-label="t('Room 列表')"
+    :aria-label="t('会话列表')"
   >
     <template v-if="showAdd" #actions>
       <IconButton
@@ -150,7 +150,7 @@ function roomTime(value: string) {
       v-if="!filteredRooms.length && (rooms.length || query)"
       class="room-empty-list"
     >
-      {{ t("没有匹配的 Room") }}
+      {{ t("没有匹配的会话") }}
       <button v-if="searched.length" class="link" @click="selected = []">
         {{ t("查看全部渠道（{n}）", { n: searched.length }) }}
       </button>
@@ -161,7 +161,7 @@ function roomTime(value: string) {
 
     <template #footer>
       <span aria-live="polite">{{
-        t("{n} 个 Room", { n: filteredRooms.length })
+        t("{n} 个会话", { n: filteredRooms.length })
       }}</span>
       <button
         class="btn ghost"

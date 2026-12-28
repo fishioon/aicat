@@ -639,7 +639,9 @@ select.field {
   width: calc(var(--rail-width) + var(--sidebar-width));
 }
 .window-controls.sidebar-expanded .grow,
-.room-drawer-schedule-info :is(strong, span),
+.room-drawer-schedule-info strong,
+.schedule-timing,
+.room-schedule-warn,
 .uc-tip strong {
   display: block;
 }
@@ -1040,11 +1042,15 @@ select.field {
   color: var(--ink-2);
 }
 #room-conversation-copy {
-  text-align: left;
-  overflow-wrap: anywhere;
+  color: var(--action);
 }
-#room-conversation-copy .icon {
-  vertical-align: middle;
+#room-conversation-copy > :first-child {
+  flex: none;
+  gap: 6px;
+}
+#room-conversation-copy .code {
+  text-align: right;
+  overflow-wrap: anywhere;
 }
 .room-main .main-header,
 .tr .main-header {
@@ -1118,7 +1124,6 @@ select.field {
 }
 .seg button:hover,
 .room-member-id:hover,
-.room-drawer-more:hover,
 .room-drawer-select:hover,
 .xd-state-text:enabled:hover,
 .room-member-tile:hover .room-member-name,
@@ -1353,8 +1358,15 @@ button.ov-row:hover,
   border-left: var(--hairline) solid var(--line-strong);
   background: var(--panel);
 }
+.room-drawer-header {
+  padding: 8px 12px 8px 18px;
+  border-bottom: 1px solid var(--line);
+}
+.room-drawer-header h2 {
+  font: 600 var(--t14) var(--ui);
+}
 .room-drawer-section {
-  padding: 14px 18px;
+  padding: 10px 18px;
   border-bottom: 1px solid var(--line);
 }
 .room-drawer-section:last-child {
@@ -1369,6 +1381,18 @@ button.ov-row:hover,
 }
 .room-drawer-heading-row .room-drawer-heading {
   margin-bottom: 0;
+}
+.room-agent-selection {
+  margin-top: 8px;
+}
+.room-drawer-footer {
+  padding-block: 6px;
+}
+#room-members-toggle[aria-expanded="true"] .icon {
+  transform: rotate(90deg);
+}
+#room-members {
+  padding-block: 8px;
 }
 .room-member-grid {
   display: grid;
@@ -1426,12 +1450,6 @@ button.ov-row:hover,
 .room-drawer-block,
 .room-drawer-schedule-info {
   text-align: left;
-}
-.room-drawer-more {
-  display: block;
-  width: 100%;
-  margin-top: 8px;
-  padding: 4px 0;
 }
 .room-agent-master {
   font: 600 var(--t15) var(--ui);
@@ -1506,7 +1524,7 @@ button.ov-row:hover,
   max-width: 175px;
   border: 0;
   background: transparent;
-  color: var(--ink-3);
+  color: var(--ink-2);
   text-align: right;
   font-size: var(--t12);
   cursor: pointer;
@@ -1514,7 +1532,6 @@ button.ov-row:hover,
 .room-drawer-block {
   display: block;
   width: 100%;
-  margin-top: 8px;
   padding: 6px 0;
 }
 .room-drawer-block-head {

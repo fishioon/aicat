@@ -93,7 +93,7 @@ async function verifyIcons({ page, root, send, navigate, settled, evaluate, wait
     await sample("native-traffic", true);
     await auto.call("capture").then((r) => fs.writeFileSync(path.join(root, "icons-wkwebview.png"), Buffer.from(r.png, "base64")));
     await evaluate("(window.desktop.navigate('extensions'),true)");
-    await wait(async () => await evaluate("!!document.querySelector('.extension-emblem')"));
+    await wait(async () => await evaluate("!!document.querySelector('#extensions-directory .ext-dir-icon')"));
     await sample("native-extensions", true);
     assert.deepEqual(await evaluate("window.trafficView.metrics.errors"), []);
     assert.equal(report.failures.length, 0, JSON.stringify(report.failures.map(({ scene, label, dx, dy, clipped }) => ({ scene, label, dx, dy, clipped }))));

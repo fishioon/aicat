@@ -1,8 +1,8 @@
 <script setup lang="ts">
 import { computed, nextTick } from "vue";
-import { roomExtensionId, channelName, extensionOf } from "../state/desktop";
+import { roomExtensionId, channelName } from "../state/desktop";
 import { useRoomActions } from "../state/room-actions";
-import { shortDateTime, scheduleLabel } from "../state/format";
+import ScheduleTiming from "./ScheduleTiming.vue";
 import { t } from "../i18n";
 import type { RoomSummary, View } from "../generated/mygo";
 
@@ -14,20 +14,11 @@ const roomsByID = computed(
   () => new Map(props.rooms.map((room) => [room.id, room])),
 );
 
-function skipWarning(item: View, target?: RoomSummary) {
-  if (!item.schedule.enabled) return "";
-  if (!target) return t("所属 Room 不存在，到点将跳过。");
-  const ext = extensionOf(roomExtensionId(target));
-  if (ext && !ext.enabled) return t("消息渠道未启用，到点将跳过。");
-  if (!target.settings.automatic) return t("此会话未启用 Agent，到点将跳过。");
-  return "";
-}
-
 const entries = computed(() =>
-  props.items.map((item) => {
-    const room = roomsByID.value.get(item.room_id);
-    return { item, room, warning: skipWarning(item, room) };
-  }),
+  props.items.map((item) => ({
+    item,
+    room: roomsByID.value.get(item.room_id),
+  })),
 );
 
 function preview(text: string) {
@@ -63,7 +54,7 @@ function remove(item: View, event: MouseEvent) {
 <template>
   <div class="room-schedule-list col" @input.stop @change.stop>
     <article
-      v-for="{ item, room, warning } in entries"
+      v-for="{ item, room } in entries"
       :key="`${item.room_id}/${item.id}`"
       class="room-schedule-item"
       :data-schedule-id="item.id"
@@ -95,21 +86,7 @@ function remove(item: View, event: MouseEvent) {
           />
         </div>
       </div>
-      <p class="t11 ink3 mt4">
-        {{ scheduleLabel(item.schedule) }}
-        <template v-if="!warning && item.schedule.enabled && item.next_run">
-          ·
-          {{
-            t("下次 {time}", {
-              time: shortDateTime(item.next_run, item.schedule.timezone),
-            })
-          }}
-        </template>
-        <template v-else-if="!item.schedule.enabled">
-          · {{ t("已停用") }}
-        </template>
-      </p>
-      <p v-if="warning" class="room-schedule-warn">{{ warning }}</p>
+      <ScheduleTiming :item="item" :room="room" />
       <details class="room-schedule-detail t12">
         <summary>{{ preview(item.schedule.prompt) }}</summary>
         <p class="room-schedule-prompt">{{ item.schedule.prompt }}</p>

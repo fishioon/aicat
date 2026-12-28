@@ -30,11 +30,17 @@ export function agentModelLabel(agent: ExtensionState) {
   return `${provider.name || source} · ${name || id}`;
 }
 
-export function defaultModelLabel(models: Model[], selected?: string) {
+export function defaultModelLabel(
+  models: Model[],
+  selected?: string,
+  fromAccount = false,
+) {
   const model = defaultModel(models, selected);
   const name = model?.displayName || selected;
   return name
-    ? t("跟随默认 · {model}", { model: name })
+    ? t(fromAccount ? "跟随账号 · {model}" : "跟随 Agent · {model}", {
+        model: name,
+      })
     : t("跟随 Agent 默认模型");
 }
 

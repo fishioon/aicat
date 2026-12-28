@@ -11,6 +11,7 @@ async function extensionCategories({ page, root, home, url, rpc, wait, errors })
   });
   await page.locator("#nav-extensions").click();
   const channels = ["wecom-local", "xchat"];
+  const agents = ["codex", "dsh"];
   const all = (await rpc("State")).extensions;
   assert.ok(!all.some((item) => item.id === "mcp"));
   const installed = all.filter((i) => i.installed).map((i) => i.id).sort();
@@ -34,7 +35,7 @@ async function extensionCategories({ page, root, home, url, rpc, wait, errors })
     await checkInstalled();
     await page.locator("#extension-source-filter").click();
     await page.getByRole("menuitem", { name: language === "en" ? "Recommended" : "官方推荐" }).click();
-    await expectDirectory([...channels,"codex"]);
+    await expectDirectory([...channels, ...agents]);
     await page.locator("#extension-source-filter").click();
     await page.getByRole("menuitem").first().click();
     await page.locator("#extension-cat-channel").click();
@@ -67,7 +68,7 @@ async function extensionCategories({ page, root, home, url, rpc, wait, errors })
     await expectDirectory(["traffic"]);
     assert.equal(await page.locator("#extension-cat-core .num").innerText(), "1");
     await page.locator("#extension-cat-agent").click();
-    await expectDirectory(["codex"]);
+    await expectDirectory(agents);
     assert.equal(await page.locator("#extensions-all .num").innerText(), String(all.length));
     await page.locator("#extension-cat-all").click();
     await search.fill(language === "en" ? "  mEsSaGe ChAnNeLs  " : "  消息渠道  ");

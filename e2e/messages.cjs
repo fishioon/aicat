@@ -70,7 +70,7 @@ async function checkAccountDefaults(orders) {
     await panel.locator("dialog .primary").click();
     await panel.locator("dialog").waitFor({state:"hidden"});
   };
-  await edit(/Prompt/, "prompt", "ACCOUNT_GROUP_PROMPT");
+  await edit(/默认指令/, "prompt", "ACCOUNT_GROUP_PROMPT");
   await edit(/会话上下文/, "context", '{"scope":"team"}');
   await wait(async () => (await room("orders")).settings.context.scope === "team");
   assert.equal((await room("orders")).settings.prompt, "ACCOUNT_GROUP_PROMPT");
@@ -342,12 +342,12 @@ async function checkChannelFilter() {
     assert.equal((await room("notice")).settings.automatic, false);
 
     await page.locator("#room-search-toggle").click();
-    assert.equal(await page.locator("#room-search").getAttribute("placeholder"), "搜索 Room");
+    assert.equal(await page.locator("#room-search").getAttribute("placeholder"), "搜索会话");
     for (const [q, n] of [["订单", 1], [notice.id.slice(0, 12), 1], ["orders", 1], ["验收渠道", 0], ["missing-room", 0]]) {
       await page.locator("#room-search").fill(q);
       assert.equal(await page.locator(".room-item").count(), n, q);
     }
-    assert((await page.locator(".room-empty-list").innerText()).includes("没有匹配的 Room"));
+    assert((await page.locator(".room-empty-list").innerText()).includes("没有匹配的会话"));
     await page.locator("#room-search").press("Escape");
     await page.locator("#room-search").waitFor({ state: "hidden" });
     assert.equal(await page.evaluate(() => document.activeElement?.id), "room-search-toggle");
@@ -406,6 +406,16 @@ async function checkChannelFilter() {
     assert.equal(await page.locator("#room-messages, .room-message, #room-filter-issues").count(), 0);
 
     const memberTiles = page.locator("#room-settings .room-member-tile"), memberNames = () => memberTiles.locator(".room-member-name").allTextContents();
+    const members = page.locator("#room-members-toggle");
+    assert.equal(await members.getAttribute("aria-expanded"), "false");
+    assert.match(await members.innerText(), /2 人/);
+    assert.equal(await memberTiles.count(), 0);
+    const order = ["#room-automatic", "#room-agent", "#room-model", "#room-trigger-chat", ".room-drawer-block", "#room-members-toggle", "#room-conversation-copy"];
+    const rows = await Promise.all(order.map(selector => page.locator(selector).boundingBox()));
+    assert(rows.every((row, i) => row && (!i || row.y > rows[i-1].y)), "agent and model first, members and ID last");
+    assert(rows[2].y + rows[2].height < 600);
+    await members.press("Enter");
+    assert.equal(await members.getAttribute("aria-expanded"), "true");
     await memberTiles.getByText("成员乙", { exact: true }).click();
     assert.deepEqual(await memberNames(), ["成员甲", "成员乙"]);
     memberOrder = ["member-b", "member-a"];
@@ -414,9 +424,12 @@ async function checkChannelFilter() {
     assert.deepEqual(await memberNames(), ["成员甲", "成员乙（已同步）"]);
     assert.equal(await page.locator("#room-settings .room-member-card strong").innerText(), "成员乙（已同步）");
     await memberTiles.getByText("成员乙（已同步）", { exact: true }).click();
+    await screenshot("members-open");
+    await members.press("Space");
+    assert.equal(await memberTiles.count(), 0);
     await page.unroute("**/rpc", orderMembers);
 
-    assert.deepEqual(await model.locator("option").allTextContents(), ["跟随默认 · room-a · Room fixture", "room-a · Room fixture", "room-b · Room fixture"]);
+    assert.deepEqual(await model.locator("option").allTextContents(), ["跟随 Agent · room-a · Room fixture", "room-a · Room fixture", "room-b · Room fixture"]);
     assert.equal(await currentModel(), "room-a · Room fixture");
     await page.locator("#room-drawer-toggle[aria-expanded=true]").click();
     await openRoom(orders.id);
@@ -428,14 +441,15 @@ async function checkChannelFilter() {
     await model.locator('option[value="fixture/room-b"]').waitFor({ state: "attached" });
     await page.unroute("**/rpc", modelRes);
     await page.locator("#notice").waitFor({ state: "hidden" });
+    assert.equal(await members.getAttribute("aria-expanded"), "false");
     await screenshot("agent-on");
     check("drawer loading, member stability, model retry");
 
     const drawer = page.locator("#room-settings"), dlg = drawer.locator("dialog[open]");
     const save = dlg.getByRole("button", { name: "保存", exact: true }), prompt = page.locator("#room-prompt");
-    const openPrompt = drawer.getByRole("button", { name: /Room prompt/ });
+    const openPrompt = drawer.getByRole("button", { name: /会话指令/ });
     assert.equal(await page.locator("#room-schedules").count(), 0);
-    assert.equal((await page.locator("#room-conversation-copy").innerText()).trim(), "orders");
+    assert.equal((await page.locator("#room-conversation-copy .code").innerText()).trim(), "orders");
     await openPrompt.focus();
     await openPrompt.press("Enter");
     assert(await dlg.evaluate(el=>el.matches(":modal")));
@@ -484,6 +498,10 @@ async function checkChannelFilter() {
     assert.deepEqual(roomRecord(home, orders.id).settings.trigger, { proactive: true, self: { enabled: true, pattern: "^#run" }, regex: { pattern: "订单" } });
     await item.locator(".side-dot.proactive").waitFor();
     await screenshot("rooms-dark");
+    await drawer.getByRole("button", { name: "关闭会话设置" }).click();
+    await drawer.waitFor({ state: "hidden" });
+    await page.locator("#room-drawer-toggle").click();
+    await drawer.waitFor();
 
     await emit("orders", "order-record", "", {
       msgtype: "chatrecord", text: undefined, msgtime: Date.now() - 2 * 86400000,
@@ -561,11 +579,16 @@ async function checkChannelFilter() {
     await openRoom(ordersRoom.id);
     await wait(async () => (await page.locator("#room-schedules").innerText()).includes("整点提醒"));
     await page.locator("#room-schedules").scrollIntoViewIfNeeded();
+    const timing = await drawer.locator(".schedule-timing").innerText();
+    assert.match(timing, /下次 .*Asia\/Shanghai/);
     await screenshot("room-schedules");
     await agentSwitch.click();
     await page.locator('#room-automatic[aria-checked="false"]').waitFor();
     assert.equal(await drawer.locator("#room-trigger-chat, #room-trigger-proactive, #room-schedules, #room-model").count(), 0);
+    assert.equal(await members.getAttribute("aria-expanded"), "false");
+    await members.click();
     assert.equal(await memberTiles.count(), 2);
+    await members.click();
     assert.equal(await item.locator(".side-dot").getAttribute("title"), "Agent 未启用");
     await agentSwitch.click();
     await drawer.getByRole("switch", { name: "群里被 @ 时" }).waitFor();
@@ -580,6 +603,7 @@ async function checkChannelFilter() {
     assert.equal(await page.locator('[data-schedule-id="hourly-reminder"] .room-schedule-room').innerText(), `${ordersRoom.displayName} · 验收渠道 · fixture-account`);
     assert.equal(await page.locator('[data-schedule-id="daily-report"] .room-schedule-room').innerText(), `${noticeRoom.displayName} · 验收渠道 · fixture-account`);
     await screenshot("schedules-overview");
+    assert.equal(await page.locator('[data-schedule-id="hourly-reminder"] .schedule-timing').innerText(), timing);
     await page.locator('.room-schedule-item[data-schedule-id="hourly-reminder"] input[type="checkbox"]').click();
     await wait(async () => (await rpc("ListSchedules")).find((s) => s.id === "hourly-reminder")?.schedule.enabled === false);
     await page.locator('.room-schedule-item[data-schedule-id="daily-report"] .room-schedule-room').click();

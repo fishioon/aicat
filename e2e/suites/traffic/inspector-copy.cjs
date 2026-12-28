@@ -64,8 +64,10 @@ async function inspectorCopy({ page, wait, send, api, setLocale, shot, expectCli
   assert(raw.includes('"path":"/copy-first?text=one"'));
   await panel.locator('[data-view="headers"]').click();
   assert.equal(await panel.locator(".copied").count(), 0, "copy feedback belongs only to the copied view");
-  await expectClipboard(copy, /Content-Type: application\/json/);
-  assert(!pbpaste().includes('"path"'));
+  const headers = raw.slice(raw.indexOf("\n") + 1, raw.indexOf("\n\n"));
+  assert.match(headers, /Content-Type: application\/json/);
+  assert(!headers.includes('"path"'));
+  await expectClipboard(copy, headers);
   checks.push("Raw 复制包含当前响应而无行号，Header 只复制 headers，成功反馈不串到其他视图");
 
   mode = "fail";

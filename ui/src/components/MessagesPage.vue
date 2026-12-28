@@ -613,6 +613,7 @@ onBeforeUnmount(() => {
           :loading-schedules="schedulesLoading"
           :schedules-error="schedulesError"
           @retry="reloadSchedules()"
+          @dismiss="shell.roomDrawerOpen = false"
           :self-id="selfID"
         />
       </div>

@@ -1,8 +1,9 @@
 <script setup lang="ts">
 import RoomModal from "./RoomModal.vue";
-import { computed, ref } from "vue";
+import { computed, nextTick, ref } from "vue";
 import RoomPreferences from "./RoomPreferences.vue";
-import { isDirectRoom, scheduleLabel } from "../state/format";
+import { isDirectRoom } from "../state/format";
+import ScheduleTiming from "./ScheduleTiming.vue";
 import { useRoomActions } from "../state/room-actions";
 import { copy } from "../state/traffic";
 import { t } from "../i18n";
@@ -19,7 +20,7 @@ const props = defineProps<{
   selfId?: string;
 }>();
 
-defineEmits<{ retry: [] }>();
+defineEmits<{ retry: []; dismiss: [] }>();
 const { saving, updateSettings, toggleSchedule, removeSchedule } =
   useRoomActions();
 
@@ -29,6 +30,13 @@ const modalSchedule = ref<View | null>(null);
 function closeModal() {
   modalSchedule.value = null;
 }
+async function afterScheduleRemoved() {
+  closeModal();
+  await nextTick();
+  document
+    .querySelector<HTMLElement>("#room-settings .room-drawer-block")
+    ?.focus();
+}
 const membersExpanded = ref(false);
 const selectedMember = ref("");
 const memberEntries = computed(() =>
@@ -37,9 +45,15 @@ const memberEntries = computed(() =>
     .map((m) => [m.id, m] as const)
     .sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0)),
 );
-const visibleMembers = computed(() =>
-  membersExpanded.value ? memberEntries.value : memberEntries.value.slice(0, 8),
-);
+const memberGrid = ref<HTMLElement>();
+async function toggleMembers() {
+  membersExpanded.value = !membersExpanded.value;
+  selectedMember.value = "";
+  if (membersExpanded.value) {
+    await nextTick();
+    memberGrid.value?.firstElementChild?.scrollIntoView({ block: "nearest" });
+  }
+}
 const selectedMemberPerson = computed(() =>
   selectedMember.value
     ? (props.room.room.members ?? []).find((m) => m.id === selectedMember.value)
@@ -58,66 +72,15 @@ const patchSettings = (patch: RoomPatch, message: string) =>
 </script>
 <template>
   <aside id="room-settings" class="room-drawer col" :aria-label="t('会话设置')">
+    <header class="room-drawer-header fx between">
+      <h2>{{ t("会话设置") }}</h2>
+      <IconButton
+        icon="x"
+        :label="t('关闭会话设置')"
+        @click="$emit('dismiss')"
+      />
+    </header>
     <div class="scroll">
-      <section v-if="memberEntries.length" class="room-drawer-section">
-        <div class="room-member-grid">
-          <button
-            v-for="[id, person] in visibleMembers"
-            :key="id"
-            type="button"
-            class="room-member-tile col"
-            :class="{ selected: selectedMember === id, self: id === selfId }"
-            :title="person.name || id"
-            @click="selectedMember = selectedMember === id ? '' : id"
-          >
-            <span class="room-member-avatar">{{
-              memberInitial(person.name || id)
-            }}</span>
-            <span class="room-member-name trunc t11 ink3">{{
-              person.name || id
-            }}</span>
-          </button>
-        </div>
-        <div v-if="selectedMemberPerson" class="room-member-card fx between">
-          <div class="room-member-card-info col min0">
-            <strong class="fx g6">
-              {{ selectedMemberPerson.name || selectedMember }}
-              <span
-                v-if="selectedMember === selfId"
-                class="room-pill primary"
-                >{{ t("自己") }}</span
-              >
-            </strong>
-            <button
-              type="button"
-              class="room-member-id code trunc t11 ink3"
-              :title="t('点击复制')"
-              @click="copy('member-id', selectedMember)"
-            >
-              from: {{ selectedMember }}
-            </button>
-          </div>
-          <IconButton
-            icon="x"
-            hide-title
-            :label="t('关闭')"
-            @click="selectedMember = ''"
-          />
-        </div>
-        <button
-          v-if="memberEntries.length > 8"
-          type="button"
-          class="room-drawer-more t11 ink3"
-          @click="membersExpanded = !membersExpanded"
-        >
-          {{
-            membersExpanded
-              ? t("收起成员列表")
-              : t("查看全部 {n} 位成员", { n: memberEntries.length })
-          }}
-        </button>
-      </section>
-
       <RoomPreferences
         ref="preferences"
         :source="room"
@@ -155,9 +118,7 @@ const patchSettings = (patch: RoomPatch, message: string) =>
                 @click="modalSchedule = item"
               >
                 <strong class="trunc">{{ item.schedule.name }}</strong>
-                <span class="code trunc t11 ink3 mt2">{{
-                  scheduleLabel(item.schedule)
-                }}</span>
+                <ScheduleTiming :item="item" :room="room" />
               </button>
               <ToggleSwitch
                 :label="item.schedule.name"
@@ -172,16 +133,94 @@ const patchSettings = (patch: RoomPatch, message: string) =>
           </p>
         </section>
       </RoomPreferences>
-      <section v-if="room.conversation" class="room-drawer-section">
-        <h2 class="room-drawer-heading t11 ink2">{{ t("会话 ID") }}</h2>
+      <section
+        v-if="memberEntries.length || room.conversation"
+        class="room-drawer-section room-drawer-footer"
+      >
         <button
+          v-if="memberEntries.length"
+          id="room-members-toggle"
+          type="button"
+          class="room-drawer-entry fx between"
+          :aria-expanded="membersExpanded"
+          aria-controls="room-members"
+          @click="toggleMembers"
+        >
+          <span>{{ t("会话成员") }}</span>
+          <span class="room-drawer-entry-val t12 ink2">
+            {{ t("{n} 人", { n: memberEntries.length }) }}
+            <Icon name="chev" />
+          </span>
+        </button>
+        <div
+          v-if="memberEntries.length"
+          id="room-members"
+          v-show="membersExpanded"
+        >
+          <template v-if="membersExpanded">
+            <div ref="memberGrid" class="room-member-grid">
+              <button
+                v-for="[id, person] in memberEntries"
+                :key="id"
+                type="button"
+                class="room-member-tile col"
+                :class="{
+                  selected: selectedMember === id,
+                  self: id === selfId,
+                }"
+                :title="person.name || id"
+                :aria-pressed="selectedMember === id"
+                @click="selectedMember = selectedMember === id ? '' : id"
+              >
+                <span class="room-member-avatar">{{
+                  memberInitial(person.name || id)
+                }}</span>
+                <span class="room-member-name trunc t11 ink3">{{
+                  person.name || id
+                }}</span>
+              </button>
+            </div>
+            <div
+              v-if="selectedMemberPerson"
+              class="room-member-card fx between"
+            >
+              <div class="room-member-card-info col min0">
+                <strong class="fx g6">
+                  {{ selectedMemberPerson.name || selectedMember }}
+                  <span
+                    v-if="selectedMember === selfId"
+                    class="room-pill primary"
+                    >{{ t("自己") }}</span
+                  >
+                </strong>
+                <button
+                  type="button"
+                  class="room-member-id code trunc t11 ink3"
+                  :title="t('点击复制')"
+                  @click="copy('member-id', selectedMember)"
+                >
+                  from: {{ selectedMember }}
+                </button>
+              </div>
+              <IconButton
+                icon="x"
+                hide-title
+                :label="t('关闭')"
+                @click="selectedMember = ''"
+              />
+            </div>
+          </template>
+        </div>
+        <button
+          v-if="room.conversation"
           id="room-conversation-copy"
           type="button"
-          class="room-member-id code wrap t11 ink2"
+          class="room-drawer-entry fx between t12"
           :title="t('点击复制会话标识')"
           @click="copy('room-conversation', room.conversation)"
         >
-          {{ room.conversation }} <Icon name="copy" />
+          <span class="fx g4">{{ t("复制会话 ID") }} <Icon name="copy" /></span>
+          <span class="code t11 ink3">{{ room.conversation }}</span>
         </button>
       </section>
     </div>
@@ -207,7 +246,7 @@ const patchSettings = (patch: RoomPatch, message: string) =>
               t('确定删除「{name}」吗？已触发的任务会继续完成。', {
                 name: modalSchedule.schedule.name,
               }),
-              closeModal,
+              afterScheduleRemoved,
             )
           "
         >

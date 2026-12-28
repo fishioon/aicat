@@ -24,6 +24,7 @@ def main():
     cfg = home / 'aicat.yaml'
     cfg.write_text(
         f'# preserve-mcp-fixture\nfutureSetting: keep\nextensions:\n  traffic:\n    enabled: true\n'
+        f'  codex:\n    defaultModel: netcat/chat\nroomDefaults:\n  agent: codex\n'
         f'traffic:\n  recording: true\n  maxBodyBytes: 64\n  maxTotalBodyBytes: 4096\n'
         f'gateway:\n  addr: 127.0.0.1:{port}\n  bufferedBodyLimit: 256\n'
     )
