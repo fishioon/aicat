@@ -108,6 +108,7 @@ frontend-check: frontend-typecheck channel-check
 	npm --prefix ui run lint:translations
 	npm --prefix ui run format:check
 	@for script in e2e/*.cjs e2e/lib/*.cjs e2e/fixtures/*.cjs e2e/suites/*/*.cjs; do node --check "$$script" || exit 1; done
+	node --test e2e/cli-env.test.cjs
 	python3 -m py_compile e2e/prototype.py
 
 .PHONY: lint-mini-message lint-room-instructions

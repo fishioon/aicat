@@ -52,10 +52,11 @@ const agentActions = async (conv, id, actions) => { await emit(conv, id, "schedu
       const isolatedCodex = path.join(root, "codex-home");
       fs.mkdirSync(isolatedCodex, { mode: 0o700 });
       fs.writeFileSync(path.join(isolatedCodex, "config.toml"), 'model = "gpt-6.1-sol"\nmodel_reasoning_effort = "low"\n');
+      const env = require("./lib/cli-env.cjs").codexEnv(isolatedCodex);
       const bridge = path.join(root, "codex-bridge.cjs");
-      fs.writeFileSync(bridge, `const fs=require('node:fs'),rl=require('node:readline'),{spawn}=require('node:child_process');const c=spawn(${JSON.stringify(realBinary)},process.argv.slice(2),{env:{...process.env,CODEX_HOME:${JSON.stringify(isolatedCodex)}},stdio:['pipe','pipe','inherit']});const log=(d,l)=>{try{fs.appendFileSync(${JSON.stringify(path.join(root, "real-codex-trace.jsonl"))},JSON.stringify({direction:d,...JSON.parse(l)})+'\\n')}catch{}};rl.createInterface({input:process.stdin}).on('line',l=>{log('request',l);c.stdin.write(l+'\\n')});rl.createInterface({input:c.stdout}).on('line',l=>{log('response',l);process.stdout.write(l+'\\n')});c.on('exit',x=>process.exit(x||0));`);
+      fs.writeFileSync(bridge, `const fs=require('node:fs'),rl=require('node:readline'),{spawn}=require('node:child_process');const c=spawn(${JSON.stringify(realBinary)},process.argv.slice(2),{env:${JSON.stringify(env)},stdio:['pipe','pipe','inherit']});const log=(d,l)=>{try{fs.appendFileSync(${JSON.stringify(path.join(root, "real-codex-trace.jsonl"))},JSON.stringify({direction:d,...JSON.parse(l)})+'\\n')}catch{}};rl.createInterface({input:process.stdin}).on('line',l=>{log('request',l);c.stdin.write(l+'\\n')});rl.createInterface({input:c.stdout}).on('line',l=>{log('response',l);process.stdout.write(l+'\\n')});c.on('exit',x=>process.exit(x||0));`);
       require("./fixtures/codex-launcher.cjs").writeLauncher(codex, bridge);
-      Object.assign(report, { codexVersion: execFileSync(realBinary, ["--version"], { encoding: "utf8" }).trim(), realCodex: true, realModel: true });
+      Object.assign(report, { codexVersion: execFileSync(realBinary, ["--version"], { env, encoding: "utf8" }).trim(), realCodex: true, realModel: true });
     }
     fs.writeFileSync(path.join(home, "aicat.yaml"), JSON.stringify({ ui: { language: "zh-Hans", theme: "light" }, gateway: { addr: "127.0.0.1:" + portNum }, systemProxy: { enabled: false }, extensions: { traffic: { enabled: false } } }));
     fs.writeFileSync(path.join(root, "os-state.json"), JSON.stringify({ services: [], trusted: true, recordProxyWrites: true }));

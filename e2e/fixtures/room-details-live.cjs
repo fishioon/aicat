@@ -53,7 +53,7 @@ exports.checkRoomDetails = async ({base, home, root, room, thread, emit, checks}
       const err = fs.openSync(path.join(root,sender+'-agent.stderr'),'w');
       try {
         const child = spawn(process.env.AICAT_LIVE_CODEX || 'codex',args,{
-          env:{...process.env,AICAT_MCP_TOKEN:token},
+          env:{...process.env,...require('../lib/cli-env.cjs').gitEnv,AICAT_MCP_TOKEN:token},
           stdio:['pipe',out,err],
         });
         child.stdin.end(JSON.stringify({trigger_messages:[message]}));

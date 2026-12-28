@@ -4,6 +4,7 @@ const crypto = require("node:crypto");
 const fs = require("node:fs");
 const path = require("node:path");
 const { execFileSync } = require("node:child_process");
+const { codexEnv } = require("./lib/cli-env.cjs");
 const { freePort, launchBrowser, sha256 } = require("./lib/harness.cjs");
 const { createMCPClient } = require("./lib/mocks.cjs");
 const { roomDesktop } = require("./lib/harness.cjs");
@@ -63,13 +64,12 @@ async function wait(read, timeout = 30_000) {
 }
 const mark = (d) => { report.checks.push(d); console.log("PASS", d); };
 
-function wrapCodex() {
-  const wrapper = path.join(root, "codex-bridge.cjs"), isolated = path.join(root, "codex-home");
-  const fixtureEnv = { HOME:isolated, CODEX_HOME: isolated, OPENAI_API_KEY: "wrong-personal-key", HTTP_PROXY: "http://127.0.0.1:1", HTTPS_PROXY: "http://127.0.0.1:1", ALL_PROXY: "http://127.0.0.1:1", NO_PROXY: "127.0.0.1,localhost" };
+function wrapCodex(env) {
+  const wrapper = path.join(root, "codex-bridge.cjs");
   fs.writeFileSync(wrapper, `
 const { spawn } = require("node:child_process"), { createInterface } = require("node:readline"), fs = require("node:fs");
 const child = spawn(${JSON.stringify(codex)}, process.argv.slice(2), {
-  env: { ...process.env, AICAT_TEST_PROVIDER_KEY: undefined, ...${JSON.stringify(sub === "generate-image" ? { CODEX_HOME: isolated } : realModel ? {} : fixtureEnv)} },
+  env: ${JSON.stringify(env)},
   stdio: ["pipe", "pipe", fs.openSync(${JSON.stringify(path.join(root, "codex.log"))}, "a")],
 });
 const pending = new Map();
@@ -101,7 +101,7 @@ child.on("exit", (c) => process.exit(c ?? 1));
   const q = (v) => "'" + v.replaceAll("'", "'\\''") + "'";
   const entry = path.join(root, "codex");
   fs.writeFileSync(entry, `#!/bin/sh\nexec ${q(process.execPath)} ${q(wrapper)} "$@" -c ${q('history.persistence="none"')} -c analytics.enabled=false -c ${q('web_search="disabled"')}\n`, { mode: 0o700 });
-  return { entry, isolated };
+  return entry;
 }
 
 function imageInputs(v) {
@@ -254,7 +254,10 @@ const completed = (id) => wait(async () => {
 async function main() {
   assert(!fs.existsSync(root), "Use a fresh output directory");
   fs.mkdirSync(home, { recursive: true, mode: 0o700 });
-  report.codex = execFileSync(codex, ["--version"], { encoding: "utf8" }).trim();
+  const isolated = path.join(root, "codex-home");
+  fs.mkdirSync(isolated, { mode: 0o700 });
+  const env = codexEnv(isolated);
+  report.codex = execFileSync(codex, ["--version"], { env, encoding: "utf8" }).trim();
   registry = await createRegistry(root, {
     name: "@fixture/room-attachments", version: "1.0.0", type: "module",
     aicat: { api: 4, id: channel, channel_id: channel, entry: "index.mjs",   fields: [{ key: "username", type: "string", required: true, label: "测试账号" }] },
@@ -267,9 +270,8 @@ fixtureChannel({sent:${JSON.stringify(sentLog)},async media(id){
   return new Response(Bun.file(${JSON.stringify(cachedImageFile)}),{headers:{"content-type":"image/png","content-disposition":"attachment; filename*=UTF-8''"+encodeURIComponent(${JSON.stringify(lazyFilename)})}})
 }});`, { control: true, provider: serveProvider });
 
-  const { entry, isolated } = wrapCodex();
+  const entry = wrapCodex(env);
   if (!realModel || generateImage) {
-    fs.mkdirSync(isolated, { mode: 0o700 });
     fs.writeFileSync(path.join(isolated, "config.toml"), 'model = "gpt-6.2-sol"\nmodel_provider = "fixture"\n[model_providers.fixture]\nname = "Loopback Responses fixture"\nbase_url = "http://127.0.0.1:1/v1"\nwire_api = "responses"\n[features]\ncode_mode = true\n');
   }
   const port = await freePort();
@@ -278,7 +280,7 @@ fixtureChannel({sent:${JSON.stringify(sentLog)},async media(id){
     roomDefaults: { automatic: false },
   }));
   fs.writeFileSync(path.join(root, "os-state.json"), JSON.stringify({ services: [], trusted: true, recordProxyWrites: true }));
-  preview = await require("./fixtures/codex-launcher.cjs").startWithCodex(root, startApp, rpc, entry, { ...process.env, AICAT_TEST_PROVIDER_KEY: undefined });
+  preview = await require("./fixtures/codex-launcher.cjs").startWithCodex(root, startApp, rpc, entry);
   if (github) await rpc("SaveMCPService", {
     name: "netcat", url: githubURL, token: githubToken, enabled: true, tools: ["netcat_api_desc", "netcat_api_call"],
   });

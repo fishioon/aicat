@@ -17,6 +17,10 @@ func BunPath(dir string) string {
 
 func RuntimeEnv(searchPath, home, tmp string) []string {
 	env := []string{"HOME=" + home, "TMPDIR=" + tmp, "PATH=" + searchPath, "LANG=en_US.UTF-8"}
+	if !useUserGitCredentials {
+		env = append(env, "GIT_CONFIG_NOSYSTEM=1", "GIT_CONFIG_GLOBAL="+os.DevNull, "GIT_TERMINAL_PROMPT=0",
+			"GIT_CONFIG_COUNT=1", "GIT_CONFIG_KEY_0=credential.helper", "GIT_CONFIG_VALUE_0=")
+	}
 	if runtime.GOOS == "windows" {
 		env = append(env, "USERPROFILE="+home, "TEMP="+tmp, "TMP="+tmp, "APPDATA="+filepath.Join(home, "AppData", "Roaming"), "LOCALAPPDATA="+filepath.Join(home, "AppData", "Local"))
 		for _, k := range []string{"SystemRoot", "SystemDrive", "WINDIR", "PATHEXT"} {

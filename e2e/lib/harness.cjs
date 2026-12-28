@@ -7,6 +7,7 @@ const path = require("node:path");
 const { execFileSync, spawn } = require("node:child_process");
 const { once } = require("node:events");
 const { setTimeout: pause } = require("node:timers/promises");
+const { gitEnv } = require("./cli-env.cjs");
 const { textRequest } = require("../fixtures/http.cjs");
 const { settled, setLocale, pbpaste, expectClipboard, openRoom } = require("./ui.cjs");
 
@@ -45,7 +46,10 @@ function startDesktop(binary, {
   const log = fs.openSync(path.join(path.dirname(previewFile), logFile), append ? "a" : "w");
   try {
     return spawn(binary, ["--home", home, ...args], {
-      env: { ...parentEnv, ...env, AICAT_E2E_BACKGROUND: "1", AICAT_E2E_PREVIEW: previewFile, AICAT_E2E_OS_STATE: osState },
+      env: {
+        ...parentEnv, ...env, ...gitEnv, AICAT_TEST_PROVIDER_KEY: undefined,
+        AICAT_E2E_BACKGROUND: "1", AICAT_E2E_PREVIEW: previewFile, AICAT_E2E_OS_STATE: osState,
+      },
       stdio: ["ignore", log, log],
     });
   } finally {
