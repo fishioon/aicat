@@ -38,7 +38,7 @@ async function extensionIcons({ page, root, home, url, rpc, wait, errors }) {
     assert.deepEqual(await glyph("#directory-extension-traffic .xicon"), traffic);
     await page.screenshot({ path: path.join(root, `extensions-${theme}.png`), animations: "disabled" });
     const sources = {};
-    for (const id of ["codex", ...channels]) {
+    for (const id of ["codex", "dsh", ...channels]) {
       await page.locator("#extensions-all").click();
       const dirIcon = page.locator(`[id="directory-extension-${id}"]` + " .xicon");
       await wait(() => dirIcon.locator("img").evaluate((img) => img.complete && img.naturalWidth > 0));
@@ -49,12 +49,18 @@ async function extensionIcons({ page, root, home, url, rpc, wait, errors }) {
       const detail = page.locator(`.extension-detail[data-extension="${id}"] .extension-emblem`);
       await wait(() => detail.locator("img").evaluate((img) => img.complete && img.naturalWidth > 0));
       const source = await detail.locator("img").getAttribute("src");
-      assert(source.startsWith("/assets/"));
       const asset = id === "wecom-local" ? "wecom" : id;
-      const expectedIcon = path.resolve(__dirname, "../../../ui/src/extensions", asset, "assets", asset + ".png");
-      const imageResponse = await page.request.get(new URL(source, page.url()).href);
-      assert(imageResponse.ok());
-      assert.deepEqual(await imageResponse.body(), fs.readFileSync(expectedIcon));
+      const folder = path.resolve(__dirname, "../../../ui/src/extensions", asset, "assets");
+      if (id === "dsh") {
+        const prefix = "data:image/svg+xml,";
+        assert(source.startsWith(prefix));
+        assert.equal(decodeURIComponent(source.slice(prefix.length)), fs.readFileSync(path.join(folder, "dsh.svg"), "utf8"));
+      } else {
+        assert(source.startsWith("/assets/"));
+        const imageResponse = await page.request.get(new URL(source, page.url()).href);
+        assert(imageResponse.ok());
+        assert.deepEqual(await imageResponse.body(), fs.readFileSync(path.join(folder, asset + ".png")));
+      }
       assert.equal(dirSource, source);
       assert(await detail.isVisible());
       await page.screenshot({ path: path.join(root, `${id}-${theme}.png`) });

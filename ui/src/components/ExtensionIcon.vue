@@ -12,6 +12,7 @@ const image = computed(() => uiOf(props.extension).iconImage);
   <ChannelIcon
     v-if="extension.package || extension.packageFormat === 'http'"
     class="xicon"
+    :class="{ 'inset-mark': extension.id === 'dsh' }"
     :channel="extension.id"
     :src="image"
   >
