@@ -3,9 +3,13 @@ package channelplugin
 import (
 	"bytes"
 	"errors"
+	"net/url"
 	"os"
 	"path/filepath"
 	"runtime"
+	"slices"
+	"strconv"
+	"strings"
 )
 
 func BunPath(dir string) string {
@@ -30,6 +34,56 @@ func RuntimeEnv(searchPath, home, tmp string) []string {
 		}
 	}
 	return env
+}
+
+// AgentEnvironment replaces inherited proxy settings, including lowercase aliases.
+func AgentEnvironment(env, network []string) []string {
+	if len(network) == 0 {
+		return env
+	}
+	env = slices.DeleteFunc(env, func(pair string) bool {
+		name, _, _ := strings.Cut(pair, "=")
+		switch strings.ToUpper(name) {
+		case "HTTP_PROXY", "HTTPS_PROXY", "ALL_PROXY", "NO_PROXY", "NODE_EXTRA_CA_CERTS", "NODE_USE_ENV_PROXY", "CODEX_CA_CERTIFICATE":
+			return true
+		}
+		return false
+	})
+	for _, pair := range network {
+		name, raw, _ := strings.Cut(pair, "=")
+		if !strings.EqualFold(name, "HTTP_PROXY") && !strings.EqualFold(name, "HTTPS_PROXY") {
+			continue
+		}
+		u, err := url.Parse(raw)
+		if err == nil && u.Scheme == "http" && u.Host != "" && u.User.Username() == "aicat" {
+			env = skipProxyCredential(env, u.Host)
+			break
+		}
+	}
+	return append(env, network...)
+}
+
+// Git approves proxy credentials after a successful request. Append a reset
+// scoped to the temporary proxy identity, leaving repository helpers intact.
+func skipProxyCredential(env []string, host string) []string {
+	count, pos := 0, -1
+	for i, pair := range env {
+		name, value, _ := strings.Cut(pair, "=")
+		if strings.EqualFold(name, "GIT_CONFIG_COUNT") {
+			n, err := strconv.ParseUint(value, 10, 31)
+			if err != nil {
+				return env
+			}
+			count, pos = int(n), i
+		}
+	}
+	if pos == -1 {
+		pos = len(env)
+		env = append(env, "")
+	}
+	env[pos] = "GIT_CONFIG_COUNT=" + strconv.Itoa(count+1)
+	index := strconv.Itoa(count)
+	return append(env, "GIT_CONFIG_KEY_"+index+"=credential.http://aicat@"+host+".helper", "GIT_CONFIG_VALUE_"+index+"=")
 }
 
 func RuntimeDir() (string, error) {

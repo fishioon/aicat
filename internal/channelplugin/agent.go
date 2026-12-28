@@ -155,7 +155,7 @@ func verifyAgentVersion(ctx context.Context, stage string, files pluginFiles, sp
 	defer cancel()
 	cmd := exec.CommandContext(ctx, BunPath(rt), "--no-install", "--no-env-file", files.entry, "--version")
 	cmd.Dir = stage
-	cmd.Env = append(RuntimeEnv(rt, stage, os.TempDir()), network...)
+	cmd.Env = AgentEnvironment(RuntimeEnv(rt, stage, os.TempDir()), network)
 	out, err := cmd.Output()
 	if ctx.Err() != nil {
 		return ctx.Err()

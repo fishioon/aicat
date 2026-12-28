@@ -4,8 +4,6 @@ import (
 	"context"
 	"errors"
 	"os/exec"
-	"slices"
-	"strings"
 	"sync"
 
 	"github.com/fishioon/aicat/internal/channelplugin"
@@ -27,20 +25,10 @@ type Command struct {
 	ModelAPI, Protocol string
 }
 
-// Inherited lowercase proxy settings take precedence in some CLI runtimes.
 func (c Command) ConfigureNetwork(p *exec.Cmd) {
-	if len(c.NetworkEnv) == 0 {
-		return
+	if len(c.NetworkEnv) != 0 {
+		p.Env = channelplugin.AgentEnvironment(p.Environ(), c.NetworkEnv)
 	}
-	env := slices.DeleteFunc(p.Environ(), func(pair string) bool {
-		name, _, _ := strings.Cut(pair, "=")
-		switch strings.ToUpper(name) {
-		case "HTTP_PROXY", "HTTPS_PROXY", "ALL_PROXY", "NO_PROXY", "NODE_EXTRA_CA_CERTS", "NODE_USE_ENV_PROXY", "CODEX_CA_CERTIFICATE":
-			return true
-		}
-		return false
-	})
-	p.Env = append(env, c.NetworkEnv...)
 }
 
 func (r *Runner) Plugins() *channelplugin.Store { return r.plugins }
