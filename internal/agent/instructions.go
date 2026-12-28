@@ -50,7 +50,7 @@ func (room RoomSession) Instructions() string {
 		parts = append(parts, "room_type: "+kind)
 	}
 	if scene := strings.TrimSpace(room.Scene); scene != "" {
-		parts = append(parts, "渠道场景（供参考）："+scene)
+		parts = append(parts, "渠道交付指引："+scene)
 	}
 	if kind == "group" && room.Trigger.Proactive.Enabled {
 		parts = append(parts, "群聊主动参与（proactive: true）", promptText(p.Proactive, proactiveInstructions))
