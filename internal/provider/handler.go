@@ -24,19 +24,11 @@ const (
 )
 
 var (
-	ErrAccountUnavailable = errors.New("该账号模型未共享、未启用或不支持此接口")
-	credentialHeaders     = []string{"Authorization", "X-Api-Key", "Api-Key", "Proxy-Authorization"}
-	direct                = kit.DirectTransport()
+	credentialHeaders = []string{"Authorization", "X-Api-Key", "Api-Key", "Proxy-Authorization"}
+	direct            = kit.DirectTransport()
 )
 
-// Accounts exposes only explicitly shared models. Credentials stay inside the extension.
-type Accounts interface {
-	SharedModels(api string) []ChatModel
-	RequestShared(context.Context, string, string, string, map[string]json.RawMessage) (*http.Response, error)
-}
-
 type Handler struct {
-	Accounts  Accounts
 	store     *Store
 	recorder  *traffic.Recorder
 	recording func() bool
@@ -87,48 +79,6 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	var model string
 	if json.Unmarshal(body, &q) != nil || json.Unmarshal(q["model"], &model) != nil && q["model"] != nil {
 		writeError(w, http.StatusBadRequest, "请求不是有效的 JSON")
-		return
-	}
-	// Account IDs use a reserved namespace. Never infer a subscription from
-	// a bare slug or fall back to an API key when sharing has been revoked.
-	if strings.HasPrefix(model, "@") {
-		id, name, ok := strings.Cut(model, "/")
-		if !ok || name == "" || h.Accounts == nil || (r.URL.Path != "/v1/responses" && r.URL.Path != "/v1/chat/completions" && r.URL.Path != "/v1/messages") {
-			writeError(w, 400, "账号模型或接口不可用")
-			return
-		}
-		res, err := h.Accounts.RequestShared(r.Context(), id, name, api, q)
-		meter := h.usage.Begin(usage.Record{Agent: agent, Provider: id, Model: name, API: api}, start)
-		if err != nil {
-			meter.Fail(err)
-			code := http.StatusBadGateway
-			if errors.Is(err, ErrAccountUnavailable) {
-				code = http.StatusForbidden
-			}
-			writeError(w, code, err.Error())
-			return
-		}
-		body := meter.Response(res)
-		defer body.Close()
-		w.Header().Set("Content-Type", res.Header.Get("Content-Type"))
-		w.Header().Set("Cache-Control", "no-store")
-		w.WriteHeader(res.StatusCode)
-		if strings.HasPrefix(res.Header.Get("Content-Type"), "text/event-stream") {
-			buf := make([]byte, 32<<10)
-			for {
-				n, err := body.Read(buf)
-				if n > 0 {
-					if _, e := w.Write(buf[:n]); e != nil {
-						return
-					}
-					_ = http.NewResponseController(w).Flush()
-				}
-				if err != nil {
-					return
-				}
-			}
-		}
-		_, _ = io.Copy(w, body)
 		return
 	}
 	e, name, err := h.store.resolve(model)
@@ -190,13 +140,7 @@ func (h *Handler) models(w http.ResponseWriter) {
 		FirstID string `json:"first_id,omitempty"`
 		LastID  string `json:"last_id,omitempty"`
 	}{Object: "list", Data: []row{}}
-	catalog := h.store.catalog()
-	if h.Accounts != nil {
-		for _, m := range h.Accounts.SharedModels("") {
-			catalog = append(catalog, listed{ID: m.Provider + "/" + m.ID, Name: m.Name, Provider: m.Provider})
-		}
-	}
-	for _, m := range catalog {
+	for _, m := range h.store.catalog() {
 		list.Data = append(list.Data, row{ID: m.ID, Object: "model", Type: "model", DisplayName: m.Name, OwnedBy: m.Provider, CreatedAt: "1970-01-01T00:00:00Z"})
 	}
 	if n := len(list.Data); n > 0 {

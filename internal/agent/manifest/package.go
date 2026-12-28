@@ -2,12 +2,8 @@
 package manifest
 
 type Package struct {
+	Version                                string
 	ID, Name, Publisher, Summary, NPM      string
 	Protocol, Bin, ModelAPI, VersionPrefix string
-	ProviderID, ProviderName               string
-	ProviderAPIs                           []string
-	PlatformBinary                         bool
-	VersionSuffix, ArchiveEntry            string
-	ReleaseManifest, ReleasePrefix         string
 	UserAgents                             []string
 }

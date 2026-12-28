@@ -29,7 +29,7 @@ const (
 var (
 	Periods = []string{"today", "7d", "30d"}
 	known   = map[string]string{
-		"claude-cli": "Claude Code", "claude-code": "Claude Code", "claude-desktop": "Claude Desktop",
+		"claude": "Claude Code", "claude-cli": "Claude Code", "claude-code": "Claude Code", "claude-desktop": "Claude Desktop",
 		"opencode": "OpenCode", "cursor": "Cursor", "cline": "Cline",
 		"roo-code": "Roo Code", "kilo-code": "Kilo Code", "zed": "Zed",
 		"goose": "Goose", "aider": "Aider", "crush": "Crush",

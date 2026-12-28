@@ -1,6 +1,0 @@
-{
-  "private": true,
-  "dependencies": {
-    "@magpie-community/opencode-workbuddy-auth": "0.2.85"
-  }
-}

@@ -27,6 +27,15 @@ def main():
         f'traffic:\n  recording: true\n  maxBodyBytes: 64\n  maxTotalBodyBytes: 4096\n'
         f'gateway:\n  addr: 127.0.0.1:{port}\n  bufferedBodyLimit: 256\n'
     )
+    installer = Path(opts.binary).resolve().with_name('install-plugin-e2e')
+    subprocess.run(['node', '-e', '''
+        const { installCodex, startWithCodex } = require(process.argv[1]);
+        const [, , root, home, installer] = process.argv;
+        const exec = require('node:util').promisify(require('node:child_process').execFile);
+        startWithCodex(root, env => exec(installer, [home, 'codex'], {env}),
+                       async () => {}, installCodex(root));
+    ''', str(Path(__file__).resolve().parent / 'fixtures/codex-launcher.cjs'),
+        str(root), str(home), str(installer)], check=True)
     original_config = cfg.read_bytes()
     seen = []
     release_stream = threading.Event()
@@ -119,8 +128,8 @@ def main():
             transcript.write(json.dumps({'method': method, 'status': status, 'response': data.decode()}) + '\n')
         return status, json.loads(data) if status == 200 else data.decode()
 
-    def tool(name, arguments):
-        code, result = rpc('tools/call', {'name': name, 'arguments': arguments})
+    def tool(name, arguments, extra=None):
+        code, result = rpc('tools/call', {'name': name, 'arguments': arguments}, extra=extra)
         assert code == 200 and 'error' not in result and not result['result'].get('isError'), result
         payload = result['result']
         return payload['structuredContent'] if 'structuredContent' in payload else json.loads(payload['content'][0]['text'])
@@ -150,7 +159,7 @@ def main():
         room_dir.mkdir(parents=True)
         import sqlite3
         with sqlite3.connect(home / 'rooms.db') as conn:
-            conn.execute("INSERT INTO channel_accounts(channel_id, username, account_id) VALUES ('image-test','account','bot')")
+            conn.execute("INSERT INTO channel_accounts(channel_id, account_id) VALUES ('image-test','bot')")
             conn.execute(
                 'INSERT INTO rooms (room_id, channel_id, account_id, conversation, registered) VALUES (?, ?, ?, ?, 1)',
                 (room_id, 'image-test', 'bot', 'room'),
@@ -161,7 +170,7 @@ def main():
         check('the local chat API lists only chat models',
               [m['id'] for m in json.loads(request('GET', '/v1/models')[1])['data']] == ['netcat/chat'])
         check('Room models exclude image and embedding models',
-              [m['model'] for m in tool('rooms_models_list', {})['items']] == ['netcat/chat'])
+              [m['model'] for m in tool('rooms_models_list', {}, headers)['items']] == ['netcat/chat'])
         for rejected in ['chat', 'gpt-image-2', 'gpt-image-missing', 'another/' + flare]:
             _, result = rpc('tools/call', {'name': 'images_generate', 'arguments': {'prompt': '画一只猫', 'model': rejected}}, extra=headers)
             check(f'blocked {rejected} before contacting the provider', result['result']['isError'] and not image_requests)

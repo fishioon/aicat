@@ -12,7 +12,7 @@ func TestAgentRequiresInstalledPackage(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(home, "sample"), []byte("#!/bin/sh\nexit 0\n"), 0700); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := resolveCommand(home, "sample"); err == nil {
+	if _, err := New(Options{Runtime: Runtime{Home: home}}, nil).resolveCommand("sample"); err == nil {
 		t.Fatal("used PATH without an installed Agent")
 	}
 }

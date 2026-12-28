@@ -39,3 +39,63 @@ jobs:
           cache-dependency-path: ui/package-lock.json
       - run: npm --prefix ui ci --ignore-scripts
       - run: npm --prefix ui run check
+
+  prompt-checks:
+    runs-on: ubuntu-latest
+    outputs:
+      prompt-base: ${{ steps.scope.outputs.base }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - id: scope
+        env:
+          BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
+        run: |
+          if [[ -z "$BASE" || "$BASE" == 0000000000000000000000000000000000000000 ]]; then
+            BASE=$(git merge-base origin/main HEAD)
+          fi
+          git rev-parse --verify "$BASE^{commit}" > /dev/null
+          if ! git diff --quiet "$BASE" HEAD -- \
+            internal/agent internal/extension/{agent.go,agentcatalog,codex} internal/config/{config,rooms}.go internal/app/runtime.go \
+            internal/messages/{agent,rooms}.go internal/mcpserver internal/mcphub/gateway.go \
+            ':(exclude)**/*_test.go' ':(glob)**/SKILL.md' \
+            e2e/{prompt,room-attachments}.cjs e2e/fixtures/{room-prompt,channel-control,codex-launcher}.cjs; then
+            echo "base=$BASE" >> "$GITHUB_OUTPUT"
+          fi
+      - uses: actions/setup-node@v6
+        with:
+          node-version: 26
+      - run: node --test e2e/prompt.test.cjs
+
+  prompt-regression:
+    needs: prompt-checks
+    if: needs.prompt-checks.outputs.prompt-base != ''
+    runs-on: macos-latest
+    timeout-minutes: 45
+    environment: prompt-regression
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+      - uses: actions/setup-node@v6
+        with:
+          node-version: 26
+      - run: npm install --global --ignore-scripts @openai/codex@0.180.0-alpha.5.1
+      - run: make test-prompt
+        env:
+          AICAT_PROMPT_BASE: ${{ needs.prompt-checks.outputs.prompt-base }}
+          AICAT_TEST_MODEL: ${{ vars.AICAT_TEST_MODEL }}
+          AICAT_TEST_PROVIDER_URL: ${{ vars.AICAT_TEST_PROVIDER_URL }}
+          AICAT_TEST_PROVIDER_KEY: ${{ secrets.AICAT_TEST_PROVIDER_KEY }}
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: prompt-regression
+          path: build/prompt-*/report.json
+          if-no-files-found: error

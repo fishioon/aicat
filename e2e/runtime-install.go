@@ -24,8 +24,8 @@ func main() {
 	if err != nil {
 		panic(err)
 	}
-	ch := config.Channel{ID: m.ChannelID, PluginID: d.ID, Username: "local"}
-	if err := config.SaveChannel(os.Args[1], ch, nil, ""); err != nil {
+	ch := config.Channel{ID: m.ChannelID, PluginID: d.ID, AccountID: "runtime-user"}
+	if err := config.SaveChannel(os.Args[1], ch, nil); err != nil {
 		panic(err)
 	}
 	if err := config.SetExtensionEnabled(os.Args[1], ch.ExtensionID(), true); err != nil {

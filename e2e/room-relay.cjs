@@ -58,7 +58,7 @@ const turnInput = (frame) => JSON.parse(frame.params.input[0].text);
       aicat: {
         api: 4, id: channel, channel_id: channel, entry: "index.mjs",
 
-        fields: [{ key: "username", type: "string", required: true, label: "账号" }],
+        fields: [{ key: "accountId", type: "string", required: true, label: "账号" }],
 
         room: { trigger: { chat: { enabled: true } } },
       },
@@ -69,7 +69,7 @@ const turnInput = (frame) => JSON.parse(frame.params.input[0].text);
       id: channel, name: "接力渠道夹具", package: "@fixture/room-channel", version: "1.0.0",
       format: "aicat", registry: registry.url, publisher: "fixture", summary: "群聊私聊接力验收",
     });
-    ({id:key}=await rpc("ConfigureMessageChannel", channel, { accountId: "", secret: "", values: { username: "bot-1" } }));
+    ({id:key}=await rpc("ConfigureMessageChannel", channel, { accountId: "", secret: "", values: { accountId: "bot-1" } }));
     await rpc("SetExtensionEnabled", key, true);
     await wait(async () => (await rpc("State")).messageChannels[key].phase === "connected");
 
@@ -140,7 +140,6 @@ const turnInput = (frame) => JSON.parse(frame.params.input[0].text);
     const groupHeaders = {
       "X-Aicat-Room": groupRoom.id,
       "X-Aicat-Channel": groupRoom.channel,
-      "X-Aicat-Username": groupRoom.username,
       "X-Aicat-Account-Id": groupRoom.accountId,
     };
     const relayRes = payload(await tool("messages_relay_direct", {
@@ -182,7 +181,6 @@ const turnInput = (frame) => JSON.parse(frame.params.input[0].text);
     }, {
       "X-Aicat-Room": directRoom.id,
       "X-Aicat-Channel": directRoom.channel,
-      "X-Aicat-Username": directRoom.username,
       "X-Aicat-Account-Id": directRoom.accountId,
     }));
     assert.equal(mediaRes.status, "available");
@@ -213,7 +211,6 @@ const turnInput = (frame) => JSON.parse(frame.params.input[0].text);
     }, {
       "X-Aicat-Room": directRoom.id,
       "X-Aicat-Channel": directRoom.channel,
-      "X-Aicat-Username": directRoom.username,
       "X-Aicat-Account-Id": directRoom.accountId,
     });
     assert(fromDirectRes.result?.isError, "relay from direct room must be rejected");

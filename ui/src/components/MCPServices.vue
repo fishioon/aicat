@@ -6,6 +6,7 @@ import {
   type MCPServiceState,
 } from "../generated/mygo";
 import { t } from "../i18n";
+import { modal, closeDialog } from "../state/desktop";
 import { host } from "../host";
 
 const targets = ref<MCPServiceState[]>([]);
@@ -21,6 +22,7 @@ async function refresh() {
 }
 
 async function act(action: () => Promise<void>) {
+  if (busy.value) return;
   busy.value = true;
   problem.value = "";
   try {
@@ -95,11 +97,32 @@ function toggle(target: MCPServiceState, next: boolean) {
 }
 
 function remove(target: MCPServiceInput) {
-  void act(async () => {
-    await host.deleteMCPService(target.previous);
-    draft.value = undefined;
-    await refresh();
-  });
+  // The form may have an unsaved prefix and a different set of tools.
+  const name = target.previous;
+  const saved = targets.value.find((server) => server.name === name);
+  const tools = saved?.tools?.map((tool) => name + "_" + tool);
+  modal.value = {
+    title: t("删除服务「{name}」？", { name }),
+    message: tools?.length
+      ? t("已接入的 Agent 将无法再调用以下 {n} 个工具。", { n: tools.length })
+      : t("已接入的 Agent 将无法再使用此服务。"),
+    details: tools,
+    actions: [
+      { label: "取消", run: closeDialog },
+      {
+        label: "删除服务",
+        tone: "danger",
+        run: () => {
+          closeDialog();
+          return act(async () => {
+            await host.deleteMCPService(name);
+            draft.value = undefined;
+            await refresh();
+          });
+        },
+      },
+    ],
+  };
 }
 
 onMounted(() => act(refresh));

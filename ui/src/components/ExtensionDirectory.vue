@@ -8,7 +8,7 @@ import {
 } from "../state/desktop";
 import { t } from "../i18n";
 import { active, agentStatus, extensionList } from "../extensions/groups";
-import { extensionName } from "../extensions";
+import { extensionName, extensionSummary } from "../extensions";
 import type { ExtensionState } from "../generated/mygo";
 import { installPackage, isInstalling } from "../state/packages";
 import SearchField from "./SearchField.vue";
@@ -48,6 +48,13 @@ function openAddMenu(event: MouseEvent) {
       },
     },
     {
+      label: "从 ACP Registry 安装",
+      run: () => {
+        shell.httpChannelAddOpen = false;
+        shell.customInstallOpen = "acp";
+      },
+    },
+    {
       label: "自定义安装插件",
       run: () => {
         shell.httpChannelAddOpen = false;
@@ -84,7 +91,7 @@ const categories = computed(() => {
       extensionName(x),
       x.id,
       "aicat",
-      t(x.summary),
+      extensionSummary(x),
       ...x.categories.map((c) => t(c)),
     ]
       .join(" ")
@@ -125,18 +132,12 @@ function resetFilters() {
 <template>
   <div class="ext-dir" id="extensions-directory">
     <header class="ext-dir-head">
-      <div>
-        <h1 class="ext-dir-title">{{ t("扩展") }}</h1>
-        <p class="ext-dir-sub">
-          {{ t("管理 Agent、消息渠道和核心功能") }}
-        </p>
-      </div>
+      <h1 class="ext-dir-title">{{ t("扩展") }}</h1>
       <div class="ext-dir-toolbar fx g8">
         <SearchField
           id="extension-search"
           v-model="shell.extensionQuery"
           :label="t('在扩展中搜索')"
-          :placeholder="t('搜索扩展')"
         />
         <button
           id="extension-source-filter"
@@ -156,7 +157,7 @@ function resetFilters() {
           @click="openAddMenu"
         >
           <Icon name="plus" />
-          <span>{{ t("添加") }}</span>
+          <span>{{ t("添加…") }}</span>
         </button>
       </div>
     </header>
@@ -202,6 +203,7 @@ function resetFilters() {
             tabindex="0"
             @click="emit('choose', x.id)"
             @keydown.enter.self="emit('choose', x.id)"
+            @keydown.space.self.prevent="emit('choose', x.id)"
           >
             <ExtensionIcon :extension="x" class="ext-dir-icon" />
             <div class="flex-1 min0">
@@ -209,7 +211,10 @@ function resetFilters() {
                 <span class="ext-dir-name trunc">{{ extensionName(x) }}</span>
                 <span
                   v-if="x.installed"
-                  class="ext-badge t11 ink3"
+                  class="ext-badge t11 ink3 trunc"
+                  :title="
+                    x.packageFormat === 'agent' ? agentStatus(x) : undefined
+                  "
                   :class="{ on: active(x) }"
                 >
                   {{
@@ -219,17 +224,20 @@ function resetFilters() {
                   }}
                 </span>
               </div>
-              <p class="t12 ink2 trunc mt2">{{ t(x.summary) }}</p>
+              <p class="t12 ink2 trunc mt2">{{ extensionSummary(x) }}</p>
             </div>
             <div class="fx flex-none" @click.stop>
-              <IconButton
+              <button
                 v-if="!x.installed"
+                type="button"
+                class="btn directory-install"
                 :id="'directory-install-' + x.id"
                 :disabled="busy || isInstalling(x)"
-                icon="plus"
-                :label="t('安装')"
+                :aria-label="t('安装 {name}', { name: extensionName(x) })"
                 @click="installFromDirectory(x)"
-              />
+              >
+                {{ t("安装") }}
+              </button>
               <IconButton
                 v-else
                 :id="'directory-menu-' + x.id"

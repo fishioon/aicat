@@ -19,7 +19,8 @@ const generateImage = sub === "generate-image" || imageModels;
 const sunburst = "gpt-image-2.6-sunburst", flare = "gpt-image-2.6-flare";
 const imageCalls = [];
 const fixturePNG = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAIAAACQd1PeAAAADElEQVR4nGNg+M8AAAICAQB7CYF4AAAAAElFTkSuQmCC";
-const realModel = sub === "generate-image" || sub === "real-model";
+const prompt = sub === "prompt" && require("./fixtures/room-prompt.cjs").scenario(process.argv[5], process.argv[6]);
+const realModel = !!prompt || sub === "generate-image" || sub === "real-model";
 const backgroundTasks = sub === "background-tasks";
 const github = sub === "github";
 const githubURL = process.env.AICAT_TEST_GITHUB_URL;
@@ -69,7 +70,7 @@ function wrapCodex() {
   fs.writeFileSync(wrapper, `
 const { spawn } = require("node:child_process"), { createInterface } = require("node:readline"), fs = require("node:fs");
 const child = spawn(${JSON.stringify(codex)}, process.argv.slice(2), {
-  env: { ...process.env, AICAT_TEST_PROVIDER_KEY: undefined, ...${JSON.stringify(sub === "generate-image" ? { CODEX_HOME: isolated } : realModel ? {} : fixtureEnv)} },
+  env: { ...process.env, AICAT_TEST_PROVIDER_KEY: undefined, ...${JSON.stringify(sub === "generate-image" ? { CODEX_HOME: isolated } : realModel && !prompt ? {} : fixtureEnv)} },
   stdio: ["pipe", "pipe", fs.openSync(${JSON.stringify(path.join(root, "codex.log"))}, "a")],
 });
 const pending = new Map();
@@ -216,6 +217,7 @@ function responseFixture(headers, body, res) {
 }
 
 async function serveProvider(req, res) {
+  if (prompt && req.url === "/v1/lab") return prompt.handle(req, res);
   if (req.url === "/v1/models") {
     res.setHeader("Content-Type", "application/json");
     const data = [{ id: upstreamModel }, { id: "fixture-second-model" }];
@@ -257,9 +259,14 @@ async function main() {
   report.codex = execFileSync(codex, ["--version"], { encoding: "utf8" }).trim();
   registry = await createRegistry(root, {
     name: "@fixture/room-attachments", version: "1.0.0", type: "module",
-    aicat: { api: 4, id: channel, channel_id: channel, entry: "index.mjs",   fields: [{ key: "username", type: "string", required: true, label: "测试账号" }] },
+    aicat: {
+      api: 4, id: channel, channel_id: channel, entry: "index.mjs",
+      // The comparison binary may still require a login name in addition to the platform account ID.
+      ...(prompt ? { username: "fixture-login" } : {}),
+      fields: [{ key: "accountId", type: "string", required: true, label: "测试账号" }],
+    },
   }, `import { fixtureChannel } from "./channel-control.cjs"; import fs from "node:fs"; import path from "node:path"; import crypto from "node:crypto";
-fixtureChannel({sent:${JSON.stringify(sentLog)},async media(id){
+fixtureChannel({timestamp:${!!prompt},sent:${JSON.stringify(sentLog)},async media(id){
   if(id==="image-probe")return new Response(Bun.file(${JSON.stringify(imageFile)}),{headers:{"content-type":"image/png","content-disposition":"attachment; filename*=UTF-8''"+encodeURIComponent(${JSON.stringify(eagerFilename)})}});
   fs.appendFileSync(${JSON.stringify(imageRequests)}, JSON.stringify(id) + "\\n");
   if (id === ${JSON.stringify(slowMediaID)}) await Bun.sleep(7000);
@@ -268,17 +275,25 @@ fixtureChannel({sent:${JSON.stringify(sentLog)},async media(id){
 }});`, { control: true, provider: serveProvider });
 
   const { entry, isolated } = wrapCodex();
-  if (!realModel || generateImage) {
+  const configuredCLI = prompt && process.argv[7] === "configured";
+  if (prompt) {
+    fs.mkdirSync(isolated, { mode: 0o700 });
+    fs.writeFileSync(path.join(isolated, "config.toml"), 'model_reasoning_effort = "high"');
+  } else if (!realModel || generateImage) {
     fs.mkdirSync(isolated, { mode: 0o700 });
     fs.writeFileSync(path.join(isolated, "config.toml"), 'model = "gpt-6.2-sol"\nmodel_provider = "fixture"\n[model_providers.fixture]\nname = "Loopback Responses fixture"\nbase_url = "http://127.0.0.1:1/v1"\nwire_api = "responses"\n[features]\ncode_mode = true\n');
   }
   const port = await freePort();
   fs.writeFileSync(path.join(home, "aicat.yaml"), JSON.stringify({
     gateway: { addr: "127.0.0.1:" + port }, systemProxy: { enabled: false }, extensions: { traffic: { enabled: false } },
+    ...(configuredCLI ? { messageExecution: { codexBinary: entry } } : {}),
     roomDefaults: { automatic: false },
   }));
   fs.writeFileSync(path.join(root, "os-state.json"), JSON.stringify({ services: [], trusted: true, recordProxyWrites: true }));
-  preview = await require("./fixtures/codex-launcher.cjs").startWithCodex(root, startApp, rpc, entry, { ...process.env, AICAT_TEST_PROVIDER_KEY: undefined });
+  const appEnv = { ...process.env, AICAT_TEST_PROVIDER_KEY: undefined };
+  preview = configuredCLI ? await startApp(appEnv)
+    : await require("./fixtures/codex-launcher.cjs").startWithCodex(root, startApp, rpc, entry, appEnv);
+  if (prompt) await rpc("SaveMCPService", { name: "lab", url: registry.url + "/v1/lab", enabled: true, tools: prompt.tools });
   if (github) await rpc("SaveMCPService", {
     name: "netcat", url: githubURL, token: githubToken, enabled: true, tools: ["netcat_api_desc", "netcat_api_call"],
   });
@@ -289,13 +304,20 @@ fixtureChannel({sent:${JSON.stringify(sentLog)},async media(id){
   });
   const modelID = providerID + "/" + upstreamModel;
   await rpc("InstallChannelPackage", { id: channel, name: "图片渠道夹具", package: "@fixture/room-attachments", version: "1.0.0", format: "aicat", registry: registry.url, publisher: "fixture", summary: "Room 图片附件验收" });
-  ({id:key}=await rpc("ConfigureMessageChannel", channel, { accountId: "", values: { username: "synthetic-account" } }));
+  ({id:key}=await rpc("ConfigureMessageChannel", channel, { accountId: "", values: { accountId: "synthetic-account" } }));
   await rpc("SetExtensionEnabled", key, true);
   await wait(async () => (await rpc("State")).messageChannels[key].phase === "connected");
-  const seed = { msgid: "room-seed", roomid, room_type: "direct", from: imageSender, msgtype: "text", text: { content: "seed" } };
+  const seed = { msgid: "room-seed", roomid, room_type: prompt.kind || "direct", from: imageSender, msgtype: "text", text: { content: "seed" } };
   await emit(seed);
   const [room] = (await rpc("ListRooms")).filter((i) => i.channel === channel);
 
+  if (prompt) {
+    assert.equal(roomRecord(home, room.id).kind, prompt.kind);
+    await prompt.run({ seed, emit, room, rpc, modelID, wait, report, sent: () => readJSONL(sentLog),
+      turns: () => readJSONL(trace), items: () => readJSONL(itemsTrace), failures: () => failures(home) });
+    report.passed = true;
+    return;
+  }
   if (generateImage) {
     const uploaded=file=>path.join(home,"state","channels",channel,scopeHash("synthetic-account"),file.media_id);
     await rpc("UpdateRoomSettings", room.id, { ...room.settings, model: modelID, automatic: true });
@@ -482,7 +504,7 @@ main().catch((e) => { report.error = e.stack; console.error(e); process.exitCode
   await stopApp().catch((e) => { report.passed = false; report.error ??= e.stack; process.exitCode = 1; });
   await registry?.close();
   if (!realModel) { report.providerRequests = providerRequests; if (fixtureErrors.length) report.fixtureErrors = fixtureErrors; }
-  if (generateImage) fs.rmSync(path.join(home, "providers.json"), { force: true });
+  if (generateImage || prompt) fs.rmSync(path.join(home, "providers.json"), { force: true });
   if (fs.existsSync(home)) fs.writeFileSync(reportFile, JSON.stringify(report, null, 2) + "\n", { mode: 0o600 });
   console.log(JSON.stringify({ passed: report.passed, report: reportFile }));
 });

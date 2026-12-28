@@ -132,6 +132,24 @@ const scenarios = {
       assert.ok(!fs.readFileSync(path.join(home, "aicat.yaml"), "utf8").includes(key));
       assert.equal(fs.readdirSync(path.join(home, "mcp-credentials")).length, 1);
       check("per-server settings survive restart, built-ins stay available and credentials stay separate");
+      await editWork.click();
+      await page.locator("#mcp-service-name").fill("unsaved");
+      const remove = page.locator("#mcp-service-form .acts").last().locator("button").last();
+      const confirm = page.locator("#dialog[open]");
+      await remove.click();
+      assert.match(await confirm.innerText(), /work_echo/);
+      assert.doesNotMatch(await confirm.innerText(), /unsaved/);
+      assert(await confirm.locator("button").first().evaluate(el=>el===document.activeElement));
+      await page.keyboard.press("Escape");
+      assert.equal(await page.locator("#mcp-service-name").inputValue(), "unsaved");
+      await remove.click();
+      await confirm.locator("button").first().click();
+      assert(await work.isVisible());
+      await remove.click();
+      await confirm.locator("button.danger").click();
+      await work.waitFor({state:"detached"});
+      assert(await personal.isVisible());
+      check("MCP deletion confirms the stored server and tools, escape and cancel keep the draft");
     });
   },
 

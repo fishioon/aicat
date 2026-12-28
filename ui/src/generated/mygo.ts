@@ -4,20 +4,48 @@ import { bind, event, type Channel } from "mygo-runtime";
 
 // ---- Types ----
 
+export interface ACPAuth {
+  state: string;
+  methods: ACPMethod[];
+  accounts?: string[];
+  logout: boolean;
+  modelError?: string;
+}
+
+export interface ACPEntry {
+  id: string;
+  name: string;
+  description: string;
+  repository?: string;
+  website?: string;
+  version: string;
+  package: string;
+  args: string[];
+  env?: Record<string, string>;
+}
+
+export interface ACPMethod {
+  id: string;
+  name: string;
+  description?: string;
+  revision: string;
+}
+
 export interface AccountConfig {
   values?: Record<string, unknown>;
   secret?: string;
 }
 
-export interface AccountProvider {
-  id: string;
+export interface AccountRoomSettings {
+  model: string;
   name: string;
-  apis: string[];
-  listed: boolean;
-  linked: boolean;
-  checking: boolean;
-  models: Model[];
-  enabled: string[];
+  automatic: boolean;
+  prompt: string;
+  agent: string;
+  context: Record<string, string>;
+  trigger: RoomTrigger;
+  agentOverride: boolean;
+  modelOverride: boolean;
 }
 
 export interface Application {
@@ -151,8 +179,11 @@ export interface EventItem {
 }
 
 export interface ExtensionState {
+  agentHome?: string;
+  iconImage?: string;
+  summaries?: Record<string, string>;
   agentStatus?: string;
-  accountProvider?: AccountProvider;
+  nativeAccount?: NativeAccount;
   models?: Model[];
   defaultModel?: string;
   modelApi?: string;
@@ -327,6 +358,7 @@ export interface Message {
 export type MessageType = "text" | "image" | "voice" | "video" | "file" | "link" | "card" | "location" | "emotion" | "weapp" | "revoke" | "redpacket" | "transfer" | "sphfeed" | "news" | "system" | "event" | "voip" | "mixed" | "chatrecord" | "schedule" | "relay" | "unknown";
 
 export interface MessagesState {
+  triggerDefaults?: Record<string, AccountRoomSettings>;
   canOpenWeb?: boolean;
   endpoint?: string;
   username?: string;
@@ -382,6 +414,14 @@ export interface ModelList {
   source?: string;
   error?: string;
   errorKind?: string;
+}
+
+export interface NativeAccount {
+  id: string;
+  name: string;
+  linked: boolean;
+  checking: boolean;
+  available: boolean;
 }
 
 export interface News {
@@ -565,7 +605,6 @@ export interface RoomSummary {
   modelOverride: boolean;
   id: string;
   channel: string;
-  username: string;
   accountId: string;
   conversation: string;
   createdAt: string;
@@ -608,6 +647,7 @@ export interface SenderIdentity {
 
 export interface SourceRequest {
   source: string;
+  acpPackage?: string;
 }
 
 export interface SphFeed {
@@ -772,11 +812,13 @@ export interface WorkScreen {
 // ---- Services ----
 
 export const Desktop = {
+  acpAccount: bind<[string, string, string], ACPAuth>("Desktop.ACPAccount", (id: string, action: string, revision: string) => [id, action, revision]),
+  agentAccount: bind<[string, string], void>("Desktop.AgentAccount", (id: string, action: string) => [id, action]),
   body: bind<[BodyID], BodySnapshot>("Desktop.Body", (id: BodyID) => [id]),
+  cancelAgentLogin: bind<[string], void>("Desktop.CancelAgentLogin", (id: string) => [id]),
   cancelExtensionEnable: bind<[string], void>("Desktop.CancelExtensionEnable", (id: string) => [id]),
   cancelExtensionInstallation: bind<[string], void>("Desktop.CancelExtensionInstallation", (id: string) => [id]),
   cancelExtensionSourceInstallation: bind<[], void>("Desktop.CancelExtensionSourceInstallation", () => []),
-  cancelProviderLogin: bind<[string], void>("Desktop.CancelProviderLogin", (id: string) => [id]),
   changeWorkScreen: bind<[string, string], void>("Desktop.ChangeWorkScreen", (operation: string, bundleID: string) => [operation, bundleID]),
   channelWebURL: bind<[string], string>("Desktop.ChannelWebURL", (id: string) => [id]),
   clearTraffic: bind<[], void>("Desktop.ClearTraffic", () => []),
@@ -793,7 +835,7 @@ export const Desktop = {
   installCertificate: bind<[], void>("Desktop.InstallCertificate", () => []),
   installExtension: bind<[string], void>("Desktop.InstallExtension", (id: string) => [id]),
   installExtensionSource: bind<[SourceRequest], string>("Desktop.InstallExtensionSource", (request: SourceRequest) => [request]),
-  installProviderExtension: bind<[string], void>("Desktop.InstallProviderExtension", (id: string) => [id]),
+  listACPAgents: bind<[], ACPEntry[]>("Desktop.ListACPAgents", () => []),
   listAgentModels: bind<[string], Model[]>("Desktop.ListAgentModels", (id: string) => [id]),
   listRoomMessages: bind<[string, number], Message[]>("Desktop.ListRoomMessages", (id: string, limit: number) => [id, limit]),
   listRoomModels: bind<[string], Model[]>("Desktop.ListRoomModels", (id: string) => [id]),
@@ -803,18 +845,16 @@ export const Desktop = {
   openFilesAndFolders: bind<[], void>("Desktop.OpenFilesAndFolders", () => []),
   openKeychain: bind<[], void>("Desktop.OpenKeychain", () => []),
   openLink: bind<[string], void>("Desktop.OpenLink", (link: string) => [link]),
-  providerAccount: bind<[string, string], void>("Desktop.ProviderAccount", (id: string, source: string) => [id, source]),
   readExtensionConfig: bind<[string], Record<string, unknown>>("Desktop.ReadExtensionConfig", (id: string) => [id]),
   recheckCertificate: bind<[], void>("Desktop.RecheckCertificate", () => []),
   record: bind<[ID], TrafficRecord>("Desktop.Record", (id: ID) => [id]),
-  registerHTTPChannel: bind<[string, string, string, string, string], HTTPRegistration>("Desktop.RegisterHTTPChannel", (id: string, name: string, rawURL: string, username: string, password: string) => [id, name, rawURL, username, password]),
-  removeHTTPChannel: bind<[string], void>("Desktop.RemoveHTTPChannel", (id: string) => [id]),
+  registerHTTPChannel: bind<[string, string, string, string], HTTPRegistration>("Desktop.RegisterHTTPChannel", (id: string, name: string, rawURL: string, password: string) => [id, name, rawURL, password]),
   requestCURL: bind<[ID], string>("Desktop.RequestCURL", (id: ID) => [id]),
   restart: bind<[], void>("Desktop.Restart", () => []),
   resumeHTTPLogin: bind<[string], void>("Desktop.ResumeHTTPLogin", (id: string) => [id]),
   saveMCPService: bind<[MCPServiceInput], void>("Desktop.SaveMCPService", (in_: MCPServiceInput) => [in_]),
   saveProvider: bind<[Input], string>("Desktop.SaveProvider", (in_: Input) => [in_]),
-  setAccountModels: bind<[string, string[]], void>("Desktop.SetAccountModels", (id: string, models: string[]) => [id, models]),
+  setACPSource: bind<[string, boolean], void>("Desktop.SetACPSource", (id: string, gateway: boolean) => [id, gateway]),
   setAgentDefaultModel: bind<[string, string], void>("Desktop.SetAgentDefaultModel", (id: string, model: string) => [id, model]),
   setDecryptionDomain: bind<[string, boolean], void>("Desktop.SetDecryptionDomain", (host: string, enabled: boolean) => [host, enabled]),
   setDefaultAgent: bind<[string], void>("Desktop.SetDefaultAgent", (id: string) => [id]),
@@ -831,6 +871,7 @@ export const Desktop = {
   syncProviderModels: bind<[string], void>("Desktop.SyncProviderModels", (id: string) => [id]),
   testMCPService: bind<[MCPServiceInput], MCPServiceProbe>("Desktop.TestMCPService", (in_: MCPServiceInput) => [in_]),
   uninstallExtension: bind<[string], void>("Desktop.UninstallExtension", (id: string) => [id]),
+  updateAccountTriggers: bind<[string, string, RoomPatch], void>("Desktop.UpdateAccountTriggers", (id: string, kind: string, patch: RoomPatch) => [id, kind, patch]),
   updateExtension: bind<[string], void>("Desktop.UpdateExtension", (id: string) => [id]),
   updateRoomSettings: bind<[string, RoomPatch], void>("Desktop.UpdateRoomSettings", (id: string, patch: RoomPatch) => [id, patch]),
   usage: bind<[string], Report>("Desktop.Usage", (period: string) => [period]),

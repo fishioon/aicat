@@ -153,6 +153,8 @@ func start(ctx context.Context, o Options) (result *runtime, startErr error) {
 	if err != nil {
 		return nil, err
 	}
+	models := provider.NewHandler(providers, service.Recorder(), addon.Recording, calls)
+	endpoints.Handle(provider.Path, models)
 	endpoints.Handle(usage.Path, usage.Handler(calls, providers.Name))
 	token, err := mcpserver.Token(o.Home)
 	if err != nil {
@@ -161,7 +163,12 @@ func start(ctx context.Context, o Options) (result *runtime, startErr error) {
 	clientAddr := listenaddr.ClientAddress(cfg.Gateway.Addr)
 	roomTokens := mcpserver.NewRoomTokens()
 	mcpGateway := mcphub.New(o.Home)
+	agents := &gateway.AgentProxy{
+		CA: ca, GatewayAddr: clientAddr,
+		Calls: calls, Recorder: service.Recorder(), Recording: addon.Recording,
+	}
 	messageRunner = extension.NewAgentRunner(agent.Options{
+		AgentNetwork: agents.Environment,
 		SSHConfig: func(room, token string) (string, []string, error) {
 			return mcpGateway.SSHConfig(clientAddr, room, token)
 		},
@@ -175,9 +182,6 @@ func start(ctx context.Context, o Options) (result *runtime, startErr error) {
 		IssueRoomToken: roomTokens.Issue,
 		Public:         cfg.Gateway.Public,
 	})
-	models := provider.NewHandler(providers, service.Recorder(), addon.Recording, calls)
-	models.Accounts = messageRunner
-	endpoints.Handle(provider.Path, models)
 	mcpGateway.SetRoomHeaders(mcpserver.RoomHeadersFromContext)
 	extensions, err := extension.New(runCtx, o.Home, messageRunner, builtinExtensions())
 	if err != nil {
@@ -204,6 +208,7 @@ func start(ctx context.Context, o Options) (result *runtime, startErr error) {
 		addons = append(addons, publishing)
 	}
 	gw, err := gateway.New(gateway.Options{
+		Agents:        agents,
 		HandleConnect: mcpGateway.HandleConnect(roomTokens.ProxyHeaders),
 		Addons:        append(addons, api.New(cfg.Gateway.Addr, endpoints), addon),
 		Addr:          cfg.Gateway.Addr, CA: ca, BufferedBodyLimit: cfg.Gateway.BufferedBodyLimit,

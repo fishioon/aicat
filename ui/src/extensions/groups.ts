@@ -1,6 +1,7 @@
 import { computed } from "vue";
 import { t } from "../i18n";
 import { state } from "../state/desktop";
+import { agentModelLabel } from "../state/room-models";
 import type { ExtensionState } from "../generated/mygo";
 
 export const pluginId = (x: ExtensionState) => x.pluginId || x.id;
@@ -26,7 +27,7 @@ export const connected = (x: ExtensionState) =>
   state.value?.messageChannels[x.id]?.phase === "connected";
 export function agentStatus(x: ExtensionState) {
   if (!x.installed) return t("未安装");
-  if (x.ready) return t("已就绪");
+  if (x.ready) return agentModelLabel(x);
   switch (x.agentStatus) {
     case "checking":
       return t("正在检查…");

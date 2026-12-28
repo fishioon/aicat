@@ -12,10 +12,26 @@ import {
 import { useList } from "./list";
 import type { Model, ExtensionState } from "../generated/mygo";
 
+function defaultModel(models: Model[], selected?: string) {
+  return models.find((m) => (selected ? m.model === selected : m.isDefault));
+}
+
+export function agentModelLabel(agent: ExtensionState) {
+  const model = defaultModel(agent.models ?? [], agent.defaultModel);
+  if (!model) return agent.defaultModel || t("跟随 Agent 默认模型");
+  if (!agent.modelApi) return model.displayName;
+
+  const source = model.model.split("/", 1)[0];
+  const id = model.model.slice(source.length + 1);
+  if (agent.nativeAccount?.id === source) return model.displayName;
+  const provider = state.value?.providers.find((p) => p.id === source);
+  if (!provider) return model.displayName;
+  const name = provider.models.models.find((m) => m.id === id)?.name;
+  return `${provider.name || source} · ${name || id}`;
+}
+
 export function defaultModelLabel(models: Model[], selected?: string) {
-  const model = models.find((m) =>
-    selected ? m.model === selected : m.isDefault,
-  );
+  const model = defaultModel(models, selected);
   const name = model?.displayName || selected;
   return name
     ? t("跟随默认 · {model}", { model: name })
@@ -39,69 +55,27 @@ export function openAgent(id: string) {
     extensionSource: "all",
   });
 }
-function matchingModels(api?: string) {
+export const chatModels = computed(() => {
   const ids = new Set<string>();
   for (const provider of state.value?.providers ?? []) {
     const enabled = new Set(provider.enabled);
     for (const model of provider.models.models) {
-      if (
-        model.kind === "chat" &&
-        enabled.has(model.id) &&
-        (!api || !model.apis?.length || model.apis.includes(api))
-      )
+      if (model.kind === "chat" && enabled.has(model.id))
         ids.add(provider.id + "/" + model.id);
     }
   }
   return ids;
-}
-
-export const accountProviders = computed(() =>
-  (state.value?.extensions ?? []).flatMap((agent) =>
-    agent.accountProvider ? [{ agent, account: agent.accountProvider }] : [],
-  ),
-);
-export const visibleAccounts = computed(() =>
-  accountProviders.value.filter(
-    ({ agent, account }) => agent.installed && account.listed && account.linked,
-  ),
-);
-export const allModels = computed(() => {
-  const ids = matchingModels();
-  for (const { agent, account } of visibleAccounts.value)
-    if (agent.installed)
-      for (const id of account.enabled) ids.add(account.id + "/" + id);
-  return ids;
 });
 
-export function openProvider(id = "") {
-  navigate("provider", { provider: id });
-}
-
 export function agentProviderAction(agent: ExtensionState) {
-  const account = agent.accountProvider;
   const id = agent.defaultModel?.split("/")[0];
-  if (
-    account &&
-    (id === account.id || (!id && account.linked && !account.enabled.length))
-  )
-    return {
-      label: !account.linked
-        ? t("查看扩展")
-        : t("查看 {name}", { name: account.name }),
-      run: () =>
-        !account.listed ? openAgent(agent.id) : openProvider(account.id),
-    };
-  const owner = accountProviders.value.find((x) => x.account.id === id);
-  if (owner)
-    return {
-      label: t("查看 {name}", { name: owner.account.name }),
-      run: () =>
-        owner.account.listed
-          ? openProvider(owner.account.id)
-          : openAgent(owner.agent.id),
-    };
+  if (agent.nativeAccount && agent.nativeAccount.id === id)
+    return { label: t("查看扩展"), run: () => openAgent(agent.id) };
   if (id && state.value?.providers.some((p) => p.id === id))
-    return { label: t("启用模型"), run: () => openProvider(id) };
+    return {
+      label: t("启用模型"),
+      run: () => navigate("provider", { provider: id }),
+    };
   return providerAction.value;
 }
 

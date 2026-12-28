@@ -5,6 +5,22 @@ const path = require("node:path");
 async function extensionDetails({ page, root, current, proxyPort, setLocale, shot }) {
   const checks = [];
   const panels = [];
+  async function selectId(id) {
+    const info = page.locator("#extension-information");
+    const code = info.locator("dd code").first();
+    await code.scrollIntoViewIfNeeded();
+    const { x, y, width, height } = await code.boundingBox();
+    await page.mouse.move(x + 1, y + height / 2);
+    await page.mouse.down();
+    await page.mouse.move(x + width - 1, y + height / 2, { steps: 8 });
+    await page.mouse.up();
+    assert.equal(await page.evaluate(() => getSelection().toString()), id);
+    assert(await info.locator("dt, dd, dd *").evaluateAll(nodes =>
+      nodes.every(node => getComputedStyle(node).userSelect !== "none")));
+    await page.keyboard.press("ControlOrMeta+c");
+    assert(await page.evaluate(async expected => (await navigator.clipboard.readText()) === expected, id));
+  }
+  await page.context().grantPermissions(["clipboard-read", "clipboard-write"], { origin: new URL(page.url()).origin });
   await setLocale("zh-Hans");
   await page.locator("#nav-extensions").click();
   const extensions = (await current()).extensions;
@@ -37,15 +53,27 @@ async function extensionDetails({ page, root, current, proxyPort, setLocale, sho
   assert.equal(await page.locator(".xd-actions").getByText("打开消息").count(), installed ? 1 : 0);
   await shot("codex-agent-zh-light");
   checks.push("Codex 仅管理 Agent，外部专用路由已移除");
+  assert.equal(await page.locator("#extension-menu").count(), 0);
+  await selectId("codex");
+  await page.locator("#extensions-all").click();
+  await page.locator("#directory-menu-traffic").click();
+  await page.locator("#popup").waitFor();
+  assert.doesNotMatch(await page.locator("#popup").innerText(), /复制扩展标识符/);
+  await page.keyboard.press("Escape");
+  await page.locator("#extension-traffic").click();
   await page.locator("#extension-menu").click();
   await page.locator("#popup").waitFor();
+  assert.doesNotMatch(await page.locator("#popup").innerText(), /复制扩展标识符/);
   await page.keyboard.press("Escape");
   await page.locator("#popup").waitFor({ state: "hidden" });
   assert.equal(await page.evaluate(() => document.activeElement?.id), "extension-menu");
   await page.locator("#extension-menu").click();
-  assert.equal(await page.locator('[data-action="extension-proxy-settings"]').count(), 0);
+  await page.locator('[data-action="extension-info"]').click();
+  await page.locator("#extension-information[open]").waitFor();
+  await selectId("traffic");
+  await shot("extension-info-selection");
   await page.keyboard.press("Escape");
-  checks.push("扩展菜单支持 Escape 返回焦点，Codex 仅允许通过扩展安装");
+  checks.push("目录与详情菜单不再提供复制标识符，扩展信息在页面和弹窗均可框选复制，Escape 返回菜单焦点");
   await setLocale("en", "dark");
   await page.locator("#nav-extensions").click();
   await page.locator("#extensions-all").click();

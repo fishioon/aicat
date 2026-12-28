@@ -561,20 +561,27 @@ type AccountConfig struct {
 	Secret string         `json:"secret,omitempty"`
 }
 
+type AccountRoomSettings struct {
+	config.RoomSettings
+	AgentOverride bool `json:"agentOverride"`
+	ModelOverride bool `json:"modelOverride"`
+}
+
 type State struct {
-	CanOpenWeb   bool      `json:"canOpenWeb,omitempty"`
-	Endpoint     string    `json:"endpoint,omitempty"`
-	Username     string    `json:"username,omitempty"`
-	Icon         string    `json:"icon,omitempty"`
-	ServiceName  string    `json:"-"`
-	SavedSecrets []string  `json:"savedSecrets,omitempty"`
-	AccountID    string    `json:"accountId"`
-	Configured   bool      `json:"configured"`
-	Validated    bool      `json:"validated"`
-	Phase        string    `json:"phase"`
-	Progress     *Progress `json:"progress,omitempty"`
-	Error        string    `json:"error"`
-	PID          int       `json:"pid"`
+	TriggerDefaults map[string]AccountRoomSettings `json:"triggerDefaults,omitempty"`
+	CanOpenWeb      bool                           `json:"canOpenWeb,omitempty"`
+	Endpoint        string                         `json:"endpoint,omitempty"`
+	Username        string                         `json:"username,omitempty"`
+	Icon            string                         `json:"icon,omitempty"`
+	ServiceName     string                         `json:"-"`
+	SavedSecrets    []string                       `json:"savedSecrets,omitempty"`
+	AccountID       string                         `json:"accountId"`
+	Configured      bool                           `json:"configured"`
+	Validated       bool                           `json:"validated"`
+	Phase           string                         `json:"phase"`
+	Progress        *Progress                      `json:"progress,omitempty"`
+	Error           string                         `json:"error"`
+	PID             int                            `json:"pid"`
 }
 
 type RoomMedia struct {
@@ -614,7 +621,6 @@ func (r Room) Member(id string) (User, bool) {
 type RoomIdentity struct {
 	ID           string `json:"id"`
 	Channel      string `json:"channel"`
-	Username     string `json:"username"`
 	AccountID    string `json:"accountId"`
 	Conversation string `json:"conversation"`
 	CreatedAt    string `json:"createdAt"`
@@ -623,8 +629,9 @@ type RoomIdentity struct {
 type RoomRecord struct {
 	RoomIdentity
 	pluginID string
-	Settings *roomOverrides      `json:"settings,omitempty"`
-	Runtime  *agent.SessionState `json:"runtime,omitempty"`
+	kind     string
+	Settings *config.RoomOverrides `json:"settings,omitempty"`
+	Runtime  *agent.SessionState   `json:"runtime,omitempty"`
 }
 
 type RoomSummary struct {

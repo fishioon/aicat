@@ -23,7 +23,9 @@ func (h *Host) accountItem(ch config.Channel) *Item {
 		ext.PackageSource = "managed"
 		ext.Name = ch.PluginID
 	}
-	return &Item{Extension: ext, channel: messages.New(h.home, ch, h.runner, h.notifyChange, h.notifyRooms)}
+	channel := messages.New(h.home, ch, h.runner, h.notifyChange, h.notifyRooms)
+	channel.Processes = &h.processes
+	return &Item{Extension: ext, channel: channel}
 }
 
 func (h *Host) saveAccount(edit string, ch config.Channel, save func(*messages.Channel, *messages.Channel) error) (HTTPRegistration, error) {
@@ -31,20 +33,14 @@ func (h *Host) saveAccount(edit string, ch config.Channel, save func(*messages.C
 	defer h.packageMu.Unlock()
 	id := ch.ExtensionID()
 	old := h.find(id)
-	if old != nil && edit == "" {
-		return HTTPRegistration{ID: id, Existing: true}, nil
-	}
-	if edit != "" {
-		if old != nil && edit != id {
-			return HTTPRegistration{}, errors.New("该登录名已添加")
-		}
-		old = h.find(edit)
-		if old == nil || old.channel == nil || old.channel.Account.ID != ch.ID || old.PluginID != ch.PluginID {
-			return HTTPRegistration{}, errors.New("消息服务或账号已变化，请单独添加新账号")
-		}
+	if edit != "" && (edit != id || old == nil || old.PluginID != ch.PluginID) {
+		return HTTPRegistration{}, errors.New("账号已变化，请单独添加新账号")
 	}
 	var previous *messages.Channel
 	if old != nil {
+		if edit == "" {
+			return HTTPRegistration{ID: id, Existing: true}, nil
+		}
 		previous = old.channel
 		if !old.mu.TryLock() {
 			return HTTPRegistration{}, errors.New("扩展正在执行其他操作")
@@ -75,15 +71,15 @@ func (h *Host) saveAccount(edit string, ch config.Channel, save func(*messages.C
 	return HTTPRegistration{ID: id}, nil
 }
 
-func (h *Host) RegisterHTTPChannel(ctx context.Context, id, name, endpoint, username, password string) (HTTPRegistration, error) {
-	name, endpoint, username = strings.TrimSpace(name), strings.TrimSpace(endpoint), strings.TrimSpace(username)
+func (h *Host) RegisterHTTPChannel(ctx context.Context, id, name, endpoint, password string) (HTTPRegistration, error) {
+	name, endpoint = strings.TrimSpace(name), strings.TrimSpace(endpoint)
 	if id != "" {
 		it := h.find(id)
-		if it == nil || it.channel == nil || it.channel.Account.Username == "" || it.PluginID != "" {
+		if it == nil || it.channel == nil || it.channel.Account.ID == "" || it.PluginID != "" {
 			return HTTPRegistration{}, errors.New("没有这个渠道账号")
 		}
 		old := it.channel.Account
-		if username == old.Username && endpoint != "" && endpoint == old.Endpoint && password == "" {
+		if endpoint != "" && endpoint == old.Endpoint && password == "" {
 			if !it.mu.TryLock() {
 				return HTTPRegistration{}, errors.New("扩展正在执行其他操作")
 			}
@@ -104,15 +100,32 @@ func (h *Host) RegisterHTTPChannel(ctx context.Context, id, name, endpoint, user
 			return HTTPRegistration{}, errors.New("请先停用扩展再修改账号")
 		}
 	}
-	conn, err := messages.ConnectHTTP(ctx, endpoint, username, password)
+	conn, err := messages.ConnectHTTP(ctx, endpoint, password)
 	if err != nil || conn.Login != nil {
 		return HTTPRegistration{Login: conn.Login}, err
 	}
 	if err = ctx.Err(); err != nil {
 		return HTTPRegistration{}, err
 	}
-	ch := config.Channel{ID: conn.ChannelID, Username: username, Endpoint: conn.Endpoint, Name: name}
-	return h.saveAccount(id, ch, func(c, previous *messages.Channel) error { return c.RegisterHTTP(conn, password, previous) })
+	ch := config.Channel{ID: conn.ChannelID, AccountID: conn.AccountID, Username: conn.Username, Endpoint: conn.Endpoint, Name: name}
+	return h.saveAccount(id, ch, func(c, _ *messages.Channel) error { return c.RegisterHTTP(conn, password) })
+}
+
+func (h *Host) UpdateAccountTriggers(ctx context.Context, id, kind string, patch messages.RoomPatch) error {
+	it := h.find(id)
+	if it == nil || it.channel == nil || it.channel.AccountID() == "" {
+		return errors.New("没有这个渠道账号")
+	}
+	it.mu.Lock()
+	defer it.mu.Unlock()
+	if h.find(id) != it {
+		return errors.New("渠道已变化")
+	}
+	if err := it.channel.UpdateRoomDefaults(ctx, kind, patch); err != nil {
+		return err
+	}
+	h.notifyRooms()
+	return nil
 }
 
 func (h *Host) ConfigureMessageChannel(ctx context.Context, id string, account messages.AccountConfig) (HTTPRegistration, error) {
@@ -126,23 +139,27 @@ func (h *Host) ConfigureMessageChannel(ctx context.Context, id string, account m
 		return HTTPRegistration{}, err
 	}
 	edit := ""
-	if ch.Username != "" {
-		edit = id
-	}
-
-	ch.ID = m.ChannelID
-	if ch.Username == "" {
-		ch.Username = m.Username
-		if ch.Username == "" {
-			ch.Username, _ = account.Values["username"].(string)
+	var previous *messages.Channel
+	if ch.ID != "" {
+		if it.on.Load() {
+			return HTTPRegistration{}, errors.New("请先停用扩展再修改账号")
 		}
+		edit, previous = id, it.channel
 	}
-	supplied, _ := account.Values["username"].(string)
-	if supplied != "" {
-		ch.Username = supplied
+	ch.ID = m.ChannelID
+	probe := messages.New(h.home, ch, nil, nil, nil)
+	probe.Processes = &h.processes
+	settings, login, err := probe.PrepareManaged(ctx, m, account.Values, previous)
+	if err != nil || login != nil {
+		return HTTPRegistration{Login: login}, err
 	}
-	if !config.ValidUsername(ch.Username) || (m.Username != "" && m.Username != ch.Username) {
-		return HTTPRegistration{}, errors.New("请填写有效的渠道 username，切换账号请单独添加")
+	if err = ctx.Err(); err != nil {
+		return HTTPRegistration{}, err
 	}
-	return h.saveAccount(edit, ch, func(c, previous *messages.Channel) error { return c.SaveManaged(ctx, m, account.Values, previous) })
+	return h.saveAccount(edit, probe.Account, func(c, old *messages.Channel) error {
+		if previous != old && edit != "" {
+			return errors.New("渠道已变化")
+		}
+		return c.SaveManaged(m, settings)
+	})
 }

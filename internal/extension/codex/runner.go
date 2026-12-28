@@ -41,7 +41,7 @@ type turnSession struct {
 func Definition() agent.Definition {
 	return agent.Definition{
 		Role:        role,
-		Account:     &agent.AccountActions{Login: login, Logout: logout},
+		Account:     &agent.AccountActions{ID: "@chatgpt", Name: "ChatGPT", Login: login, Logout: logout},
 		PublicFiles: true,
 		PrivateSSH:  true,
 		New: func(o agent.Runtime) agent.Driver {

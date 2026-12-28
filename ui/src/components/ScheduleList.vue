@@ -1,10 +1,9 @@
 <script setup lang="ts">
-import { computed } from "vue";
+import { computed, nextTick } from "vue";
 import { roomExtensionId, channelName, extensionOf } from "../state/desktop";
 import { useRoomActions } from "../state/room-actions";
-import { shortDateTime } from "../state/format";
+import { shortDateTime, scheduleLabel } from "../state/format";
 import { t } from "../i18n";
-import IconButton from "./IconButton.vue";
 import type { RoomSummary, View } from "../generated/mygo";
 
 const props = defineProps<{ items: View[]; rooms: RoomSummary[] }>();
@@ -42,13 +41,23 @@ async function toggle(item: View, event: Event) {
     input.checked = item.schedule.enabled;
 }
 
-const remove = (item: View) =>
+function remove(item: View, event: MouseEvent) {
+  const row = (event.currentTarget as HTMLElement).closest("article");
+  const adjacent = row?.nextElementSibling ?? row?.previousElementSibling;
   removeSchedule(
     item,
     t("确定删除「{name}」吗？已触发的任务会继续完成。", {
       name: item.schedule.name,
     }),
+    async () => {
+      await nextTick();
+      (
+        adjacent?.querySelector<HTMLElement>("summary") ??
+        document.querySelector<HTMLElement>("#room-schedules-entry")
+      )?.focus();
+    },
   );
+}
 </script>
 
 <template>
@@ -84,26 +93,17 @@ const remove = (item: View) =>
             "
             @change="toggle(item, $event)"
           />
-          <IconButton
-            :disabled="saving"
-            icon="x"
-            :label="t('删除定时规则')"
-            @click="remove(item)"
-          />
         </div>
       </div>
       <p class="t11 ink3 mt4">
-        <template v-if="item.schedule.cron">
-          <code>{{ item.schedule.cron }}</code>
-          <span v-if="item.schedule.timezone">
-            · {{ item.schedule.timezone }}
-          </span>
-        </template>
-        <template v-else-if="item.schedule.at">
-          {{ t("单次 {time}", { time: shortDateTime(item.schedule.at) }) }}
-        </template>
-        <template v-if="item.schedule.enabled && item.next_run">
-          · {{ t("下次 {time}", { time: shortDateTime(item.next_run) }) }}
+        {{ scheduleLabel(item.schedule) }}
+        <template v-if="!warning && item.schedule.enabled && item.next_run">
+          ·
+          {{
+            t("下次 {time}", {
+              time: shortDateTime(item.next_run, item.schedule.timezone),
+            })
+          }}
         </template>
         <template v-else-if="!item.schedule.enabled">
           · {{ t("已停用") }}
@@ -115,7 +115,18 @@ const remove = (item: View) =>
         <p class="room-schedule-prompt">{{ item.schedule.prompt }}</p>
         <p class="t11 ink3 mt6">
           ID <code>{{ item.id }}</code>
+          <template v-if="item.schedule.cron">
+            · Cron <code>{{ item.schedule.cron }}</code></template
+          >
         </p>
+        <button
+          type="button"
+          class="btn danger mt6"
+          :disabled="saving"
+          @click="remove(item, $event)"
+        >
+          {{ t("删除定时规则") }}
+        </button>
       </details>
     </article>
     <p v-if="!items.length" class="room-empty-state">

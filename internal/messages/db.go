@@ -16,24 +16,17 @@ import (
 	_ "modernc.org/sqlite"
 )
 
-const roomsSchemaVersion = 5
+const roomsSchemaVersion = 7
 
 var (
 	roomDBMu    sync.Mutex
 	roomDBCache = map[string]*roomDB{}
 )
 
-type roomKey struct {
-	channel, accountID string
-	conversation       string
-}
-
 type roomDB struct {
-	mu      sync.Mutex
-	path    string
-	info    os.FileInfo
-	sql     *sql.DB
-	idCache map[roomKey]string
+	info  os.FileInfo
+	sql   *sql.DB
+	logMu sync.Mutex
 }
 
 type roomRow struct {
@@ -79,7 +72,7 @@ func openRoomDB(home string) (*roomDB, error) {
 		_ = db.Close()
 		return nil, err
 	}
-	handle := &roomDB{path: dbPath, info: info, sql: db, idCache: map[roomKey]string{}}
+	handle := &roomDB{info: info, sql: db}
 	roomDBCache[key] = handle
 	return handle, nil
 }
@@ -93,7 +86,7 @@ func InitRoomSchema(db *sql.DB) error {
 	if err := db.QueryRow("SELECT EXISTS(SELECT 1 FROM sqlite_master WHERE type='table' AND name='rooms')").Scan(&exists); err != nil {
 		return err
 	}
-	if exists && version < roomsSchemaVersion {
+	if exists && version < 5 {
 		return errors.New("请先离线迁移 rooms.db 再启动 AICat")
 	}
 	if version > roomsSchemaVersion {
@@ -102,12 +95,10 @@ func InitRoomSchema(db *sql.DB) error {
 	const ddl = `
 CREATE TABLE IF NOT EXISTS channel_accounts (
  channel_id TEXT NOT NULL,
- username TEXT,
  account_id TEXT NOT NULL,
  plugin_id TEXT NOT NULL DEFAULT '',
  icon TEXT NOT NULL DEFAULT '',
- PRIMARY KEY(channel_id,account_id),
- UNIQUE(channel_id,plugin_id,username)
+ PRIMARY KEY(channel_id,account_id)
 );
 CREATE TABLE IF NOT EXISTS channel_cursors (
  channel_id TEXT NOT NULL,
@@ -151,8 +142,20 @@ CREATE INDEX IF NOT EXISTS idx_rooms_list
 		return err
 	}
 	defer tx.Rollback()
+	if version == 5 || version == 6 {
+		if _, err = tx.Exec("ALTER TABLE channel_accounts RENAME TO legacy_accounts"); err != nil {
+			return err
+		}
+	}
 	if _, err = tx.Exec(ddl); err != nil {
 		return err
+	}
+	if version == 5 || version == 6 {
+		if _, err = tx.Exec(`INSERT INTO channel_accounts(channel_id,account_id,plugin_id,icon)
+ SELECT channel_id,account_id,plugin_id,icon FROM legacy_accounts;
+ DROP TABLE legacy_accounts`); err != nil {
+			return err
+		}
 	}
 	if _, err = tx.Exec(fmt.Sprintf("PRAGMA user_version = %d", roomsSchemaVersion)); err != nil {
 		return err
@@ -171,54 +174,35 @@ func decodeMembersJSON(raw string) []User {
 	return nil
 }
 
-func (d *roomDB) resolveRoomID(channel, accountID, conversation string) (string, error) {
-	if accountID == "" || conversation == "" {
-		return "", nil
-	}
-	d.mu.Lock()
-	defer d.mu.Unlock()
-	k := roomKey{channel: channel, accountID: accountID, conversation: conversation}
-	if id, ok := d.idCache[k]; ok {
-		return id, nil
-	}
-	var id string
-	err := d.sql.QueryRow(`SELECT room_id FROM rooms WHERE channel_id = ? AND account_id = ? AND conversation = ?`, channel, accountID, conversation).Scan(&id)
-	if errors.Is(err, sql.ErrNoRows) {
-		return "", nil
-	}
-	if err != nil {
-		return "", err
-	}
-	d.idCache[k] = id
-	return id, nil
+func (d *roomDB) roomID(channel, account, conversation string) (id, kind string, err error) {
+	err = d.sql.QueryRow("SELECT room_id,kind FROM rooms WHERE channel_id=? AND account_id=? AND conversation=?", channel, account, conversation).Scan(&id, &kind)
+	return
 }
 
 func (d *roomDB) ensureRoomID(channel, accountID, conversation string) (string, error) {
-	if channel == "" || accountID == "" || conversation == "" {
+	return d.saveRoom(channel, accountID, Room{ID: conversation})
+}
+
+func (d *roomDB) saveRoom(channel, accountID string, room Room) (string, error) {
+	if channel == "" || accountID == "" || room.ID == "" {
 		return "", errors.New("无效 Room 标识")
 	}
-	d.mu.Lock()
-	defer d.mu.Unlock()
-	k := roomKey{channel: channel, accountID: accountID, conversation: conversation}
-	if id, ok := d.idCache[k]; ok {
-		return id, nil
-	}
-	candidate := newID()
-	var id string
-	err := d.sql.QueryRow(`
-INSERT INTO rooms (room_id, channel_id, account_id, conversation, registered)
-VALUES (?, ?, ?, ?, 0)
-ON CONFLICT(channel_id, account_id, conversation) DO NOTHING
-RETURNING room_id
-`, candidate, channel, accountID, conversation).Scan(&id)
-	if errors.Is(err, sql.ErrNoRows) {
-		err = d.sql.QueryRow(`SELECT room_id FROM rooms WHERE channel_id = ? AND account_id = ? AND conversation = ?`, channel, accountID, conversation).Scan(&id)
-	}
+	members, err := json.Marshal(room.Members)
 	if err != nil {
 		return "", err
 	}
-	d.idCache[k] = id
-	return id, nil
+	var id string
+	err = d.sql.QueryRow(`
+INSERT INTO rooms(room_id,channel_id,account_id,conversation,kind,name,avatar,members_json)
+VALUES(?,?,?,?,?,?,?,?)
+ON CONFLICT(channel_id,account_id,conversation) DO UPDATE SET
+ kind=excluded.kind,name=excluded.name,avatar=excluded.avatar,members_json=excluded.members_json
+WHERE excluded.kind != ''
+RETURNING room_id`, newID(), channel, accountID, room.ID, room.Type, room.Name, room.Avatar, string(members)).Scan(&id)
+	if errors.Is(err, sql.ErrNoRows) {
+		id, _, err = d.roomID(channel, accountID, room.ID)
+	}
+	return id, err
 }
 
 func scanRoomRow(scanner interface{ Scan(...any) error }) (roomRow, error) {
@@ -229,7 +213,7 @@ func scanRoomRow(scanner interface{ Scan(...any) error }) (roomRow, error) {
 		runtimeJSON  string
 	)
 	err := scanner.Scan(
-		&row.ID, &row.Channel, &row.Username, &row.pluginID, &row.AccountID, &row.Conversation,
+		&row.ID, &row.Channel, &row.pluginID, &row.AccountID, &row.Conversation,
 		&row.Room.Type, &row.Room.Name, &row.Room.Avatar,
 		&row.LastMessage, &row.LastMessageType, &row.MessageBytes, &row.CreatedAt, &row.UpdatedAtMs,
 		&membersJSON, &settingsJSON, &runtimeJSON,
@@ -237,10 +221,11 @@ func scanRoomRow(scanner interface{ Scan(...any) error }) (roomRow, error) {
 	if err != nil {
 		return roomRow{}, err
 	}
+	row.kind = row.Room.Type
 	row.Room.ID = row.Conversation
 	row.Room.Members = decodeMembersJSON(membersJSON)
 	if settingsJSON != "" {
-		var s roomOverrides
+		var s config.RoomOverrides
 		if err := json.Unmarshal([]byte(settingsJSON), &s); err != nil {
 			return roomRow{}, errors.New("Room 记录无效")
 		}
@@ -257,14 +242,34 @@ func scanRoomRow(scanner interface{ Scan(...any) error }) (roomRow, error) {
 }
 
 const roomAccounts = ` FROM rooms LEFT JOIN channel_accounts USING(channel_id,account_id)`
-const roomSelect = `SELECT room_id, channel_id, coalesce(username,''), coalesce(plugin_id,''), account_id, conversation, kind, name, avatar, last_message, last_message_type, message_bytes, created_at, updated_at_ms, members_json, settings_json, runtime_json` + roomAccounts
+const roomFields = `SELECT room_id, channel_id, coalesce(plugin_id,''), account_id, conversation, kind, name, avatar, last_message, last_message_type, message_bytes, created_at, updated_at_ms, members_json, settings_json`
+const roomSelect = roomFields + ", runtime_json" + roomAccounts
+const roomSummaries = roomFields + ", '' AS runtime_json" + roomAccounts
+
+func RoomIdentityByID(home, id string) (RoomIdentity, error) {
+	db, err := openRoomDB(home)
+	if err != nil {
+		return RoomIdentity{}, err
+	}
+	return db.identity(id)
+}
+
+func (db *roomDB) identity(id string) (RoomIdentity, error) {
+	if !config.ValidRoomID(id) {
+		return RoomIdentity{}, errors.New("无效 Room ID")
+	}
+	room := RoomIdentity{ID: id}
+	err := db.sql.QueryRow("SELECT channel_id,account_id,conversation,created_at FROM rooms WHERE room_id=? AND registered=1", id).Scan(&room.Channel, &room.AccountID, &room.Conversation, &room.CreatedAt)
+	if errors.Is(err, sql.ErrNoRows) {
+		return RoomIdentity{}, os.ErrNotExist
+	}
+	return room, err
+}
 
 func (d *roomDB) getRegistered(id string) (roomRow, error) {
 	if !config.ValidRoomID(id) {
 		return roomRow{}, errors.New("无效 Room ID")
 	}
-	d.mu.Lock()
-	defer d.mu.Unlock()
 	row, err := scanRoomRow(d.sql.QueryRow(roomSelect+` WHERE room_id = ? AND registered = 1`, id))
 	if errors.Is(err, sql.ErrNoRows) {
 		return roomRow{}, os.ErrNotExist
@@ -273,9 +278,7 @@ func (d *roomDB) getRegistered(id string) (roomRow, error) {
 }
 
 func (d *roomDB) listRegistered(ctx context.Context) ([]roomRow, error) {
-	d.mu.Lock()
-	defer d.mu.Unlock()
-	rows, err := d.sql.QueryContext(ctx, roomSelect+` WHERE registered = 1 ORDER BY updated_at_ms DESC, room_id ASC`)
+	rows, err := d.sql.QueryContext(ctx, roomSummaries+` WHERE registered = 1 ORDER BY updated_at_ms DESC, room_id ASC`)
 	if err != nil {
 		return nil, err
 	}
@@ -291,144 +294,65 @@ func (d *roomDB) listRegistered(ctx context.Context) ([]roomRow, error) {
 	return result, rows.Err()
 }
 
-func (d *roomDB) getRoom(id string) (Room, error) {
-	if !config.ValidRoomID(id) {
-		return Room{}, errors.New("无效 Room ID")
-	}
-	d.mu.Lock()
-	defer d.mu.Unlock()
-	var (
-		r           Room
-		membersJSON string
-	)
-	err := d.sql.QueryRow(`SELECT conversation, kind, name, avatar, members_json FROM rooms WHERE room_id = ?`, id).
-		Scan(&r.ID, &r.Type, &r.Name, &r.Avatar, &membersJSON)
-	if errors.Is(err, sql.ErrNoRows) {
-		return Room{}, nil
-	}
-	if err != nil {
-		return Room{}, err
-	}
-	r.Members = decodeMembersJSON(membersJSON)
-	return r, nil
-}
-
-func (d *roomDB) upsertRooms(channel, accountID string, rooms []Room) error {
-	d.mu.Lock()
-	defer d.mu.Unlock()
-	tx, err := d.sql.Begin()
+func saveRoomRuntime(home, id string, state agent.SessionState) error {
+	raw, err := json.Marshal(state)
 	if err != nil {
 		return err
 	}
-	defer tx.Rollback()
-	stmt, err := tx.Prepare(`
-INSERT INTO rooms (room_id, channel_id, account_id, conversation, registered, kind, name, avatar, members_json)
-VALUES (?, ?, ?, ?, 0, ?, ?, ?, ?)
-ON CONFLICT(channel_id, account_id, conversation) DO UPDATE SET
-	kind = CASE WHEN excluded.kind != '' THEN excluded.kind ELSE rooms.kind END,
-	name = excluded.name,
-	avatar = excluded.avatar,
-	members_json = excluded.members_json
-RETURNING room_id
-`)
+	db, err := openRoomDB(home)
 	if err != nil {
 		return err
 	}
-	defer stmt.Close()
-	for _, r := range rooms {
-		membersJSON := "[]"
-		if len(r.Members) > 0 {
-			raw, err := json.Marshal(r.Members)
-			if err != nil {
-				return err
-			}
-			membersJSON = string(raw)
-		}
-		var id string
-		if err := stmt.QueryRow(newID(), channel, accountID, r.ID, r.Type, r.Name, r.Avatar, membersJSON).Scan(&id); err != nil {
-			return err
-		}
-		d.idCache[roomKey{channel: channel, accountID: accountID, conversation: r.ID}] = id
-	}
-	return tx.Commit()
+	return db.sql.QueryRow("UPDATE rooms SET runtime_json=? WHERE room_id=? AND registered=1 RETURNING room_id", string(raw), id).Scan(&id)
 }
 
-func (d *roomDB) recordMessages(roomID, channel, accountID, conversation, recordedAt string, msgs []Message, fileBytes int64) error {
-	nowMs := time.Now().UTC().UnixMilli()
-	var (
-		latestMs      int64
-		latestMsg     string
-		latestType    string
-		hasPreview    bool
-		candidatePeer string
-	)
-	for _, m := range msgs {
+type storedRoom struct {
+	id, kind, settings string
+}
+
+func (d *roomDB) recordMessages(room *storedRoom, channel, accountID, conversation string, msgs []Message, fileBytes int64) error {
+	now := time.Now().UTC()
+	var latest Message
+	var peer string
+	for i := range msgs {
+		m := &msgs[i]
 		ts := m.MsgTime
 		if ts <= 0 {
-			ts = nowMs
+			ts = now.UnixMilli()
 		}
-		if !hasPreview || ts >= latestMs {
-			latestMs = ts
-			latestMsg = m.Preview()
-			latestType = string(m.MsgType)
-			hasPreview = true
+		if ts >= latest.MsgTime {
+			latest = *m
+			latest.MsgTime = ts
 		}
 		if m.From != "" && m.From != accountID && !m.isInternal() {
-			candidatePeer = m.From
+			peer = m.From
 		}
 	}
-	if !hasPreview {
-		latestMs = nowMs
+	if len(msgs) == 0 {
+		latest.MsgTime = now.UnixMilli()
 	}
-
-	d.mu.Lock()
-	defer d.mu.Unlock()
-	tx, err := d.sql.Begin()
-	if err != nil {
-		return err
-	}
-	defer tx.Rollback()
-	var kind string
-	_ = tx.QueryRow(`SELECT kind FROM rooms WHERE channel_id = ? AND account_id = ? AND conversation = ?`, channel, accountID, conversation).Scan(&kind)
-	directPeerID := ""
-	if kind == "direct" && candidatePeer != "" {
-		directPeerID = candidatePeer
-	}
-	var savedID string
-	err = tx.QueryRow(`
-INSERT INTO rooms (
-	room_id, channel_id, account_id, conversation, registered, kind, peer_id,
-	last_message, last_message_type, message_bytes, created_at, updated_at_ms
-) VALUES (?, ?, ?, ?, 1, ?, ?, ?, ?, ?, ?, ?)
-ON CONFLICT(channel_id, account_id, conversation) DO UPDATE SET
-	registered = 1,
-	peer_id = CASE WHEN rooms.kind = 'direct' AND excluded.peer_id != '' THEN excluded.peer_id ELSE rooms.peer_id END,
-	created_at = CASE WHEN rooms.created_at != '' THEN rooms.created_at ELSE excluded.created_at END,
-	message_bytes = CASE WHEN excluded.message_bytes > 0 THEN excluded.message_bytes ELSE rooms.message_bytes END,
-	last_message = CASE WHEN excluded.updated_at_ms >= rooms.updated_at_ms OR rooms.message_bytes = 0 THEN excluded.last_message ELSE rooms.last_message END,
-	last_message_type = CASE WHEN excluded.updated_at_ms >= rooms.updated_at_ms OR rooms.message_bytes = 0 THEN excluded.last_message_type ELSE rooms.last_message_type END,
-	updated_at_ms = CASE
-		WHEN excluded.updated_at_ms >= rooms.updated_at_ms THEN excluded.updated_at_ms
-		ELSE rooms.updated_at_ms
-	END
-RETURNING room_id
-`, roomID, channel, accountID, conversation, kind, directPeerID, latestMsg, latestType, fileBytes, recordedAt, latestMs).Scan(&savedID)
-	if err != nil {
-		return err
-	}
-	if err := tx.Commit(); err != nil {
-		return err
-	}
-	d.idCache[roomKey{channel: channel, accountID: accountID, conversation: conversation}] = savedID
-	return nil
+	return d.sql.QueryRow(`
+UPDATE rooms SET
+ registered = 1,
+ peer_id = CASE WHEN kind = 'direct' AND ?1 != '' THEN ?1 ELSE peer_id END,
+ created_at = CASE WHEN created_at = '' THEN ?2 ELSE created_at END,
+ message_bytes = CASE WHEN ?3 > 0 THEN ?3 ELSE message_bytes END,
+ last_message = CASE WHEN ?4 >= updated_at_ms OR message_bytes = 0 THEN ?5 ELSE last_message END,
+ last_message_type = CASE WHEN ?4 >= updated_at_ms OR message_bytes = 0 THEN ?6 ELSE last_message_type END,
+ updated_at_ms = max(updated_at_ms, ?4)
+WHERE room_id=?7 AND channel_id=?8 AND account_id=?9 AND conversation=?10
+RETURNING kind,settings_json`, peer, now.Format(time.RFC3339Nano), fileBytes, latest.MsgTime, latest.Preview(), string(latest.MsgType),
+		room.id, channel, accountID, conversation).Scan(&room.kind, &room.settings)
 }
 
-func (d *roomDB) updateRecord(id string, edit func(*RoomRecord) error) error {
+func editRoomSettings(home, id string, edit func(*RoomRecord) error) error {
 	if !config.ValidRoomID(id) {
 		return errors.New("无效 Room ID")
 	}
-	d.mu.Lock()
-	defer d.mu.Unlock()
+	d, err := openRoomDB(home)
+	if err != nil {
+		return err
+	}
 	tx, err := d.sql.Begin()
 	if err != nil {
 		return err
@@ -445,10 +369,7 @@ func (d *roomDB) updateRecord(id string, edit func(*RoomRecord) error) error {
 	if err := edit(&record); err != nil {
 		return err
 	}
-	if record.ID != id || record.Channel == "" || record.AccountID == "" || record.Conversation == "" {
-		return errors.New("Room 记录无效")
-	}
-	settingsJSON, runtimeJSON := "", ""
+	var settingsJSON string
 	if record.Settings != nil {
 		raw, err := json.Marshal(record.Settings)
 		if err != nil {
@@ -456,14 +377,7 @@ func (d *roomDB) updateRecord(id string, edit func(*RoomRecord) error) error {
 		}
 		settingsJSON = string(raw)
 	}
-	if record.Runtime != nil {
-		raw, err := json.Marshal(record.Runtime)
-		if err != nil {
-			return err
-		}
-		runtimeJSON = string(raw)
-	}
-	if _, err := tx.Exec(`UPDATE rooms SET settings_json = ?, runtime_json = ? WHERE room_id = ?`, settingsJSON, runtimeJSON, id); err != nil {
+	if _, err = tx.Exec("UPDATE rooms SET settings_json=? WHERE room_id=?", settingsJSON, id); err != nil {
 		return err
 	}
 	return tx.Commit()
@@ -473,10 +387,8 @@ func (d *roomDB) findDirectRoom(ctx context.Context, channel, accountID, peerID 
 	if peerID == "" {
 		return RoomIdentity{}, ErrNoDirectRoom
 	}
-	d.mu.Lock()
-	defer d.mu.Unlock()
 	rows, err := d.sql.QueryContext(ctx, `
-SELECT room_id, channel_id, coalesce(username,''), account_id, conversation, created_at`+roomAccounts+`
+SELECT room_id, channel_id, account_id, conversation, created_at`+roomAccounts+`
 WHERE channel_id = ? AND account_id = ? AND registered = 1 AND kind = 'direct' AND peer_id = ?
 LIMIT 2
 `, channel, accountID, peerID)
@@ -487,7 +399,7 @@ LIMIT 2
 	var matched []RoomIdentity
 	for rows.Next() {
 		var r RoomIdentity
-		if err := rows.Scan(&r.ID, &r.Channel, &r.Username, &r.AccountID, &r.Conversation, &r.CreatedAt); err != nil {
+		if err := rows.Scan(&r.ID, &r.Channel, &r.AccountID, &r.Conversation, &r.CreatedAt); err != nil {
 			return RoomIdentity{}, err
 		}
 		matched = append(matched, r)
@@ -504,42 +416,8 @@ LIMIT 2
 	return matched[0], nil
 }
 
-func (d *roomDB) checkAccount(ch config.Channel, actual, previous string, save func() error) error {
-	tx, err := d.sql.Begin()
-	if err != nil {
-		return err
-	}
-	defer tx.Rollback()
-	if _, err = tx.Exec(`INSERT INTO channel_accounts(channel_id,plugin_id,username,account_id) VALUES(?,?,?,?)
- ON CONFLICT(channel_id,account_id) DO UPDATE SET username=excluded.username,plugin_id=excluded.plugin_id
- WHERE channel_accounts.username IS NULL OR (channel_accounts.plugin_id=excluded.plugin_id AND channel_accounts.username=?)
- ON CONFLICT(channel_id,plugin_id,username) DO NOTHING`, ch.ID, ch.PluginID, ch.Username, actual, previous); err != nil {
-		return err
-	}
-	var stored string
-	err = tx.QueryRow("SELECT account_id FROM channel_accounts WHERE channel_id=? AND plugin_id=? AND username=?", ch.ID, ch.PluginID, ch.Username).Scan(&stored)
-	if errors.Is(err, sql.ErrNoRows) {
-		return errors.New("该渠道账号已添加，请勿重复添加")
-	}
-	if err != nil {
-		return err
-	}
-	if stored != actual {
-		return errors.New("消息服务或账号已变化，请单独添加新账号")
-	}
-	if save != nil {
-		if err = save(); err != nil {
-			return err
-		}
-	}
-	return tx.Commit()
-}
-
-func (d *roomDB) accountID(ch config.Channel) (string, error) {
-	var id string
-	err := d.sql.QueryRow("SELECT account_id FROM channel_accounts WHERE channel_id=? AND plugin_id=? AND username=?", ch.ID, ch.PluginID, ch.Username).Scan(&id)
-	if errors.Is(err, sql.ErrNoRows) {
-		return "", nil
-	}
-	return id, err
+func (d *roomDB) updateAccount(ch config.Channel) error {
+	_, err := d.sql.Exec(`INSERT INTO channel_accounts(channel_id,account_id,plugin_id) VALUES(?,?,?)
+ ON CONFLICT(channel_id,account_id) DO UPDATE SET plugin_id=excluded.plugin_id`, ch.ID, ch.AccountID, ch.PluginID)
+	return err
 }

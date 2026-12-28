@@ -27,6 +27,18 @@ export function useRoomActions() {
     });
   }
 
+  function updateAccountTriggers(
+    id: string,
+    kind: string,
+    patch: RoomPatch,
+    message: string,
+  ) {
+    return save(async () => {
+      await host.updateAccountTriggers(id, kind, patch);
+      say(message);
+    });
+  }
+
   function toggleSchedule(item: View, enabled: boolean) {
     return save(async () => {
       const updated = await host.setScheduleEnabled(
@@ -49,5 +61,11 @@ export function useRoomActions() {
     );
   }
 
-  return { saving, updateSettings, toggleSchedule, removeSchedule };
+  return {
+    saving,
+    updateAccountTriggers,
+    updateSettings,
+    toggleSchedule,
+    removeSchedule,
+  };
 }

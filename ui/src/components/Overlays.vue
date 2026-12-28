@@ -93,6 +93,13 @@ onUnmounted(() => document.removeEventListener("pointerdown", outside, true));
     <template v-if="modal">
       <h2 id="dialog-title">{{ t(modal.title) }}</h2>
       <p v-if="modal.message">{{ modal.message }}</p>
+      <template v-if="modal.details?.length">
+        <details v-if="modal.details.length > 3">
+          <summary>{{ t("查看全部工具") }}</summary>
+          <pre class="wrap">{{ modal.details.join("\n") }}</pre>
+        </details>
+        <pre v-else class="wrap">{{ modal.details.join("\n") }}</pre>
+      </template>
       <input
         v-if="modal.input !== undefined"
         :id="modal.inputId"
@@ -108,6 +115,7 @@ onUnmounted(() => document.removeEventListener("pointerdown", outside, true));
         <button
           v-for="action in modal.actions"
           :key="action.label"
+          :autofocus="!!modal.details && action.run === closeDialog"
           :disabled="busy && action.run !== closeDialog"
           class="btn"
           :class="action.tone"
@@ -129,3 +137,25 @@ onUnmounted(() => document.removeEventListener("pointerdown", outside, true));
     {{ notice }}
   </div>
 </template>
+
+<style scoped>
+#dialog h2 {
+  overflow-wrap: anywhere;
+}
+#dialog details,
+#dialog pre {
+  margin-top: 10px;
+}
+#dialog pre {
+  font: var(--t12) / 1.6 var(--code);
+  background: var(--sunken);
+  padding: 8px 10px;
+  border-radius: var(--r2);
+  white-space: pre-wrap;
+  max-height: 35vh;
+  overflow: auto;
+}
+#dialog summary {
+  cursor: pointer;
+}
+</style>

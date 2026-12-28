@@ -11,14 +11,13 @@ import (
 	"strings"
 	"sync"
 
+	"github.com/fishioon/aicat/internal/channelplugin"
 	"github.com/fishioon/aicat/internal/config"
-	"github.com/fishioon/aicat/internal/extension/agentcatalog"
 	"github.com/fishioon/aicat/internal/kit"
 	"github.com/fishioon/aicat/internal/provider"
 )
 
 type SessionState struct {
-	SharedSession    string `json:"sharedSession,omitempty"`
 	AccountSession   string `json:"accountSession,omitempty"`
 	CallerHash       string `json:"callerHash,omitempty"`
 	HeadersHash      string `json:"headersHash,omitempty"`
@@ -62,6 +61,7 @@ type Runtime struct {
 }
 
 type Options struct {
+	AgentNetwork func(string) []string
 	Runtime
 	SSHConfig      func(room, token string) (string, []string, error)
 	IssueRoomToken func(map[string]string) string
@@ -86,14 +86,16 @@ type Driver interface {
 }
 
 type Definition struct {
-	Account     *AccountActions
-	New         func(Runtime) Driver
-	Role        string
-	PublicFiles bool
-	PrivateSSH  bool
+	ConfigureGateway GatewaySetup
+	Account          *AccountActions
+	New              func(Runtime) Driver
+	Role             string
+	PublicFiles      bool
+	PrivateSSH       bool
 }
 
 type Runner struct {
+	plugins       *channelplugin.Store
 	mu            sync.Mutex
 	changing      map[string]bool
 	active        map[string]int
@@ -107,7 +109,10 @@ type Runner struct {
 }
 
 func New(options Options, definitions map[string]Definition) *Runner {
+	plugins := channelplugin.New(options.Home)
+	plugins.AgentNetwork = options.AgentNetwork
 	return &Runner{
+		plugins:     plugins,
 		options:     options,
 		definitions: definitions,
 		drivers:     map[driverKey]Driver{},
@@ -142,7 +147,7 @@ func (r *Runner) Open(ctx context.Context, room RoomSession, previous SessionSta
 			release()
 		}
 	}()
-	cmd, err := resolveCommand(r.options.Home, room.Agent)
+	cmd, err := r.resolveCommand(room.Agent)
 	if err != nil {
 		return nil, SessionState{}, err
 	}
@@ -150,8 +155,8 @@ func (r *Runner) Open(ctx context.Context, room RoomSession, previous SessionSta
 		if room.Model == "" {
 			return nil, SessionState{}, errors.New("请先接入供应商并选择可用模型")
 		}
-		pkg, _ := agentcatalog.Lookup(room.Agent)
-		if pkg.ProviderID != "" && strings.HasPrefix(room.Model, pkg.ProviderID+"/") {
+		account := r.definitions[room.Agent].Account
+		if account != nil && strings.HasPrefix(room.Model, account.ID+"/") {
 			cmd.AccountSession = cmd.Settings.AccountSession
 			if cmd.AccountSession == "" || cmd.AccountSession != room.AccountSession {
 				return nil, SessionState{}, ErrSignInRequired
@@ -162,6 +167,9 @@ func (r *Runner) Open(ctx context.Context, room RoomSession, previous SessionSta
 		}
 	}
 	room.AccountSession = cmd.AccountSession
+	if cmd.ACP != nil {
+		room.AccountSession = cmd.Settings.ACPRevision
+	}
 	driver, def, err := r.driver(room.Agent, cmd)
 	if err != nil {
 		return nil, SessionState{}, err
@@ -186,8 +194,7 @@ func (r *Runner) Open(ctx context.Context, room RoomSession, previous SessionSta
 	instructionsHash := shaHex([]string{def.Role, room.Instructions()})
 	callerHash := shaHex([]string{room.Headers["X-Aicat-Peer"], room.Headers["X-Aicat-Peer-Identity"]})
 	// Injecting replacement instructions would leave the old rules in the thread.
-	sharedSession := cmd.sharedSessions[ModelProvider(room.Model)]
-	reset := previous.SharedSession != sharedSession || previous.AccountSession != room.AccountSession || previous.Agent != room.Agent || previous.Model != room.Model || previous.InstructionsHash != instructionsHash
+	reset := previous.AccountSession != room.AccountSession || previous.Agent != room.Agent || previous.Model != room.Model || previous.InstructionsHash != instructionsHash
 	if previous.ThreadID != "" && (reset || previous.HeadersHash != headersHash) {
 		if err := r.unsubscribe(ctx, previous); err != nil {
 			return nil, SessionState{}, err
@@ -196,7 +203,7 @@ func (r *Runner) Open(ctx context.Context, room RoomSession, previous SessionSta
 	if reset || previous.HeadersHash != headersHash && previous.CallerHash != callerHash {
 		previous = SessionState{}
 	}
-	next := SessionState{SharedSession: sharedSession, AccountSession: room.AccountSession, CallerHash: callerHash, HeadersHash: headersHash, Agent: room.Agent, Model: room.Model, InstructionsHash: instructionsHash, ContextHash: shaHex(room.ContextInput())}
+	next := SessionState{AccountSession: room.AccountSession, CallerHash: callerHash, HeadersHash: headersHash, Agent: room.Agent, Model: room.Model, InstructionsHash: instructionsHash, ContextHash: shaHex(room.ContextInput())}
 	resume := Resume{ThreadID: previous.ThreadID, ContextChanged: previous.ContextHash != next.ContextHash}
 	if cmd.AccountSession != "" {
 		// Native protocols expect their own slug. Persist the qualified ID above.
@@ -205,7 +212,7 @@ func (r *Runner) Open(ctx context.Context, room RoomSession, previous SessionSta
 	}
 	opened, threadID, err := driver.Open(ctx, cmd, room, resume)
 	if err != nil {
-		if errors.Is(err, ErrSignInRequired) {
+		if errors.Is(err, ErrSignInRequired) || errors.Is(err, ErrACPLogin) {
 			r.rememberModels(room.Agent, nil)
 		}
 		return nil, SessionState{}, err

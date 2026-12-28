@@ -12,14 +12,11 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
-	"sync"
 	"time"
 
 	"github.com/fishioon/aicat/internal/config"
 	"github.com/fishioon/aicat/internal/fileio"
 )
-
-var roomLogLocks sync.Map
 
 func newID() string {
 	var b [16]byte
@@ -91,6 +88,7 @@ func appendJSONL(file string, msgs []Message, commit func(int64) error) (err err
 	if err != nil {
 		return err
 	}
+	size := end
 	buf := make([]byte, 4096)
 	for end > 0 {
 		start := max(int64(0), end-int64(len(buf)))
@@ -104,11 +102,13 @@ func appendJSONL(file string, msgs []Message, commit func(int64) error) (err err
 		}
 		end = start
 	}
-	if err = f.Truncate(end); err != nil {
-		return err
-	}
-	if _, err = f.Seek(end, io.SeekStart); err != nil {
-		return err
+	if end != size {
+		if err = f.Truncate(end); err != nil {
+			return err
+		}
+		if _, err = f.Seek(end, io.SeekStart); err != nil {
+			return err
+		}
 	}
 	start := end
 	defer func() {
@@ -116,90 +116,48 @@ func appendJSONL(file string, msgs []Message, commit func(int64) error) (err err
 			err = errors.Join(err, f.Truncate(start), f.Sync())
 		}
 	}()
-	for _, msg := range msgs {
-		line, err := json.Marshal(msg)
-		if err != nil {
+	enc := json.NewEncoder(f)
+	for i := range msgs {
+		if err = enc.Encode(&msgs[i]); err != nil {
 			return err
 		}
-		n, err := f.Write(append(line, '\n'))
-		if err != nil {
-			return err
-		}
-		end += int64(n)
+	}
+	if end, err = f.Seek(0, io.SeekCurrent); err != nil {
+		return err
 	}
 	if err = f.Sync(); err != nil {
 		return err
 	}
-	if err := fileio.SyncDir(dir); err != nil {
-		return err
+	if start == 0 {
+		if err = fileio.SyncDir(dir); err != nil {
+			return err
+		}
 	}
 	return commit(end)
 }
 
-type roomStore struct {
-	home, channel string
-	logMu         *sync.Mutex
+func (c *Channel) roomDir(id string) string {
+	return filepath.Join(c.home, "rooms", id)
 }
 
-func newRoomStore(home, channel string) *roomStore {
-	lock, _ := roomLogLocks.LoadOrStore(filepath.Clean(home), &sync.Mutex{})
-	return &roomStore{home: home, channel: channel, logMu: lock.(*sync.Mutex)}
-}
-
-func (s *roomStore) dirByID(id string) string {
-	return filepath.Join(s.home, "rooms", id)
-}
-
-func (s *roomStore) resolveID(accountID, room string) (string, error) {
-	db, err := openRoomDB(s.home)
+func (c *Channel) appendRoom(accountID, conv, id string, msgs []Message) (storedRoom, error) {
+	room := storedRoom{id: id}
+	db, err := openRoomDB(c.home)
 	if err != nil {
-		return "", err
+		return room, err
 	}
-	return db.resolveRoomID(s.channel, accountID, room)
-}
-
-func (s *roomStore) ensureID(accountID, room string) (string, error) {
-	db, err := openRoomDB(s.home)
-	if err != nil {
-		return "", err
+	db.logMu.Lock()
+	defer db.logMu.Unlock()
+	if room.id == "" {
+		room.id, err = db.ensureRoomID(c.id, accountID, conv)
+		if err != nil {
+			return room, err
+		}
 	}
-	return db.ensureRoomID(s.channel, accountID, room)
-}
-
-func (s *roomStore) appendRoom(accountID, room string, msgs []Message) (string, error) {
-	s.logMu.Lock()
-	defer s.logMu.Unlock()
-	db, err := openRoomDB(s.home)
-	if err != nil {
-		return "", err
-	}
-	id, err := db.ensureRoomID(s.channel, accountID, room)
-	if err != nil {
-		return "", err
-	}
-	err = appendJSONL(filepath.Join(s.dirByID(id), "context", "messages.log"), msgs, func(size int64) error {
-		return db.recordMessages(id, s.channel, accountID, room, time.Now().UTC().Format(time.RFC3339Nano), msgs, size)
+	err = appendJSONL(filepath.Join(c.roomDir(room.id), "context", "messages.log"), msgs, func(size int64) error {
+		return db.recordMessages(&room, c.id, accountID, conv, msgs, size)
 	})
-	if err != nil {
-		return "", err
-	}
-	return id, nil
-}
-
-func (s *roomStore) readMessages(accountID, room string, limit int) ([]Message, error) {
-	if room == "" || len(room) > 256 {
-		return nil, errors.New("无效 Room")
-	}
-	if limit < 1 || limit > 200 {
-		limit = 50
-	}
-	s.logMu.Lock()
-	defer s.logMu.Unlock()
-	id, err := s.resolveID(accountID, room)
-	if err != nil || id == "" {
-		return []Message{}, err
-	}
-	return readMessageLog(filepath.Join(s.dirByID(id), "context", "messages.log"), limit)
+	return room, err
 }
 
 func readMessageLog(path string, limit int) ([]Message, error) {
@@ -279,27 +237,10 @@ func summaryFromRow(row roomRow, settings config.RoomSettings) RoomSummary {
 	}
 }
 
-func readRoomRecord(home, id string) (RoomRecord, error) {
+func readRoomRow(home, id string) (roomRow, error) {
 	db, err := openRoomDB(home)
 	if err != nil {
-		return RoomRecord{}, err
+		return roomRow{}, err
 	}
-	row, err := db.getRegistered(id)
-	if err != nil {
-		return RoomRecord{}, err
-	}
-	return row.RoomRecord, nil
-}
-
-func updateRoomRecord(home, id string, edit func(*RoomRecord) error) error {
-	db, err := openRoomDB(home)
-	if err != nil {
-		return err
-	}
-	return db.updateRecord(id, edit)
-}
-
-func RoomIdentityByID(home, id string) (RoomIdentity, error) {
-	record, err := readRoomRecord(home, id)
-	return record.RoomIdentity, err
+	return db.getRegistered(id)
 }

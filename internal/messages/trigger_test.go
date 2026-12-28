@@ -35,14 +35,14 @@ func TestTriggerRules(t *testing.T) {
 		{"direct text", proactive, "direct", plain, Normal},
 		{"standalone image", proactive, "direct", image, Ignore},
 	} {
-		if got := DecideTrigger(tc.trigger, tc.message, tc.room, "bot"); got != tc.want {
+		if got := (messageRules{kind: tc.room, trigger: tc.trigger}).compiled().match(tc.message, "bot"); got != tc.want {
 			t.Errorf("%s: got %v want %v", tc.name, got, tc.want)
 		}
 	}
 	for _, kind := range []MessageType{TypeSystem, TypeEvent, TypeRevoke, TypeUnknown} {
 		m := Message{MessageHeader: MessageHeader{From: "alice", MsgType: kind, MentionIDs: mention.MentionIDs}}
 		for _, room := range []string{"group", "direct"} {
-			if DecideTrigger(proactive, m, room, "bot") != Ignore {
+			if (messageRules{kind: room, trigger: proactive}).compiled().match(m, "bot") != Ignore {
 				t.Errorf("%s should ignore %s", room, kind)
 			}
 		}

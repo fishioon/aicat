@@ -87,46 +87,26 @@ func TestInitialAgentPreservesChoice(t *testing.T) {
 	}
 }
 
-func TestAccountSharingPreservesSessionAndSelection(t *testing.T) {
-	home, id := t.TempDir(), "codex"
-	read := func() Extension {
-		t.Helper()
-		cfg, err := Load(home)
-		if err != nil {
-			t.Fatal(err)
+func TestAccountAndRoomModelsFollowTheirAgent(t *testing.T) {
+	extensions := map[string]Extension{
+		"a": {DefaultModel: "a/global", AccountSession: "session-a"},
+		"b": {DefaultModel: "b/global", AccountSession: "session-b"},
+	}
+	account := RoomOverrides{Agent: new("a"), Model: new("a/account"), ModelAgent: "a"}
+	base := account.Apply(RoomSettings{}, extensions)
+	for _, test := range []struct {
+		room           RoomOverrides
+		model, session string
+	}{
+		{RoomOverrides{}, "a/account", "session-a"},
+		{RoomOverrides{Agent: new("a")}, "a/account", "session-a"},
+		{RoomOverrides{Agent: new("b")}, "b/global", "session-b"},
+		{RoomOverrides{Model: new("a/room"), ModelAgent: "a"}, "a/room", "session-a"},
+		{RoomOverrides{Model: new("b/stale"), ModelAgent: "b"}, "a/account", "session-a"},
+	} {
+		got := test.room.Apply(base, extensions)
+		if got.Model != test.model || got.AccountSession != test.session {
+			t.Fatal(got)
 		}
-		return cfg.Extensions[id]
-	}
-	read()
-	if SetAccountShared(home, id, true) == nil {
-		t.Fatal("listed an account before login")
-	}
-	if err := SetAgentAccount(home, id, true, false); err != nil {
-		t.Fatal(err)
-	}
-	if err := SetAgentModel(home, id, "@chatgpt/second", false); err != nil {
-		t.Fatal(err)
-	}
-	if err := SetAccountDisabled(home, id, []string{"first"}); err != nil {
-		t.Fatal(err)
-	}
-	original := read()
-	if original.AccountShared || original.AccountSession == "" {
-		t.Fatal("unexpected initial login state")
-	}
-	for _, listed := range []bool{true, false, true} {
-		if err := SetAccountShared(home, id, listed); err != nil {
-			t.Fatal(err)
-		}
-		got := read()
-		if got.AccountShared != listed || got.AccountSession != original.AccountSession || got.DefaultModel != original.DefaultModel || len(got.AccountDisabled) != 1 || got.AccountDisabled[0] != "first" {
-			t.Fatal("listing changed login or model settings")
-		}
-	}
-	if err := SetAgentAccount(home, id, false, false); err != nil {
-		t.Fatal(err)
-	}
-	if got := read(); got.AccountShared || got.AccountSession != "" || len(got.AccountDisabled) != 0 || got.DefaultModel != original.DefaultModel {
-		t.Fatal("sign-out must clear membership without switching providers")
 	}
 }

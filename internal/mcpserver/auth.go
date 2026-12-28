@@ -14,7 +14,6 @@ type RoomContext struct {
 	Room         string `json:"room"`
 	RoomKind     string `json:"room_kind,omitempty"`
 	Channel      string `json:"channel"`
-	Username     string `json:"username,omitempty"`
 	AccountID    string `json:"account_id"`
 	Peer         string `json:"peer,omitempty"`
 	PeerIdentity string `json:"peer_identity,omitempty"`
@@ -42,7 +41,6 @@ func roomContextFromHeaders(headers map[string]string) RoomContext {
 		Room:         strings.TrimSpace(headers["X-Aicat-Room"]),
 		RoomKind:     strings.TrimSpace(headers["X-Aicat-Room-Kind"]),
 		Channel:      strings.TrimSpace(headers["X-Aicat-Channel"]),
-		Username:     strings.TrimSpace(headers["X-Aicat-Username"]),
 		AccountID:    strings.TrimSpace(headers["X-Aicat-Account-Id"]),
 		Peer:         strings.TrimSpace(headers["X-Aicat-Peer"]),
 		PeerIdentity: strings.TrimSpace(headers["X-Aicat-Peer-Identity"]),
@@ -58,7 +56,6 @@ func roomContextFromHTTPHeader(h http.Header) RoomContext {
 		Room:         strings.TrimSpace(h.Get("X-Aicat-Room")),
 		RoomKind:     strings.TrimSpace(h.Get("X-Aicat-Room-Kind")),
 		Channel:      strings.TrimSpace(h.Get("X-Aicat-Channel")),
-		Username:     strings.TrimSpace(h.Get("X-Aicat-Username")),
 		AccountID:    strings.TrimSpace(h.Get("X-Aicat-Account-Id")),
 		Peer:         strings.TrimSpace(h.Get("X-Aicat-Peer")),
 		PeerIdentity: strings.TrimSpace(h.Get("X-Aicat-Peer-Identity")),
@@ -149,9 +146,6 @@ func (r RoomContext) headers() map[string]string {
 	}
 	if r.Channel != "" {
 		h["X-Aicat-Channel"] = r.Channel
-	}
-	if r.Username != "" {
-		h["X-Aicat-Username"] = r.Username
 	}
 	if r.AccountID != "" {
 		h["X-Aicat-Account-Id"] = r.AccountID

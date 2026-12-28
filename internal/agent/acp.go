@@ -1,10 +1,12 @@
 package agent
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
+	"os"
 	"os/exec"
 	"path/filepath"
 	"slices"
@@ -12,6 +14,7 @@ import (
 	"time"
 
 	"github.com/fishioon/aicat/internal/agent/transport"
+	"github.com/fishioon/aicat/internal/channelplugin"
 	"github.com/fishioon/aicat/internal/config"
 )
 
@@ -146,12 +149,39 @@ func openACP(ctx context.Context, cmd Command, options Runtime, room RoomSession
 	if err != nil {
 		return nil, err
 	}
+	var home string
+	if cmd.ACP != nil || cmd.ModelAPI != "" {
+		home = cmd.ACP.Home(options.Home, cmp.Or(cmd.AgentID, room.Agent), cmd.ModelAPI)
+		if err = os.MkdirAll(home, 0700); err != nil {
+			return nil, err
+		}
+		if cmd.ACP == nil {
+			process.Env = channelplugin.RuntimeEnv(filepath.Dir(cmd.Command), home, os.TempDir())
+		} else {
+			process.Env = cmd.ACP.Environment(filepath.Dir(cmd.Command), home, os.TempDir())
+			if room.Agent == "" && (room.Workspace == "" || room.Workspace == options.Home) {
+				process.Dir = home
+				room.Workspace = home
+			}
+		}
+	}
 	if cmd.ModelAPI != "" {
 		if options.ModelBaseURL == "" || room.Model == "" {
 			return nil, errors.New("缺少供应商模型或网关地址")
 		}
-		process.Env = append(process.Environ(), "AICAT_MODEL_BASE_URL="+options.ModelBaseURL, "AICAT_MODEL="+room.Model, "AICAT_MODEL_API="+cmd.ModelAPI)
+		if cmd.ConfigureGateway != nil {
+			cleanup, e := cmd.ConfigureGateway(process, home, options.ModelBaseURL, room.Model)
+			if e != nil {
+				return nil, e
+			}
+			defer cleanup()
+		} else if cmd.ACP != nil {
+			process.Env = append(process.Env, "OPENAI_BASE_URL="+options.ModelBaseURL, "OPENAI_API_KEY=aicat", "OPENAI_MODEL="+room.Model)
+		} else {
+			process.Env = append(process.Env, "AICAT_MODEL_BASE_URL="+options.ModelBaseURL, "AICAT_MODEL="+room.Model, "AICAT_MODEL_API="+cmd.ModelAPI)
+		}
 	}
+	cmd.ConfigureNetwork(process)
 	servers := acpServers(options, room)
 	client, err := transport.Start(process, "2.0")
 	if err != nil {
@@ -162,44 +192,21 @@ func openACP(ctx context.Context, cmd Command, options Runtime, room RoomSession
 			client.Stop()
 		}
 	}()
-	go handleACPRequests(client)
+	go handleACPRequests(client, nil)
 	callCtx, cancel := context.WithTimeout(ctx, 45*time.Second)
 	defer cancel()
-	raw, err := client.Request(callCtx, "initialize", map[string]any{"protocolVersion": 1, "clientCapabilities": struct{}{}, "clientInfo": map[string]string{"name": "aicat", "version": "1"}})
+	info, err := client.InitializeACP(callCtx, len(servers) > 0)
 	if err != nil {
 		return nil, err
-	}
-	var init struct {
-		ProtocolVersion   int
-		AgentCapabilities struct {
-			LoadSession         bool
-			MCPCapabilities     struct{ HTTP bool }
-			SessionCapabilities struct{ Resume *struct{} }
-		}
-	}
-	if json.Unmarshal(raw, &init) != nil || init.ProtocolVersion != 1 {
-		return nil, errors.New("Agent 未协商 ACP v1")
-	}
-	if len(servers) > 0 && !init.AgentCapabilities.MCPCapabilities.HTTP {
-		return nil, errors.New("该 Agent 缺少 Room 回复需要的 HTTP MCP 能力")
 	}
 	params, method := map[string]any{"cwd": room.Workspace, "mcpServers": servers}, "session/new"
 	if id != "" {
 		params["sessionId"] = id
-		switch {
-		case init.AgentCapabilities.SessionCapabilities.Resume != nil:
-			method = "session/resume"
-		case init.AgentCapabilities.LoadSession:
-			method = "session/load"
-		default:
-			return nil, errors.New("Agent 无法恢复此 Room 的会话")
-		}
-	} else if !init.AgentCapabilities.LoadSession && init.AgentCapabilities.SessionCapabilities.Resume == nil {
-		return nil, errors.New("该 Agent 缺少 Room 多轮对话需要的会话恢复能力")
+		method = info.ResumeMethod
 	}
-	raw, err = client.Request(callCtx, method, params)
+	raw, err := client.Request(callCtx, method, params)
 	if err != nil {
-		return nil, err
+		return nil, acpError(err)
 	}
 	var result acpSessionResult
 	if err = json.Unmarshal(raw, &result); err != nil {
@@ -215,7 +222,18 @@ func openACP(ctx context.Context, cmd Command, options Runtime, room RoomSession
 	}
 	s := &acpSession{client: client, id: id, room: room, selection: result.modelSelection()}
 	if room.Model != "" {
-		if err = s.setModel(callCtx, room.Model); err != nil {
+		model := room.Model
+		if (cmd.ACP != nil || cmd.ConfigureGateway != nil) && cmd.ModelAPI != "" {
+			// Some agents qualify the model ID with a runtime profile. Accept the
+			// current selection only when its advertised name matches the exact model.
+			for _, m := range s.selection.models {
+				if m.Model == s.selection.current && m.DisplayName == model {
+					model = m.Model
+					break
+				}
+			}
+		}
+		if err = s.setModel(callCtx, model); err != nil {
 			return nil, err
 		}
 	}
@@ -228,6 +246,9 @@ func (s *acpSession) Turn(ctx context.Context, _ string, prompt string, _ chan<-
 	if err != nil {
 		if ctx.Err() != nil {
 			_ = s.client.Notify("session/cancel", map[string]string{"sessionId": s.id})
+		}
+		if errors.Is(acpError(err), ErrACPLogin) {
+			return ErrACPLogin
 		}
 		return fmt.Errorf("%w: %v", ErrUnknown, err)
 	}
@@ -245,13 +266,21 @@ func (s *acpSession) Close() {
 	s.client.Stop()
 }
 
-func handleACPRequests(client *transport.Client) {
+func handleACPRequests(client *transport.Client, status chan json.RawMessage) {
 	for {
 		select {
 		case <-client.Done:
 			return
 		case msg := <-client.Events:
 			if len(msg.ID) == 0 {
+				if status != nil && msg.Method == "auth/status_update" {
+					// Each notification replaces the previous account snapshot.
+					select {
+					case <-status:
+					default:
+					}
+					status <- msg.Params
+				}
 				continue
 			}
 			if msg.Method != "session/request_permission" {
@@ -279,8 +308,8 @@ func rejectACPPermission(params json.RawMessage) map[string]string {
 
 type acpDriver struct{ options Runtime }
 
-func (acpDriver) ListModels(ctx context.Context, cmd Command, workspace string) ([]Model, error) {
-	session, err := openACP(ctx, cmd, Runtime{}, RoomSession{Workspace: workspace}, "")
+func (a acpDriver) ListModels(ctx context.Context, cmd Command, workspace string) ([]Model, error) {
+	session, err := openACP(ctx, cmd, Runtime{Home: a.options.Home}, RoomSession{Workspace: workspace}, "")
 	if err != nil {
 		return nil, err
 	}

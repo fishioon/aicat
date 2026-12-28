@@ -115,18 +115,14 @@ async function checkCodexSources(name,id){
  const expectPrivate=async()=>{
    for(const endpoint of ["responses","chat/completions","messages"]){
      const res=await fetch(base+"/v1/"+endpoint,{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({model:"@chatgpt/account-a"})});
-     assert.equal(res.status,403);
+     assert.equal(res.status,400);
    }
  };
- const shared=async()=> (await (await fetch(base+"/v1/models")).json()).data.filter(m=>m.id.startsWith("@chatgpt/")).map(m=>m.id);
+ const gatewayAccounts=async()=> (await (await fetch(base+"/v1/models")).json()).data.filter(m=>m.id.startsWith("@chatgpt/")).map(m=>m.id);
  const field=page.locator("#agent-default-model"), models=page.locator("#room-model");
  const openExtension=async()=>{
    await page.locator("#nav-extensions").click();
    if(!await field.isVisible())await page.locator("#directory-extension-codex").click();
- };
- const openProvider=async()=>{
-   await page.locator("#nav-overview").click();
-   await page.locator('[data-provider-id="@chatgpt"]').click();
  };
  const openRoom=async()=>{
    await page.locator("#nav-messages").click();
@@ -140,28 +136,12 @@ async function checkCodexSources(name,id){
  const lastTurn=()=>trace().findLast(f=>f.method==="turn/start"&&f.roomID===id);
  await openExtension();
  assert.equal(await field.inputValue(),"fixture/room-a");
- await assert.rejects(rpc("ProviderAccount","codex","add"));
  await page.locator("#agent-login").click();
- await page.locator("#provider-add").waitFor();
- assert.deepEqual(await shared(),[]);
+ await page.locator("#agent-logout").waitFor();
+ await page.getByText("已登录 · 仅供 Codex 使用").waitFor();
+ assert.deepEqual(await gatewayAccounts(),[]);
  await expectPrivate();
- await assert.rejects(rpc("SetAgentDefaultModel","packaged","@chatgpt/account-a"));
- await options(field,"@chatgpt/account-a");
- await page.screenshot({path:path.join(root,"codex-private.png")});
- await page.locator("#nav-overview").click();
- await page.locator("#connect-provider").waitFor();
- assert.equal(await page.locator('[data-provider-id="@chatgpt"]').count(),0);
- await assert.rejects(rpc("SetAccountModels","codex",["account-b"]));
- await openExtension();
- await page.locator("#provider-add").click();
- await page.locator("#provider-add").waitFor({state:"hidden"});
- await openProvider();
- await page.locator("#provider-logout").waitFor();
- assert.deepEqual(await shared(),["@chatgpt/account-a","@chatgpt/account-b"]);
- assert.deepEqual((await rpc("ListAgentModels","packaged")).map(m=>m.model).filter(m=>m.startsWith("@chatgpt/")),await shared());
  await rpc("SetAgentDefaultModel","packaged","fixture/room-b");
- await page.screenshot({path:path.join(root,"chatgpt-provider.png")});
- await openExtension();
  const labels=await options(field,"@chatgpt/account-b");
  assert(labels.includes("Account Beta · ChatGPT")&&labels.includes("room-a · Room fixture"));
  assert.equal(await field.inputValue(),"fixture/room-a");
@@ -178,7 +158,7 @@ async function checkCodexSources(name,id){
  await emit(name,"account-default");
  await wait(()=>lastTurn()?.params.input[0].text.includes("account-default"));
  assert.equal(lastTurn().params.model,"account-a");
- await assert.rejects(rpc("ProviderAccount","codex","logout"));
+ await assert.rejects(rpc("AgentAccount","codex","logout"));
 
  fs.writeFileSync(gate,"[]");
  await wait(()=>completed(name,"account-default"));
@@ -195,26 +175,16 @@ async function checkCodexSources(name,id){
  await wait(()=>completed(name,"account-next"));
  assert.equal(lastTurn().params.model,"account-a");
  const thread=lastTurn().params.threadId;
- await openProvider();
- await rpc("SetAccountModels","codex",["account-a"]);
- assert.equal((await rpc("ListRoomModels",id)).some(x=>x.model==="@chatgpt/account-b"),false);
- await page.locator("#provider-remove").click();
- await page.locator('[data-provider-id="@chatgpt"]').waitFor({state:"detached"});
- assert.equal((await room(name)).settings.model,"@chatgpt/account-a");
- assert.deepEqual(await shared(),[]);
+ assert.deepEqual(await gatewayAccounts(),[]);
  await expectPrivate();
  assert((await rpc("ListRoomModels",id)).some(x=>x.model==="@chatgpt/account-b"));
  assert(!(await rpc("ListAgentModels","packaged")).some(x=>x.model.startsWith("@chatgpt/")));
  await emit(name,"private-next");
  await wait(()=>completed(name,"private-next"));
  assert.equal(lastTurn().params.threadId,thread);
- await page.locator("#connect-provider").click();
- await page.locator('[data-add-provider="@chatgpt"]').click();
- await page.locator("#provider-add").click();
- await page.locator('[data-provider-id="@chatgpt"]').waitFor();
- check("Signing in is private until explicitly added. Removing the provider preserves the Room thread and re-adding needs no login.");
+ await assert.rejects(rpc("SetAgentDefaultModel","packaged","@chatgpt/account-a"));
+ check("Codex sign-in keeps the native catalog private across model changes.");
  await openExtension();
- await rpc("SetAccountModels","codex",["account-a","account-b"]);
  await options(field,"fixture/room-b");
  await openRoom();
  assert((await options(models,"fixture/room-b")).includes("Account Alpha · ChatGPT"));
@@ -225,13 +195,27 @@ async function checkCodexSources(name,id){
  await wait(()=>completed(name,"account-to-api"));
  assert.equal(lastTurn().params.model,"fixture/room-b");
  assert.notEqual(lastTurn().params.threadId,thread);
- await openProvider();
- await page.locator("#provider-logout").click();
+ await openExtension();
+ await page.locator("#agent-logout").click();
  await page.locator("#dialog footer button").last().click();
- await page.locator("#provider-login").waitFor();
+ await page.locator("#agent-login").waitFor();
  await wait(async()=>!(await rpc("ListRoomModels",id)).some(m=>m.model.startsWith("@chatgpt/")));
  assert.equal((await room(name)).settings.model,"fixture/room-b");
- await assert.rejects(rpc("ProviderAccount","codex","login"));
+ const attempts=()=>trace().filter(x=>x.method==="account/login/start").length;
+ const before=attempts();
+ const hold=path.join(home,"codex-account","hold-login");
+ fs.writeFileSync(hold,"");
+ await page.locator("#agent-login").click();
+ await wait(()=>attempts()===before+1);
+ await page.locator("#agent-cancel").click();
+ await page.locator("#agent-login:enabled").waitFor();
+ assert.equal(await page.locator(".agent-detail [role=alert]").count(),0);
+ fs.unlinkSync(hold);
+ await page.locator("#agent-login").click();
+ await page.locator(".agent-detail [role=alert]").waitFor();
+ assert.equal(attempts(),before+2);
+ assert.deepEqual(await gatewayAccounts(),[]);
+ check("Cancel and retry stay in the extension and preserve sign-out.");
  await rpc("SetAgentDefaultModel","codex","fixture/room-a");
  check("Native and API catalogs coexist, MCP switching and Room overrides use distinct threads and survive sign-out");
 }
@@ -286,7 +270,7 @@ async function installRoomChannel(p) {
  const archives={};
  for(const [name,api] of [['room-channel',4],['bad-channel',1],['bad-entry',4],['bad-template',4],['bad-field',4],['bad-status',4]]){
   const dir=path.join(root,name,'package');fs.mkdirSync(dir,{recursive:true});
-  fs.writeFileSync(path.join(dir,'package.json'),JSON.stringify({name:'@fixture/'+name,version:'1.0.0',type:'module',scripts:{postinstall:"touch INSTALL_SCRIPT_RAN"},aicat:{api,channel_id:'fixture.'+name,id:'fixture.'+name,scenes:{direct:'SCENE_DIRECT',group:'SCENE_GROUP'},entry:name==='bad-entry'?'../index.mjs':'index.mjs',fields:[{key:'username',type:'string',required:true,label:'账号'},...(name==='bad-field'?[{key:'a.b',type:'string'}]:[])],statusMessages:name==='bad-status'?{en:{INVALID:'x'.repeat(1025)}}:undefined,room:{automatic:name==='bad-template',trigger:{chat:{enabled:true},regex:{enabled:true,pattern:'.*'}}}}}));
+  fs.writeFileSync(path.join(dir,'package.json'),JSON.stringify({name:'@fixture/'+name,version:'1.0.0',type:'module',scripts:{postinstall:"touch INSTALL_SCRIPT_RAN"},aicat:{api,channel_id:'fixture.'+name,id:'fixture.'+name,scenes:{direct:'SCENE_DIRECT',group:'SCENE_GROUP'},entry:name==='bad-entry'?'../index.mjs':'index.mjs',fields:[{key:'accountId',type:'string',required:true,label:'账号'},...(name==='bad-field'?[{key:'a.b',type:'string'}]:[])],statusMessages:name==='bad-status'?{en:{INVALID:'x'.repeat(1025)}}:undefined,room:{automatic:name==='bad-template',trigger:{chat:{enabled:true},regex:{enabled:true,pattern:'.*'}}}}}));
   fs.copyFileSync(path.join(__dirname, "fixtures/channel-control.cjs"), path.join(dir, "channel-control.cjs"));
   fs.writeFileSync(path.join(dir,'index.mjs'),`import {fixtureChannel} from './channel-control.cjs';fixtureChannel()`);
   const tgz=path.join(root,name+'.tgz');execFileSync('tar',['-czf',tgz,'-C',path.dirname(dir),'package']);archives[name]=fs.readFileSync(tgz);
@@ -310,7 +294,7 @@ async function installRoomChannel(p) {
  check('installation rejects escaping entry points, self-authorized templates, execution settings in channel fields and non-fixed versions');
  await rpc('InstallChannelPackage',descriptor('room-channel'));
  check('third-party NPM channel installs without rebuilding host and installation scripts stay disabled',!fs.existsSync(path.join(home,'extensions',channel,'1.0.0/node_modules/@fixture/room-channel/INSTALL_SCRIPT_RAN')));
- ({id:key}=await rpc('ConfigureMessageChannel',channel,{accountId:'',secret:'',values:{username:'account-a'}}));await rpc('SetExtensionEnabled',key,true);await wait(async()=> (await rpc('State')).messageChannels[key].phase==='connected');
+ ({id:key}=await rpc('ConfigureMessageChannel',channel,{accountId:'',secret:'',values:{accountId:'account-a'}}));await rpc('SetExtensionEnabled',key,true);await wait(async()=> (await rpc('State')).messageChannels[key].phase==='connected');
 }
 
 async function checkInboundStorage(a, storedTrigger) {
@@ -644,6 +628,20 @@ async function checkRestart(a, b, p, before) {
  assert.equal((await room('profile-room')).settings.prompt,'GLOBAL_PROFILE');
  globalConfig.roomDefaults.prompt='GLOBAL_PROFILE_UPDATED';fs.writeFileSync(configFile,JSON.stringify(globalConfig));
  assert.equal((await room('profile-room')).settings.prompt,'GLOBAL_PROFILE_UPDATED');
+ await rpc('UpdateAccountTriggers',key,'direct',{agent:'codex',model:'fixture/room-b',prompt:'ACCOUNT_PROFILE',context:{scope:'private'}});
+ const accountOffset=trace().length;
+ await emit('profile-room','account-profile');
+ await wait(()=>completed('profile-room','account-profile'));
+ const accountFrames=trace().slice(accountOffset);
+ const startProfile=accountFrames.find(f=>f.method==='thread/start' && f.params.cwd.endsWith(profileRoom.id));
+ assert.equal(startProfile.params.model,'fixture/room-b');
+ assert(startProfile.params.developerInstructions.endsWith('ACCOUNT_PROFILE'));
+ const profileTurn=accountFrames.find(f=>f.method==='turn/start' && f.params.clientUserMessageId==='account-profile');
+ assert.deepEqual(contexts(profileTurn.params.threadId,accountFrames),[{scope:'private'}]);
+ assert.equal((await room('chat-a')).settings.model,'fixture/room-a');
+ assert.equal((await room('chat-a')).settings.prompt,'ROOM_PROMPT_A');
+ assert.equal((await room(groupRoom)).settings.prompt,'ROOM_PROMPT_B');
+ check('account defaults reach the next direct turn without replacing Room overrides or group settings');
  globalConfig.roomDefaults={agent:'codex',automatic:false};fs.writeFileSync(configFile,JSON.stringify(globalConfig));
  fs.writeFileSync(path.join(root,'codex-gates.json'),JSON.stringify(['config-held']));
  await emit('chat-a','config-held');await wait(()=>completed('chat-a','config-held','running'));
@@ -795,7 +793,7 @@ async function checkRestart(a, b, p, before) {
  await checkRestart(a, b, p, before);
  await checkRoomAgents();
  await rpc('SetExtensionEnabled',key,false);assert((await tool('messages_send',sendArgs(a.id,'off'))).result.isError);await rpc('UninstallExtension',channel);check('disabled or uninstalled channel rejects sending and retains Room history',(await messages('chat-a')).length===before);
- await rpc('InstallExtension',channel);({id:key}=await rpc('ConfigureMessageChannel',channel,{accountId:'',secret:'',values:{username:'account-b'}}));await rpc('SetExtensionEnabled',key,true);await wait(async()=> (await rpc('State')).messageChannels[key].phase==='connected');await emit('chat-a','account-b-seed');const isolated=(await list()).filter(x=>x.conversation==='chat-a'&&x.channel===channel);check('same conversation under another account creates isolated Room with safe defaults',isolated.length===2&&isolated.some(x=>x.id!==a.id&&!x.settings.automatic));const old=await tool('messages_send',sendArgs(a.id,'old'));check('old account task cannot send into another account Room',old.result.isError);
+ await rpc('InstallExtension',channel);({id:key}=await rpc('ConfigureMessageChannel',channel,{accountId:'',secret:'',values:{accountId:'account-b'}}));await rpc('SetExtensionEnabled',key,true);await wait(async()=> (await rpc('State')).messageChannels[key].phase==='connected');await emit('chat-a','account-b-seed');const isolated=(await list()).filter(x=>x.conversation==='chat-a'&&x.channel===channel);check('same conversation under another account creates isolated Room with safe defaults',isolated.length===2&&isolated.some(x=>x.id!==a.id&&!x.settings.automatic));const old=await tool('messages_send',sendArgs(a.id,'old'));check('old account task cannot send into another account Room',old.result.isError);
  await rpc('SetExtensionEnabled',key,false);await rpc('InstallChannelPackage',{...descriptor('room-channel'),version:'1.0.1'});
  check('an installed third-party channel updates to a separately versioned NPM package without changing Room history',(await rpc('State')).extensions.find(x=>x.id===channel).installedVersion==='1.0.1'&&rows(path.join(home,'rooms',a.id,'context/messages.log')).length===before);
  report.passed=true;

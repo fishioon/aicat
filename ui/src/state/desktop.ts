@@ -24,7 +24,9 @@ type ExtensionCategory = "agent" | "all" | "core" | "channel";
 export type ExtensionSourceFilter =
   "all" | "builtin" | "recommended" | "custom";
 
+export const newReading = () => ({ query: "", expanded: "", top: 0 });
 interface Location {
+  reading: ReturnType<typeof newReading>;
   route: Route;
   trafficFilter: TrafficFilter;
   query: string;
@@ -47,13 +49,14 @@ export const shell = reactive({
   query: "",
   selected: 0,
   room: "",
+  reading: newReading(),
   roomDrawerOpen: false,
   schedulesOpen: false,
   extensionQuery: "",
   extensionCategory: "all" as ExtensionCategory,
   extensionSource: "all" as ExtensionSourceFilter,
   extension: "",
-  customInstallOpen: false,
+  customInstallOpen: false as boolean | "acp",
   httpChannelAddOpen: false,
   customInstallSource: "",
   provider: "",
@@ -103,6 +106,7 @@ function snapshot(): Location {
     extension,
     provider,
     room,
+    reading,
     schedulesOpen,
   } = shell;
   return {
@@ -116,6 +120,7 @@ function snapshot(): Location {
     extension,
     provider,
     room,
+    reading,
     schedulesOpen,
   };
 }
@@ -130,7 +135,13 @@ export function navigate(
     const current = snapshot();
     if (shell.historyAt >= 0) shell.history[shell.historyAt] = current;
     shell.history.splice(shell.historyAt + 1);
-    shell.history.push({ ...current, route, trafficFilter: null, ...filter });
+    shell.history.push({
+      ...current,
+      route,
+      trafficFilter: null,
+      reading: newReading(),
+      ...filter,
+    });
     shell.historyAt++;
   }
   Object.assign(shell, record ? shell.history[shell.historyAt] : filter, {
@@ -274,6 +285,7 @@ interface DialogAction {
 export const modal = shallowRef<{
   title: string;
   message?: string;
+  details?: string[];
   input?: string;
   inputId?: string;
   placeholder?: string;

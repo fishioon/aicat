@@ -36,7 +36,11 @@ Agent 统一由[扩展](configuration_CN.md#接入)安装和启动。更新 Code
 
 ## Room 接入 ACP Agent
 
-在「扩展 → 添加 → 自定义安装插件」安装可信的 ACP 包，然后在会话设置中选择 Agent。包的 `package.json` 示例见下方。
+已收录在 [ACP Registry](https://github.com/agentclientprotocol/registry/blob/main/FORMAT.md) 且可由 Bun 直接运行的 npm Agent，优先从[官方目录接入](configuration_CN.md#接入)，无需新建仓库或声明 `aicat`。宿主按 `distribution.npx` 解析 npm 入口和启动参数，只接受控制自动更新的布尔环境变量。安装和检查更新跟随目录版本，启动使用已保存的参数和本地依赖锁。额外下载或协议适配等特殊逻辑放入独立扩展。
+
+Registry Agent 遵循 [ACP v1 认证协议](https://agentclientprotocol.com/protocol/v1/authentication)。登录方法来自当前进程的 `initialize.authMethods`。宿主只通过 `authenticate` 调用 Agent 自行处理的登录方式，使用独立主目录，重连后检查持久化状态。登录和退出不分配 Room 凭据。
+
+在插件目录运行 `npm pack`，将生成的 `.tgz` 绝对路径填入「扩展 → 添加 → 自定义安装插件」。也可填写 npm 包名或 GitHub 仓库地址。下面的 `package.json` 示例使用 AICat 模型网关。
 
 ```json
 {
@@ -46,14 +50,17 @@ Agent 统一由[扩展](configuration_CN.md#接入)安装和启动。更新 Code
   "aicat": {
     "api": 1,
     "id": "example-assistant",
-    "agent": { "protocol": "acp", "bin": "assistant", "args": ["--acp"] }
+    "name": "Example Assistant",
+    "icon": "icon.svg",
+    "summaries": { "en": "Example chat agent" },
+    "agent": { "protocol": "acp", "bin": "assistant", "modelApi": "chat" }
   }
 }
 ```
 
-`aicat.id` 在扩展中须唯一，`codex` 保留给官方包。`agent.bin` 选择包内可由 Bun 运行的 npm 入口。安装禁用生命周期脚本。查询模型和处理消息时会以当前用户身份运行入口，通过标准输入输出使用 ACP。卸载保留会话设置，恢复同一 ID 后可重新使用。
+`aicat.id` 在扩展中须唯一，内置 Agent 的 ID 保留给官方包。可选的 `name`、`icon`（包内 PNG、SVG 或 WebP，最多 128 KiB）和 `summaries`（按界面语言覆盖 npm 简介）供宿主渲染通用界面。`agent.bin` 选择包内可由 Bun 运行的 npm 入口。安装脚本遵循[来源信任规则](configuration_CN.md#配置)。查询模型和处理消息时会以当前用户身份运行入口，通过标准输入输出使用 ACP。卸载保留会话设置，恢复同一 ID 后可重新使用。
 
-默认由扩展处理账号登录或 API 配置，通过 ACP 提供模型列表。要使用 aicat 的供应商模型，在 `aicat.agent` 中声明 `modelApi`（`responses`、`chat` 或 `anthropic`）。宿主按协议筛选已启用的对话模型，启动时传入 `AICAT_MODEL_API`、`AICAT_MODEL_BASE_URL`（含 `/v1`）和 `AICAT_MODEL`（`供应商ID/模型ID`）。扩展负责按协议发起请求，并支持通过 ACP 选择对应模型。
+默认由扩展处理账号登录或 API 配置，通过 ACP 提供模型列表。要使用 aicat 的供应商模型，在 `aicat.agent` 中声明 `modelApi`（`responses`、`chat` 或 `anthropic`）。宿主按协议筛选已启用的对话模型，为这类 ACP 进程分配独立的 `HOME`（`agent-sessions/<agent-id>`），启动时传入 `AICAT_MODEL_API`、`AICAT_MODEL_BASE_URL`（含 `/v1`）和 `AICAT_MODEL`（`供应商ID/模型ID`）。扩展负责按协议发起请求，并支持通过 ACP 选择对应模型。
 
 `args` 用于每次启动。只有新建或恢复 Room 对话时才追加 `roomArgs`，查询模型列表时不追加。aicat 将 `roomArgs` 中的 `${roomDir}` 替换为当前 Room 工作目录的物理绝对路径，`${roomId}` 替换为当前 Room 的原始 ID。每一项作为一个参数直接传递，不执行 shell 展开。权限规则由 Agent 解释，不要把路径拼入 shell 命令。
 
@@ -100,6 +107,7 @@ python e2e/runtime.py --binary C:\aicat-test\aicat\aicat-cli.exe --installer C:\
 | 增量后台验收构建 | `make frontend-e2e e2e-fast`；仅 Go 改动可省略 frontend-e2e |
 | 带 race 的完整验收构建 | `make e2e-build` |
 | 生产构建、打包和 smoke | `make verify` |
+| Room 指令的真实模型回归 | [`make test-prompt`](#room-指令回归) |
 | 整轮结束的完整后台 E2E | `make e2e` |
 
 按改动选择检查，不重复运行已经通过且未受后续改动影响的项目。全套 E2E 在确有需要时放到开发结束执行，不要求每次修改都跑全量；产物回收机制使用 `make artifacts-check`，涉及构建接入时再验证实际构建入口。不在只读检查中运行 `format` 改写文件。
@@ -129,7 +137,7 @@ ACP 的定向入口为 `node e2e/rooms.cjs bin/aicat-e2e build/agents-<run> agen
 
 默认浏览器 headless，应用设置 `AICAT_E2E_BACKGROUND=1`。测试使用隔离 `--home`、本地平台和模型夹具，OS 授权使用适配器，不修改真实账号、钥匙串或系统代理。浏览器默认使用已安装 Chrome，可由 `AICAT_CHROMIUM` 指定路径。
 
-`e2e/desktop.cjs` 与 `prototype.py --only desktop` 会操作真实窗口，须先取得同意；`prototype.py` 无参数同样会操作桌面。真实模型、平台发送和系统授权单独明确范围。`room-attachments.cjs ... real-model` 和 `schedules.cjs ... real-agent` 须显式设置 `AICAT_TEST_PROVIDER_URL`、`AICAT_TEST_PROVIDER_KEY`、`AICAT_TEST_MODEL`，经 aicat 供应商 API 调用，不复用个人 ChatGPT 登录。后台通过不代表这些入口通过。
+`e2e/desktop.cjs` 与 `prototype.py --only desktop` 会操作真实窗口，须先取得同意；`prototype.py` 无参数同样会操作桌面。真实模型、平台发送和系统授权单独明确范围。`make test-prompt`、`room-attachments.cjs ... real-model` 和 `schedules.cjs ... real-agent` 须显式设置 `AICAT_TEST_PROVIDER_URL`、`AICAT_TEST_PROVIDER_KEY`、`AICAT_TEST_MODEL`，经 aicat 供应商 API 调用，不复用个人 ChatGPT 登录。后台通过不代表这些入口通过。
 
 从正常用户入口走通受影响场景，并核对落盘文件或实际调用结果。报告标明夹具和未覆盖部分，保存命令、二进制摘要、日志与必要截图；不把凭据写入可分享的证据。
 
@@ -138,6 +146,12 @@ ACP 的定向入口为 `node e2e/rooms.cjs bin/aicat-e2e build/agents-<run> agen
 `make e2e-clean` 同时回收登记工件和 `build/` 下超过 14 天未修改的临时文件、独立脚本输出及审查目录，以目录内最新修改时间判断。它保留 `go.mod`、`app-icon/`、`desktop/`、活跃进程使用的路径及归档证据；不跟随符号链接。常用构建入口会自动执行它，期限到后在下次构建、测试或显式清理时回收，不依赖后台定时任务。长期资料、安装备份不要直接放在临时目录，应移到仓库外。
 
 单独验收或临时调查优先使用 `python3 e2e/artifacts.py run -- <命令> '{work}'`，将产物写进 `{work}`，获得成功后即时回收；直接运行脚本的输出只受上述 14 天兜底清理。`make artifacts-check` 在隔离目录验证整个生命周期，包括中断、到期、进程占用和符号链接；`make verify` 也包含此检查。外部扩展的专属验收在各自仓库运行 `npm run e2e -- --aicat ../aicat`。
+
+### Room 指令回归
+
+设置上文三个模型变量，选用支持 Responses 和工具调用的测试模型。运行 `git fetch origin main` 后执行 `make test-prompt`，默认与 `origin/main` 对照。可用 `AICAT_PROMPT_BASE` 指定改动前的提交，`AICAT_CODEX_BINARY` 指定 Codex CLI。测试会产生真实模型费用，消息和业务工具均隔离。检查 `build/prompt-*/report.json` 中两版的回复、耗时和失败记录。
+
+在 GitHub 的 `prompt-regression` 环境中配置同名 URL 和模型变量，密钥放入同名 Secret。使用测试专用配额，限制可访问该环境的分支或设置审核人。将 `prompt-checks` 和 `prompt-regression` 设为主线合入必需的检查。
 
 ## 重启运行中的应用
 
@@ -214,7 +228,7 @@ python3 scripts/release-macos.py finish-dmg "$release"
 
 ## 渠道账号迁移
 
-`rooms.db` 版本 5 按平台和账号保存 Room，按接入来源保存游标。旧库必须先停机备份并离线迁移，启动时不会改写旧库。托管插件的 `plugin_id` 对应清单的 `aicat.id`，平台与账号按 [Channel API v1](message-api.html) 核对。切勿仅根据登录名合并账号。
+版本 5、6 升级到 7 时，宿主自动按平台账号迁移渠道配置和凭据，保留 Room、定时任务及各来源的游标。升级前备份完整 Home，回退时一起恢复。旧配置中从未验证过的账号需重新添加。原配置保存在 `aicat.yaml.before-channels`，未匹配的凭据保留在原路径。版本 6 的本机账号迁移后需手动启用。更早版本须先停机并离线迁移。托管插件的 `plugin_id` 对应清单的 `aicat.id`，平台与账号按 [Channel API v1](message-api.html) 核对。切勿仅根据登录名合并账号。
 
 ### 版本 1 和 2 离线迁移
 
@@ -223,7 +237,7 @@ python3 scripts/release-macos.py finish-dmg "$release"
 ```yaml
 - old_channel: wecom-local
   source: "从旧库原样复制的 source"
-  channel: {plugin_id: wecom-local, channel_id: wecom, username: local}
+  channel: {plugin_id: wecom-local, channel_id: wecom}
   me_id: "平台原始账号 ID"
   state_dir: state/wecom-local/旧账号目录
   cursor_file: state/wecom-local/旧账号目录/cursor-旧标识.json
@@ -241,7 +255,7 @@ go run ./cmd/migrate-rooms -home /backup/old -out /backup/new -accounts /backup/
 
 Agent 通过 Room ID 和 Room Token 连接本地 MCP 网关。网关在会话调用 HTTP 上游时自动发送由会话身份生成的 `X-Aicat-*` 请求头，请只接入可信的服务。上游使用自己的服务凭据，不接收 Room Token。连接测试、工具发现和 stdio 不发送会话身份头。
 
-`X-Aicat-Channel` 是渠道 ID，`X-Aicat-Account-Id` 传递路径转义的平台账号 ID。`X-Aicat-Username` 可附带路径转义的登录名，仅作为连接信息转发，不参与 MCP 鉴权或 Room 绑定校验。私聊 MCP 的 `X-Aicat-Peer` 只取非本人入站消息的 `from`，不从 Room ID 反推。
+`X-Aicat-Channel` 是渠道 ID，`X-Aicat-Account-Id` 传递路径转义的平台账号 ID。私聊 MCP 的 `X-Aicat-Peer` 只取非本人入站消息的 `from`，不从 Room ID 反推。
 渠道可在 `GET /v1/room` 响应的 `members` 数组中按平台账号 ID 提供成员资料。
 宿主仅将发送者的姓名和头像 编码为 UTF-8 JSON 的无填充 base64url，置于 `X-Aicat-Peer-Profile`；
 资料用于账户展示，不参与授权。会话资料和头像不能用来推断账号。

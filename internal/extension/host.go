@@ -12,7 +12,6 @@ import (
 	"github.com/fishioon/aicat/internal/agent"
 	"github.com/fishioon/aicat/internal/channelplugin"
 	"github.com/fishioon/aicat/internal/config"
-	"github.com/fishioon/aicat/internal/extension/agentcatalog"
 	"github.com/fishioon/aicat/internal/messages"
 	"github.com/fishioon/aicat/internal/scheduler"
 )
@@ -38,11 +37,14 @@ type Extension struct {
 }
 
 type State struct {
-	AgentStatus     string           `json:"agentStatus,omitempty"`
-	AccountProvider *AccountProvider `json:"accountProvider,omitempty"`
-	Models          []agent.Model    `json:"models,omitempty"`
-	DefaultModel    string           `json:"defaultModel,omitempty"`
-	ModelAPI        string           `json:"modelApi,omitempty"`
+	AgentHome     string               `json:"agentHome,omitempty"`
+	IconImage     string               `json:"iconImage,omitempty"`
+	Summaries     map[string]string    `json:"summaries,omitempty"`
+	AgentStatus   string               `json:"agentStatus,omitempty"`
+	NativeAccount *agent.NativeAccount `json:"nativeAccount,omitempty"`
+	Models        []agent.Model        `json:"models,omitempty"`
+	DefaultModel  string               `json:"defaultModel,omitempty"`
+	ModelAPI      string               `json:"modelApi,omitempty"`
 	Extension
 	CustomName       string                  `json:"customName,omitempty"`
 	Enabling         bool                    `json:"enabling"`
@@ -64,6 +66,7 @@ type Host struct {
 	ctx               context.Context
 	home              string
 	plugins           *channelplugin.Store
+	processes         messages.ProcessPool
 	items             []*Item
 	changed, activity func()
 	roomsRevision     atomic.Uint64
@@ -82,6 +85,9 @@ type Item struct {
 
 func New(ctx context.Context, home string, runner *agent.Runner, builtins []*Item) (*Host, error) {
 	h := &Host{runner: runner, ctx: ctx, home: home, plugins: channelplugin.New(home)}
+	if runner != nil {
+		h.plugins = runner.Plugins()
+	}
 	for _, it := range builtins {
 		if h.find(it.ID) != nil {
 			return nil, fmt.Errorf("扩展 ID 重复：%s", it.ID)
@@ -137,7 +143,7 @@ func (h *Host) findAccount(channel, accountID string) *Item {
 	h.itemsMu.RLock()
 	defer h.itemsMu.RUnlock()
 	for _, it := range h.items {
-		if it.channel != nil && it.channel.Account.ID == channel && accountID != "" && it.channel.BoundID() == accountID {
+		if it.on.Load() && it.channel != nil && it.channel.Account.ID == channel && accountID != "" && it.channel.AccountID() == accountID {
 			return it
 		}
 	}
@@ -159,41 +165,12 @@ func (h *Host) addPackage(d channelplugin.Descriptor) error {
 	}
 	if d.Format == channelplugin.AgentFormat {
 		item.Categories = []string{"Agent"}
-		if pkg, ok := agentcatalog.Lookup(d.ID); ok && pkg.ReleaseManifest != "" {
-			item.PackageSource = "release"
-			item.PackageOrigin = pkg.Bin
-			item.Registry = ""
-		}
 	} else {
 		item.channel = messages.New(h.home, config.Channel{PluginID: d.ID}, h.runner, h.notifyChange, h.notifyRooms)
 	}
 	h.itemsMu.Lock()
 	h.items = append(h.items, item)
 	h.itemsMu.Unlock()
-	return nil
-}
-
-func (h *Host) RemoveHTTPChannel(id string) error {
-	if !h.packageMu.TryLock() {
-		return errors.New("扩展正在执行其他操作")
-	}
-	defer h.packageMu.Unlock()
-	it := h.find(id)
-	if it == nil || it.channel == nil || it.channel.Account.Username == "" {
-		return fmt.Errorf("没有这个渠道账号：%s", id)
-	}
-	if !it.mu.TryLock() {
-		return errors.New("扩展正在执行其他操作")
-	}
-	defer it.mu.Unlock()
-	if it.on.Load() {
-		return errors.New("请先停用渠道再删除")
-	}
-	if err := it.channel.RemoveConfig(); err != nil {
-		return err
-	}
-	h.removeItem(id)
-	h.notifyChange()
 	return nil
 }
 
@@ -216,7 +193,7 @@ func (h *Host) Snapshot(cfg config.Config) ([]State, map[string]messages.State) 
 		}
 		if ext.PackageFormat == "http" {
 			ext.CanSend = it.channel.CanSend()
-			ch := it.channel.Snapshot(channelplugin.Status{Installed: true}, cfg.Extensions[it.ID])
+			ch := it.channel.Snapshot(channelplugin.Status{Installed: true}, cfg)
 			channels[it.ID] = ch
 			customName := ext.Name
 			ext.Name = cmp.Or(customName, ch.ServiceName, ext.ID)
@@ -228,9 +205,12 @@ func (h *Host) Snapshot(cfg config.Config) ([]State, map[string]messages.State) 
 		}
 		d, ok := packages[ext.PluginID]
 		if ext.PackageSource == "managed" {
-			ch := it.channel.Snapshot(d, cfg.Extensions[it.ID])
+			ch := it.channel.Snapshot(d, cfg)
 			channels[it.ID] = ch
-			ext.Name = cmp.Or(d.Name, ext.PluginID) + " · " + ch.Username
+			ext.Name = cmp.Or(d.Name, ext.PluginID)
+			if ch.AccountID != "" {
+				ext.Name += " · " + ch.AccountID
+			}
 			ext.Package = d.Package
 			ext.ConfigFields = d.Manifest.Fields
 			ext.StatusMessages = d.Manifest.StatusMessages
@@ -240,9 +220,6 @@ func (h *Host) Snapshot(cfg config.Config) ([]State, map[string]messages.State) 
 		}
 		if ok {
 			ext.Version, ext.Name, ext.Summary, ext.Lede, ext.PackageOrigin = d.Version, d.Name, d.Summary, d.Summary, d.Registry
-			if ext.PackageSource == "release" {
-				ext.PackageOrigin = it.PackageOrigin
-			}
 			if d.Source != "" {
 				ext.PackageOrigin = channelplugin.DisplaySource(d.Source)
 				ext.PackageSource = "custom"
@@ -254,12 +231,13 @@ func (h *Host) Snapshot(cfg config.Config) ([]State, map[string]messages.State) 
 		}
 		if ext.PackageFormat == channelplugin.AgentFormat {
 			settings := cfg.Extensions[it.ID]
-			api, status, models := h.agentStatus(it.ID, d, settings)
-			account := h.accountProvider(it.ID, settings)
-			if account != nil && !d.Installed {
-				account.Checking = false
+			account := h.runner.NativeAccount(it.ID, settings)
+			api, status, models := h.agentStatus(it.ID, d, settings, account)
+			var home string
+			if d.ACP != nil && d.Installed {
+				home = d.ACP.Home(h.home, it.ID, api)
 			}
-			out = append(out, State{Extension: ext, DefaultModel: settings.DefaultModel, ModelAPI: api, Models: models, AccountProvider: account,
+			out = append(out, State{AgentHome: home, Extension: ext, IconImage: d.Manifest.Icon, Summaries: d.Manifest.Summaries, DefaultModel: settings.DefaultModel, ModelAPI: api, Models: models, NativeAccount: account,
 				Installed: d.Installed, Ready: status == "ready", AgentStatus: status, InstalledVersion: d.InstalledVersion, PackagePresent: d.Present,
 				Operation: h.plugins.Operation(it.ID), UpdateAvailable: d.Installed})
 			continue
@@ -340,7 +318,7 @@ func (h *Host) set(id string, on, persist bool) error {
 	}
 	defer it.mu.Unlock()
 	if on && it.channel != nil && (persist || !it.on.Load()) {
-		if it.channel.Account.Username == "" {
+		if it.channel.Account.ID == "" {
 			return errors.New("请先添加渠道账号")
 		}
 		if it.PackageFormat == "aicat" {
@@ -484,30 +462,25 @@ func (h *Host) packageActive(id string) bool {
 }
 
 func (h *Host) Install(ctx context.Context, id string) error {
-	if err := h.changePackage(ctx, id, "install", h.plugins.Install); err != nil {
-		return err
-	}
-	if pkg, ok := h.plugins.Descriptor(id); ok && pkg.Format == channelplugin.AgentFormat {
-		return h.selectFirstAgent(id)
-	}
-	return nil
-}
-
-func (h *Host) selectFirstAgent(id string) error {
-	if err := config.SetInitialAgent(h.home, id); err != nil {
-		return err
-	}
-	h.notifyRooms()
-	return nil
-}
-
-// A provider connection may need the package, but does not opt into Room automation.
-func (h *Host) InstallProvider(ctx context.Context, id string) error {
-	if pkg, ok := agentcatalog.Lookup(id); !ok || pkg.ProviderID == "" {
-		return errors.New("该扩展不提供账号登录")
-	}
 	return h.changePackage(ctx, id, "install", h.plugins.Install)
 }
+
+func (h *Host) agentInstalled(id string, reload, selectFirst bool) error {
+	if h.runner != nil {
+		if reload {
+			h.runner.Reload(id)
+		}
+		h.initializeModels()
+		if cfg, err := config.Load(h.home); err == nil {
+			h.checkAccount(id, cfg.Extensions[id])
+		}
+	}
+	if selectFirst {
+		return config.SetInitialAgent(h.home, id)
+	}
+	return nil
+}
+
 func (h *Host) Update(ctx context.Context, id string) error {
 	return h.changePackage(ctx, id, "update", h.plugins.Update)
 }
@@ -564,8 +537,8 @@ func (h *Host) changePackage(ctx context.Context, id, action string, op func(con
 		if loadErr != nil {
 			return loadErr
 		}
-		if cfg.Extensions[id].AccountSession != "" {
-			if err := h.runner.ProviderAccount(opCtx, id, "logout", nil); err != nil {
+		if a := h.runner.NativeAccount(id, cfg.Extensions[id]); a != nil && a.Linked {
+			if err := h.runner.AgentAccount(opCtx, id, "logout", nil); err != nil {
 				return err
 			}
 		}
@@ -573,16 +546,11 @@ func (h *Host) changePackage(ctx context.Context, id, action string, op func(con
 	} else {
 		err = op(opCtx, id)
 	}
+	if err == nil && it.PackageFormat == channelplugin.AgentFormat && action != "uninstall" {
+		changed := action == "update" && !h.plugins.Operation(id).Unchanged
+		err = h.agentInstalled(id, changed, action == "install")
+	}
 	if err == nil {
-		if h.runner != nil && it.PackageFormat == channelplugin.AgentFormat && action == "update" && !h.plugins.Operation(id).Unchanged {
-			h.runner.Reload(id)
-		}
-		if it.PackageFormat == channelplugin.AgentFormat && action != "uninstall" {
-			h.initializeModels()
-			if cfg, err := config.Load(h.home); err == nil {
-				h.checkAccount(id, cfg.Extensions[id])
-			}
-		}
 		h.notifyRooms()
 	}
 	return err
@@ -625,11 +593,7 @@ func (h *Host) InstallSource(ctx context.Context, request channelplugin.SourceRe
 		}
 	}
 	if d.Format == channelplugin.AgentFormat {
-		if h.runner != nil {
-			h.runner.Reload(d.ID)
-		}
-		h.initializeModels()
-		if err := h.selectFirstAgent(d.ID); err != nil {
+		if err := h.agentInstalled(d.ID, true, true); err != nil {
 			return "", err
 		}
 	}

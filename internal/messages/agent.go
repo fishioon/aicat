@@ -34,131 +34,116 @@ type pendingMessage struct {
 type roomQueue struct {
 	pending []pendingMessage
 	wake    chan struct{}
-	active  bool
 }
 
 type Dispatcher struct {
 	ctx     context.Context
-	rooms   *roomStore
 	channel *Channel
 	selfID  string
-	mu      sync.Mutex
 	queues  map[string]*roomQueue
 	wg      sync.WaitGroup
-	done    chan struct{}
-	wake    chan struct{}
 }
 
 func newDispatcher(ctx context.Context, c *Channel, self string) *Dispatcher {
 	return &Dispatcher{
-		ctx: ctx, channel: c, rooms: c.rooms, selfID: self,
-		queues: make(map[string]*roomQueue), done: make(chan struct{}), wake: make(chan struct{}, 1),
+		ctx: ctx, channel: c, selfID: self,
+		queues: make(map[string]*roomQueue),
 	}
 }
 
-func (d *Dispatcher) Signal() {
-	select {
-	case d.wake <- struct{}{}:
-	default:
-	}
-}
-
-func (d *Dispatcher) Close() {
-	<-d.done
-	d.wg.Wait()
-}
-
-func (d *Dispatcher) Run() {
-	defer close(d.done)
-	d.schedule()
-	for {
-		select {
-		case <-d.ctx.Done():
-			return
-		case <-d.wake:
-			d.schedule()
-		}
-	}
-}
-
-func (d *Dispatcher) connected() bool {
+func (d *Dispatcher) pending(q *roomQueue) bool {
 	c := d.channel
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	return c.connectedLocked()
+	return len(q.pending) > 0 && c.connectedLocked() && d.ctx.Err() == nil
 }
 
-func decide(s *roomSnapshot, msg Message, kind, selfID string) TriggerDecision {
-	if !s.settings.Automatic {
-		return Ignore
-	}
-	maxAge, _ := s.cfg.TriggerMaxAge()
-	if age := time.Since(time.UnixMilli(msg.MsgTime)); age > maxAge || age < -time.Minute {
-		return Ignore
-	}
-	return DecideTrigger(s.settings.Trigger, msg, kind, selfID)
+type messageRules struct {
+	kind        string
+	automatic   bool
+	trigger     config.RoomTrigger
+	maxAge      time.Duration
+	regex, self *regexp.Regexp
 }
 
-func (d *Dispatcher) enqueueRoom(roomID string, msgs []Message, snapshot *roomSnapshot) {
-	if !snapshot.settings.Automatic {
+func (r messageRules) compiled() messageRules {
+	r.regex, r.self = r.trigger.Regex.Regexp(), r.trigger.Self.Regexp()
+	return r
+}
+
+func (s *roomSnapshot) rules() messageRules {
+	age, _ := s.cfg.TriggerMaxAge()
+	return messageRules{kind: s.meta.Type, automatic: s.settings.Automatic, trigger: s.settings.Trigger, maxAge: age}.compiled()
+}
+
+func (r messageRules) decide(msg Message, selfID string) TriggerDecision {
+	if !r.automatic {
+		return Ignore
+	}
+	if age := time.Since(time.UnixMilli(msg.MsgTime)); age > r.maxAge || age < -time.Minute {
+		return Ignore
+	}
+	return r.match(msg, selfID)
+}
+
+func (d *Dispatcher) enqueueRoom(roomID string, msgs []Message, rules messageRules) {
+	if !rules.automatic {
 		return
 	}
 	var batch []pendingMessage
-	for _, msg := range msgs {
-		if decide(snapshot, msg, snapshot.meta.Type, d.selfID) != Ignore {
-			batch = append(batch, pendingMessage{message: msg})
+	for i := range msgs {
+		if rules.decide(msgs[i], d.selfID) != Ignore {
+			batch = append(batch, pendingMessage{message: msgs[i]})
 		}
 	}
 	if len(batch) == 0 {
 		return
 	}
-	d.mu.Lock()
+	d.channel.mu.Lock()
+	defer d.channel.mu.Unlock()
 	q := d.queues[roomID]
 	if q == nil {
-		q = &roomQueue{wake: make(chan struct{}, 1)}
+		q = &roomQueue{pending: batch}
 		d.queues[roomID] = q
+	} else {
+		q.pending = append(q.pending, batch...)
 	}
-	q.pending = append(q.pending, batch...)
-	d.mu.Unlock()
-	d.Signal()
+	d.startLocked(roomID, q)
 }
 
-func (d *Dispatcher) schedule() {
-	if !d.connected() || d.ctx.Err() != nil {
+func (q *roomQueue) signal() {
+	select {
+	case q.wake <- struct{}{}:
+	default:
+	}
+}
+
+// The channel lock also serializes reconnects and worker shutdown.
+func (d *Dispatcher) startLocked(id string, q *roomQueue) {
+	if len(q.pending) == 0 || !d.channel.connectedLocked() || d.ctx.Err() != nil {
 		return
 	}
-	d.mu.Lock()
-	defer d.mu.Unlock()
-	for roomID, q := range d.queues {
-		if len(q.pending) == 0 {
-			continue
-		}
-		if q.active {
-			select {
-			case q.wake <- struct{}{}:
-			default:
-			}
-			continue
-		}
-		q.active = true
-		d.wg.Add(1)
-		go func(id string, queue *roomQueue) {
-			defer d.wg.Done()
-			defer func() {
-				d.mu.Lock()
-				queue.active = false
-				if len(queue.pending) == 0 {
-					delete(d.queues, id)
-				}
-				d.mu.Unlock()
-				d.Signal()
-			}()
-			d.process(id, queue)
-		}(roomID, q)
+	if q.wake != nil {
+		q.signal()
+		return
 	}
+	q.wake = make(chan struct{}, 1)
+	d.wg.Go(func() {
+		d.process(id, q)
+		d.channel.mu.Lock()
+		defer d.channel.mu.Unlock()
+		q.wake = nil
+		if len(q.pending) == 0 {
+			delete(d.queues, id)
+		} else {
+			d.startLocked(id, q)
+		}
+	})
 }
 
-func (d *Dispatcher) popBatchLocked(q *roomQueue, roomType string, matchCaller *roomCaller) []pendingMessage {
+func (d *Dispatcher) popBatch(q *roomQueue, roomType string, matchCaller *roomCaller) []pendingMessage {
+	d.channel.mu.Lock()
+	defer d.channel.mu.Unlock()
 	if len(q.pending) == 0 {
 		return nil
 	}
@@ -174,15 +159,19 @@ func (d *Dispatcher) popBatchLocked(q *roomQueue, roomType string, matchCaller *
 		}
 		end++
 	}
-	batch := append([]pendingMessage(nil), q.pending[:end]...)
+	batch := q.pending[:end:end]
 	q.pending = q.pending[end:]
+	if len(q.pending) == 0 {
+		q.pending = nil
+	}
 	return batch
 }
 
-func (d *Dispatcher) eligible(batch []pendingMessage, snapshot *roomSnapshot, kind string) []pendingMessage {
+func (d *Dispatcher) eligible(batch []pendingMessage, snapshot *roomSnapshot) []pendingMessage {
+	rules := snapshot.rules()
 	valid := batch[:0]
 	for _, item := range batch {
-		decision := decide(snapshot, item.message, kind, d.selfID)
+		decision := rules.decide(item.message, d.selfID)
 		if decision == Ignore {
 			continue
 		}
@@ -201,19 +190,11 @@ func (d *Dispatcher) turnFailed(roomID, msgID string, count int, err error) {
 }
 
 func (d *Dispatcher) process(roomID string, q *roomQueue) {
-	dir := d.rooms.dirByID(roomID)
-	for d.ctx.Err() == nil && d.connected() {
-		d.mu.Lock()
-		waiting := len(q.pending) != 0
-		d.mu.Unlock()
-		if !waiting {
-			return
-		}
-		snapshot, err := loadRoom(d.rooms.home, roomID, d.channel.runner)
+	dir := d.channel.roomDir(roomID)
+	for d.pending(q) {
+		snapshot, err := loadRoom(d.channel.home, roomID, d.channel.activeManifest())
 		roomMeta := snapshot.meta
-		d.mu.Lock()
-		batch := d.popBatchLocked(q, roomMeta.Type, nil)
-		d.mu.Unlock()
+		batch := d.popBatch(q, roomMeta.Type, nil)
 		if len(batch) == 0 {
 			return
 		}
@@ -221,7 +202,7 @@ func (d *Dispatcher) process(roomID string, q *roomQueue) {
 			d.turnFailed(roomID, batch[0].message.MsgID, len(batch), err)
 			continue
 		}
-		batch = d.eligible(batch, &snapshot, roomMeta.Type)
+		batch = d.eligible(batch, &snapshot)
 		if len(batch) == 0 {
 			continue
 		}
@@ -242,43 +223,32 @@ func (d *Dispatcher) process(roomID string, q *roomQueue) {
 			select {
 			case <-started:
 				ready, started = true, nil
-				select {
-				case q.wake <- struct{}{}:
-				default:
-				}
+				q.signal()
 			case <-q.wake:
 				steerable, canSteer := session.(agent.Steerable)
-				if !ready || !canSteer {
+				if !ready || !canSteer || !d.pending(q) {
 					continue
 				}
-				d.mu.Lock()
-				waiting := len(q.pending) > 0
-				d.mu.Unlock()
-				if !waiting || !d.connected() {
-					continue
-				}
-				current, loadErr := loadRoom(d.rooms.home, roomID, d.channel.runner)
+				current, loadErr := loadRoom(d.channel.home, roomID, d.channel.activeManifest())
 				if loadErr != nil || current.meta.Type != roomMeta.Type ||
 					current.cfg.Prompts.RoomPrompts != snapshot.cfg.Prompts.RoomPrompts ||
 					!reflect.DeepEqual(current.settings, snapshot.settings) {
 					continue
 				}
-				d.mu.Lock()
-				next := d.popBatchLocked(q, roomMeta.Type, &firstCaller)
-				d.mu.Unlock()
-				next = d.eligible(next, &current, roomMeta.Type)
+				next := d.popBatch(q, roomMeta.Type, &firstCaller)
+				next = d.eligible(next, &current)
 				if len(next) == 0 {
 					continue
 				}
 				if err = steerable.Steer(ctx, triggerPrompt(next)); err == nil {
 					count += len(next)
-					d.Signal()
+					q.signal()
 					continue
 				}
 				if errors.Is(err, agent.ErrTurnEnded) {
-					d.mu.Lock()
+					d.channel.mu.Lock()
 					q.pending = append(next, q.pending...)
-					d.mu.Unlock()
+					d.channel.mu.Unlock()
 				} else {
 					d.turnFailed(roomID, next[0].message.MsgID, len(next), errors.Join(agent.ErrUnknown, err))
 				}
@@ -306,11 +276,9 @@ func (d *Dispatcher) session(dir, roomID string, trigger Message, roomMeta Room,
 		previous = *record.Runtime
 	}
 	var scene string
-	d.channel.mu.Lock()
-	if m := d.channel.manifest; m != nil {
+	if m := d.channel.activeManifest(); m != nil {
 		scene = m.Scenes[roomMeta.Type]
 	}
-	d.channel.mu.Unlock()
 	session, next, err := d.channel.runner.Open(d.ctx, agent.RoomSession{
 		Workspace: dir, RoomSettings: snapshot.settings, Prompts: cfg.Prompts.RoomPrompts, Scene: scene,
 		Headers: roomHeaders(record, trigger, roomMeta, d.selfID),
@@ -319,7 +287,7 @@ func (d *Dispatcher) session(dir, roomID string, trigger Message, roomMeta Room,
 		return nil, err
 	}
 	if previous != next {
-		if err = updateRoomRecord(d.rooms.home, roomID, func(record *RoomRecord) error { record.Runtime = &next; return nil }); err != nil {
+		if err = saveRoomRuntime(d.channel.home, roomID, next); err != nil {
 			session.Close()
 			return nil, err
 		}
@@ -353,7 +321,6 @@ func roomHeaders(record RoomRecord, trigger Message, roomMeta Room, selfID strin
 		"X-Aicat-Room":          record.ID,
 		"X-Aicat-Room-Kind":     c.kind,
 		"X-Aicat-Channel":       record.Channel,
-		"X-Aicat-Username":      url.PathEscape(record.Username),
 		"X-Aicat-Account-Id":    url.PathEscape(selfID),
 		"X-Aicat-Peer":          c.peer,
 		"X-Aicat-Peer-Identity": c.identity,
@@ -398,23 +365,24 @@ func (msg Message) canTrigger(roomType string) bool {
 	return true
 }
 
-func DecideTrigger(trigger config.RoomTrigger, msg Message, roomType, selfID string) TriggerDecision {
+func (r messageRules) match(msg Message, selfID string) TriggerDecision {
 	if msg.isInternal() {
 		return Normal
 	}
-	if !msg.canTrigger(roomType) {
+	if !msg.canTrigger(r.kind) {
 		return Ignore
 	}
 	if selfID != "" && msg.From == selfID {
-		if matchesPattern(trigger.Self, msg) {
+		if msg.MsgType == TypeText && r.self != nil && r.self.MatchString(msg.TextContent()) {
 			return Normal
 		}
 		return Ignore
 	}
-	if (trigger.Chat.Enabled && chatAddressed(msg, roomType, selfID)) || matchesPattern(trigger.Regex, msg) {
+	if (r.trigger.Chat.Enabled && chatAddressed(msg, r.kind, selfID)) ||
+		(msg.MsgType == TypeText && r.regex != nil && r.regex.MatchString(msg.TextContent())) {
 		return Normal
 	}
-	if trigger.Proactive.Enabled && roomType == "group" {
+	if r.trigger.Proactive.Enabled && r.kind == "group" {
 		return Proactive
 	}
 	return Ignore
@@ -436,8 +404,4 @@ func chatAddressed(msg Message, roomType, selfID string) bool {
 	default:
 		return false
 	}
-}
-
-func matchesPattern(trigger config.RoomPatternTrigger, msg Message) bool {
-	return trigger.Enabled && msg.MsgType == TypeText && regexp.MustCompile(trigger.Pattern).MatchString(msg.TextContent())
 }

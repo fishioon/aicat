@@ -1,53 +1,41 @@
 import { onUnmounted, ref } from "vue";
-import { host } from "../host";
 import { t } from "../i18n";
 import type { HTTPRegistration, Progress } from "../generated/mygo";
 import { run, say } from "../state/desktop";
 
-export function useHTTPRegistration() {
+export function useChannelRegistration() {
   const login = ref<Progress>();
   let timer: ReturnType<typeof setTimeout>;
+  let revision = 0;
   function cancel() {
+    revision++;
     clearTimeout(timer);
     login.value = undefined;
   }
-  let unmounted = false;
-  onUnmounted(() => {
-    unmounted = true;
-    cancel();
-  });
+  onUnmounted(cancel);
 
-  async function register(
-    id: string,
-    name: string,
-    url: string,
-    username: string,
-    password: string,
-    done: (id: string) => void,
+  function register(
+    request: () => Promise<HTTPRegistration>,
+    done: (result: HTTPRegistration) => void,
   ) {
-    clearTimeout(timer);
-    let result!: HTTPRegistration;
-    if (
-      !(await run(async () => {
-        result = await host.registerHTTPChannel(
-          id,
-          name,
-          url,
-          username,
-          password,
-        );
-      }))
-    )
-      return cancel();
-    if (unmounted) return;
-    login.value = result.login;
-    const retry = () => register(id, name, url, username, password, done);
-    if (result.login) {
-      timer = setTimeout(retry, 2000);
-    } else {
+    cancel();
+    const current = revision;
+    async function attempt() {
+      let result!: HTTPRegistration;
+      const ok = await run(async () => {
+        result = await request();
+      });
+      if (current !== revision) return;
+      if (!ok) return cancel();
+      login.value = result.login;
+      if (result.login) {
+        timer = setTimeout(attempt, 2000);
+        return;
+      }
       if (result.existing) say(t("该账号已接入，已打开原渠道"));
-      done(result.id);
+      done(result);
     }
+    return attempt();
   }
   return { register, login, cancel };
 }

@@ -38,3 +38,10 @@ func (s *Store) Register(d Descriptor) error {
 	defer s.invalidateStatuses()
 	return s.register(d, false)
 }
+
+func acpRegistryURL() string {
+	if u := os.Getenv("AICAT_E2E_ACP_REGISTRY"); u != "" {
+		return u
+	}
+	return acpIndex
+}

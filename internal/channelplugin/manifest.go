@@ -16,13 +16,18 @@ import (
 const ChannelAPI = 4
 
 type Manifest struct {
+	Name      string            `json:"name,omitempty"`
+	Icon      string            `json:"icon,omitempty"`
+	Summaries map[string]string `json:"summaries,omitempty"`
+
 	Agent          *AgentManifest               `json:"agent,omitempty"`
 	ChannelID      string                       `json:"channel_id"`
+	SharedProcess  bool                         `json:"sharedProcess,omitempty"`
+	FixedUsername  string                       `json:"username,omitempty"`
 	Scenes         map[string]string            `json:"scenes,omitempty"`
 	StatusMessages map[string]map[string]string `json:"statusMessages,omitempty"`
 	API            int                          `json:"api"`
 	ID             string                       `json:"id"`
-	Username       string                       `json:"username,omitempty"`
 	Entry          string                       `json:"entry"`
 	Room           *config.RoomTemplate         `json:"room,omitempty"`
 	Fields         []Field                      `json:"fields"`
@@ -94,7 +99,7 @@ func inspect(dir string, d Descriptor) (pluginFiles, error) {
 		return pluginFiles{}, err
 	}
 	if d.Format == AgentFormat {
-		files, err := inspectAgent(dir, packageDir, d)
+		files, err := inspectAgent(packageDir, d)
 		files.dir = dir
 		return files, err
 	}
@@ -185,15 +190,8 @@ func inspectManifest(packageDir string, d Descriptor) (Manifest, string, error) 
 		}
 		fields[f.Key] = f
 	}
-	if m.Username != "" {
-		if !config.ValidUsername(m.Username) || fields["username"].Key != "" {
-			return Manifest{}, "", errors.New("渠道固定 username 无效")
-		}
-	} else {
-		uf, ok := fields["username"]
-		if !ok || !uf.Required || uf.Type != "string" {
-			return Manifest{}, "", errors.New("未声明固定 username 的渠道插件必须提供必填文本字段 username")
-		}
+	if u := m.FixedUsername; u != "" && (len(u) > 256 || strings.TrimSpace(u) != u || strings.ContainsAny(u, "\x00\r\n") || fields["username"].Key != "") {
+		return Manifest{}, "", errors.New("渠道固定 username 无效")
 	}
 	entry, err := safeEntry(packageDir, m.Entry)
 	return m, entry, err

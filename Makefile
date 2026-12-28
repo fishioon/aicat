@@ -131,7 +131,16 @@ check-fast: lint-mini-message
 	npm --prefix ui run check
 	npm --prefix ui run lint:translations
 
-e2e-fast: bin/channel-host/.ready
+ui/dist-e2e/index.html: ui/node_modules/.aicat-install
+	npm --prefix ui run build:e2e
+
+.PHONY: test-prompt prompt-build
+test-prompt: lint-room-instructions | build/go.mod
+	node --test e2e/prompt.test.cjs
+	node e2e/prompt.cjs
+
+prompt-build: ui/dist-e2e/index.html
+e2e-fast prompt-build: bin/channel-host/.ready
 	@mkdir -p bin
 	$(GO) build -tags e2e -trimpath -ldflags "$(DESKTOP_LDFLAGS)" -o bin/aicat-e2e ./cmd/aicat
 

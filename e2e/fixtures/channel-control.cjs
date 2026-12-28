@@ -2,7 +2,7 @@ const fs = require("node:fs");
 const path = require("node:path");
 const { randomUUID, createHash } = require("node:crypto");
 
-function fixtureChannel({ media, sent, me } = {}) {
+function fixtureChannel({ media, sent, me, timestamp } = {}) {
   const { id } = require("./package.json").aicat;
   const root = process.env.AICAT_STATE_DIR;
   const file = path.join(root, "fixture-control.json");
@@ -11,7 +11,7 @@ function fixtureChannel({ media, sent, me } = {}) {
   let dir, profileFile, profiles;
   const uploads = new Map(),
     queue = [];
-  let waiting, username;
+  let waiting, accountId;
   const reply = Response.json;
   const server = Bun.serve({
     hostname: "127.0.0.1",
@@ -36,14 +36,15 @@ function fixtureChannel({ media, sent, me } = {}) {
             waiting?.();
           });
         }
-        return reply({ account: username });
+        return reply({ account: accountId });
       }
       if (
         route === "/v1/connect" &&
         auth === "Bearer " + process.env.AICAT_TOKEN
       ) {
-        username = (await req.json()).username;
-        dir = path.join(root, createHash("sha256").update(me || username).digest("hex"));
+        const { config, username } = await req.json();
+        accountId = me || config?.accountId;
+        dir = path.join(root, createHash("sha256").update(accountId).digest("hex"));
         fs.mkdirSync(dir, { recursive: true });
         profileFile = path.join(dir, "profiles.json");
         profiles = new Map(fs.existsSync(profileFile) ? JSON.parse(fs.readFileSync(profileFile)) : []);
@@ -56,7 +57,7 @@ function fixtureChannel({ media, sent, me } = {}) {
           name: id,
           token: session,
           capabilities: ["rooms", "send", "media"],
-          account_id: me || username,
+          account_id: accountId,
         });
       }
       if (auth !== "Bearer " + session)
@@ -98,7 +99,7 @@ function fixtureChannel({ media, sent, me } = {}) {
           return new Response(null, { status: 400 });
         fs.appendFileSync(
           sent || path.join(dir, "sent.jsonl"),
-          JSON.stringify(event) + "\n",
+          JSON.stringify(timestamp ? { ...event, receivedAt: Date.now() } : event) + "\n",
         );
         if (event.text?.content.includes("uncertain"))
           return reply({ error: "PLATFORM_UNCERTAIN" }, { status: 500 });

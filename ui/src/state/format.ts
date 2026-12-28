@@ -1,4 +1,4 @@
-import type { RoomSummary, Summary } from "../generated/mygo";
+import type { RoomSummary, ScheduleSpec, Summary } from "../generated/mygo";
 import { locale, t } from "../i18n";
 
 const messageLabels: Record<string, string> = {
@@ -40,16 +40,48 @@ export const roomModeText = (item: RoomSummary) => {
   return "";
 };
 
-export function shortDateTime(value: string) {
+// Only describe unambiguous fixed-time schedules. Keep the original for all other cron expressions.
+export function scheduleLabel(schedule: ScheduleSpec) {
+  if (!schedule.cron)
+    return schedule.at
+      ? t("单次 {time}", { time: shortDateTime(schedule.at) })
+      : "";
+  const match = /^(\d{1,2})\s+(\d{1,2})\s+\*\s+\*\s+(\*|1-5|[0-6])$/.exec(
+    schedule.cron.trim(),
+  );
+  let label = schedule.cron;
+  if (match && Number(match[1]) < 60 && Number(match[2]) < 24) {
+    const [, minute, hour, day] = match;
+    const repeat =
+      day === "*"
+        ? t("每天")
+        : day === "1-5"
+          ? t("周一至周五")
+          : new Intl.DateTimeFormat(locale.value, { weekday: "long" }).format(
+              new Date(2023, 0, 1 + Number(day)),
+            );
+    label =
+      repeat + " " + hour.padStart(2, "0") + ":" + minute.padStart(2, "0");
+  }
+  return schedule.timezone ? label + " · " + schedule.timezone : label;
+}
+
+export function shortDateTime(value: string, timeZone?: string) {
   const date = new Date(value);
   if (Number.isNaN(date.getTime())) return value;
-  return date.toLocaleString(locale.value, {
+  const options: Intl.DateTimeFormatOptions = {
     month: "numeric",
     day: "numeric",
     hour: "2-digit",
     minute: "2-digit",
-    hour12: false,
-  });
+    hourCycle: "h23",
+  };
+  try {
+    return date.toLocaleString(locale.value, { ...options, timeZone });
+  } catch {
+    // WebViews may not know a time zone accepted by the host.
+    return date.toISOString();
+  }
 }
 
 // Row status dot: green = 2xx, red = 4xx/5xx/failed, grey = 3xx,

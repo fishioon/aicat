@@ -53,6 +53,68 @@ type RoomDefaults struct {
 	Trigger   RoomTrigger       `yaml:"trigger" json:"trigger"`
 }
 
+type RoomOverrides struct {
+	Name       *string            `yaml:"-" json:"name,omitempty"`
+	Agent      *string            `yaml:"agent,omitempty" json:"agent,omitempty"`
+	Model      *string            `yaml:"model,omitempty" json:"model,omitempty"`
+	ModelAgent string             `yaml:"modelAgent,omitempty" json:"modelAgent,omitempty"`
+	Prompt     *string            `yaml:"prompt,omitempty" json:"prompt,omitempty"`
+	Context    *map[string]string `yaml:"context,omitempty" json:"context,omitempty"`
+	Automatic  *bool              `yaml:"automatic,omitempty" json:"automatic,omitempty"`
+	Trigger    *TriggerOverrides  `yaml:"trigger,omitempty" json:"trigger,omitempty"`
+}
+
+type TriggerOverrides struct {
+	Chat      *bool             `yaml:"chat,omitempty" json:"chat,omitempty"`
+	Proactive *bool             `yaml:"proactive,omitempty" json:"proactive,omitempty"`
+	Regex     *PatternOverrides `yaml:"regex,omitempty" json:"regex,omitempty"`
+	Self      *PatternOverrides `yaml:"self,omitempty" json:"self,omitempty"`
+}
+
+type PatternOverrides struct {
+	Enabled *bool   `yaml:"enabled,omitempty" json:"enabled,omitempty"`
+	Pattern *string `yaml:"pattern,omitempty" json:"pattern,omitempty"`
+}
+
+func (o RoomOverrides) Apply(s RoomSettings, extensions map[string]Extension) RoomSettings {
+	applyPtr(&s.Name, o.Name)
+	applyPtr(&s.Prompt, o.Prompt)
+	if o.Context != nil {
+		s.Context = cloneContext(*o.Context)
+	}
+	if o.Agent != nil && *o.Agent != s.Agent {
+		s.Agent = *o.Agent
+		s.Model = ""
+	}
+	s.AccountSession = extensions[s.Agent].AccountSession
+	if s.Model == "" {
+		s.Model = extensions[s.Agent].DefaultModel
+	}
+	if o.ModelAgent == s.Agent {
+		applyPtr(&s.Model, o.Model)
+	}
+	applyPtr(&s.Automatic, o.Automatic)
+	o.Trigger.Apply(&s.Trigger)
+	return s
+}
+
+func (t *TriggerOverrides) Apply(trigger *RoomTrigger) {
+	if t == nil {
+		return
+	}
+	applyPtr(&trigger.Chat.Enabled, t.Chat)
+	applyPtr(&trigger.Proactive.Enabled, t.Proactive)
+	t.Regex.apply(&trigger.Regex)
+	t.Self.apply(&trigger.Self)
+}
+
+func (o *PatternOverrides) apply(t *RoomPatternTrigger) {
+	if o != nil {
+		applyPtr(&t.Enabled, o.Enabled)
+		applyPtr(&t.Pattern, o.Pattern)
+	}
+}
+
 type RoomTemplate struct {
 	Automatic *bool                `json:"automatic,omitempty"`
 	Prompt    *string              `json:"prompt,omitempty"`
@@ -120,6 +182,13 @@ func (d RoomDefaults) Settings() RoomSettings {
 	return RoomSettings{RoomDefaults: d}
 }
 
+func (d RoomDefaults) ForConversation(kind string, template *RoomTemplate) RoomSettings {
+	if kind == "group" {
+		d.Automatic = false
+	}
+	return ApplyRoomTemplate(d.Settings(), template)
+}
+
 func applyPtr[T any](dst, src *T) {
 	if src != nil {
 		*dst = *src
@@ -182,6 +251,15 @@ func (s RoomSettings) Validate() error {
 	return s.Trigger.Self.validate("自己发送的消息")
 }
 
+// A Room may override only the switch while its account clears the inherited pattern.
+func (t *RoomTrigger) DisableInvalidPatterns() {
+	for _, rule := range []*RoomPatternTrigger{&t.Regex, &t.Self} {
+		if rule.validate("") != nil {
+			rule.Enabled = false
+		}
+	}
+}
+
 func (t RoomPatternTrigger) validate(label string) error {
 	if !t.Enabled {
 		return nil
@@ -189,13 +267,18 @@ func (t RoomPatternTrigger) validate(label string) error {
 	if t.Pattern == "" {
 		return errors.New("启用" + label + "时必须填写正则表达式")
 	}
-	if !validText(t.Pattern, 4096, false) {
-		return errors.New(label + "的正则表达式无效")
-	}
-	if _, err := regexp.Compile(t.Pattern); err != nil {
+	if t.Regexp() == nil {
 		return errors.New(label + "的正则表达式无效")
 	}
 	return nil
+}
+
+func (t RoomPatternTrigger) Regexp() *regexp.Regexp {
+	if !t.Enabled || t.Pattern == "" || !validText(t.Pattern, 4096, false) {
+		return nil
+	}
+	pattern, _ := regexp.Compile(t.Pattern)
+	return pattern
 }
 
 func (s ScheduleSpec) Next(after time.Time) (time.Time, error) {

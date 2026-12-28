@@ -1,10 +1,6 @@
 <script setup lang="ts">
 import ServiceAccess from "./ServiceAccess.vue";
-import {
-  allModels,
-  providerAction,
-  visibleAccounts,
-} from "../state/room-models";
+import { chatModels, providerAction } from "../state/room-models";
 import MainHeader from "./MainHeader.vue";
 import { computed, ref, onMounted, onUnmounted, watch } from "vue";
 import { state, navigate } from "../state/desktop";
@@ -151,9 +147,9 @@ watch(period, () => void loadUsage());
         )
       "
     >
-      <template v-if="allModels.size" #context>
+      <template v-if="chatModels.size" #context>
         <span class="mh-sub">{{
-          t("{n} 个可用模型", { n: allModels.size })
+          t("{n} 个可用模型", { n: chatModels.size })
         }}</span>
       </template>
       <template #actions>
@@ -288,7 +284,12 @@ watch(period, () => void loadUsage());
             />
           </div>
           <div class="ov-models">
-            <h2>{{ t("按模型") }}</h2>
+            <h2>
+              {{ t("按模型") }}
+              <small v-if="usage.models.length > 1" class="t11 ink2">{{
+                t("最长条表示最高用量")
+              }}</small>
+            </h2>
             <ul>
               <li v-for="m in usage.models.slice(0, 6)" :key="m.key">
                 <div class="head">
@@ -321,9 +322,9 @@ watch(period, () => void loadUsage());
         <section v-else-if="usage" class="ov-empty">
           <strong>{{
             t(
-              !state!.providers.length && !visibleAccounts.length
+              !state!.providers.length
                 ? "还没有接入供应商"
-                : !allModels.size
+                : !chatModels.size
                   ? "暂无可用的对话模型。"
                   : usage.hasHistory
                     ? "这段时间还没有模型调用"
@@ -333,16 +334,16 @@ watch(period, () => void loadUsage());
           <p>
             {{
               t(
-                !state!.providers.length && !visibleAccounts.length
+                !state!.providers.length
                   ? "添加供应商后，就能在本机应用中使用它的模型。"
-                  : !allModels.size
+                  : !chatModels.size
                     ? "在供应商设置中启用对话模型。"
                     : "通过 AICat 网关调用模型后，这里会显示 Token 用量和响应时间。",
               )
             }}
           </p>
           <button
-            v-if="!allModels.size"
+            v-if="!chatModels.size"
             class="btn primary"
             @click="providerAction.run"
           >

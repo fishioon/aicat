@@ -13,8 +13,28 @@ import (
 
 const SourceOperationID = ":source"
 
+// Only direct registry specs qualify. A tarball, git checkout or npm alias
+// can declare any package name, so never infer trust from its manifest.
+var officialSpec = regexp.MustCompile(`^(@aicat/[a-z0-9][a-z0-9._-]*)(?:@(?:[a-zA-Z][a-zA-Z0-9._-]*|[~^]?[0-9]+(?:\.[0-9]+){0,2}(?:-[a-zA-Z0-9.-]+)?(?:\+[a-zA-Z0-9.-]+)?))?$`)
+
+func (d Descriptor) trustedDependency() string {
+	if d.Registry != registry() {
+		return ""
+	}
+	spec := d.Source
+	if spec == "" {
+		spec = d.npmTarget()
+	}
+	m := officialSpec.FindStringSubmatch(spec)
+	if m == nil || (d.Package != "" && d.Package != m[1]) {
+		return ""
+	}
+	return m[1]
+}
+
 type SourceRequest struct {
-	Source string `json:"source"`
+	Source     string `json:"source"`
+	ACPPackage string `json:"acpPackage,omitempty"`
 }
 
 func DisplaySource(spec string) string {
@@ -51,7 +71,20 @@ func (s *Store) InstallSource(ctx context.Context, request SourceRequest, guard 
 		if err = validateSpec(spec); err != nil {
 			return err
 		}
-		d, err = s.prepare(ctx, Descriptor{Source: spec, Registry: registry()}, nil, guard)
+		d = Descriptor{Source: spec, Registry: registry()}
+		if strings.HasPrefix(spec, acpPrefix) {
+			if request.ACPPackage == "" {
+				return errors.New("请从 ACP Registry 选择要安装并检测的包")
+			}
+			if _, ok := s.Descriptor("acp-" + strings.TrimPrefix(spec, acpPrefix)); ok {
+				return errors.New("此 Agent 已登记，请在扩展详情中检查更新")
+			}
+			d, err = resolveACP(ctx, spec, request.ACPPackage, nil)
+			if err != nil {
+				return err
+			}
+		}
+		d, err = s.prepare(ctx, d, nil, guard)
 		if err == nil {
 			s.operations.mu.Lock()
 			delete(s.operations.values, d.ID)
@@ -89,6 +122,9 @@ func sourceDescriptor(stage, spec, registry string) (Descriptor, error) {
 	d := Descriptor{Format: "aicat", ID: pkg.Aicat.ID, Name: name, Summary: pkg.Description, Package: name, Version: pkg.Version, Registry: registry, Source: spec}
 	if pkg.Aicat.Agent != nil {
 		d.Format = AgentFormat
+		if pkg.Aicat.Name != "" {
+			d.Name = pkg.Aicat.Name
+		}
 	}
 	if strings.HasPrefix(name, "@") {
 		d.Publisher, _, _ = strings.Cut(name[1:], "/")

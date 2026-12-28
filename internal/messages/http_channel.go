@@ -14,7 +14,7 @@ import (
 	"net"
 	"net/http"
 	"net/url"
-
+	"os"
 	"path"
 	"path/filepath"
 	"slices"
@@ -22,7 +22,6 @@ import (
 	"strings"
 	"time"
 
-	"github.com/fishioon/aicat/internal/channelhost"
 	"github.com/fishioon/aicat/internal/channelplugin"
 	"github.com/fishioon/aicat/internal/config"
 	"github.com/fishioon/aicat/internal/favicon"
@@ -31,9 +30,11 @@ import (
 const roomPresentationTTL = 10 * time.Minute
 
 type httpConnectRequest struct {
-	Username string         `json:"username"`
-	Password string         `json:"password,omitempty"`
-	Config   map[string]any `json:"config,omitempty"`
+	AccountID     string         `json:"account_id,omitempty"`
+	Probe         bool           `json:"probe,omitempty"`
+	FixedUsername string         `json:"username,omitempty"`
+	Password      string         `json:"password,omitempty"`
+	Config        map[string]any `json:"config,omitempty"`
 }
 
 type httpConnectResponse struct {
@@ -86,10 +87,11 @@ type httpUploadMediaResponse struct {
 }
 
 type httpAPIError struct {
-	Status     int
-	Message    string
-	URL        string
-	RetryAfter time.Duration
+	ActiveAccountID string
+	Status          int
+	Message         string
+	URL             string
+	RetryAfter      time.Duration
 }
 
 func (e *httpAPIError) Error() string { return e.Message }
@@ -97,9 +99,11 @@ func (e *httpAPIError) Error() string { return e.Message }
 type httpSession struct {
 	client *httpSourceClient
 
-	selfID        string
-	info          httpConnectResponse
-	roomRefreshed map[string]time.Time
+	selfID    string
+	info      httpConnectResponse
+	rooms     map[string]sessionRoom
+	rulesFile os.FileInfo
+	rules     map[string]messageRules
 }
 
 func (s *httpSession) has(cap string) bool {
@@ -110,7 +114,7 @@ type httpSourceClient struct {
 	baseURL      *url.URL
 	connectToken string
 	sessionToken string
-	invalidate   func()
+	invalidate   func(error)
 	session      context.Context
 	client       *http.Client
 }
@@ -209,8 +213,9 @@ func (c *httpSourceClient) do(ctx context.Context, timeout time.Duration, method
 		body, _ := io.ReadAll(io.LimitReader(resp.Body, 64<<10))
 		resp.Body.Close()
 		cancel()
-		c.invalidate()
-		return nil, decodeAPIError(body, resp.StatusCode)
+		failure := decodeAPIError(body, resp.StatusCode)
+		c.invalidate(failure)
+		return nil, failure
 	}
 	resp.Body = &cancelReadCloser{ReadCloser: resp.Body, cancel: cancel}
 	return resp, nil
@@ -228,14 +233,15 @@ func (c *cancelReadCloser) Close() error {
 
 func decodeAPIError(body []byte, status int) *httpAPIError {
 	var parsed struct {
-		Error string `json:"error"`
-		URL   string `json:"url"`
+		ActiveAccountID string `json:"active_account_id"`
+		Error           string `json:"error"`
+		URL             string `json:"url"`
 	}
 	if json.Unmarshal(body, &parsed) == nil && (parsed.Error != "" || parsed.URL != "") {
 		if parsed.Error == "" {
 			parsed.Error = http.StatusText(status)
 		}
-		return &httpAPIError{Status: status, Message: parsed.Error, URL: parsed.URL}
+		return &httpAPIError{Status: status, Message: parsed.Error, URL: parsed.URL, ActiveAccountID: parsed.ActiveAccountID}
 	}
 	msg := strings.TrimSpace(string(body))
 	if msg == "" {
@@ -281,10 +287,6 @@ func (c *httpSourceClient) doJSON(ctx context.Context, timeout time.Duration, me
 }
 
 func (c *httpSourceClient) Connect(ctx context.Context, req httpConnectRequest) (httpConnectResponse, error) {
-	req.Username = strings.TrimSpace(req.Username)
-	if !config.ValidUsername(req.Username) {
-		return httpConnectResponse{}, errors.New("请填写有效的渠道 username")
-	}
 	payload, err := jsonPayload(req)
 	if err != nil {
 		return httpConnectResponse{}, err
@@ -297,10 +299,13 @@ func (c *httpSourceClient) Connect(ctx context.Context, req httpConnectRequest) 
 
 	out.Name = strings.TrimSpace(out.Name)
 	out.Token = strings.TrimSpace(out.Token)
-	out.AccountID = strings.TrimSpace(out.AccountID)
-	if !config.ValidChannelID(out.ChannelID) || out.Username == "" || out.Username != req.Username ||
-		out.Token == "" || out.AccountID == "" || out.AccountID == InternalFrom || strings.ContainsRune(out.AccountID, 0) || out.Name == "" || out.Capabilities == nil {
-		return out, errors.New("消息服务必须提供有效的 channel_id、username、name、token、account_id 和 capabilities")
+	out.Username = strings.TrimSpace(out.Username)
+	if out.Username == req.FixedUsername {
+		out.Username = ""
+	}
+	if !config.ValidChannelID(out.ChannelID) ||
+		out.Token == "" || !config.ValidAccountID(out.AccountID) || out.AccountID == InternalFrom || out.Name == "" || out.Capabilities == nil {
+		return out, errors.New("消息服务必须提供有效的 channel_id、name、token、account_id 和 capabilities")
 	}
 	out.Icon = channelIcon(out.Icon)
 	if !strings.HasPrefix(out.URL, "/") || out.URL == "/" || out.URL == "/v1/connect" ||
@@ -474,7 +479,7 @@ func (c *Channel) updateHTTPDisplay(name, icon string) {
 	c.mu.Unlock()
 	if changed {
 		if db, err := openRoomDB(c.home); err == nil {
-			_, _ = db.sql.Exec("UPDATE channel_accounts SET icon=? WHERE channel_id=? AND account_id=?", icon, c.id, c.BoundID())
+			_, _ = db.sql.Exec("UPDATE channel_accounts SET icon=? WHERE channel_id=? AND account_id=?", icon, c.id, c.AccountID())
 		}
 	}
 }
@@ -485,7 +490,7 @@ func (c *Channel) loadCursor() (string, error) {
 		return "", err
 	}
 	var cursor string
-	err = db.sql.QueryRow("SELECT cursor FROM channel_cursors WHERE channel_id=? AND account_id=? AND source=?", c.id, c.BoundID(), c.Account.CursorSource()).Scan(&cursor)
+	err = db.sql.QueryRow("SELECT cursor FROM channel_cursors WHERE channel_id=? AND account_id=? AND source=?", c.id, c.AccountID(), c.Account.CursorSource()).Scan(&cursor)
 	if errors.Is(err, sql.ErrNoRows) {
 		return "", nil
 	}
@@ -497,7 +502,7 @@ func (c *Channel) saveCursor(cursor string) error {
 	if err != nil {
 		return err
 	}
-	_, err = db.sql.Exec("INSERT INTO channel_cursors(channel_id,account_id,source,cursor) VALUES(?,?,?,?) ON CONFLICT(channel_id,account_id,source) DO UPDATE SET cursor=excluded.cursor", c.id, c.BoundID(), c.Account.CursorSource(), cursor)
+	_, err = db.sql.Exec("INSERT INTO channel_cursors(channel_id,account_id,source,cursor) VALUES(?,?,?,?) ON CONFLICT(channel_id,account_id,source) DO UPDATE SET cursor=excluded.cursor", c.id, c.AccountID(), c.Account.CursorSource(), cursor)
 	return err
 }
 
@@ -507,16 +512,12 @@ type HTTPHandshake struct {
 	Login    *Progress
 }
 
-func ConnectHTTP(ctx context.Context, endpoint, username, password string) (HTTPHandshake, error) {
-	username = strings.TrimSpace(username)
-	if username == "" {
-		return HTTPHandshake{}, errors.New("请填写渠道 username")
-	}
+func ConnectHTTP(ctx context.Context, endpoint, password string) (HTTPHandshake, error) {
 	client, err := newHTTPSourceClient(endpoint, "")
 	if err != nil {
 		return HTTPHandshake{}, err
 	}
-	info, err := client.Connect(ctx, httpConnectRequest{Username: username, Password: password})
+	info, err := client.Connect(ctx, httpConnectRequest{Password: password})
 	var failure *httpAPIError
 	if errors.As(err, &failure) && failure.Status == http.StatusServiceUnavailable {
 		return HTTPHandshake{Login: httpLoginProgress(failure.Message, client.resolveURL(failure.URL))}, nil
@@ -554,7 +555,7 @@ func (c *Channel) ResumeHTTPLogin() {
 	}
 }
 
-func (c *Channel) awaitHTTPConnect(ctx context.Context, client *httpSourceClient, req httpConnectRequest) (httpConnectResponse, error) {
+func (c *Channel) awaitHTTPConnect(ctx context.Context, client *httpSourceClient, req httpConnectRequest, activate func() error) (httpConnectResponse, error) {
 	wake := make(chan struct{}, 1)
 	c.mu.Lock()
 	c.httpLoginWake = wake
@@ -567,7 +568,18 @@ func (c *Channel) awaitHTTPConnect(ctx context.Context, client *httpSourceClient
 
 	started := time.Now()
 	for {
-		info, err := client.Connect(ctx, req)
+		info, err := c.proc.connect(ctx, client, req)
+		if c.accountConflict(err, "ACCOUNT_INACTIVE") {
+			if err := activate(); err != nil {
+				return httpConnectResponse{}, err
+			}
+			c.standby()
+			if err := c.proc.waitAccount(ctx, c.AccountID()); err != nil {
+				return httpConnectResponse{}, err
+			}
+			started = time.Now()
+			continue
+		}
 		var apiErr *httpAPIError
 		if errors.As(err, &apiErr) && apiErr.Status == 429 && waitDuration(ctx, max(time.Second, apiErr.RetryAfter)) {
 			continue
@@ -586,7 +598,7 @@ func (c *Channel) awaitHTTPConnect(ctx context.Context, client *httpSourceClient
 	}
 }
 
-func (c *Channel) startManaged(ctx context.Context, cfg map[string]any) (*channelhost.Process, httpConnectRequest, error) {
+func (c *Channel) startManaged(ctx context.Context, cfg map[string]any) (*managedProcess, httpConnectRequest, error) {
 	plugin, err := channelplugin.New(c.home).Resolve(c.Account.PluginID)
 	if err != nil || plugin.Manifest == nil {
 		return nil, httpConnectRequest{}, errors.New("请先安装渠道插件")
@@ -605,10 +617,19 @@ func (c *Channel) startManaged(ctx context.Context, cfg map[string]any) (*channe
 	if err != nil {
 		return nil, httpConnectRequest{}, err
 	}
-	extra := map[string]string{"AICAT_ROOMS_DIR": roomsDir}
+	extra := map[string]string{"AICAT_ROOMS_DIR": roomsDir, "AICAT_ACCOUNT_ID": c.AccountID()}
 	addNativeTestContext(extra)
-	proc, err := channelhost.Start(ctx, filepath.Join(c.home, "state", "channels", c.Account.PluginID), plugin, extra)
-	return proc, httpConnectRequest{Username: c.Account.Username, Password: password, Config: cfg}, err
+	req := httpConnectRequest{FixedUsername: m.FixedUsername, Password: password, Config: cfg}
+	if m.SharedProcess {
+		req.AccountID = c.AccountID()
+	}
+	proc, err := c.Processes.start(ctx, filepath.Join(c.home, "state", "channels", c.Account.PluginID), plugin, extra)
+	return proc, req, err
+}
+
+func (c *Channel) accountConflict(err error, code string) bool {
+	e, ok := errors.AsType[*httpAPIError](err)
+	return c.managed && c.AccountID() != "" && ok && e.Status == http.StatusConflict && e.Message == code
 }
 
 func (c *Channel) runHTTP(ctx context.Context, first func(activate func() error) error) error {
@@ -616,12 +637,15 @@ func (c *Channel) runHTTP(ctx context.Context, first func(activate func() error)
 	var dispatcher *Dispatcher
 	defer func() {
 		stop()
+		c.mu.Lock()
+		c.dispatcher = nil
+		c.mu.Unlock()
 		if dispatcher != nil {
-			dispatcher.Close()
+			dispatcher.wg.Wait()
 		}
 		c.mu.Lock()
 		proc := c.proc
-		c.dispatcher, c.httpSession, c.proc = nil, nil, nil
+		c.httpSession, c.proc = nil, nil
 		c.state.PID, c.state.Phase, c.state.Progress = 0, "stopped", nil
 		c.mu.Unlock()
 		if proc != nil {
@@ -635,28 +659,37 @@ func (c *Channel) runHTTP(ctx context.Context, first func(activate func() error)
 		return err
 	}
 
+	activate := func() error {
+		if first == nil {
+			return nil
+		}
+		if err := first(func() error { return nil }); err != nil {
+			return err
+		}
+		first = nil
+		return nil
+	}
+	var connectReq httpConnectRequest
 	for attempt := 0; ctx.Err() == nil; attempt++ {
 		c.httpConnecting(nil)
 
 		var (
-			client     *httpSourceClient
-			connectReq httpConnectRequest
-			proc       *channelhost.Process
-			procDone   <-chan struct{}
-			err        error
+			client   *httpSourceClient
+			proc     *managedProcess
+			procDone <-chan struct{}
+			err      error
 		)
 		if c.managed {
-			var settings map[string]any
-			settings, err = c.settings()
-			if err == nil {
-				proc, connectReq, err = c.startManaged(ctx, settings)
+			proc = c.proc
+			if proc == nil {
+				var settings map[string]any
+				settings, err = c.settings()
+				if err == nil {
+					proc, connectReq, err = c.startManaged(ctx, settings)
+				}
 			}
 			if err == nil {
 				client, err = newHTTPSourceClient(proc.Endpoint, proc.Token)
-				if err != nil {
-					proc.Close()
-					proc = nil
-				}
 			}
 			if proc != nil {
 				procDone = proc.Done()
@@ -666,12 +699,12 @@ func (c *Channel) runHTTP(ctx context.Context, first func(activate func() error)
 			}
 		} else {
 			client, err = newHTTPSourceClient(c.Account.Endpoint, "")
-			connectReq = httpConnectRequest{Username: c.Account.Username, Password: credentials.Secret}
+			connectReq = httpConnectRequest{Password: credentials.Secret}
 		}
 
 		var info httpConnectResponse
 		if err == nil {
-			info, err = c.awaitHTTPConnect(ctx, client, connectReq)
+			info, err = c.awaitHTTPConnect(ctx, client, connectReq, activate)
 		}
 		if err == nil {
 			err = c.checkIdentity(info)
@@ -690,6 +723,10 @@ func (c *Channel) runHTTP(ctx context.Context, first func(activate func() error)
 			if first != nil {
 				return err
 			}
+			if c.accountConflict(err, "ACCOUNT_REENABLE_REQUIRED") {
+				<-ctx.Done()
+				return ctx.Err()
+			}
 			delay := time.Duration(1<<min(attempt, 5)) * time.Second
 			var retry *httpAPIError
 			if errors.As(err, &retry) {
@@ -702,45 +739,31 @@ func (c *Channel) runHTTP(ctx context.Context, first func(activate func() error)
 		}
 
 		selfID := info.AccountID
-		session := &httpSession{
-			client: client,
-
-			selfID:        selfID,
-			info:          info,
-			roomRefreshed: map[string]time.Time{},
-		}
+		session := &httpSession{client: client, selfID: selfID, info: info}
 		if dispatcher == nil {
 			dispatcher = newDispatcher(ctx, c, selfID)
 			c.mu.Lock()
-
 			c.dispatcher = dispatcher
 			c.mu.Unlock()
-			go dispatcher.Run()
 		}
-		pollCtx, pollCancel := context.WithCancel(ctx)
+		pollCtx, pollCancel := context.WithCancelCause(ctx)
 		client.session = pollCtx
-		client.invalidate = func() {
+		client.invalidate = func(reason error) {
 			c.mu.Lock()
 			if c.httpSession == session {
 				c.httpSession = nil
 			}
 			c.mu.Unlock()
-			pollCancel()
+			pollCancel(reason)
 		}
 		c.mu.Lock()
 		c.httpSession = session
 		c.mu.Unlock()
 		c.updateHTTPDisplay(info.Name, info.Icon)
 
-		if first != nil {
-			if err := first(func() error { return nil }); err != nil {
-				pollCancel()
-				if proc != nil {
-					proc.Close()
-				}
-				return err
-			}
-			first = nil
+		if err := activate(); err != nil {
+			pollCancel(nil)
+			return err
 		}
 		c.status("connected", "")
 		c.roomsChanged()
@@ -750,26 +773,40 @@ func (c *Channel) runHTTP(ctx context.Context, first func(activate func() error)
 			go func() {
 				select {
 				case <-procDone:
-					pollCancel()
+					pollCancel(nil)
 				case <-pollCtx.Done():
 				}
 			}()
 		}
 		err = c.pollHTTPLoop(pollCtx, session)
 		invalidated := pollCtx.Err() != nil
-		pollCancel()
+		if cause := context.Cause(pollCtx); c.accountConflict(cause, "ACCOUNT_INACTIVE") || c.accountConflict(cause, "ACCOUNT_REENABLE_REQUIRED") {
+			err = cause
+		}
+		pollCancel(nil)
 
 		c.mu.Lock()
 		c.httpSession = nil
-		if proc != nil {
+		keep := proc != nil && proc.group != nil && c.accountConflict(err, "ACCOUNT_INACTIVE")
+		if proc != nil && !keep {
 			c.proc, c.state.PID = nil, 0
 		}
 		c.mu.Unlock()
-		if proc != nil {
+		if keep {
+			proc.releaseSession()
+		} else if proc != nil {
 			proc.Close()
 		}
 		if err != nil {
 			if ctx.Err() != nil {
+				return ctx.Err()
+			}
+			if c.accountConflict(err, "ACCOUNT_INACTIVE") {
+				continue
+			}
+			if c.accountConflict(err, "ACCOUNT_REENABLE_REQUIRED") {
+				c.status("error", err.Error())
+				<-ctx.Done()
 				return ctx.Err()
 			}
 			var apiErr *httpAPIError
@@ -819,12 +856,7 @@ func (c *Channel) pollHTTPLoop(ctx context.Context, session *httpSession) error 
 		}
 		msgs := resp.decode(c.id)
 		if len(msgs) > 0 {
-			if session.has("rooms") {
-				if err := c.refreshHTTPRooms(ctx, session, msgs); err != nil {
-					return err
-				}
-			}
-			if err := c.receiveMessages(ctx, session.selfID, msgs); err != nil {
+			if err := c.receiveMessages(ctx, session, msgs); err != nil {
 				return err
 			}
 			c.roomsChanged()
@@ -842,6 +874,15 @@ func (c *Channel) pollHTTPLoop(ctx context.Context, session *httpSession) error 
 		cursor = resp.Cursor
 	}
 	return ctx.Err()
+}
+
+func (c *Channel) standby() {
+	c.mu.Lock()
+	waiting := c.state.Phase == "standby"
+	c.mu.Unlock()
+	if !waiting {
+		c.status("standby", "")
+	}
 }
 
 func (c *Channel) httpConnecting(login *Progress) {
@@ -866,45 +907,84 @@ func httpLoginProgress(hint, resolvedURL string) *Progress {
 	return &Progress{Steps: []string{"等待登录"}, Current: 0, Hint: hint, URL: resolvedURL}
 }
 
-func (c *Channel) refreshHTTPRooms(ctx context.Context, session *httpSession, msgs []Message) error {
+// Retain only IDs of named senders active since the last profile refresh.
+type sessionRoom struct {
+	id      string
+	expires time.Time
+	senders []string
+}
+
+func (r *sessionRoom) known(msgs []Message, profile Room) bool {
+	all := true
+	for i := range msgs {
+		from := msgs[i].From
+		if from == "" || slices.Contains(r.senders, from) {
+			continue
+		}
+		if member, ok := profile.Member(from); ok && member.Name != "" {
+			r.senders = append(r.senders, from)
+		} else {
+			all = false
+		}
+	}
+	return all
+}
+
+func (c *Channel) refreshHTTPRooms(ctx context.Context, s *httpSession, groups map[string][]Message) error {
+	if !s.has("rooms") {
+		return nil
+	}
 	now := time.Now()
-	seen := make(map[string]bool)
-	var updates []Room
-	for _, m := range msgs {
-		if seen[m.RoomID] {
+	for key, msgs := range groups {
+		cached := s.rooms[key]
+		fresh := now.Before(cached.expires)
+		if fresh && cached.known(msgs, Room{}) {
 			continue
 		}
-		var meta Room
-		if id, err := c.rooms.resolveID(session.selfID, m.RoomID); err == nil && id != "" {
-			meta, _ = readRoomMeta(c.home, id)
+		db, err := openRoomDB(c.home)
+		if err != nil {
+			return err
 		}
-		lastRefreshed := session.roomRefreshed[m.RoomID]
-		fresh := !lastRefreshed.IsZero() && now.Sub(lastRefreshed) < roomPresentationTTL
-		member, hasMember := meta.Member(m.From)
-		if fresh && meta.ID != "" && meta.Type != "" && (m.From == "" || (hasMember && member.Name != "")) {
-			continue
+		if fresh {
+			var raw string
+			if err = db.sql.QueryRow("SELECT members_json FROM rooms WHERE room_id=?", cached.id).Scan(&raw); err != nil {
+				return err
+			}
+			var profile Room
+			profile.Members = decodeMembersJSON(raw)
+			if cached.known(msgs, profile) {
+				s.rooms[key] = cached
+				continue
+			}
 		}
-		seen[m.RoomID] = true
-		roomResp, err := session.client.GetRoom(ctx, m.RoomID)
+		r, err := s.client.GetRoom(ctx, key)
 		if err != nil {
 			var apiErr *httpAPIError
-			if errors.As(err, &apiErr) && (apiErr.Status == 401 || apiErr.Status == 409 || apiErr.Status == 429) || meta.Type == "" {
+			if errors.As(err, &apiErr) && (apiErr.Status == 401 || apiErr.Status == 409 || apiErr.Status == 429) {
 				return err
+			}
+			if cached.id == "" {
+				id, kind, lookupErr := db.roomID(c.id, s.selfID, key)
+				if lookupErr != nil || kind == "" {
+					return err
+				}
+				s.rooms[key] = sessionRoom{id: id}
 			}
 			continue
 		}
-		if roomResp.ID != m.RoomID {
+		if r.ID != key {
 			return errors.New("消息服务返回了错误的会话 ID")
 		}
-		updates = append(updates, roomResp)
-	}
-	if len(updates) > 0 {
-		if err := c.saveRooms(session.selfID, updates); err != nil {
+		if err = r.validate(); err != nil {
 			return err
 		}
-		for _, r := range updates {
-			session.roomRefreshed[r.ID] = now
+		id, err := db.saveRoom(c.id, s.selfID, r)
+		if err != nil {
+			return err
 		}
+		current := sessionRoom{id: id, expires: now.Add(roomPresentationTTL)}
+		current.known(msgs, r)
+		s.rooms[key] = current
 	}
 	return nil
 }

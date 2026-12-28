@@ -60,6 +60,9 @@ async function certificateEntries({ page, root, home, current, wait, fixture, st
     await page.locator("#decryption-domain-input").fill("localhost");
     await page.locator("#add-decryption-domain").click();
     await page.locator('[id="remove-decryption-localhost"]').waitFor();
+    await page.getByText("根证书已过期", {exact:false}).first().waitFor();
+    await page.getByRole("button", {name:"代理设置", exact:true}).click();
+    await page.locator("#settings-proxy").waitFor();
     await capture();
     await probe("localhost", "expired-root", false, true);
     await probe("localhost", "expired-root-verified");

@@ -8,6 +8,27 @@ import (
 	"github.com/fishioon/aicat/internal/extension/agentcatalog"
 )
 
+func TestAgentIcon(t *testing.T) {
+	root := t.TempDir()
+	dir := filepath.Join(root, "package")
+	if err := os.Mkdir(dir, 0700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(root, "logo.svg"), []byte("external"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "logo.svg"), []byte("fixture"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	m := Manifest{Icon: "logo.svg"}
+	if err := checkAgentMetadata(dir, &m); err != nil || m.Icon != "data:image/svg+xml;base64,Zml4dHVyZQ==" {
+		t.Fatal(m.Icon, err)
+	}
+	if checkAgentMetadata(dir, &Manifest{Icon: "../logo.svg"}) == nil {
+		t.Fatal("accepted external icon")
+	}
+}
+
 func TestAgentManifest(t *testing.T) {
 	root := t.TempDir()
 	dir := filepath.Join(root, "package")
@@ -37,7 +58,7 @@ func TestAgentManifest(t *testing.T) {
 		if err := os.WriteFile(filepath.Join(dir, "package.json"), []byte(data), 0600); err != nil {
 			t.Fatal(err)
 		}
-		files, err := inspectAgent(root, dir, d)
+		files, err := inspectAgent(dir, d)
 		if (err == nil) != tc.ok || (tc.ok && filepath.Base(files.entry) != "index.js") {
 			t.Errorf("%s: %+v %v", data, files, err)
 		}

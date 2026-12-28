@@ -1,6 +1,7 @@
 package channelplugin
 
 import (
+	"cmp"
 	"errors"
 	"net/url"
 	"os"
@@ -17,16 +18,17 @@ import (
 )
 
 type Descriptor struct {
-	Source    string `json:"source,omitempty"`
-	Reference string `json:"reference,omitempty"`
-	Format    string `json:"format,omitempty"`
-	ID        string `json:"id"`
-	Name      string `json:"name"`
-	Summary   string `json:"summary"`
-	Package   string `json:"package"`
-	Version   string `json:"version"`
-	Publisher string `json:"publisher"`
-	Registry  string `json:"registry"`
+	ACP       *ACPLaunch `json:"acp,omitempty"`
+	Source    string     `json:"source,omitempty"`
+	Reference string     `json:"reference,omitempty"`
+	Format    string     `json:"format,omitempty"`
+	ID        string     `json:"id"`
+	Name      string     `json:"name"`
+	Summary   string     `json:"summary"`
+	Package   string     `json:"package"`
+	Version   string     `json:"version"`
+	Publisher string     `json:"publisher"`
+	Registry  string     `json:"registry"`
 }
 
 var Catalog = builtinCatalog()
@@ -34,7 +36,7 @@ var Catalog = builtinCatalog()
 func builtinCatalog() []Descriptor {
 	var all []Descriptor
 	for _, a := range agentcatalog.Packages() {
-		all = append(all, Descriptor{ID: a.ID, Name: a.Name, Summary: a.Summary, Format: AgentFormat, Package: a.NPM, Publisher: a.Publisher, Registry: registry()})
+		all = append(all, Descriptor{ID: a.ID, Name: a.Name, Summary: a.Summary, Format: AgentFormat, Version: a.Version, Package: a.NPM, Publisher: a.Publisher, Registry: registry()})
 	}
 	return append(all,
 		Descriptor{ID: "wecom-local", Name: "企业微信", Summary: "读取客户端会话消息到 Room，经授权可通过客户端发送文本", Format: "aicat", Package: "@aicat/wecom-local", Source: "https://github.com/fishioon/aicat-wecom-local", Publisher: "aicat", Registry: registry()},
@@ -93,6 +95,9 @@ func (s *Store) readCatalog() ([]Descriptor, []Descriptor, error) {
 			return nil, nil, errors.New("渠道包标识重复")
 		}
 		seen[d.ID] = true
+		if d.ACP != nil {
+			d.Name = cmp.Or(acpDisplayNames[d.Package], d.Name)
+		}
 		merged := false
 		for i, b := range Catalog {
 			if b.ID == d.ID {
@@ -121,6 +126,9 @@ func validPackage(name string) bool {
 func validateDescriptor(d Descriptor) error {
 	if len(d.ID) > 128 || !config.ValidChannelID(d.ID) || !validVersion(d.Version) || (d.Format != "aicat" && d.Format != "openclaw" && d.Format != AgentFormat) {
 		return errors.New("渠道包标识、版本或格式无效")
+	}
+	if d.ACP != nil && (d.Format != AgentFormat || !strings.HasPrefix(d.Source, acpPrefix) || d.ID != "acp-"+strings.TrimPrefix(d.Source, acpPrefix) || !validLaunch(d.ACP) || d.Registry != registry() || !acpPackage.MatchString(d.Package)) {
+		return errors.New("ACP 安装记录无效")
 	}
 	if _, reserved := agentcatalog.Lookup(d.ID); reserved {
 		return errors.New("此 Agent 仅支持官方安装包")
@@ -171,7 +179,7 @@ func (s *Store) register(d Descriptor, source bool) error {
 	found := false
 	for i, cur := range added {
 		if cur.ID == d.ID {
-			if cur.Package != d.Package || cur.Format != d.Format || (!source && (cur.Registry != d.Registry || cur.Source != d.Source)) {
+			if (cur.ACP == nil) != (d.ACP == nil) || cur.Package != d.Package || cur.Format != d.Format || (!source && (cur.Registry != d.Registry || cur.Source != d.Source)) {
 				return errors.New("不能改变已登记渠道的包身份、格式或来源")
 			}
 			added[i], found = d, true

@@ -408,6 +408,19 @@ async function runCoreProvider(mode) {
       await page.locator("#usage-period-7d").click(); await page.locator("#usage-period-7d[aria-checked=true]").waitFor();
       await page.locator("#usage-period-today").click();
       await shot("provider-usage-light");
+      const originalSize = page.viewportSize();
+      await page.setViewportSize({width: 900, height: 600});
+      await page.locator(".uc-col").first().focus();
+      const tip = page.getByRole("tooltip");
+      for (const key of ["End", "Home"]) {
+        await page.keyboard.press(key);
+        const bounds = await tip.boundingBox();
+        const plot = await page.locator(".uc-plot").boundingBox();
+        assert(bounds && bounds.x >= plot.x - 1 && bounds.x + bounds.width <= plot.x + plot.width + 1);
+      }
+      await page.keyboard.press("Tab");
+      await tip.waitFor({state:"hidden"});
+      await page.setViewportSize(originalSize);
 
       const row = page.locator(".provider").filter({ hasText: "Anthropic" });
       await row.first().waitFor();
@@ -691,6 +704,18 @@ async function runModelState() {
       assert.equal(inference.at(-1).url, "/b/v1/chat/completions");
       assert.equal(inference.at(-1).auth, "Bearer fixture-replacement-key");
       check("model selection, filter, sync errors, key/url edits");
+
+      await page.locator("#provider-models-filter").fill("beta");
+      models = ["alpha"];
+      await page.locator("#provider-sync").click();
+      await wait(async () => (await saved()).models.models.length === 1);
+      await page.locator("#provider-models-filter").fill("");
+      await page.locator(".model-tools").waitFor({state:"detached"});
+      await tick("alpha").uncheck();
+      await wait(async () => !(await saved()).enabled.length);
+      await tick("alpha").check();
+      await wait(async () => (await saved()).enabled.join() === "alpha");
+      check("a pending filter stays clearable after sync, a single model only needs a checkbox");
 
       holdDelete = true;
       await page.locator("#provider-delete").click();

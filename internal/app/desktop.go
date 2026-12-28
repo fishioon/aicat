@@ -429,6 +429,9 @@ func (d *Desktop) RequestCURL(ctx context.Context, id traffic.ID) (string, error
 	return curlRequest(record.RequestReceived, body.Reader)
 }
 
+func (d *Desktop) ListACPAgents(ctx context.Context) ([]channelplugin.ACPEntry, error) {
+	return withReadyCtx(d, ctx, func() ([]channelplugin.ACPEntry, error) { return channelplugin.ACPRegistry(ctx) })
+}
 func (d *Desktop) InstallExtensionSource(ctx context.Context, request channelplugin.SourceRequest) (string, error) {
 	return withReadyNotify(d, func() (string, error) { return d.app.r.extensions.InstallSource(ctx, request) })
 }
@@ -456,14 +459,16 @@ func (d *Desktop) ConfigureMessageChannel(ctx context.Context, id string, accoun
 		return d.app.r.extensions.ConfigureMessageChannel(ctx, id, account)
 	})
 }
-func (d *Desktop) RegisterHTTPChannel(ctx context.Context, id, name, rawURL, username, password string) (extension.HTTPRegistration, error) {
+func (d *Desktop) RegisterHTTPChannel(ctx context.Context, id, name, rawURL, password string) (extension.HTTPRegistration, error) {
 	return withReadyNotify(d, func() (extension.HTTPRegistration, error) {
-		return d.app.r.extensions.RegisterHTTPChannel(ctx, id, name, rawURL, username, password)
+		return d.app.r.extensions.RegisterHTTPChannel(ctx, id, name, rawURL, password)
 	})
 }
-func (d *Desktop) RemoveHTTPChannel(ctx context.Context, id string) error {
-	return d.readyNotify(func() error { return d.app.r.extensions.RemoveHTTPChannel(id) })
+
+func (d *Desktop) UpdateAccountTriggers(ctx context.Context, id, kind string, patch messages.RoomPatch) error {
+	return d.readyNotify(func() error { return d.app.r.extensions.UpdateAccountTriggers(ctx, id, kind, patch) })
 }
+
 func (d *Desktop) ReadExtensionConfig(ctx context.Context, id string) (map[string]any, error) {
 	return withReadyCtx(d, ctx, func() (map[string]any, error) { return d.app.r.extensions.ReadConfig(id) })
 }
@@ -496,21 +501,24 @@ func (d *Desktop) SetAgentDefaultModel(ctx context.Context, id, model string) er
 	return d.readyNotify(func() error { return d.app.r.extensions.SetAgentDefaultModel(ctx, id, model) })
 }
 
-func (d *Desktop) InstallProviderExtension(ctx context.Context, id string) error {
-	return d.readyNotify(func() error { return d.app.r.extensions.InstallProvider(ctx, id) })
-}
-func (d *Desktop) SetAccountModels(ctx context.Context, id string, models []string) error {
-	return d.readyNotify(func() error { return d.app.r.extensions.SetAccountModels(ctx, id, models) })
+func (d *Desktop) SetACPSource(ctx context.Context, id string, gateway bool) error {
+	return d.readyNotify(func() error { return d.app.r.extensions.SetACPSource(ctx, id, gateway) })
 }
 
-func (d *Desktop) ProviderAccount(ctx context.Context, id, source string) error {
-	return d.readyNotify(func() error {
-		return d.app.r.extensions.ProviderAccount(ctx, id, source, func(link string) error { return d.OpenLink(ctx, link) })
+func (d *Desktop) ACPAccount(ctx context.Context, id, action, revision string) (agent.ACPAuth, error) {
+	return withReadyNotify(d, func() (agent.ACPAuth, error) {
+		return d.app.r.extensions.ACPAccount(ctx, id, action, revision)
 	})
 }
 
-func (d *Desktop) CancelProviderLogin(ctx context.Context, id string) error {
-	return d.readyVoid(func() error { d.app.r.extensions.CancelProviderLogin(id); return nil })
+func (d *Desktop) AgentAccount(ctx context.Context, id, action string) error {
+	return d.readyNotify(func() error {
+		return d.app.r.extensions.AgentAccount(ctx, id, action, func(link string) error { return d.OpenLink(ctx, link) })
+	})
+}
+
+func (d *Desktop) CancelAgentLogin(ctx context.Context, id string) error {
+	return d.readyVoid(func() error { d.app.r.extensions.CancelAgentLogin(id); return nil })
 }
 
 func (d *Desktop) ListRooms(ctx context.Context) ([]messages.RoomSummary, error) {

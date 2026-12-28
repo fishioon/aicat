@@ -54,6 +54,10 @@ func roomFilesystem(o agent.Runtime, sshDir string) map[string]string {
 
 func startCodexClient(cli agent.Command, workspace string, o agent.Runtime) (*transport.Client, error) {
 	args := []string{spec.Protocol, "--stdio"}
+	// The system proxy feature can take precedence over the child process proxy on macOS.
+	if len(cli.NetworkEnv) > 0 {
+		args = append(args, "-c", "features.respect_system_proxy=false")
+	}
 	if o.UseAccount {
 		if o.Home == "" {
 			return nil, errors.New("未配置 Codex 账号目录")
@@ -101,6 +105,7 @@ func startCodexClient(cli agent.Command, workspace string, o agent.Runtime) (*tr
 		}
 		cmd.Env = append(env, "CODEX_HOME="+codexHome)
 	}
+	cli.ConfigureNetwork(cmd)
 	client, err := transport.Start(cmd, "")
 	if err != nil {
 		return nil, err

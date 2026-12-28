@@ -2,6 +2,7 @@ package agent
 
 import (
 	"context"
+	"crypto/rand"
 	"errors"
 	"time"
 
@@ -9,29 +10,55 @@ import (
 )
 
 type AccountActions struct {
-	Login  func(context.Context, Command, Runtime, func(string) error) ([]Model, error)
-	Logout func(context.Context, Command, Runtime) error
+	ID, Name string
+	Login    func(context.Context, Command, Runtime, func(string) error) ([]Model, error)
+	Logout   func(context.Context, Command, Runtime) error
 }
 
-var ErrSignInRequired = errors.New("请在扩展中重新登录账号")
+type NativeAccount struct {
+	ID        string `json:"id"`
+	Name      string `json:"name"`
+	Linked    bool   `json:"linked"`
+	Checking  bool   `json:"checking"`
+	Available bool   `json:"available"`
+}
+
+func (r *Runner) NativeAccount(id string, s config.Extension) *NativeAccount {
+	if r == nil || r.definitions[id].Account == nil {
+		return nil
+	}
+	a := r.definitions[id].Account
+	out := &NativeAccount{ID: a.ID, Name: a.Name, Linked: s.AccountSession != ""}
+	if out.Linked {
+		r.mu.Lock()
+		models, checked := r.discovered[id]
+		r.mu.Unlock()
+		out.Checking, out.Available = !checked, len(models) > 0
+	}
+	return out
+}
+
+var ErrSignInRequired = errors.New("请在 Agent 扩展中重新登录账号")
 
 var errChanging = errors.New("Agent 正在切换模型来源，请稍后重试")
 
 // Authentication runs outside the runner lock. Keep the current source usable
 // until the browser flow succeeds, then only replace an idle driver.
-func (r *Runner) ProviderAccount(ctx context.Context, id, action string, open func(string) error) error {
-	def := r.definitions[id]
-	if def.Account == nil {
-		return errors.New("该 Agent 不支持账号登录")
-	}
-	cmd, err := resolveCommand(r.options.Home, id)
+func (r *Runner) AgentAccount(ctx context.Context, id, action string, open func(string) error) error {
+	cmd, err := r.resolveCommand(id)
 	if err != nil {
 		return err
 	}
+	actions := r.definitions[id].Account
+	if actions == nil {
+		return errors.New("该 Agent 不支持账号登录")
+	}
+	var session string
 	var models []Model
 	switch action {
-	case "login", "loginAndAdd":
-		if models, err = def.Account.Login(ctx, cmd, r.options.Runtime, open); err != nil {
+	case "login":
+		session = rand.Text()
+		if models, err = actions.Login(ctx, cmd, r.options.Runtime, open); err != nil {
 			return err
 		}
 		if len(models) == 0 {
@@ -44,24 +71,23 @@ func (r *Runner) ProviderAccount(ctx context.Context, id, action string, open fu
 	if err = ctx.Err(); err != nil {
 		return err
 	}
-	r.mu.Lock()
-	if r.closed || r.active[id] != 0 || r.changing[id] {
-		r.mu.Unlock()
-		return errors.New("Agent 正在处理任务，请稍后切换模型来源")
+	release, err := r.beginChange(id)
+	if err != nil {
+		return err
 	}
-	r.changing[id] = true
+	defer release()
+	r.mu.Lock()
 	r.closeDriver(driverKey{id, true})
 	r.mu.Unlock()
-	defer func() { r.mu.Lock(); delete(r.changing, id); r.mu.Unlock() }()
 	if action == "logout" {
 		ctx, cancel := context.WithTimeout(ctx, 20*time.Second)
 		defer cancel()
-		if err := def.Account.Logout(ctx, cmd, r.options.Runtime); err != nil {
+		if err := actions.Logout(ctx, cmd, r.options.Runtime); err != nil {
 			return err
 		}
 		r.rememberModels(id, nil)
 	}
-	if err := config.SetAgentAccount(r.options.Home, id, action != "logout", action == "loginAndAdd"); err != nil {
+	if err := config.SetAgentAccount(r.options.Home, id, session); err != nil {
 		return err
 	}
 	r.mu.Lock()
@@ -70,18 +96,18 @@ func (r *Runner) ProviderAccount(ctx context.Context, id, action string, open fu
 	return nil
 }
 
-// RefreshAccount never opens a browser or changes the selected provider.
+// RefreshAccount checks a native login without opening a browser.
 func (r *Runner) RefreshAccount(ctx context.Context, id string) error {
 	release := r.acquire(id)
 	if release == nil {
 		return errChanging
 	}
 	defer release()
-	cmd, err := resolveCommand(r.options.Home, id)
+	cmd, err := r.resolveCommand(id)
 	if err != nil {
 		return err
 	}
-	if cmd.Settings.AccountSession == "" {
+	if r.definitions[id].Account == nil || cmd.Settings.AccountSession == "" {
 		return ErrSignInRequired
 	}
 	cmd.ModelAPI = ""

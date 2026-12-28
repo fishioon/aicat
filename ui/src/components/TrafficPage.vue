@@ -16,6 +16,7 @@ import {
   navigate,
   run,
   proxyAddress,
+  popup,
 } from "../state/desktop";
 import {
   records,
@@ -121,6 +122,24 @@ function urlParts(url: string, parsed: URL | null | undefined) {
     : { host: parsed.host, path: url.slice(origin.length) };
 }
 const filteredOut = computed(() => !!(shell.query || shell.trafficFilter));
+const cannotClear = computed(
+  () => clearing.value || (!recordCount.value && !filteredOut.value),
+);
+function exportRecords() {
+  if (filtered.value.length)
+    return run(() => host.exportTraffic(filtered.value));
+}
+function showTrafficActions(event: MouseEvent) {
+  popup(event.currentTarget as Element, [
+    { label: "清空", disabled: cannotClear.value, run: clearTraffic },
+    {
+      label: "导出为 JSON",
+      disabled: !filtered.value.length,
+      requiresIdle: true,
+      run: exportRecords,
+    },
+  ]);
+}
 const curl = computed(
   () => `curl --proxy http://${proxyAddress()} https://example.com`,
 );
@@ -181,6 +200,8 @@ async function key(event: KeyboardEvent) {
         <template #actions>
           <button
             id="recording"
+            :aria-label="t(recordingAction)"
+            :title="t(recordingAction)"
             class="btn"
             :disabled="busy || !state?.trafficEnabled"
             @click="run(() => host.setRecording(!state?.recording))"
@@ -193,7 +214,7 @@ async function key(event: KeyboardEvent) {
           <button
             id="clear"
             class="btn"
-            :disabled="clearing || (!recordCount && !filteredOut)"
+            :disabled="cannotClear"
             :aria-busy="clearing"
             @click="clearTraffic"
           >
@@ -204,7 +225,14 @@ async function key(event: KeyboardEvent) {
             :disabled="busy || !filtered.length"
             icon="down"
             :label="t('导出为 JSON')"
-            @click="run(() => host.exportTraffic(filtered))"
+            @click="exportRecords"
+          />
+          <IconButton
+            id="traffic-actions"
+            icon="more"
+            aria-haspopup="menu"
+            :label="t('更多操作')"
+            @click="showTrafficActions"
           />
         </template>
       </MainHeader>

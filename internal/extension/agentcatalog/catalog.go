@@ -1,16 +1,14 @@
-// Package agentcatalog lists trusted native extensions without loading their drivers.
+// Package agentcatalog lists trusted Agent packages without loading their drivers.
 package agentcatalog
 
 import (
 	"github.com/fishioon/aicat/internal/agent/manifest"
-	agy "github.com/fishioon/aicat/internal/extension/agy/spec"
-	claude "github.com/fishioon/aicat/internal/extension/claude/spec"
 	codex "github.com/fishioon/aicat/internal/extension/codex/spec"
-	workbuddy "github.com/fishioon/aicat/internal/extension/workbuddy/spec"
+	"github.com/fishioon/aicat/internal/extension/dsh"
 )
 
 func Packages() []manifest.Package {
-	return []manifest.Package{codex.Package(), workbuddy.Package(), claude.Package(), agy.Package()}
+	return []manifest.Package{codex.Package(), dsh.Package()}
 }
 
 func Lookup(id string) (manifest.Package, bool) {

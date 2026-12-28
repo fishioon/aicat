@@ -19,6 +19,8 @@ import {
   confirmDestructive,
 } from "../state/desktop";
 import { copy } from "../state/traffic";
+import RoomPreferences from "./RoomPreferences.vue";
+import { useRoomActions } from "../state/room-actions";
 import { host } from "../host";
 import { locale, t } from "../i18n";
 import {
@@ -30,6 +32,7 @@ import {
   pluginId,
 } from "../extensions/groups";
 import { extensionName, uiOf } from "../extensions";
+import { useChannelRegistration } from "../channels/registration";
 import type { ExtensionState } from "../generated/mygo";
 import { cancelInstall, installPackage, isInstalling } from "../state/packages";
 import ChannelWebButton from "./ChannelWebButton.vue";
@@ -42,6 +45,8 @@ import SidebarItem from "./SidebarItem.vue";
 import SidebarGroup from "./SidebarGroup.vue";
 import ExtensionDirectory from "./ExtensionDirectory.vue";
 import AgentDefaultModel from "./AgentDefaultModel.vue";
+import ACPAccount from "./ACPAccount.vue";
+import ACPRegistry from "./ACPRegistry.vue";
 import ExtensionSource from "./ExtensionSource.vue";
 import HTTPChannelAdd from "./HTTPChannelAdd.vue";
 import ToggleSwitch from "./ToggleSwitch.vue";
@@ -60,16 +65,17 @@ const plugin = computed(
 );
 const accounts = computed(() => (plugin.value ? accountsOf(plugin.value) : []));
 const multiple = computed(() => accounts.value.length > 1);
-const supportsAccounts = computed(() =>
-  plugin.value?.configFields?.some((f) => f.key === "username"),
-);
-const accountList = computed(
-  () => !!accounts.value.length && (supportsAccounts.value || multiple.value),
-);
+const accountList = computed(() => accounts.value.length > 0);
 const current = computed(() => {
   if (adding.value) return plugin.value;
   return accounts.value.length === 1 ? accounts.value[0] : selected.value;
 });
+const { saving: savingRules, updateAccountTriggers } = useRoomActions();
+const triggerDefaults = computed(
+  () =>
+    current.value &&
+    state.value?.messageChannels[current.value.id]?.triggerDefaults,
+);
 const showAccount = computed(
   () => !multiple.value || adding.value || current.value !== plugin.value,
 );
@@ -83,16 +89,6 @@ const quickSetup = (x: ExtensionState) =>
   x.installed &&
   x.packageSource !== "managed" &&
   !x.configFields?.length;
-function removeAccount(id: string) {
-  const parent = plugin.value!.id;
-  confirmDestructive(
-    "删除渠道",
-    "移除渠道配置，保留 Room、消息记录和定时任务。",
-    async () => {
-      if (await run(() => host.removeHTTPChannel(id))) choose(parent);
-    },
-  );
-}
 const installedOpen = ref(true);
 const ui = computed(() => uiOf(current.value));
 const installedExtensions = computed(() =>
@@ -114,12 +110,21 @@ const loginChannel = computed(() =>
     ? current.value.id
     : undefined,
 );
+const standby = computed(
+  () =>
+    current.value &&
+    state.value?.messageChannels[current.value.id]?.phase === "standby",
+);
 const lede = computed(() => {
   const x = current.value;
   if (!x) return "";
-  const guide =
-    x.statusMessages?.[locale.value]?.[x.enabled ? "CONNECTED" : "SETUP"];
-  return guide || t(plugin.value?.lede ?? x.lede);
+  const messages = x.statusMessages?.[locale.value];
+  if (standby.value) return messages?.STANDBY ?? "";
+  if (state.value?.messageChannels[x.id]?.phase === "error") return "";
+  const guide = messages?.[x.enabled ? "CONNECTED" : "SETUP"];
+  return (
+    guide || x.summaries?.[locale.value] || t(plugin.value?.lede ?? x.lede)
+  );
 });
 const status = computed(() => ui.value.status?.());
 const workArea = computed(() => ui.value.workArea?.());
@@ -151,7 +156,6 @@ const result = computed(() => {
 });
 
 function installLabel(x: ExtensionState) {
-  if (installing.value) return t(x.installed ? "更新中…" : "安装中…");
   if (!x.installed)
     return t(
       ["failed", "cancelled"].includes(x.operation.status)
@@ -166,11 +170,10 @@ function installLabel(x: ExtensionState) {
 function uninstall(x: ExtensionState) {
   confirmDestructive(
     "卸载扩展",
-    x.accountProvider?.linked
-      ? t(
-          "卸载会退出 {name} 账号并移除关联的供应商。使用该账号的会话将暂停，消息记录会保留。",
-          { name: x.accountProvider.name },
-        )
+    x.nativeAccount?.linked
+      ? t("卸载会退出 {name} 账号。使用该账号的会话将暂停，消息记录会保留。", {
+          name: x.nativeAccount.name,
+        })
       : "删除扩展安装包和自定义安装来源，保留配置、凭据和消息数据。",
     async () => {
       if (await run(() => host.uninstallExtension(x.id))) {
@@ -192,6 +195,8 @@ function choose(id: string) {
 function detailStateLabel(x: ExtensionState) {
   if (!x.enabled) return t(x.canEnable || quickSetup(x) ? "未开启" : "待配置");
   const ch = state.value?.messageChannels[x.id];
+  if (ch?.phase === "standby")
+    return x.statusMessages?.[locale.value]?.ACCOUNT_INACTIVE ?? t("等待切换");
   if (ch)
     return t(
       ch.phase === "error"
@@ -257,25 +262,28 @@ async function set(x: ExtensionState, on: boolean) {
   );
 }
 
+const {
+  register,
+  login: waiting,
+  cancel: cancelLogin,
+} = useChannelRegistration();
+watch(() => selected.value?.id, cancelLogin);
+
 async function toggle(x: ExtensionState) {
   if (quickSetup(x)) {
-    let id = "";
-    if (
-      await run(async () => {
-        id = (await host.configureMessageChannel(x.id, { values: {} })).id;
-      })
-    )
-      saved(id, true);
-    return;
+    if (waiting.value) return cancelLogin();
+    return register(
+      () => host.configureMessageChannel(x.id, { values: {} }),
+      (result) => saved(result.id, !result.existing),
+    );
   }
   if (multiple.value && !x.enabled && !x.enabling) choose(x.id);
   if (x.enabling) return host.cancelExtensionEnable(x.id).catch(problem);
   return set(x, !x.enabled);
 }
 
-function openExtensionMenu(event: MouseEvent, x: ExtensionState) {
+function extensionMenu(x: ExtensionState, inDir: boolean) {
   const xui = uiOf(x);
-  const inDir = !plugin.value;
   const accounts = accountsOf(x);
   const target = accounts[0] ?? x;
   const entries: MenuEntry[] = [];
@@ -297,19 +305,6 @@ function openExtensionMenu(event: MouseEvent, x: ExtensionState) {
       label: "扩展信息",
       run: () => information.value?.showModal(),
     });
-  const account = current.value;
-  if (
-    !inDir &&
-    account?.packageSource === "managed" &&
-    !account.enabled &&
-    !supportsAccounts.value
-  )
-    entries.push({
-      id: "extension-menu-remove-channel",
-      label: "删除渠道",
-      disabled: busy.value || account.enabling || pending.has(account.id),
-      run: () => removeAccount(account.id),
-    });
   if (x.packagePresent)
     entries.push({
       label: "卸载扩展",
@@ -317,11 +312,17 @@ function openExtensionMenu(event: MouseEvent, x: ExtensionState) {
       disabled: inUse(x) || busy.value || isInstalling(x),
       run: () => uninstall(x),
     });
-  entries.push(...(xui.menu?.() ?? []), {
-    label: "复制扩展标识符",
-    run: () => copy("extension-id", x.id),
-  });
-  popup(event.currentTarget as Element, entries);
+  entries.push(...(xui.menu?.() ?? []));
+  return entries;
+}
+const detailMenu = computed(() =>
+  plugin.value ? extensionMenu(plugin.value, false) : [],
+);
+function openExtensionMenu(event: MouseEvent, item?: ExtensionState) {
+  popup(
+    event.currentTarget as Element,
+    item ? extensionMenu(item, true) : detailMenu.value,
+  );
 }
 function openAccount(account: ExtensionState) {
   if (account.enabled && account.packageSource === "managed") {
@@ -329,28 +330,17 @@ function openAccount(account: ExtensionState) {
     modal.value = {
       title: "账号详情",
       message:
+        account.statusMessages?.[locale.value]?.[channel.error || ""] ||
         channel.error ||
-        t("当前账号 {id}", { id: channel.accountId || channel.username }),
+        (channel.phase === "standby"
+          ? account.statusMessages?.[locale.value]?.STANDBY ||
+            detailStateLabel(account)
+          : t("当前账号 {id}", { id: channel.accountId })),
       actions: [{ label: "关闭", run: closeDialog }],
     };
     return;
   }
   choose(account.id);
-}
-
-function accountMenu(event: MouseEvent, account: ExtensionState) {
-  popup(event.currentTarget as Element, [
-    { label: "账号详情", run: () => openAccount(account) },
-    {
-      label: "移除账号",
-      disabled:
-        account.enabled ||
-        account.enabling ||
-        busy.value ||
-        pending.has(account.id),
-      run: () => removeAccount(account.id),
-    },
-  ]);
 }
 </script>
 
@@ -429,7 +419,9 @@ function accountMenu(event: MouseEvent, account: ExtensionState) {
             </button>
             <span class="ink3" aria-hidden="true">/</span>
             <span v-if="shell.customInstallOpen" class="ext-crumb-cur trunc">{{
-              t("自定义安装")
+              shell.customInstallOpen === "acp"
+                ? "ACP Registry"
+                : t("自定义安装")
             }}</span>
             <span
               v-else-if="shell.httpChannelAddOpen"
@@ -445,7 +437,14 @@ function accountMenu(event: MouseEvent, account: ExtensionState) {
       </MainHeader>
 
       <div class="main-scroll">
-        <ExtensionSource v-if="shell.customInstallOpen" @installed="choose" />
+        <ACPRegistry
+          v-if="shell.customInstallOpen === 'acp'"
+          @installed="choose"
+        />
+        <ExtensionSource
+          v-else-if="shell.customInstallOpen"
+          @installed="choose"
+        />
         <HTTPChannelAdd v-else-if="shell.httpChannelAddOpen" @added="choose" />
         <ExtensionDirectory
           v-else-if="!current"
@@ -474,7 +473,7 @@ function accountMenu(event: MouseEvent, account: ExtensionState) {
                     <span v-else-if="adding" class="ink2">{{
                       t("添加账号")
                     }}</span>
-                    <span v-else-if="current.enabling" class="ink2">
+                    <span v-else-if="current.enabling || waiting" class="ink2">
                       {{ t("正在初始化") }}
                       <template v-if="progress?.steps?.length">
                         · {{ progress.current + 1 }} /
@@ -534,7 +533,7 @@ function accountMenu(event: MouseEvent, account: ExtensionState) {
               </div>
 
               <button
-                v-if="current.enabling && !multiple"
+                v-if="(current.enabling || waiting) && !multiple"
                 :id="'feature-' + current.id"
                 type="button"
                 class="btn flex-none"
@@ -554,32 +553,35 @@ function accountMenu(event: MouseEvent, account: ExtensionState) {
                   v-if="!accountList && current.enabled"
                   :id="current.id"
                 />
+                <InstallProgress
+                  v-if="installing"
+                  :button-id="
+                    plugin.installed ? 'extension-update' : 'extension-install'
+                  "
+                  :operation="operation"
+                  :agent="plugin.packageFormat === 'agent'"
+                  @cancel="cancelInstall(plugin.id)"
+                />
                 <button
-                  v-if="!plugin.installed || plugin.updateAvailable"
+                  v-else-if="!plugin.installed || plugin.updateAvailable"
                   :id="
                     plugin.installed ? 'extension-update' : 'extension-install'
                   "
                   type="button"
                   class="btn"
                   :class="{ 'primary ext-pill-btn': !plugin.installed }"
-                  :disabled="
-                    (plugin.installed && inUse(plugin)) || busy || installing
-                  "
+                  :disabled="(plugin.installed && inUse(plugin)) || busy"
                   @click="installPackage(plugin, plugin.installed)"
                 >
                   {{ installLabel(plugin) }}
                 </button>
                 <IconButton
-                  v-if="
-                    plugin.installed ||
-                    plugin.packagePresent ||
-                    plugin.packageFormat === 'agent'
-                  "
+                  v-if="detailMenu.length"
                   id="extension-menu"
                   aria-haspopup="menu"
                   icon="more"
                   :label="t('更多操作')"
-                  @click="openExtensionMenu($event, plugin)"
+                  @click="openExtensionMenu"
                 />
               </div>
             </div>
@@ -589,18 +591,12 @@ function accountMenu(event: MouseEvent, account: ExtensionState) {
             </p>
 
             <section
-              v-if="!current.enabling && (installing || (result && !recovery))"
+              v-if="!current.enabling && !installing && result && !recovery"
               id="extension-install-status"
               class="extension-install-status"
               :aria-busy="installing"
             >
-              <InstallProgress
-                v-if="installing"
-                :operation="operation"
-                :agent="plugin.packageFormat === 'agent'"
-                @cancel="cancelInstall(plugin.id)"
-              />
-              <p v-else role="status" aria-live="polite">{{ result }}</p>
+              <p role="status" aria-live="polite">{{ result }}</p>
               <button
                 v-if="
                   operation?.status === 'failed' &&
@@ -657,10 +653,17 @@ function accountMenu(event: MouseEvent, account: ExtensionState) {
           >
             <div class="fx between">
               <h2 class="account-heading">
-                {{ t(adding ? "添加账号" : multiple ? "账号" : "当前账号") }}
+                {{
+                  t(
+                    adding
+                      ? "添加账号"
+                      : multiple || standby
+                        ? "账号"
+                        : "当前账号",
+                  )
+                }}
               </h2>
               <button
-                v-if="supportsAccounts"
                 id="add-account"
                 type="button"
                 class="account-add fx g4"
@@ -684,17 +687,22 @@ function accountMenu(event: MouseEvent, account: ExtensionState) {
               >
                 <span class="account-avatar" aria-hidden="true">{{
                   Array.from(
-                    state.messageChannels[a.id]?.username || "?",
+                    state.messageChannels[a.id]?.username ||
+                      state.messageChannels[a.id]?.accountId ||
+                      "?",
                   )[0].toUpperCase()
                 }}</span>
                 <div class="col g4 flex-1 min0">
                   <button class="trunc" @click="openAccount(a)">
-                    {{ state.messageChannels[a.id]?.username }}
+                    {{
+                      state.messageChannels[a.id]?.username ||
+                      state.messageChannels[a.id]?.accountId
+                    }}
                   </button>
                   <span
                     class="ink2 t12 trunc"
                     v-if="
-                      a.enabled &&
+                      state.messageChannels[a.id]?.username &&
                       state.messageChannels[a.id]?.accountId &&
                       state.messageChannels[a.id]?.accountId !==
                         state.messageChannels[a.id]?.username
@@ -726,20 +734,47 @@ function accountMenu(event: MouseEvent, account: ExtensionState) {
                     />
                   </template>
                 </template>
-                <IconButton
-                  icon="more"
-                  :label="t('更多操作')"
-                  @click="accountMenu($event, a)"
-                />
               </div>
             </template>
           </section>
           <ChannelInitialization
-            v-if="current.enabling || (current.enabled && loginChannel)"
-            :progress="progress"
+            v-if="
+              waiting || current.enabling || (current.enabled && loginChannel)
+            "
+            :progress="waiting || progress"
             :login-channel="loginChannel"
             :messages="current.statusMessages?.[locale]"
           />
+          <section
+            v-if="showAccount && current.installed && triggerDefaults"
+            :key="current.id"
+            id="account-triggers"
+            class="extension-panel"
+          >
+            <h2>{{ t("会话默认设置") }}</h2>
+            <p class="ink2 t12">
+              {{
+                t(
+                  "Room 单独修改的设置优先，其他设置跟随账号。关闭 Agent 仍会接收消息。",
+                )
+              }}
+            </p>
+            <RoomPreferences
+              v-for="kind in ['direct', 'group']"
+              :key="kind"
+              :source="triggerDefaults[kind]"
+              :direct="kind === 'direct'"
+              :title="
+                kind === 'direct' ? t('私聊启用 Agent') : t('群聊启用 Agent')
+              "
+              :prefix="'account-' + kind"
+              :saving="savingRules"
+              :save="
+                (patch, message) =>
+                  updateAccountTriggers(current!.id, kind, patch, message)
+              "
+            />
+          </section>
           <section
             v-if="
               showAccount &&
@@ -772,7 +807,34 @@ function accountMenu(event: MouseEvent, account: ExtensionState) {
             v-if="current.packageFormat === 'agent' && current.installed"
             class="extension-panel"
           >
-            <AgentDefaultModel :key="current.id" :agent="current" />
+            <ACPAccount
+              v-if="current.agentHome"
+              :key="current.agentHome + current.installedVersion"
+              :agent="current"
+            />
+            <div v-if="current.agentHome" class="row">
+              <div class="min0">
+                <h2>{{ t("独立主目录") }}</h2>
+                <p>
+                  {{
+                    t(
+                      "请在独立主目录中配置 Agent 的工具权限。Room 回复需要 messages_send。",
+                    )
+                  }}
+                </p>
+                <p class="sel-text wrap">{{ current.agentHome }}</p>
+              </div>
+              <button
+                class="btn flex-none"
+                @click="copy('agent-home', current.agentHome)"
+              >
+                {{ t("复制路径") }}
+              </button>
+            </div>
+            <AgentDefaultModel
+              :key="current.agentHome || current.id"
+              :agent="current"
+            />
           </section>
           <section v-if="ui.Body" class="extension-panel">
             <component :is="ui.Body" :key="current.id" />
@@ -784,7 +846,7 @@ function accountMenu(event: MouseEvent, account: ExtensionState) {
             v-if="plugin.packageFormat !== 'http'"
             :key="plugin.id"
             id="extension-information"
-            class="extension-information t12 ink2"
+            class="extension-information sel-text t12 ink2"
           >
             <div class="fx between">
               <h2 id="extension-info-title">{{ t("扩展信息") }}</h2>
@@ -807,15 +869,13 @@ function accountMenu(event: MouseEvent, account: ExtensionState) {
                 {{
                   plugin.builtin
                     ? t("内置")
-                    : plugin.packageSource === "release"
-                      ? t("官方发行包")
-                      : plugin.packageSource === "github"
-                        ? "GitHub"
-                        : plugin.packageSource === "custom"
-                          ? t("自定义")
-                          : plugin.packageFormat !== "openclaw"
-                            ? "NPM"
-                            : "OpenClaw"
+                    : plugin.packageSource === "github"
+                      ? "GitHub"
+                      : plugin.packageSource === "custom"
+                        ? t("自定义")
+                        : plugin.packageFormat !== "openclaw"
+                          ? "NPM"
+                          : "OpenClaw"
                 }}
               </dd>
               <dt>{{ t("版本") }}</dt>
@@ -830,13 +890,7 @@ function accountMenu(event: MouseEvent, account: ExtensionState) {
                       : t("随 aicat 发布"))
                 }}
               </dd>
-              <template v-if="plugin.packageSource === 'release'">
-                <dt>{{ t("命令行程序") }}</dt>
-                <dd>
-                  <code>{{ plugin.packageOrigin }}</code>
-                </dd>
-              </template>
-              <template v-else-if="plugin.package">
+              <template v-if="plugin.package">
                 <dt>{{ t("下载来源") }}</dt>
                 <dd id="extension-package-source" class="col g4">
                   <span>{{ plugin.packageOrigin || plugin.registry }}</span>

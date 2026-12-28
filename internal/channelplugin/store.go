@@ -37,6 +37,7 @@ type Status struct {
 }
 
 type Resolved struct {
+	ACP      *ACPLaunch
 	Agent    *AgentManifest
 	Version  string
 	Entry    string
@@ -44,12 +45,13 @@ type Resolved struct {
 }
 
 type Store struct {
-	home       string
-	mu         sync.Mutex
-	operations operationState
-	statusMu   sync.Mutex
-	statuses   map[string]Status
-	checkedAt  time.Time
+	AgentNetwork func(string) []string
+	home         string
+	mu           sync.Mutex
+	operations   operationState
+	statusMu     sync.Mutex
+	statuses     map[string]Status
+	checkedAt    time.Time
 }
 
 func New(home string) *Store { return &Store{home: home} }
@@ -72,7 +74,7 @@ func (s *Store) current(d Descriptor) (Installation, error) {
 		}
 		return Installation{}, errors.New("插件安装记录无效，请重新安装")
 	}
-	if inst.Package != d.Package || !validVersion(inst.Version) || (inst.Directory != "" && (!strings.HasPrefix(inst.Directory, inst.Version+"-") || len(inst.Directory) > 200 || strings.Trim(inst.Directory, "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789.+_-") != "")) {
+	if (d.ACP != nil && d.Version != inst.Version) || inst.Package != d.Package || !validVersion(inst.Version) || (inst.Directory != "" && (!strings.HasPrefix(inst.Directory, inst.Version+"-") || len(inst.Directory) > 200 || strings.Trim(inst.Directory, "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789.+_-") != "")) {
 		return Installation{}, errors.New("插件安装记录无效，请重新安装")
 	}
 	return inst, nil
@@ -123,9 +125,6 @@ func (s *Store) verifyFiles(d Descriptor, inst Installation) (pluginFiles, error
 	if kit.ReadJSON(filepath.Join(dir, "installation.json"), &stamp) != nil || stamp != inst {
 		return pluginFiles{}, errors.New("插件安装记录不一致，请重新安装")
 	}
-	if spec, ok := d.nativeAgent(); ok && spec.ReleaseManifest != "" {
-		return verifyRelease(dir, spec, inst)
-	}
 	hash, err := lockHash(dir)
 	if err != nil {
 		return pluginFiles{}, err
@@ -158,7 +157,7 @@ func (s *Store) Resolve(id string) (Resolved, error) {
 	if err := files.checkRuntime(d.Format); err != nil {
 		return Resolved{}, err
 	}
-	res := Resolved{Agent: files.agent, Entry: files.entry, Version: files.version}
+	res := Resolved{ACP: d.ACP, Agent: files.agent, Entry: files.entry, Version: files.version}
 	if d.Format == "aicat" {
 		res.Manifest = &files.manifest
 	}
@@ -261,7 +260,7 @@ func (s *Store) prepare(ctx context.Context, d Descriptor, current *Installation
 		op = SourceOperationID
 	}
 	timeout := 3 * time.Minute
-	if d.Format == AgentFormat {
+	if d.Format == AgentFormat || d.trustedDependency() != "" {
 		timeout = 10 * time.Minute
 	}
 	ctx, cancel := context.WithTimeout(ctx, timeout)
@@ -277,11 +276,14 @@ func (s *Store) prepare(ctx context.Context, d Descriptor, current *Installation
 	if err = s.stage(ctx, op, "downloading"); err != nil {
 		return Descriptor{}, err
 	}
-	if spec, ok := d.nativeAgent(); ok && spec.ReleaseManifest != "" {
-		return d, s.installRelease(ctx, d, spec, stage, current)
+	if d.ACP != nil && current != nil {
+		d, err = resolveACP(ctx, d.Source, "", &d)
+		if err != nil {
+			return Descriptor{}, err
+		}
 	}
-	// Legacy locks point to a temporary tarball or the former registry package.
-	if current == nil || (d.Source != "" && (current.SourceSHA256 != "" || current.Directory == "")) {
+	// Registry releases are pinned. Legacy locks can point to a temporary archive.
+	if current == nil || d.ACP != nil || (d.Source == "" && d.Format == AgentFormat && d.Version != "") || (d.Source != "" && (current.SourceSHA256 != "" || current.Directory == "")) {
 		err = s.addPackage(ctx, stage, d)
 	} else {
 		err = s.updatePackage(ctx, stage, d, *current)
@@ -293,9 +295,15 @@ func (s *Store) prepare(ctx context.Context, d Descriptor, current *Installation
 		return Descriptor{}, err
 	}
 	if d.Source != "" {
-		next, err := sourceDescriptor(stage, d.Source, d.Registry)
-		if err != nil {
-			return Descriptor{}, err
+		next := d
+		if d.ACP == nil {
+			next, err = sourceDescriptor(stage, d.Source, d.Registry)
+			if err != nil {
+				return Descriptor{}, err
+			}
+			if name := d.trustedDependency(); name != "" && name != next.Package {
+				return Descriptor{}, errors.New("安装包与指定的 npm 包名不符")
+			}
 		}
 		if guard != nil {
 			if err = guard(next); err != nil {
@@ -306,7 +314,7 @@ func (s *Store) prepare(ctx context.Context, d Descriptor, current *Installation
 		}
 		d = next
 	}
-	installed, err := inspectInstallation(ctx, stage, d)
+	installed, err := s.inspectInstallation(ctx, stage, d)
 	if err != nil {
 		return Descriptor{}, err
 	}
@@ -335,7 +343,7 @@ func (d Descriptor) npmTarget() string {
 	return d.Package + "@" + d.Version
 }
 
-func (s *Store) addPackage(ctx context.Context, stage string, d Descriptor) error {
+func writeProject(stage string, d Descriptor) error {
 	deps := map[string]string{}
 	if d.Source == "" && d.Format == "openclaw" {
 		rt, err := RuntimeDir()
@@ -344,9 +352,34 @@ func (s *Store) addPackage(ctx context.Context, stage string, d Descriptor) erro
 		}
 		deps["openclaw"] = "file:" + filepath.Join(rt, "shim")
 	}
-	raw, _ := json.Marshal(map[string]any{"name": "aicat-extension-package", "private": true, "type": "module", "dependencies": deps})
-	if err := os.WriteFile(filepath.Join(stage, "package.json"), raw, 0600); err != nil {
+	project := map[string]any{"name": "aicat-extension-package", "private": true, "type": "module", "dependencies": deps}
+	if name := d.trustedDependency(); name != "" {
+		// Recreate the trusted root on every update. Never inherit scripts
+		// or additional trusted package names from the previous installation.
+		spec := d.Source
+		if spec == "" {
+			spec = d.npmTarget()
+		}
+		selector := strings.TrimPrefix(spec, name)
+		if selector == "" {
+			selector = "@latest"
+		}
+		deps[name] = selector[1:]
+		project["trustedDependencies"] = []string{name}
+	}
+	raw, _ := json.Marshal(project)
+	return os.WriteFile(filepath.Join(stage, "package.json"), raw, 0600)
+}
+
+func (s *Store) addPackage(ctx context.Context, stage string, d Descriptor) error {
+	if err := writeProject(stage, d); err != nil {
 		return err
+	}
+	if d.trustedDependency() != "" {
+		return s.bun(ctx, stage, d, "install")
+	}
+	if d.ACP != nil {
+		return s.bun(ctx, stage, d, "add", "--exact", d.npmTarget())
 	}
 	if d.Source == "" {
 		return s.bun(ctx, stage, d, "add", d.npmTarget())
@@ -361,7 +394,14 @@ func (s *Store) addPackage(ctx context.Context, stage string, d Descriptor) erro
 
 func (s *Store) updatePackage(ctx context.Context, stage string, d Descriptor, current Installation) error {
 	dir := filepath.Join(s.root(d.ID), installDir(current))
-	for _, name := range []string{"package.json", "bun.lock"} {
+	files := []string{"bun.lock", "package.json"}
+	if d.trustedDependency() != "" {
+		if err := writeProject(stage, d); err != nil {
+			return err
+		}
+		files = []string{"bun.lock"}
+	}
+	for _, name := range files {
 		b, err := os.ReadFile(filepath.Join(dir, name))
 		if err != nil {
 			return err
@@ -395,7 +435,10 @@ func (s *Store) bun(ctx context.Context, stage string, d Descriptor, args ...str
 	if err != nil {
 		return err
 	}
-	args = append(args, "--ignore-scripts", "--no-env-file", "--save-text-lockfile", "--no-progress", "--registry", d.Registry)
+	if d.trustedDependency() == "" || args[0] == "update" {
+		args = append(args, "--ignore-scripts")
+	}
+	args = append(args, "--no-env-file", "--save-text-lockfile", "--no-progress", "--registry", d.Registry)
 	cmd := exec.CommandContext(ctx, BunPath(rt), args...)
 	cmd.Dir = stage
 	cmd.WaitDelay = 2 * time.Second
@@ -449,13 +492,21 @@ func lockHash(dir string) (string, error) {
 	return hex.EncodeToString(sum[:]), nil
 }
 
-func inspectInstallation(ctx context.Context, stage string, d Descriptor) (Installation, error) {
+func (s *Store) inspectInstallation(ctx context.Context, stage string, d Descriptor) (Installation, error) {
 	files, err := inspect(stage, d)
 	if err != nil {
 		return Installation{}, err
 	}
+	var network []string
+	if d.Format == AgentFormat && s.AgentNetwork != nil {
+		network = s.AgentNetwork(d.ID)
+	}
 	if spec, native := d.nativeAgent(); native {
-		err = verifyAgentVersion(ctx, stage, files, spec)
+		err = verifyAgentVersion(ctx, stage, files, spec, network)
+	} else if d.Format == AgentFormat && d.ACP != nil {
+		if err = probeACP(ctx, files, d, network); err == nil {
+			err = os.MkdirAll(AgentHome(s.home, d.ID), 0700)
+		}
 	}
 	if err != nil {
 		return Installation{}, err

@@ -8,7 +8,6 @@ import (
 	"strings"
 
 	"github.com/fishioon/aicat/internal/config"
-	"github.com/fishioon/aicat/internal/extension/agentcatalog"
 	"github.com/fishioon/aicat/internal/provider"
 )
 
@@ -60,7 +59,7 @@ func (r *Runner) ListModels(ctx context.Context, id, workspace string) ([]Model,
 		return nil, errChanging
 	}
 	defer release()
-	cmd, err := resolveCommand(r.options.Home, id)
+	cmd, err := r.resolveCommand(id)
 	if err != nil {
 		return nil, err
 	}
@@ -104,34 +103,23 @@ func (r *Runner) ValidateModel(ctx context.Context, id, workspace, model string)
 	return nil
 }
 
-// Models builds the same compatible catalog for the desktop, Room tools and
-// execution. The owning Agent always uses its own native account driver.
+// Only the owning Agent sees its native models alongside gateway models.
 func (r *Runner) Models(id, api string, s config.Extension) []Model {
 	if r == nil {
 		return nil
 	}
-	pkg, _ := agentcatalog.Lookup(id)
+	native := r.definitions[id].Account
 	var models []Model
-	if s.AccountSession != "" && pkg.ProviderID != "" {
+	if s.AccountSession != "" && native != nil {
 		account, _ := r.Discovered(id)
 		for _, m := range account {
-			if s.AccountShared && slices.Contains(s.AccountDisabled, m.Model) {
-				continue
-			}
-			m.DisplayName = cmp.Or(m.DisplayName, m.Model) + " · " + pkg.ProviderName
-			m.Model = pkg.ProviderID + "/" + m.Model
+			m.DisplayName = cmp.Or(m.DisplayName, m.Model) + " · " + native.Name
+			m.Model = native.ID + "/" + m.Model
 			models = append(models, m)
 		}
 	}
 	if r.options.Providers != nil {
 		models = append(models, ProviderModels(r.options.Providers.ChatModels(api))...)
-	}
-	if api != "" {
-		for _, m := range r.SharedModels(api) {
-			if m.Provider != pkg.ProviderID {
-				models = append(models, Model{Model: m.Provider + "/" + m.ID, DisplayName: m.Name + " · " + m.ProviderName})
-			}
-		}
 	}
 	for i := range models {
 		models[i].IsDefault = models[i].Model == s.DefaultModel

@@ -8,7 +8,6 @@ import (
 	"path/filepath"
 	"sync"
 
-	"github.com/fishioon/aicat/internal/extension/agentcatalog"
 	"github.com/fishioon/aicat/internal/fileio"
 	"github.com/fishioon/aicat/internal/listenaddr"
 	"go.yaml.in/yaml/v4"
@@ -149,50 +148,43 @@ func editAgent(home, id string, update func(*yaml.Node) error) error {
 	})
 }
 
-func SetAgentAccount(home, id string, enabled, listed bool) error {
-	pkg, ok := agentcatalog.Lookup(id)
-	if !ok || pkg.ProviderID == "" {
-		return errors.New("该扩展不提供账号登录")
-	}
+// A new login or source must never inherit a previous user's Room thread.
+// Swap the two model preferences in the same write as the source.
+func ChangeACPProfile(home, id string, gateway *bool) error {
 	return editAgent(home, id, func(section *yaml.Node) error {
-		removeField(section, "accountDisabled")
-		if err := setAccountSharing(section, enabled && listed); err != nil {
-			return err
+		if gateway != nil {
+			current, other := field(section, "defaultModel"), field(section, "acpAlternateModel")
+			var a, b string
+			if current != nil {
+				a = current.Value
+			}
+			if other != nil {
+				b = other.Value
+			}
+			for k, v := range map[string]string{"defaultModel": b, "acpAlternateModel": a} {
+				if v == "" {
+					removeField(section, k)
+				} else if err := value(section, k, yaml.ScalarNode).Encode(v); err != nil {
+					return err
+				}
+			}
+			if err := value(section, "acpGateway", yaml.ScalarNode).Encode(*gateway); err != nil {
+				return err
+			}
 		}
-		if !enabled {
+		return value(section, "acpRevision", yaml.ScalarNode).Encode(rand.Text())
+	})
+}
+
+func SetAgentAccount(home, id, session string) error {
+	return editAgent(home, id, func(section *yaml.Node) error {
+		removeField(section, "accountShared")
+		removeField(section, "accountDisabled")
+		if session == "" {
 			removeField(section, "accountSession")
 			return nil
 		}
-		return value(section, "accountSession", yaml.ScalarNode).Encode(rand.Text())
-	})
-}
-
-// Sharing an existing login must not rotate its session, change billing
-// preferences, or invalidate a Room's current thread.
-func SetAccountShared(home, id string, listed bool) error {
-	return editAgent(home, id, func(section *yaml.Node) error {
-		if session := field(section, "accountSession"); session == nil || session.Value == "" {
-			return errors.New("请先登录账号")
-		}
-		return setAccountSharing(section, listed)
-	})
-}
-
-func setAccountSharing(section *yaml.Node, listed bool) error {
-	if !listed {
-		removeField(section, "accountShared")
-		return nil
-	}
-	return value(section, "accountShared", yaml.ScalarNode).Encode(true)
-}
-
-func SetAccountDisabled(home, id string, disabled []string) error {
-	return editAgent(home, id, func(section *yaml.Node) error {
-		if len(disabled) == 0 {
-			removeField(section, "accountDisabled")
-			return nil
-		}
-		return value(section, "accountDisabled", yaml.SequenceNode).Encode(disabled)
+		return value(section, "accountSession", yaml.ScalarNode).Encode(session)
 	})
 }
 
@@ -276,24 +268,46 @@ func SetExtensionEnabled(home, id string, enabled bool) error {
 	})
 }
 
-func SaveChannel(home string, ch Channel, settings map[string]any, previous string) error {
+func SaveChannel(home string, ch Channel, settings map[string]any) error {
 	if !ch.Valid() {
 		return errors.New("无效渠道账号配置")
 	}
 	return updateSection(home, "extensions", func(exts *yaml.Node) error {
-		if previous != "" && previous != ch.ExtensionID() {
-			removeField(exts, previous)
+		entry := Extension{Channel: &ch}
+		if current := field(exts, ch.ExtensionID()); current == nil || field(current, "channel") == nil {
+			// Groups already default to off. Only new accounts opt out of the legacy direct-chat default.
+			entry.TriggerDefaults = map[string]RoomOverrides{"direct": {Automatic: new(false)}}
+		} else if rules := field(current, "triggerDefaults"); rules != nil {
+			if err := rules.Decode(&entry.TriggerDefaults); err != nil {
+				return err
+			}
 		}
-		ext := Extension{Channel: &ch}
 		if len(settings) > 0 {
-			ext.Values = map[string]any{"settings": settings}
+			entry.Values = map[string]any{"settings": settings}
 		}
-		return value(exts, ch.ExtensionID(), yaml.MappingNode).Encode(ext)
+		return value(exts, ch.ExtensionID(), yaml.MappingNode).Encode(entry)
 	})
 }
 
-func RemoveChannel(home, key string) error {
-	return updateSection(home, "extensions", func(exts *yaml.Node) error { removeField(exts, key); return nil })
+func SetAccountRules(home, id, kind string, rules RoomOverrides) error {
+	if kind != "direct" && kind != "group" {
+		return errors.New("无效的会话类型")
+	}
+	return updateSection(home, "extensions", func(exts *yaml.Node) error {
+		section := field(exts, id)
+		if section == nil || field(section, "channel") == nil {
+			return errors.New("渠道账号不存在")
+		}
+		defaults := value(section, "triggerDefaults", yaml.MappingNode)
+		if rules == (RoomOverrides{}) {
+			removeField(defaults, kind)
+			if len(defaults.Content) == 0 {
+				removeField(section, "triggerDefaults")
+			}
+			return nil
+		}
+		return value(defaults, kind, yaml.MappingNode).Encode(rules)
+	})
 }
 
 func ReadExtension(home, id string) (map[string]any, error) {

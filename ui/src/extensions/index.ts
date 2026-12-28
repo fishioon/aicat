@@ -21,6 +21,10 @@ export function extensionName(x: ExtensionState) {
   return x.packageFormat === "http" ? x.name : t(x.name);
 }
 
+export function extensionSummary(x: ExtensionState) {
+  return x.summaries?.[locale.value] ?? t(x.summary);
+}
+
 export function uiOf(x?: ExtensionState): ExtensionUI {
   if (!x) return {};
   if (x.packageFormat === "http") {
@@ -50,6 +54,7 @@ export function uiOf(x?: ExtensionState): ExtensionUI {
   if (x.packageFormat === "agent")
     return {
       ...uis[x.id],
+      iconImage: x.iconImage ?? uis[x.id]?.iconImage,
       workArea: () =>
         x.ready
           ? {
@@ -86,7 +91,7 @@ export function uiOf(x?: ExtensionState): ExtensionUI {
       const id = x.id + "-status";
       if (channel?.error)
         return { id, text: messages?.[channel.error] ?? channel.error };
-      if (x.enabled && channel?.accountId)
+      if (x.enabled && channel?.phase === "connected" && channel.accountId)
         return { id, text: t("当前账号 {id}", { id: channel.accountId }) };
       if (
         !x.enabled &&

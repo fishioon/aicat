@@ -96,9 +96,18 @@ func TestProviderModelNames(t *testing.T) {
 	}
 }
 
-func TestSubscriptionAndAPICatalog(t *testing.T) {
+func TestNativeAccountIsolation(t *testing.T) {
 	home := t.TempDir()
 	for name, data := range map[string]string{
+		"aicat.yaml": `extensions:
+  codex:
+    defaultModel: "@chatgpt/same"
+    accountSession: linked
+    accountShared: true
+    accountDisabled: [same]
+  other:
+    defaultModel: "@chatgpt/same"
+`,
 		"providers.json":       `{"providers":[{"id":"chatgpt","name":"API"}]}`,
 		"provider-models.json": `{"chatgpt":{"models":[{"id":"same"}]}}`,
 	} {
@@ -110,70 +119,38 @@ func TestSubscriptionAndAPICatalog(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	r := New(Options{Runtime: Runtime{Providers: store}}, nil)
+	cfg, err := config.Load(home)
+	if err != nil {
+		t.Fatal(err)
+	}
+	r := New(Options{Runtime: Runtime{Home: home, Providers: store}}, map[string]Definition{
+		"codex": {Account: &AccountActions{ID: "@chatgpt", Name: "ChatGPT"}},
+	})
 	defer r.Close()
 	id := "codex"
 	r.rememberModels(id, []Model{{Model: "first"}, {Model: "same", IsDefault: true}})
-	s := config.Extension{AccountSession: "linked", DefaultModel: "@chatgpt/same"}
+	s := cfg.Extensions[id]
 	models := r.Models(id, "responses", s)
 	if len(models) != 3 || models[1].Model != "@chatgpt/same" || !models[1].IsDefault || models[2].Model != "chatgpt/same" || models[2].IsDefault {
 		t.Fatalf("mixed catalog: %+v", models)
 	}
-	s.AccountDisabled = []string{"same"}
-	s.AccountShared = true
-	if got := r.Models(id, "responses", s); len(got) != 2 || got[0].IsDefault || got[1].IsDefault {
-		t.Fatal("changed billing source", got)
+	for _, api := range []string{"chat", "responses", "anthropic"} {
+		if got := r.Models("other", api, cfg.Extensions["other"]); len(got) != 1 || got[0].Model != "chatgpt/same" || got[0].IsDefault {
+			t.Fatalf("another Agent saw native models: %v", got)
+		}
 	}
-	s.AccountShared = false
-	if got := r.Models(id, "responses", s); len(got) != 3 || !got[1].IsDefault {
-		t.Fatal("private account still restricted", got)
+	if err := config.SetAgentAccount(home, id, ""); err != nil {
+		t.Fatal(err)
 	}
-	s.AccountSession = ""
+	cfg, err = config.Load(home)
+	if err != nil {
+		t.Fatal(err)
+	}
+	s = cfg.Extensions[id]
+	if s.AccountSession != "" || s.DefaultModel != "@chatgpt/same" || s.Values["accountShared"] != nil || s.Values["accountDisabled"] != nil {
+		t.Fatal("sign-out must clear obsolete settings and preserve model selection")
+	}
 	if got := r.Models(id, "responses", s); len(got) != 1 || got[0].IsDefault {
 		t.Fatal("signed out", got)
-	}
-}
-
-func TestAccountSharing(t *testing.T) {
-	home := t.TempDir()
-	id := "codex"
-	r := New(Options{Runtime: Runtime{Home: home}}, nil)
-	defer r.Close()
-	r.rememberModels(id, []Model{{Model: "alpha"}, {Model: "beta"}})
-	must := func(err error) {
-		t.Helper()
-		if err != nil {
-			t.Fatal(err)
-		}
-	}
-	must(os.WriteFile(filepath.Join(home, "aicat.yaml"), []byte("extensions:\n  codex:\n    accountSession: linked\n    accountListed: true\n"), 0600))
-	if len(r.SharedModels("")) != 0 {
-		t.Fatal("old membership granted access")
-	}
-	must(config.SetAccountShared(home, id, true))
-	must(config.SetAccountDisabled(home, id, []string{"alpha"}))
-	for _, api := range []string{"chat", "responses", "anthropic"} {
-		got := r.Models("packaged", api, config.Extension{})
-		if len(got) != 1 || got[0].Model != "@chatgpt/beta" {
-			t.Fatal(api, got)
-		}
-	}
-	if len(r.SharedModels("unknown")) != 0 {
-		t.Fatal("ignored API")
-	}
-	cfg, err := config.Load(home)
-	must(err)
-	if got := r.Models(id, "responses", cfg.Extensions[id]); len(got) != 1 {
-		t.Fatal("duplicate", got)
-	}
-	r.rememberModels(id, []Model{{Model: "alpha"}, {Model: "beta"}, {Model: "new"}})
-	if got := r.SharedModels("chat"); len(got) != 2 || got[0].ID != "beta" || got[1].ID != "new" {
-		t.Fatal("new models should be enabled and previous exclusions retained", got)
-	}
-	must(config.SetAccountShared(home, id, false))
-	cfg, err = config.Load(home)
-	must(err)
-	if len(r.SharedModels("")) != 0 || len(r.Models(id, "responses", cfg.Extensions[id])) != 3 {
-		t.Fatal("remove must keep owning Agent")
 	}
 }

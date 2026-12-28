@@ -19,6 +19,7 @@ import (
 )
 
 type Options struct {
+	Agents            *AgentProxy
 	HandleConnect     func(http.ResponseWriter, *http.Request) bool
 	Addr              string
 	CA                cert.CA
@@ -35,6 +36,7 @@ type Status struct {
 
 type Gateway struct {
 	p       *proxy.Proxy
+	meter   *nativeMeter
 	mu      sync.Mutex
 	status  Status
 	ready   chan struct{}
@@ -53,7 +55,9 @@ func New(o Options) (*Gateway, error) {
 	if err != nil {
 		return nil, err
 	}
-	p.SetShouldInterceptRule(func(r *http.Request) bool { return o.ShouldIntercept != nil && o.ShouldIntercept(r) })
+	p.SetShouldInterceptRule(func(r *http.Request) bool {
+		return (o.Agents != nil && o.Agents.intercept(r)) || (o.ShouldIntercept != nil && o.ShouldIntercept(r))
+	})
 	p.SetAuthProxy(func(w http.ResponseWriter, r *http.Request) (bool, error) {
 		if r.Method == http.MethodConnect && requestmeta.IsLocalAuthority(r.Host) {
 			return false, errors.New("ai.cat uses local HTTP")
@@ -62,6 +66,9 @@ func New(o Options) (*Gateway, error) {
 			// The handler took ownership of the stream. Neither the default
 			// forwarding path nor the proxy's automatic 407 may run.
 			panic(http.ErrAbortHandler)
+		}
+		if o.Agents != nil {
+			o.Agents.identify(r)
 		}
 		if r.URL.IsAbs() && requestmeta.IsLocalAuthority(r.URL.Host) {
 			if r.URL.Scheme != "http" || r.URL.User != nil {
@@ -80,13 +87,18 @@ func New(o Options) (*Gateway, error) {
 	p.AddAddon(&httpTransport{})
 	p.AddAddon(tracker)
 	p.AddAddon(&readiness{path: probe})
+	var meter *nativeMeter
+	if o.Agents != nil {
+		meter = &nativeMeter{owner: o.Agents}
+		p.AddAddon(meter)
+	}
 	for _, a := range o.Addons {
 		if a == nil {
 			return nil, fmt.Errorf("gateway: nil addon")
 		}
 		p.AddAddon(a)
 	}
-	return &Gateway{p: p, status: Status{State: "new", Addr: o.Addr}, ready: make(chan struct{}), tracker: tracker, probe: probe}, nil
+	return &Gateway{p: p, meter: meter, status: Status{State: "new", Addr: o.Addr}, ready: make(chan struct{}), tracker: tracker, probe: probe}, nil
 }
 
 func (g *Gateway) Ready() <-chan struct{} { return g.ready }
@@ -98,6 +110,9 @@ func (g *Gateway) Run(ctx context.Context) error {
 	if g.status.State != "new" {
 		g.mu.Unlock()
 		return fmt.Errorf("gateway: instance can run only once")
+	}
+	if g.meter != nil {
+		defer g.meter.stop()
 	}
 	g.status.State = "starting"
 	g.mu.Unlock()

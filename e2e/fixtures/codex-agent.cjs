@@ -151,6 +151,7 @@ readline.createInterface({ input: process.stdin }).on("line", async (line) => {
       return emit({ id: message.id, result: {} });
     }
     if (message.method === "account/login/start") {
+      if (fs.existsSync(path.join(process.env.CODEX_HOME, "hold-login"))) return;
       return emit({ id: message.id, error: { code: -1, message: "fixture sign-in disabled" } });
     }
     if (message.method === "model/list") {

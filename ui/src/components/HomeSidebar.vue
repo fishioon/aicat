@@ -9,7 +9,6 @@ import SidebarGroup from "./SidebarGroup.vue";
 import IconButton from "./IconButton.vue";
 import Icon from "./Icon.vue";
 import ProviderIcon from "./ProviderIcon.vue";
-import { visibleAccounts, openProvider } from "../state/room-models";
 const providersOpen = ref(true);
 </script>
 <template>
@@ -29,7 +28,7 @@ const providersOpen = ref(true);
     <SidebarGroup
       :label="t('供应商')"
       :expanded="providersOpen"
-      :count="(state?.providers.length ?? 0) + visibleAccounts.length"
+      :count="state?.providers.length ?? 0"
       @toggle="providersOpen = !providersOpen"
     >
       <template #actions>
@@ -41,24 +40,6 @@ const providersOpen = ref(true);
         />
       </template>
       <div class="side-group-list">
-        <SidebarItem
-          v-for="{ account: p } in visibleAccounts"
-          :key="p.id"
-          :data-provider-id="p.id"
-          :current="shell.route === 'provider' && shell.provider === p.id"
-          :label="p.name"
-          @click="openProvider(p.id)"
-        >
-          <template #icon><ProviderIcon fallback="person" /></template>
-          <span v-if="p.checking" class="dim">{{ t("正在检查…") }}</span>
-          <template v-else-if="p.models.length"
-            ><i class="side-dot healthy" :title="t('已连通')"></i
-            ><span class="count num"
-              >{{ p.enabled.length }}/{{ p.models.length }}</span
-            ></template
-          >
-          <span v-else class="dim">{{ t("需要处理") }}</span>
-        </SidebarItem>
         <SidebarItem
           v-for="p in state?.providers"
           :key="p.id"

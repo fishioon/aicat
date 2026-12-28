@@ -18,9 +18,9 @@ function upstream(req, res) {
     req.on("data", (chunk) => (raw += chunk));
     req.on("end", () => {
       const body = JSON.parse(raw || "{}");
-      if (body.password !== "fixture-token" || body.username !== "fixture-user") return res.writeHead(401).end();
+      if (body.password !== "fixture-token" || "username" in body) return res.writeHead(401).end();
       res.end(JSON.stringify({
-        channel_id: "fixture", username: body.username, name: "服务名称", token: "sess-fixture", account_id: "user", capabilities: [],
+        channel_id: "fixture", username: "display", name: "服务名称", token: "sess-fixture", account_id: "user", capabilities: [],
         icon: iconAvailable ? "data:image/png;base64," + png.toString("base64") : undefined,
       }));
     });
@@ -48,7 +48,6 @@ async function httpChannelName({ page, fixturePort, rpc, navigate, wait, check, 
   await page.locator("#channel-package-add").click();
   await page.getByText("接入 HTTP 消息源", { exact: true }).click();
   await page.locator("#http-add-url").fill(url);
-  await page.locator("#http-add-username").fill("fixture-user");
   await page.locator("#http-add-token").fill("fixture-token");
   await page.locator("#http-add-name").fill("  工作微信  ");
   await shot("http-add");
@@ -79,8 +78,8 @@ async function httpChannelName({ page, fixturePort, rpc, navigate, wait, check, 
   check("添加时保存渠道名称，清空后使用握手返回的服务名称");
 
   assert.equal(await page.locator("#http-channel-url, #http-channel-token").count(), 0);
-  await assert.rejects(rpc("RegisterHTTPChannel", id, "其他渠道", url + "/other", "fixture-user", ""), /请先停用/);
-  await assert.rejects(rpc("RegisterHTTPChannel", id, "其他渠道", url, "fixture-user", "other-token"), /请先停用/);
+  await assert.rejects(rpc("RegisterHTTPChannel", id, "其他渠道", url + "/other", ""), /请先停用/);
+  await assert.rejects(rpc("RegisterHTTPChannel", id, "其他渠道", url, "other-token"), /请先停用/);
   assert.equal((await channel()).name, "服务名称");
   await name.fill("团队消息");
   await save.click();
@@ -88,16 +87,13 @@ async function httpChannelName({ page, fixturePort, rpc, navigate, wait, check, 
   assert((await channel()).enabled);
   await shot("http-rename");
   await navigate("messages");
-  const badge = page.locator(".room-item .channel-icon");
-  await expectIcon(".room-item .channel-icon");
-  assert.equal(await badge.getAttribute("title"), "团队消息");
+  const source = page.locator(".room-main .mh-sub");
+  await source.waitFor();
+  assert.equal(await source.innerText(), "团队消息");
   assert.equal(await page.locator(".room-item").getAttribute("data-room-id"), room.id);
+  assert.equal(await page.locator(".room-item .channel-icon, #room-channel-filter").count(), 0);
   await shot("http-messages");
-  await page.locator("#room-channel-filter").click();
-  assert((await page.locator('[data-channel="' + id + '"]').innerText()).includes("团队消息"));
-  await expectIcon('[data-channel="' + id + '"]');
-  await shot("http-filter");
-  check("启用中改名后，原会话、渠道图标和筛选器同步更新");
+  check("启用中改名后，原会话的标题栏同步更新，单渠道不重复展示图标和筛选器");
 
   await stop();
   await launch();
@@ -128,7 +124,7 @@ async function httpChannelName({ page, fixturePort, rpc, navigate, wait, check, 
 
   iconAvailable = false;
   await rpc("SetExtensionEnabled", id, false);
-  const duplicate = await rpc("RegisterHTTPChannel", "", "", url, "fixture-user", "fixture-token");
+  const duplicate = await rpc("RegisterHTTPChannel", "", "", url, "fixture-token");
   assert.equal(duplicate.existing,true);
   assert.equal(duplicate.id,id);
   await page.locator(`[id="directory-extension-${id}"]`).click();
@@ -137,7 +133,6 @@ async function httpChannelName({ page, fixturePort, rpc, navigate, wait, check, 
   await page.locator("#http-channel-token").fill("fixture-token");
   await save.click();
   await wait(async () => (await rpc("State")).messageChannels[id].endpoint === url + "/next");
-  await rpc("SetExtensionEnabled", id, true);
   await wait(async () => (await rpc("State")).messageChannels[id].phase === "connected");
   assert.equal((await rpc("State")).messageChannels[id].endpoint,url+"/next");
   assert.deepEqual((await rpc("ListRooms")).map(x=>x.id),[room.id]);
@@ -145,7 +140,7 @@ async function httpChannelName({ page, fixturePort, rpc, navigate, wait, check, 
   await page.locator(`[id="extension-${id}"]` + " svg").waitFor();
   assert.equal((await rpc("State")).messageChannels[id].phase, "connected");
   await navigate("messages");
-  await wait(async () => (await badge.first().innerText()) === "团");
+  await wait(async () => (await source.innerText()) === "团队消息");
   check("确认换址后 Room 不变，握手省略图标则恢复默认图标");
 }
 

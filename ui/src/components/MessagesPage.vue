@@ -7,6 +7,7 @@ import {
   state,
   channelName,
   navigate,
+  newReading,
   shell,
   roomExtensionId,
 } from "../state/desktop";
@@ -37,8 +38,43 @@ import Icon from "./Icon.vue";
 import RoomSettings from "./RoomSettings.vue";
 import ScheduleList from "./ScheduleList.vue";
 
-const roomSearch = ref("");
-const expanded = ref("");
+const channels = computed(() => {
+  const desktop = state.value;
+  if (!desktop) return [];
+  return desktop.extensions.flatMap((x) => {
+    const info = desktop.messageChannels[x.id];
+    if (!info || !(info.configured || x.enabled || x.enabling || info.error))
+      return [];
+    const phase = x.enabling
+      ? "connecting"
+      : info.error
+        ? "error"
+        : !x.enabled
+          ? "disabled"
+          : info.phase;
+    return [{ id: x.id, name: x.name, phase }];
+  });
+});
+const connected = computed(() =>
+  channels.value.filter((x) => x.phase === "connected"),
+);
+const attention = computed(
+  () =>
+    channels.value.find((x) => x.phase === "error") ??
+    channels.value.find((x) => x.phase !== "connected"),
+);
+
+function openChannel(id = "") {
+  shell.customInstallOpen = shell.httpChannelAddOpen = false;
+  navigate("extensions", {
+    extensionQuery: "",
+    extensionCategory: "channel",
+    extensionSource: "all",
+    extension: id,
+  });
+}
+const reading = computed(() => shell.reading);
+const stream = ref<HTMLElement>();
 const {
   items: rooms,
   loading,
@@ -47,10 +83,16 @@ const {
 } = roomList;
 const {
   items: schedules,
+  loading: schedulesLoading,
   error: schedulesError,
   reload: reloadSchedules,
 } = useList(host.listSchedules, () => activity.schedules);
 const error = computed(() => roomsError.value || schedulesError.value);
+const scheduleCount = computed(() =>
+  schedulesError.value || (schedulesLoading.value && !schedules.value.length)
+    ? undefined
+    : schedules.value.length,
+);
 const room = computed(() => rooms.value.find((item) => item.id === shell.room));
 const settingsDrawer = ref<InstanceType<typeof RoomSettings>>();
 const modelWarning = computed(() => {
@@ -207,7 +249,7 @@ function messageSummary(msg: Message) {
 
 const filteredMessages = computed(() => {
   const ordered = [...messages.value].reverse();
-  const q = roomSearch.value.trim().toLocaleLowerCase();
+  const q = reading.value.query.trim().toLocaleLowerCase();
   if (!q) return ordered;
   return ordered.filter((msg) =>
     [
@@ -270,6 +312,11 @@ function messageDetails(msg: Message) {
   return fields;
 }
 
+function closeSearch(event: KeyboardEvent) {
+  reading.value.query = "";
+  (event.target as HTMLInputElement).blur();
+}
+
 function choose(id: string) {
   if (!shell.schedulesOpen && shell.room === id) return;
   shell.roomDrawerOpen = false;
@@ -286,15 +333,21 @@ watch(
   rooms,
   (list) => {
     if (!shell.schedulesOpen && !room.value && list.length)
-      navigate("messages", { room: list[0].id, schedulesOpen: false }, false);
+      navigate(
+        "messages",
+        { room: list[0].id, schedulesOpen: false, reading: newReading() },
+        false,
+      );
   },
   { immediate: true },
 );
 watch(
-  () => shell.room,
+  [stream, messages],
   () => {
-    roomSearch.value = expanded.value = "";
+    if (stream.value && messages.value.length)
+      stream.value.scrollTop = reading.value.top;
   },
+  { flush: "post" },
 );
 watch(
   () => shell.schedulesOpen || !room.value,
@@ -311,7 +364,9 @@ onBeforeUnmount(() => {
   <div class="split" id="messages-page">
     <RoomSidebar
       :rooms="rooms"
-      :schedule-count="schedules.length"
+      :schedule-count="scheduleCount"
+      :show-add="!!(rooms.length || channels.length || shell.schedulesOpen)"
+      @add="openChannel()"
       @choose="choose"
       @schedules="openSchedules"
     />
@@ -323,24 +378,22 @@ onBeforeUnmount(() => {
         "
       >
         <template #context>
-          <span v-if="shell.schedulesOpen" class="mh-sub">{{
-            t("{enabled} 条已启用，共 {total} 条", {
-              enabled: enabledScheduleCount,
-              total: schedules.length,
-            })
-          }}</span>
-          <template v-else-if="room">
-            <span class="mh-sub">{{ channelName(roomExtensionId(room)) }}</span>
-            <button
-              v-if="room.conversation"
-              id="room-conversation-copy"
-              type="button"
-              class="room-crumb-id trunc"
-              :title="t('点击复制会话标识')"
-              @click="copy('room-conversation', room.conversation)"
+          <span
+            v-if="shell.schedulesOpen && scheduleCount !== undefined"
+            class="mh-sub trunc"
+            >{{
+              t("{enabled} 条已启用，共 {total} 条", {
+                enabled: enabledScheduleCount,
+                total: schedules.length,
+              })
+            }}</span
+          >
+          <template v-else-if="!shell.schedulesOpen && room">
+            <span
+              class="mh-sub trunc"
+              :title="channelName(roomExtensionId(room))"
+              >{{ channelName(roomExtensionId(room)) }}</span
             >
-              {{ room.conversation }}
-            </button>
             <span
               v-if="roomModeText(room)"
               class="room-crumb-mode t11 ink3"
@@ -352,8 +405,11 @@ onBeforeUnmount(() => {
         <template v-if="!shell.schedulesOpen && room" #actions>
           <SearchField
             id="room-stream-search"
-            v-model="roomSearch"
+            type="search"
+            v-model="reading.query"
             class="titlebar-search"
+            :class="{ filled: reading.query }"
+            @escape.stop.prevent="closeSearch"
             :label="t('搜索发送者、ID 或内容')"
           />
           <IconButton
@@ -386,7 +442,18 @@ onBeforeUnmount(() => {
       </p>
 
       <div v-if="shell.schedulesOpen" class="room-panel-body scroll wrap">
-        <ScheduleList :items="schedules" :rooms="rooms" @open-room="choose" />
+        <p
+          v-if="schedulesLoading && !schedules.length"
+          class="room-empty-state"
+        >
+          {{ t("正在加载…") }}
+        </p>
+        <ScheduleList
+          v-else-if="!schedulesError || schedules.length"
+          :items="schedules"
+          :rooms="rooms"
+          @open-room="choose"
+        />
       </div>
 
       <div v-else-if="room" class="room-workspace-body">
@@ -398,7 +465,15 @@ onBeforeUnmount(() => {
             </button>
           </p>
 
-          <div class="room-stream-list scroll" id="room-stream-list">
+          <div
+            class="room-stream-list scroll"
+            id="room-stream-list"
+            :key="room.id"
+            ref="stream"
+            @scroll="
+              reading.top = ($event.currentTarget as HTMLElement).scrollTop
+            "
+          >
             <p v-if="messagesLoading && !messages.length" class="room-empty">
               {{ t("正在加载消息") }}
             </p>
@@ -415,15 +490,15 @@ onBeforeUnmount(() => {
                 v-for="(msg, index) in filteredMessages"
                 :key="messageKey(msg, index)"
                 class="msg-item"
-                :class="{ open: expanded === messageKey(msg, index) }"
+                :class="{ open: reading.expanded === messageKey(msg, index) }"
               >
                 <button
                   type="button"
                   class="msg-row fx"
-                  :aria-expanded="expanded === messageKey(msg, index)"
+                  :aria-expanded="reading.expanded === messageKey(msg, index)"
                   @click="
-                    expanded =
-                      expanded === messageKey(msg, index)
+                    reading.expanded =
+                      reading.expanded === messageKey(msg, index)
                         ? ''
                         : messageKey(msg, index)
                   "
@@ -447,9 +522,6 @@ onBeforeUnmount(() => {
                         class="room-pill verified"
                         :title="msg.sender_identity.authority"
                         >✓ {{ msg.sender_identity.subject }}</span
-                      ><span>· {{ msg.msgtype }}</span
-                      ><span class="code"
-                        >· {{ (msg.msgid || "").slice(0, 10) }}</span
                       ></span
                     >
                   </span>
@@ -466,7 +538,7 @@ onBeforeUnmount(() => {
                   /></span>
                 </button>
                 <div
-                  v-if="expanded === messageKey(msg, index)"
+                  v-if="reading.expanded === messageKey(msg, index)"
                   class="msg-detail sel-text"
                 >
                   <div class="msg-body wrap">{{ messageText(msg) }}</div>
@@ -506,15 +578,15 @@ onBeforeUnmount(() => {
           </div>
 
           <footer class="room-stream-footer fx between t11 ink3">
-            <span>{{
-              roomSearch.trim()
+            <span class="flex-none">{{
+              reading.query.trim()
                 ? t("匹配 {n} / {total} 条消息", {
                     n: filteredMessages.length,
                     total: messages.length,
                   })
                 : t("共 {n} 条消息", { n: messages.length })
             }}</span>
-            <span>
+            <span class="trunc">
               {{ channelName(roomExtensionId(room))
               }}<template v-if="memberCount">
                 · {{ t("{n} 位成员", { n: memberCount }) }}</template
@@ -538,13 +610,60 @@ onBeforeUnmount(() => {
           :key="room.id"
           :room="room"
           :schedules="roomSchedules"
+          :loading-schedules="schedulesLoading"
+          :schedules-error="schedulesError"
+          @retry="reloadSchedules()"
           :self-id="selfID"
         />
       </div>
 
-      <div v-else class="room-empty">
+      <div
+        v-else-if="!roomsError"
+        class="room-empty wrap scroll-empty"
+        role="status"
+      >
         <BrandMark v-if="!loading" />
-        <p>{{ t(loading && !roomsError ? "正在加载 Room" : "还没有 Room") }}</p>
+        <p v-if="loading">{{ t("正在加载 Room") }}</p>
+        <template v-else-if="!channels.length">
+          <h2>{{ t("接收第一条消息") }}</h2>
+          <p>{{ t("添加消息渠道后，会话会显示在这里。") }}</p>
+          <button
+            class="btn primary"
+            id="room-empty-add-channel"
+            @click="openChannel()"
+          >
+            {{ t("添加消息渠道") }}
+          </button>
+        </template>
+        <template v-else>
+          <template v-if="connected.length">
+            <h2>{{ t("正在等待第一条消息") }}</h2>
+            <p>
+              {{
+                t("{name} 已连接，收到新消息后会显示在这里。", {
+                  name: connected.map((x) => x.name).join(" · "),
+                })
+              }}
+            </p>
+          </template>
+          <p v-if="attention" class="room-default-hint">
+            {{ attention.name }} ·
+            {{
+              t(
+                attention.phase === "error"
+                  ? "未连接"
+                  : attention.phase === "disabled"
+                    ? "已停用"
+                    : attention.phase === "standby"
+                      ? "等待切换"
+                      : "正在连接",
+              )
+            }}
+            <button class="link" @click="openChannel(attention.id)">
+              {{ t("查看渠道") }}
+            </button>
+          </p>
+        </template>
         <p
           v-if="!loading && !roomsError && suggestDefaultModel"
           class="room-default-hint"

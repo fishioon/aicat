@@ -2,8 +2,12 @@ package messages
 
 import (
 	"context"
+	"database/sql"
+	"encoding/json"
 	"errors"
 	"log/slog"
+	"os"
+	"path/filepath"
 	"strings"
 	"time"
 	"unicode/utf8"
@@ -12,31 +16,54 @@ import (
 	"github.com/fishioon/aicat/internal/scheduler"
 )
 
-func (c *Channel) receiveMessages(ctx context.Context, selfID string, msgs []Message) error {
+func (c *Channel) receiveMessages(ctx context.Context, s *httpSession, msgs []Message) error {
 	c.mu.Lock()
 	d := c.dispatcher
 	c.mu.Unlock()
-	if d != nil && d.selfID != selfID {
+	if d != nil && d.selfID != s.selfID {
 		return errors.New("渠道账号已变化，请重新启用")
 	}
 	var rooms []string
 	groups := make(map[string][]Message)
-	for _, msg := range msgs {
-		if groups[msg.RoomID] == nil {
-			rooms = append(rooms, msg.RoomID)
+	for len(msgs) > 0 {
+		key := msgs[0].RoomID
+		n := 1
+		for n < len(msgs) && msgs[n].RoomID == key {
+			n++
 		}
-		groups[msg.RoomID] = append(groups[msg.RoomID], msg)
+		if groups[key] == nil {
+			rooms = append(rooms, key)
+			groups[key] = msgs[:n:n]
+		} else {
+			groups[key] = append(groups[key], msgs[:n]...)
+		}
+		msgs = msgs[n:]
+	}
+	if s.rooms == nil {
+		s.rooms = make(map[string]sessionRoom)
 	}
 	for len(rooms) > 0 {
+		if err := c.refreshHTTPRooms(ctx, s, groups); err != nil {
+			return err
+		}
+		if err := c.loadRules(s); err != nil {
+			slog.Error("channel settings load failed", "channel", c.id, "error", err)
+			s.rules = nil
+		}
 		failed := rooms[:0]
 		var lastErr error
-		for _, room := range rooms {
+		for _, key := range rooms {
 			if err := ctx.Err(); err != nil {
 				return err
 			}
-			if err := c.receiveRoom(selfID, room, groups[room], d); err != nil {
+			if err := c.receiveRoom(s, key, groups[key], d); err != nil {
+				if errors.Is(err, sql.ErrNoRows) {
+					delete(s.rooms, key)
+				}
 				lastErr = err
-				failed = append(failed, room)
+				failed = append(failed, key)
+			} else {
+				delete(groups, key)
 			}
 		}
 		c.reportStorageError(lastErr)
@@ -48,24 +75,67 @@ func (c *Channel) receiveMessages(ctx context.Context, selfID string, msgs []Mes
 	return nil
 }
 
-func (c *Channel) receiveRoom(selfID, room string, msgs []Message, d *Dispatcher) error {
-	c.ingressMu.Lock()
-	defer c.ingressMu.Unlock()
-	id, err := c.rooms.appendRoom(selfID, room, msgs)
-	if err != nil || d == nil {
-		return err
-	}
-	snapshot, err := loadRoom(c.home, id, c.runner)
-	if err != nil {
-		slog.Error("room settings load failed", "channel", c.id, "room_id", id, "error", err)
+func (c *Channel) loadRules(s *httpSession) error {
+	info, err := os.Stat(filepath.Join(c.home, "aicat.yaml"))
+	prev := s.rulesFile
+	if err == nil && prev != nil && s.rules != nil && os.SameFile(info, prev) &&
+		info.ModTime().Equal(prev.ModTime()) && info.Size() == prev.Size() {
 		return nil
 	}
-	d.enqueueRoom(id, msgs, &snapshot)
+	cfg, err := config.Load(c.home)
+	if err != nil {
+		return err
+	}
+	age, _ := cfg.TriggerMaxAge()
+	m := c.activeManifest()
+	s.rules = make(map[string]messageRules, 3)
+	for _, kind := range []string{"direct", "group", ""} {
+		settings := accountDefaults(cfg, c.Account, kind, m)
+		s.rules[kind] = messageRules{kind: kind, automatic: settings.Automatic, trigger: settings.Trigger, maxAge: age}.compiled()
+	}
+	s.rulesFile = info
+	return nil
+}
+
+func (c *Channel) receiveRoom(s *httpSession, key string, msgs []Message, d *Dispatcher) error {
+	c.ingressMu.Lock()
+	defer c.ingressMu.Unlock()
+	cached := s.rooms[key]
+	room, err := c.appendRoom(s.selfID, key, cached.id, msgs)
+	if err != nil {
+		return err
+	}
+	if cached.id == "" {
+		cached.id = room.id
+		s.rooms[key] = cached
+	}
+	rules, ok := s.rules[room.kind]
+	if !ok || d == nil {
+		return nil
+	}
+	if room.settings != "" {
+		var patch struct {
+			Automatic *bool
+			Trigger   *config.TriggerOverrides
+		}
+		if err := json.Unmarshal([]byte(room.settings), &patch); err != nil {
+			slog.Error("invalid room settings", "room_id", room.id)
+			return nil
+		}
+		if patch.Automatic != nil {
+			rules.automatic = *patch.Automatic
+		}
+		if patch.Trigger != nil {
+			patch.Trigger.Apply(&rules.trigger)
+			rules = rules.compiled()
+		}
+	}
+	d.enqueueRoom(room.id, msgs, rules)
 	return nil
 }
 
 func (c *Channel) Deliver(ctx context.Context, room RoomIdentity, text, filePath string, enabled func() bool) (Receipt, error) {
-	if room.Channel != c.id || room.AccountID != c.BoundID() || !config.ValidRoomID(room.ID) || !validDisplayText(room.Conversation, 256) || room.Conversation == "" {
+	if room.Channel != c.id || room.AccountID != c.AccountID() || !config.ValidRoomID(room.ID) || !validDisplayText(room.Conversation, 256) || room.Conversation == "" {
 		return Receipt{}, errors.New("发送绑定的 Room 或账号无效")
 	}
 	if (text == "") == (filePath == "") || (strings.TrimSpace(text) == "" && strings.TrimSpace(filePath) == "") || len(text) > MaxMessageBytes || !utf8.ValidString(text) {
@@ -84,7 +154,7 @@ func (c *Channel) Deliver(ctx context.Context, room RoomIdentity, text, filePath
 	}
 	req := SendRequest{RequestID: "agent-" + newID(), RoomID: room.Conversation}
 	if filePath != "" {
-		mediaID, err := session.client.prepareMedia(ctx, c.rooms.dirByID(room.ID), filePath, c.managed && session.has("local_file"))
+		mediaID, err := session.client.prepareMedia(ctx, c.roomDir(room.ID), filePath, c.managed && session.has("local_file"))
 		if err != nil {
 			return Receipt{ID: req.RequestID, Status: "failed", Error: err.Error()}, nil
 		}
@@ -120,12 +190,12 @@ func (c *Channel) receiveInternal(room RoomIdentity, snapshot *roomSnapshot, d *
 	c.ingressMu.Lock()
 	defer c.ingressMu.Unlock()
 	if msg.ShouldArchive() {
-		_, err := c.rooms.appendRoom(room.AccountID, room.Conversation, []Message{msg})
+		_, err := c.appendRoom(room.AccountID, room.Conversation, room.ID, []Message{msg})
 		if err != nil {
 			return err
 		}
 	}
-	d.enqueueRoom(room.ID, []Message{msg}, snapshot)
+	d.enqueueRoom(room.ID, []Message{msg}, snapshot.rules())
 	return nil
 }
 
@@ -133,11 +203,11 @@ func (c *Channel) ReceiveScheduled(ctx context.Context, room RoomIdentity, occur
 	if err := ctx.Err(); err != nil {
 		return err
 	}
-	accountID := c.BoundID()
+	accountID := c.AccountID()
 	if room.Channel != c.id || room.AccountID != accountID {
 		return errors.New("定时任务绑定的 Room 不属于当前渠道账号")
 	}
-	snapshot, err := loadRoom(c.home, room.ID, c.runner)
+	snapshot, err := loadRoom(c.home, room.ID, c.activeManifest())
 	if err != nil {
 		return err
 	}

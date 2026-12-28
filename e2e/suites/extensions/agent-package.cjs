@@ -92,20 +92,13 @@ async function agentPackage({
     await shot("codex-not-installed");
     await page.locator("#extension-install").click();
     await wait(async () => (await state()).operation.stage === "downloading");
+    await page.locator("#extension-install:disabled").getByText("正在下载 Agent…").waitFor();
+    await page.locator(".agent-detail .xd-head-top").screenshot({ path: path.join(root, "codex-downloading.png") });
     await page.locator("#extension-install-cancel").click();
     await wait(async () => (await state()).operation.status === "cancelled");
     assert(!fs.existsSync(current));
     stall = false;
     assert.equal((await rpc("State")).roomDefaultAgent, "");
-    await rpc("InstallProviderExtension","codex");
-    assert.equal((await rpc("State")).roomDefaultAgent, "");
-    await stop();
-    await start();
-    assert.equal((await rpc("State")).roomDefaultAgent, "");
-    await page.locator("#agent-set-default").click();
-    await wait(async () => (await rpc("State")).roomDefaultAgent==="codex");
-    await rpc("UninstallExtension","codex");
-    check("Provider-only installation and restart leave the global Agent unset until selected in the Agent extension.");
     await page.locator("#extension-install:enabled").click();
     await wait(async () => (await state()).operation.status !== "running");
     await page
@@ -116,13 +109,14 @@ async function agentPackage({
       });
     const first = fs.readFileSync(current, "utf8");
     assert.equal((await state()).installedVersion,"1.0.0");
+    assert.equal((await rpc("State")).roomDefaultAgent, "codex");
     assert.equal((await state()).modelApi,"responses");
     assert(fs.existsSync(current));
     assert.equal((await state()).enabled, false);
     assert.equal((await rpc("State")).certificate.trusted, false);
     assert.equal((await state()).ready, false);
     assert.equal((await state()).agentStatus,"models");
-    assert.equal((await state()).accountProvider.name,"ChatGPT");
+    assert.equal((await state()).nativeAccount.name,"ChatGPT");
     await page.locator("#agent-default-model").waitFor();
     await shot("codex-managed");
     await page.locator("#agent-login").waitFor();
@@ -130,10 +124,9 @@ async function agentPackage({
     await page.locator("#connect-provider").waitFor();
     assert.equal(await page.locator('[data-provider-id="@chatgpt"]').count(),0);
     await page.locator("#connect-provider").click();
-    await page.locator('[data-add-provider="@chatgpt"]').click();
-    await page.locator("#provider-login").waitFor();
-    await shot("codex-needs-provider");
-    check("Installed Codex offers ChatGPT in Providers without starting the login flow.");
+    await page.locator("#provider-name").waitFor();
+    assert.equal(await page.locator('[data-add-provider="@chatgpt"]').count(),0);
+    check("Native accounts stay in Extensions and are absent from Providers.");
     check(
       "Installed through the extension UI after cancellation without enabling interception",
     );
@@ -154,18 +147,11 @@ async function agentPackage({
     await page.locator("#extension-install:enabled").waitFor();
     assert(!(await state()).installed);
     assert(!fs.existsSync(current));
-    await page.locator("#nav-overview").click();
-    await page.locator("#connect-provider").click();
-    await page.locator('[data-add-provider="@chatgpt"]').click();
-    await page.locator("#provider-login").click();
-    await wait(async()=> (await state()).installed);
-    // This version-only executable cannot authenticate. Installation must
-    // survive the failure without connecting a fictitious account.
-    await page.locator("#provider [role=alert]").waitFor({timeout:10000});
-    assert.equal((await state()).accountProvider.linked,false);
-    assert.equal((await state()).accountProvider.listed,false);
-    assert.equal(await page.locator('[data-provider-id="@chatgpt"]').count(),0);
-    check("Adding ChatGPT installs Codex and a failed sign-in leaves it unlinked.");
+    await page.locator("#extension-install").click();
+    await page.locator("#agent-login").click();
+    await page.locator(".agent-detail [role=alert]").waitFor({timeout:10000});
+    assert.equal((await state()).nativeAccount.linked,false);
+    check("The version-only fixture stays installed and signed out after a failed login.");
     check(
       "A failed update retained the previous package, a verified update persisted across restarts and uninstalled cleanly",
     );
