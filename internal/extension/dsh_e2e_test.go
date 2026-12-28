@@ -16,7 +16,6 @@ import (
 	"strings"
 	"sync/atomic"
 	"testing"
-	"time"
 
 	"github.com/fishioon/aicat-plugins/plugins/deepseek"
 	"github.com/fishioon/aicat/internal/agent"
@@ -34,7 +33,8 @@ func TestLiveDSH(t *testing.T) {
 	if os.Getenv("AICAT_TEST_DSH_LIVE") != "1" {
 		t.Skip("requires npm and bundled Bun")
 	}
-	ctx, cancel := context.WithTimeout(t.Context(), 4*time.Minute)
+	// Let the installer enforce its own download deadline on a cold cache.
+	ctx, cancel := context.WithCancel(t.Context())
 	defer cancel()
 	must := func(err error) {
 		t.Helper()

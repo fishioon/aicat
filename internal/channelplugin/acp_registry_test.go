@@ -122,3 +122,33 @@ func TestACPDisplayNames(t *testing.T) {
 		}
 	}
 }
+
+func TestExternalACPAuth(t *testing.T) {
+	dir := t.TempDir()
+	if err := os.WriteFile(filepath.Join(dir, "agent.mjs"), nil, 0600); err != nil {
+		t.Fatal(err)
+	}
+	d := Descriptor{ID: "example", Package: "@aicat/example", Version: "1.0.0", Format: AgentFormat, Source: "@aicat/example"}
+	for _, tc := range []struct {
+		options         string
+		native, invalid bool
+	}{
+		{"", false, false},
+		{`,"modelApi":"chat"`, false, false},
+		{`,"nativeAuth":true`, true, false},
+		{`,"nativeAuth":true,"modelApi":"chat"`, false, true},
+	} {
+		data := `{"name":"@aicat/example","version":"1.0.0","bin":{"example":"agent.mjs"},"aicat":{"api":1,"id":"example","agent":{"bin":"example","protocol":"acp"` + tc.options + `}}}`
+		if err := os.WriteFile(filepath.Join(dir, "package.json"), []byte(data), 0600); err != nil {
+			t.Fatal(err)
+		}
+		files, err := inspectAgent(dir, d)
+		if (err != nil) != tc.invalid {
+			t.Fatalf("%s: %v", tc.options, err)
+		}
+		launch := files.runtimeACP(d)
+		if (launch != nil) != tc.native || launch != nil && !launch.NativeOnly {
+			t.Fatalf("%s: %+v", tc.options, launch)
+		}
+	}
+}

@@ -19,11 +19,12 @@ import (
 const AgentFormat = "agent"
 
 type AgentManifest struct {
-	ModelAPI string   `json:"modelApi"`
-	Protocol string   `json:"protocol"`
-	Bin      string   `json:"bin"`
-	Args     []string `json:"args,omitempty"`
-	RoomArgs []string `json:"roomArgs,omitempty"`
+	NativeAuth bool     `json:"nativeAuth,omitempty"`
+	ModelAPI   string   `json:"modelApi"`
+	Protocol   string   `json:"protocol"`
+	Bin        string   `json:"bin"`
+	Args       []string `json:"args,omitempty"`
+	RoomArgs   []string `json:"roomArgs,omitempty"`
 }
 
 func (d Descriptor) nativeAgent() (manifest.Package, bool) {
@@ -85,6 +86,9 @@ func inspectAgent(dir string, d Descriptor) (pluginFiles, error) {
 		if err := checkAgentMetadata(dir, &metadata); err != nil {
 			return pluginFiles{}, err
 		}
+		if a.NativeAuth && a.ModelAPI != "" {
+			return pluginFiles{}, errors.New("原生 ACP 登录不能同时指定网关 modelApi")
+		}
 		switch a.ModelAPI {
 		case "", "responses", "chat", "anthropic":
 		default:
@@ -124,6 +128,15 @@ func inspectAgent(dir string, d Descriptor) (pluginFiles, error) {
 		return pluginFiles{}, err
 	}
 	return pluginFiles{entry: path, version: pkg.Version, agent: a, manifest: metadata}, nil
+}
+
+// External packages can opt into the same isolated profile and login as
+// Registry agents. Keep their install source and update path unchanged.
+func (files pluginFiles) runtimeACP(d Descriptor) *ACPLaunch {
+	if files.agent != nil && files.agent.NativeAuth {
+		return &ACPLaunch{NativeOnly: true}
+	}
+	return d.ACP
 }
 
 func (s *Store) ResolveAgent(id string) (Resolved, error) {

@@ -100,6 +100,7 @@ func (s *Store) Statuses() map[string]Status {
 				st.Installed, st.Manifest = true, files.manifest
 				if files.agent != nil {
 					st.ModelAPI = files.agent.ModelAPI
+					st.ACP = files.runtimeACP(d)
 				}
 			}
 		}
@@ -157,7 +158,7 @@ func (s *Store) Resolve(id string) (Resolved, error) {
 	if err := files.checkRuntime(d.Format); err != nil {
 		return Resolved{}, err
 	}
-	res := Resolved{ACP: d.ACP, Agent: files.agent, Entry: files.entry, Version: files.version}
+	res := Resolved{ACP: files.runtimeACP(d), Agent: files.agent, Entry: files.entry, Version: files.version}
 	if d.Format == "aicat" {
 		res.Manifest = &files.manifest
 	}

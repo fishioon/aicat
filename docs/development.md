@@ -64,7 +64,7 @@ Registry Agent 遵循 [ACP v1 认证协议](https://agentclientprotocol.com/prot
 
 `aicat.id` 在扩展中须唯一，内置 Agent 的 ID 保留给官方包。可选的 `name`、`icon`（包内 PNG、SVG 或 WebP，最多 128 KiB）和 `summaries`（按界面语言覆盖 npm 简介）供宿主渲染通用界面。`agent.bin` 选择包内可由 Bun 运行的 npm 入口。安装脚本遵循[来源信任规则](configuration_CN.md#配置)。查询模型和处理消息时会以当前用户身份运行入口，通过标准输入输出使用 ACP。卸载保留会话设置，恢复同一 ID 后可重新使用。
 
-默认由扩展处理账号登录或 API 配置，通过 ACP 提供模型列表。要使用 aicat 的供应商模型，在 `aicat.agent` 中声明 `modelApi`（`responses`、`chat` 或 `anthropic`）。宿主按协议筛选已启用的对话模型，为这类 ACP 进程分配独立的 `HOME`（`agent-sessions/<agent-id>`），启动时传入 `AICAT_MODEL_API`、`AICAT_MODEL_BASE_URL`（含 `/v1`）和 `AICAT_MODEL`（`供应商ID/模型ID`）。扩展负责按协议发起请求，并支持通过 ACP 选择对应模型。
+默认由扩展处理账号登录或 API 配置，通过 ACP 提供模型列表。需要宿主管理原生 ACP 登录的 npm 扩展声明 `aicat.agent.nativeAuth: true`，使用独立主目录和原生模型，不支持切换网关。该选项与 `modelApi` 互斥，不改变安装来源或安装脚本权限。要使用 aicat 的供应商模型，在 `aicat.agent` 中声明 `modelApi`（`responses`、`chat` 或 `anthropic`）。宿主按协议筛选已启用的对话模型，为这类 ACP 进程分配独立的 `HOME`（`agent-sessions/<agent-id>`），启动时传入 `AICAT_MODEL_API`、`AICAT_MODEL_BASE_URL`（含 `/v1`）和 `AICAT_MODEL`（`供应商ID/模型ID`）。扩展负责按协议发起请求，并支持通过 ACP 选择对应模型。
 
 `args` 用于每次启动。只有新建或恢复 Room 对话时才追加 `roomArgs`，查询模型列表时不追加。aicat 将 `roomArgs` 中的 `${roomDir}` 替换为当前 Room 工作目录的物理绝对路径，`${roomId}` 替换为当前 Room 的原始 ID。每一项作为一个参数直接传递，不执行 shell 展开。权限规则由 Agent 解释，不要把路径拼入 shell 命令。
 

@@ -28,9 +28,10 @@ const acpPrefix = "acp:"
 // Persist the verified launch settings alongside the installed version. Starting
 // an installed Agent never fetches the index or silently changes the command.
 type ACPLaunch struct {
-	Args    []string          `json:"args,omitempty"`
-	Env     map[string]string `json:"env,omitempty"`
-	Gateway bool              `json:"gateway,omitempty"`
+	NativeOnly bool              `json:"-"` // Installed npm wrapper using the CLI's ACP account, not a Registry source.
+	Args       []string          `json:"args,omitempty"`
+	Env        map[string]string `json:"env,omitempty"`
+	Gateway    bool              `json:"gateway,omitempty"`
 }
 
 type ACPEntry struct {
@@ -222,7 +223,7 @@ func probeACP(ctx context.Context, files pluginFiles, d Descriptor, network []st
 // Older installations selected a source at installation. A saved preference
 // takes precedence and survives package upgrades.
 func (a *ACPLaunch) ModelAPI(s config.Extension, fallback string) string {
-	if a == nil || s.ACPGateway == nil {
+	if a == nil || a.NativeOnly || s.ACPGateway == nil {
 		return fallback
 	}
 	if *s.ACPGateway {

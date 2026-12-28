@@ -82,6 +82,17 @@ async function registryAgent({
           name,
           version,
           bin: { sample: "cli.js" },
+          aicat: {
+            api: 1,
+            id: "native-sample",
+            name: "Native Sample",
+            agent: {
+              protocol: "acp",
+              bin: "sample",
+              args: ["acp"],
+              nativeAuth: true,
+            },
+          },
           scripts: { postinstall: "exit 33" },
         }),
         "cli.js": `
@@ -237,7 +248,10 @@ async function registryAgent({
       key: "test",
     });
     await source.selectOption("gateway");
-    await wait(async () => (await state()).modelApi === "chat");
+    await wait(async () => {
+      const current = await state();
+      return current.modelApi === "chat" && current.defaultModel === pid + "/chat";
+    });
     const gateway = await state();
     assert.notEqual(gateway.agentHome, first.agentHome);
     assert(!fs.existsSync(path.join(gateway.agentHome, "account")));
@@ -293,6 +307,24 @@ async function registryAgent({
     check(
       "Rejected an incompatible release and restored a compatible upgrade after restart without fetching the index.",
     );
+
+    // The same CLI packaged for direct installation opts into native auth,
+    // without acquiring a Registry source or enabling a gateway override.
+    await rpc("InstallExtensionSource", { source: url + "/2.0.0.tgz" });
+    await page.locator("#nav-extensions").click();
+    await page.locator("#extension-native-sample").click();
+    await ready();
+    assert.equal(await page.locator("#acp-source").count(), 0);
+    await assert.rejects(rpc("SetACPSource", "native-sample", true), /不支持/);
+    await page.locator("#acp-login").click();
+    await page.locator("#acp-logout").waitFor();
+    const profile = path.join(home, "agent-sessions", "native-sample");
+    assert(fs.existsSync(path.join(profile, "account")));
+    assert(!fs.existsSync(path.join(first.agentHome, "account")));
+    await page.locator("#acp-logout").click();
+    await page.locator("#dialog[open] button.danger").click();
+    await page.locator("#acp-login").waitFor();
+    check("The external ACP package has an isolated native login and no gateway switch.");
   } finally {
     server.closeAllConnections();
     server.close();

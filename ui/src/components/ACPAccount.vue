@@ -56,7 +56,7 @@ onMounted(() => {
 </script>
 
 <template>
-  <div class="row">
+  <div v-if="agent.packageOrigin?.startsWith('acp:')" class="row">
     <div>
       <h2>{{ t("模型来源") }}</h2>
       <p>{{ t("切换来源会影响使用此 Agent 的所有会话。") }}</p>

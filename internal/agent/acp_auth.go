@@ -175,7 +175,7 @@ func (r *Runner) SetACPSource(id string, gateway bool) error {
 	if err != nil {
 		return err
 	}
-	if cmd.ACP == nil {
+	if cmd.ACP == nil || cmd.ACP.NativeOnly {
 		return errors.New("该扩展不支持切换 ACP 模型来源")
 	}
 	if gateway == (cmd.ModelAPI != "") {
