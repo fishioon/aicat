@@ -206,7 +206,7 @@ func probeACP(ctx context.Context, files pluginFiles, d Descriptor, network []st
 	defer cancel()
 	cmd := exec.CommandContext(ctx, BunPath(rt), append([]string{"--no-install", "--no-env-file", files.entry}, files.agent.Args...)...)
 	cmd.Dir = dir
-	cmd.Env = append(d.ACP.Environment(rt, dir, dir), network...)
+	cmd.Env = AgentEnvironment(d.ACP.Environment(rt, dir, dir), network)
 	c, err := transport.Start(cmd, "2.0")
 	if err != nil {
 		return err
