@@ -19,6 +19,7 @@ type Client struct {
 }
 
 func Start(command *exec.Cmd, version string) (*Client, error) {
+	command.Env = protectProxyCredentials(command.Environ())
 	events := make(chan Message, 1024)
 	rpc, err := kit.StartStdioRPC(command, kit.StdioRPCOptions{
 		Version:  version,
