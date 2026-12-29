@@ -80,10 +80,11 @@ func ValidAccountID(id string) bool {
 }
 
 type Extension struct {
-	DefaultModel string         `yaml:"defaultModel,omitempty"`
-	Channel      *Channel       `yaml:"channel,omitempty"`
-	Enabled      bool           `yaml:"enabled"`
-	Values       map[string]any `yaml:",inline"`
+	TriggerDefaults map[string]RoomOverrides `yaml:"triggerDefaults,omitempty"`
+	DefaultModel    string                   `yaml:"defaultModel,omitempty"`
+	Channel         *Channel                 `yaml:"channel,omitempty"`
+	Enabled         bool                     `yaml:"enabled"`
+	Values          map[string]any           `yaml:",inline"`
 }
 
 type Config struct {

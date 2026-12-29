@@ -35,11 +35,11 @@ func (c *Channel) ReceiveRelay(ctx context.Context, sourceRoom RoomIdentity, req
 	if sourceMsgID == "" || len(sourceMsgID) > 256 || len(note) > 2000 || !utf8.ValidString(note) || len(req.ContextMessageIDs) > 5 {
 		return RelayResult{}, errors.New("无效的转交请求参数")
 	}
-	sourceMeta, err := readRoomMeta(c.home, sourceRoom.ID)
+	source, err := readRoomRow(c.home, sourceRoom.ID)
 	if err != nil {
 		return RelayResult{}, err
 	}
-	if sourceMeta.Type == "direct" {
+	if source.kind == "direct" {
 		return RelayResult{}, errors.New("当前会话已经是私聊，无需转交")
 	}
 
@@ -51,7 +51,7 @@ func (c *Channel) ReceiveRelay(ctx context.Context, sourceRoom RoomIdentity, req
 		return RelayResult{}, errors.New("消息渠道未连接，无法转交")
 	}
 
-	sourceDir := c.rooms.dirByID(sourceRoom.ID)
+	sourceDir := c.roomDir(sourceRoom.ID)
 	var srcMsg Message
 	if err := scanRoomLog(ctx, sourceDir, func(m Message) bool {
 		if m.MsgID == sourceMsgID {
@@ -64,7 +64,7 @@ func (c *Channel) ReceiveRelay(ctx context.Context, sourceRoom RoomIdentity, req
 	if srcMsg.MsgID == "" {
 		return RelayResult{}, errors.New("当前会话中找不到对应的原始消息")
 	}
-	if srcMsg.RoomID != sourceMeta.ID || !srcMsg.canTrigger(sourceMeta.Type) || srcMsg.From == d.selfID || srcMsg.validateExternal() != nil {
+	if srcMsg.RoomID != source.Conversation || !srcMsg.canTrigger(source.kind) || srcMsg.From == d.selfID || srcMsg.validateExternal() != nil {
 		return RelayResult{}, errors.New("该消息不可转交到私聊")
 	}
 	if age := time.Since(time.UnixMilli(srcMsg.MsgTime)); age > 24*time.Hour || age < -time.Minute {
@@ -78,7 +78,7 @@ func (c *Channel) ReceiveRelay(ctx context.Context, sourceRoom RoomIdentity, req
 	if err != nil {
 		return RelayResult{}, err
 	}
-	targetSnap, err := loadRoom(c.home, targetRoom.ID)
+	targetSnap, err := loadRoom(c.home, targetRoom.ID, c.activeManifest())
 	if err != nil {
 		return RelayResult{}, err
 	}

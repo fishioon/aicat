@@ -208,10 +208,39 @@ func SaveChannel(home string, ch Channel, settings map[string]any) error {
 	}
 	return updateSection(home, "extensions", func(exts *yaml.Node) error {
 		entry := Extension{Channel: &ch}
+		if current := field(exts, ch.ExtensionID()); current == nil || field(current, "channel") == nil {
+			// Groups already default to off. Only new accounts opt out of the legacy direct-chat default.
+			entry.TriggerDefaults = map[string]RoomOverrides{"direct": {Automatic: new(false)}}
+		} else if rules := field(current, "triggerDefaults"); rules != nil {
+			if err := rules.Decode(&entry.TriggerDefaults); err != nil {
+				return err
+			}
+		}
 		if len(settings) > 0 {
 			entry.Values = map[string]any{"settings": settings}
 		}
 		return value(exts, ch.ExtensionID(), yaml.MappingNode).Encode(entry)
+	})
+}
+
+func SetAccountRules(home, id, kind string, rules RoomOverrides) error {
+	if kind != "direct" && kind != "group" {
+		return errors.New("无效的会话类型")
+	}
+	return updateSection(home, "extensions", func(exts *yaml.Node) error {
+		section := field(exts, id)
+		if section == nil || field(section, "channel") == nil {
+			return errors.New("渠道账号不存在")
+		}
+		defaults := value(section, "triggerDefaults", yaml.MappingNode)
+		if rules == (RoomOverrides{}) {
+			removeField(defaults, kind)
+			if len(defaults.Content) == 0 {
+				removeField(section, "triggerDefaults")
+			}
+			return nil
+		}
+		return value(defaults, kind, yaml.MappingNode).Encode(rules)
 	})
 }
 

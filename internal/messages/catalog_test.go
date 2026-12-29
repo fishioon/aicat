@@ -3,18 +3,21 @@ package messages
 import (
 	"context"
 	"testing"
+
+	"github.com/fishioon/aicat/internal/config"
 )
 
 func TestRoomPreviewFollowsLatestMessage(t *testing.T) {
 	home := t.TempDir()
-	store := newRoomStore(home, "wecom-local")
+	store := New(home, config.Channel{ID: "wecom-local"}, nil, nil, nil)
 	const source, conv = "local", "group"
 	var id string
 	appendMessage := func(msg Message) {
 		t.Helper()
 		msg.RoomID = conv
-		var err error
-		if id, err = store.appendRoom(source, conv, []Message{msg}); err != nil {
+		room, err := store.appendRoom(source, conv, id, []Message{msg})
+		id = room.id
+		if err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -44,20 +47,14 @@ func TestRoomPreviewFollowsLatestMessage(t *testing.T) {
 
 func TestReadRoomMessages(t *testing.T) {
 	home := t.TempDir()
-	store := newRoomStore(home, "wecom-local")
+	store := New(home, config.Channel{ID: "wecom-local"}, nil, nil, nil)
 	source := "bot-1"
 	conv := "R:100"
-	id, err := store.ensureID(source, conv)
+	room, err := store.appendRoom(source, conv, "", nil)
 	if err != nil {
 		t.Fatal(err)
 	}
-	db, err := openRoomDB(home)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := db.recordMessages(id, store.channel, source, conv, "2026-12-03T10:00:00Z", nil, 0); err != nil {
-		t.Fatalf("register room: %v", err)
-	}
+	id := room.id
 	empty, err := ReadRoomMessages(context.Background(), home, id, 50)
 	if err != nil {
 		t.Fatalf("read empty messages: %v", err)
@@ -75,7 +72,7 @@ func TestReadRoomMessages(t *testing.T) {
 		{"m2", "u2", "second"},
 		{"m3", "u3", "third"},
 	} {
-		_, err := store.appendRoom(source, conv, []Message{{MessageHeader: MessageHeader{MsgID: item.id,
+		_, err := store.appendRoom(source, conv, id, []Message{{MessageHeader: MessageHeader{MsgID: item.id,
 			From: item.from,
 
 			MsgTime: ts,

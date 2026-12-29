@@ -1,13 +1,12 @@
 <script setup lang="ts">
 import { computed, ref, watch } from "vue";
-import { useChannelRegistration } from "./registration";
+import { isConnectionField, useChannelRegistration } from "./registration";
 import { host } from "../host";
 import { busy, say, state } from "../state/desktop";
 import { t } from "../i18n";
 import type { ExtensionState, Field } from "../generated/mygo";
 import ChannelInitialization from "../components/ChannelInitialization.vue";
 import ChannelField from "./ChannelField.vue";
-import SyncRule from "./SyncRule.vue";
 import { Lock } from "@lucide/vue";
 
 const emit = defineEmits<{ saved: [id: string] }>();
@@ -16,7 +15,11 @@ const props = defineProps<{
 }>();
 const id = props.extension.id;
 const channel = computed(() => state.value?.messageChannels[id]);
-const fields = computed(() => props.extension.configFields ?? []);
+const adding = props.extension.packageSource !== "managed";
+const fields = computed(() => {
+  const all = props.extension.configFields ?? [];
+  return adding ? all.filter(isConnectionField) : all;
+});
 const required = computed(() =>
   props.extension.enabled ? [] : fields.value.filter((f) => f.required),
 );
@@ -32,16 +35,6 @@ const sections = computed(() => {
   }
   return grouped;
 });
-const syncSection = computed(() =>
-  [...sections.value.values()].find(
-    (section) =>
-      section.length === 2 &&
-      section.every((f) => f.type === "string" && f.input === "regex") &&
-      section.some((f) => f.key === "direct_remark_pattern") &&
-      section.some((f) => f.key === "group_remark_pattern"),
-  ),
-);
-const matching = ref<Record<string, boolean>>({});
 type Values = Record<string, string | boolean>;
 const initial = ref<Values>({});
 const values = ref<Values>({});
@@ -54,14 +47,8 @@ const saved = (key: string) =>
   !addressChanged.value && !!channel.value?.savedSecrets?.includes(key);
 const ready = ref(false);
 const error = ref("");
-const valueFor = (key: string) =>
-  matching.value[key] === false ? "" : values.value[key];
 const dirty = computed(() =>
-  fields.value.some(
-    (f) =>
-      valueFor(f.key) !== initial.value[f.key] ||
-      (matching.value[f.key] && !values.value[f.key]),
-  ),
+  fields.value.some((f) => values.value[f.key] !== initial.value[f.key]),
 );
 defineExpose({ dirty });
 
@@ -75,25 +62,19 @@ watch(
     ready.value = false;
     error.value = "";
     try {
-      const config = await host.readExtensionConfig(id);
+      const config = adding ? undefined : await host.readExtensionConfig(id);
       if (cancelled) return;
-      const settings = config.settings as Record<string, unknown> | undefined;
+      const settings = config?.settings as Record<string, unknown> | undefined;
       const next: Values = {};
       for (const f of fields.value) {
         const v = settings?.[f.key] ?? f.defaultValue;
         next[f.key] =
           f.type === "boolean"
-            ? !!v
+            ? v === true || v === "true"
             : f.type !== "secret" && typeof v === "string"
               ? v
               : "";
       }
-      matching.value = Object.fromEntries(
-        (syncSection.value ?? []).map(({ key }) => {
-          if (!String(next[key]).trim()) next[key] = "";
-          return [key, !!next[key]];
-        }),
-      );
       initial.value = next;
       values.value = { ...next };
       ready.value = true;
@@ -110,19 +91,20 @@ function save() {
     fields.value
       .filter(
         (f) =>
-          valueFor(f.key) !== initial.value[f.key] ||
+          values.value[f.key] !== initial.value[f.key] ||
           (f.required && f.type === "boolean"),
       )
-      .map((f) => [f.key, valueFor(f.key)]),
+      .map((f) => [f.key, values.value[f.key]]),
   );
   return register(
     () => host.configureMessageChannel(id, { values: patch }),
     (result) => {
       for (const f of fields.value)
-        values.value[f.key] = f.type === "secret" ? "" : valueFor(f.key);
+        if (f.type === "secret") values.value[f.key] = "";
       initial.value = { ...values.value };
       emit("saved", result.id);
-      if (!result.existing) say(t("渠道配置已保存，可以启用"));
+      if (!result.existing)
+        say(t(adding ? "账号已添加，可以启用" : "账号设置已保存"));
     },
   );
 }
@@ -143,24 +125,12 @@ function save() {
       />
       <template v-for="[title, section] in sections" :key="title">
         <h2 class="wide fx between g8">
-          {{ section === syncSection ? t("消息同步") : title }}
+          {{ title }}
           <span v-if="extension.enabled" class="fx g6 t12 ink2">
             <Lock :size="13" aria-hidden="true" />{{ t("停用后可编辑") }}
           </span>
         </h2>
-        <template v-if="section === syncSection">
-          <SyncRule
-            v-for="field in section"
-            :key="field.key"
-            :field-key="field.key"
-            v-model="values[field.key]"
-            v-model:matching="matching[field.key]"
-            :readonly="extension.enabled"
-            :disabled="busy"
-          />
-        </template>
         <ChannelField
-          v-else
           v-for="field in section"
           :key="field.key"
           :field="field"
@@ -195,7 +165,7 @@ function save() {
             busy || (!dirty && !channel?.endpoint && channel?.configured)
           "
         >
-          {{ t("保存渠道配置") }}
+          {{ t(adding ? "添加账号" : "保存账号设置") }}
         </button>
       </div>
     </form>

@@ -1,3 +1,4 @@
+import type { Model } from "../generated/mygo";
 import { computed } from "vue";
 import { host } from "../host";
 import { t } from "../i18n";
@@ -10,6 +11,24 @@ import {
   state,
 } from "./desktop";
 import { useList } from "./list";
+
+function defaultModel(models: Model[], selected?: string) {
+  return models.find((m) => (selected ? m.model === selected : m.isDefault));
+}
+
+export function defaultModelLabel(
+  models: Model[],
+  selected?: string,
+  fromAccount = false,
+) {
+  const model = defaultModel(models, selected);
+  const name = model?.displayName || selected;
+  return name
+    ? t(fromAccount ? "跟随账号 · {model}" : "跟随 Agent · {model}", {
+        model: name,
+      })
+    : t("跟随 Agent 默认模型");
+}
 
 export const installedAgents = computed(() =>
   (state.value?.extensions ?? []).filter(

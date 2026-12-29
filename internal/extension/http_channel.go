@@ -23,7 +23,9 @@ func (h *Host) accountItem(ch config.Channel) *Item {
 		ext.PackageSource = "managed"
 		ext.Name = ch.PluginID
 	}
-	return &Item{Extension: ext, channel: messages.New(h.home, ch, h.runner, h.notifyChange, h.notifyRooms)}
+	channel := messages.New(h.home, ch, h.runner, h.notifyChange, h.notifyRooms)
+	channel.Processes = &h.processes
+	return &Item{Extension: ext, channel: channel}
 }
 
 func (h *Host) saveAccount(edit string, ch config.Channel, save func(*messages.Channel, *messages.Channel) error) (HTTPRegistration, error) {
@@ -109,6 +111,23 @@ func (h *Host) RegisterHTTPChannel(ctx context.Context, id, name, endpoint, pass
 	return h.saveAccount(id, ch, func(c, _ *messages.Channel) error { return c.RegisterHTTP(conn, password) })
 }
 
+func (h *Host) UpdateAccountTriggers(ctx context.Context, id, kind string, patch messages.RoomPatch) error {
+	it := h.find(id)
+	if it == nil || it.channel == nil || it.channel.AccountID() == "" {
+		return errors.New("没有这个渠道账号")
+	}
+	it.mu.Lock()
+	defer it.mu.Unlock()
+	if h.find(id) != it {
+		return errors.New("渠道已变化")
+	}
+	if err := it.channel.UpdateRoomDefaults(ctx, kind, patch); err != nil {
+		return err
+	}
+	h.notifyRooms()
+	return nil
+}
+
 func (h *Host) ConfigureMessageChannel(ctx context.Context, id string, account messages.AccountConfig) (HTTPRegistration, error) {
 	it := h.find(id)
 	if it == nil || it.channel == nil || it.PluginID == "" {
@@ -129,6 +148,7 @@ func (h *Host) ConfigureMessageChannel(ctx context.Context, id string, account m
 	}
 	ch.ID = m.ChannelID
 	probe := messages.New(h.home, ch, nil, nil, nil)
+	probe.Processes = &h.processes
 	settings, login, err := probe.PrepareManaged(ctx, m, account.Values, previous)
 	if err != nil || login != nil {
 		return HTTPRegistration{Login: login}, err

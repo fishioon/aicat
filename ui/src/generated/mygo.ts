@@ -9,6 +9,18 @@ export interface AccountConfig {
   secret?: string;
 }
 
+export interface AccountRoomSettings {
+  model: string;
+  name: string;
+  automatic: boolean;
+  prompt: string;
+  agent: string;
+  context: Record<string, string>;
+  trigger: RoomTrigger;
+  agentOverride: boolean;
+  modelOverride: boolean;
+}
+
 export interface Application {
   bundleID: string;
   name: string;
@@ -313,6 +325,7 @@ export interface Message {
 export type MessageType = "text" | "image" | "voice" | "video" | "file" | "link" | "card" | "location" | "emotion" | "weapp" | "revoke" | "redpacket" | "transfer" | "sphfeed" | "news" | "system" | "event" | "voip" | "mixed" | "chatrecord" | "schedule" | "relay" | "unknown";
 
 export interface MessagesState {
+  triggerDefaults?: Record<string, AccountRoomSettings>;
   canOpenWeb?: boolean;
   endpoint?: string;
   username?: string;
@@ -811,6 +824,7 @@ export const Desktop = {
   syncProviderModels: bind<[string], void>("Desktop.SyncProviderModels", (id: string) => [id]),
   testMCPService: bind<[MCPServiceInput], MCPServiceProbe>("Desktop.TestMCPService", (in_: MCPServiceInput) => [in_]),
   uninstallExtension: bind<[string], void>("Desktop.UninstallExtension", (id: string) => [id]),
+  updateAccountTriggers: bind<[string, string, RoomPatch], void>("Desktop.UpdateAccountTriggers", (id: string, kind: string, patch: RoomPatch) => [id, kind, patch]),
   updateExtension: bind<[string], void>("Desktop.UpdateExtension", (id: string) => [id]),
   updateRoomSettings: bind<[string, RoomPatch], void>("Desktop.UpdateRoomSettings", (id: string, patch: RoomPatch) => [id, patch]),
   usage: bind<[string], Report>("Desktop.Usage", (period: string) => [period]),

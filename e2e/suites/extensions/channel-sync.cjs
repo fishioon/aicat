@@ -9,40 +9,46 @@ async function channelSync({ page, root, rpc, wait, check, shot }) {
   const accountFile=path.join(root,"signed-in");
   const requests=path.join(root,"sync-requests");
   fs.writeFileSync(accountFile,"A");
-  const field = { section: "消息同步", type: "string", input: "regex" };
+  const field = { section: "群聊发送", type: "string", input: "regex" };
   const { file } = buildTarball(root, id, {
     "package.json": JSON.stringify({
       name: "@aicat/wecom-local", version: "1.0.0", type: "module",
       aicat: {
         id, channel_id: "wecom", api: 4, entry: "index.mjs",
         fields: [
-          { ...field, key: "direct_remark_pattern", label: "私聊备注正则" },
           { ...field, key: "group_remark_pattern", label: "群聊备注正则", defaultValue: "^ai\\." },
         ],
         statusMessages: { "zh-Hans": {
           SETUP: "先在本机登录企业微信，再启用插件。若系统询问，请允许访问企业微信的本地文件。",
-          CONNECTED: "已连接。私聊和群聊按「消息同步」中的备注正则筛选。",
+          CONNECTED: "已连接。",
         } },
       },
     }),
     "index.mjs": `import fs from "node:fs";
-      const account=fs.readFileSync(${JSON.stringify(accountFile)},"utf8");
+      const selected = () => fs.readFileSync(${JSON.stringify(accountFile)},"utf8");
+      const account = process.env.AICAT_ACCOUNT_ID || selected();
       let settings;
       const server = Bun.serve({
         hostname: "127.0.0.1", port: 0,
         async fetch(req) {
           const url = new URL(req.url);
+          if (selected() !== account)
+            return Response.json({error:"ACCOUNT_INACTIVE"},{status:409});
           if (url.pathname === "/v1/connect") {
             const body=await req.json();
             if("username" in body) return new Response(null,{status:400});
             settings=body.config ?? {};
-            return Response.json({ channel_id: "wecom", name: "Fixture", token: "fixture", account_id: account, capabilities: [] });
+            return Response.json({ channel_id: "wecom", name: "Fixture", token: "fixture", account_id: account, capabilities: ["rooms"] });
+          }
+          if (url.pathname === "/v1/room") {
+            const id=url.searchParams.get("roomid");
+            return Response.json({id,type:id==="same"?"direct":"group",name:id,members:[]});
           }
           if (url.pathname === "/v1/messages") {
             await Bun.sleep(150);
             const cursor=url.searchParams.get("cursor");
             fs.appendFileSync(${JSON.stringify(requests)},JSON.stringify({account,cursor,settings})+"\\n");
-            const messages=cursor?[]:[{roomid:"same",msgid:"one",from:"peer",msgtype:"text",msgtime:1,text:{content:account}}];
+            const messages=cursor?[]:["same","team"].map(roomid=>({roomid,msgid:roomid,from:"peer",msgtype:"text",msgtime:1,text:{content:account}}));
             return Response.json({cursor:"from-"+account,messages});
           }
           return new Response(null, { status: 404 });
@@ -52,20 +58,28 @@ async function channelSync({ page, root, rpc, wait, check, shot }) {
   });
   await rpc("SetPreferences", { language: "zh-Hans", theme: "light" });
   await rpc("InstallExtensionSource", { source: file });
-  await rpc("ConfigureMessageChannel", id, { values: {} });
   await page.locator("#nav-extensions").click();
   const open = () => page.locator("#extension-" + id).click();
   await open();
+  const add = page.locator("#add-account");
+  await add.waitFor();
+  assert.equal(await page.locator("#feature-wecom-local, #account-triggers, #native-channel-settings, [data-account]").count(), 0);
+  await shot("no-accounts");
+  await add.click();
+  await page.locator(`[data-account="${key}"]`).waitFor();
+  assert.equal(await page.locator("#extension-settings-page").getAttribute("data-extension"), key);
+  check("未添加账号时只显示添加入口，添加后才显示该账号的设置");
   const toggle = page.locator(`[id="feature-${key}"]`);
   const form = page.locator("#native-channel-settings form");
-  const direct = form.getByRole("combobox", { name: "私聊同步范围" });
-  const group = form.getByRole("combobox", { name: "群聊同步范围" });
-  const pattern = form.locator("#channel-direct_remark_pattern");
+  const direct = page.locator("#account-direct-automatic");
+  const group = page.locator("#account-group-automatic");
+  const chat = page.locator("#account-direct-trigger-chat");
   const groupPattern = form.locator("#channel-group_remark_pattern");
-  const save = form.getByRole("button", { name: "保存渠道配置" });
+  const save = form.getByRole("button", { name: "保存账号设置" });
   const config = async () => (await rpc("ReadExtensionConfig", key)).settings;
-  assert.equal(await direct.locator("option:checked").textContent(), "全部私聊");
-  assert.equal(await pattern.count(), 0);
+  assert.equal(await direct.getAttribute("aria-checked"),"false");
+  assert.equal(await group.getAttribute("aria-checked"),"false");
+  assert.equal(await form.locator("#channel-direct_remark_pattern").count(),0);
   assert.equal(await groupPattern.inputValue(), "^ai\\.");
   await wait(() => toggle.isEnabled());
   await shot("edit");
@@ -77,9 +91,34 @@ async function channelSync({ page, root, rpc, wait, check, shot }) {
   await toggle.click();
   await page.locator(".xd-state-text").filter({ hasText: "已连接" }).waitFor();
   await form.getByText("停用后可编辑").waitFor();
-  assert.equal(await form.locator("input,select,button").count(), 0);
-  assert.match(await form.innerText(), /全部私聊/);
-  assert.match(await form.innerText(), /以「ai\.」开头/);
+  assert(await groupPattern.isDisabled());
+  const defaults = async () => (await rpc("State")).messageChannels[key].triggerDefaults;
+  const rooms = async () => (await rpc("ListRooms")).filter(r=>r.accountId==="A");
+  await wait(async () => (await rooms()).length===2);
+  const room = async kind => (await rooms()).find(r=>r.room.type===kind);
+  assert((await rooms()).every(r=>!r.settings.automatic));
+  await shot("connected-paused");
+  await direct.click();
+  await wait(async () => (await room("direct")).settings.automatic);
+  assert.equal((await room("group")).settings.automatic,false);
+  check("新账号连接后私聊和群聊都保存消息，单独开启私聊不会开启群聊");
+  await chat.click();
+  await wait(async () => !(await defaults()).direct.trigger.chat.enabled);
+  await page.locator("#account-triggers .room-drawer-entry").first().click();
+  await page.locator("#account-direct-trigger-regex").check();
+  await page.locator("#account-direct-regex-pattern").fill("^你好");
+  await page.locator(".room-modal .primary").click();
+  await wait(async () => (await defaults()).direct.trigger.regex.pattern==="^你好");
+  await group.click();
+  await wait(async () => (await defaults()).group.automatic);
+  assert.equal((await room("group")).settings.trigger.chat.enabled,true);
+  assert.equal((await room("direct")).settings.trigger.regex.enabled,true);
+  await rpc("UpdateRoomSettings",(await room("group")).id,{trigger:{chat:{enabled:false}}});
+  await page.locator("#account-group-trigger-proactive").click();
+  await wait(async () => (await room("group")).settings.trigger.proactive.enabled);
+  assert.equal((await room("group")).settings.trigger.chat.enabled,false);
+  assert.equal((await room("direct")).settings.trigger.proactive.enabled,false);
+  check("启用期间可分别修改私聊和群聊默认规则，Room 只覆盖已改字段");
   await page.locator("#notice").waitFor({ state: "hidden" });
   await shot("connected");
   await page.locator("#extension-menu").click();
@@ -87,36 +126,19 @@ async function channelSync({ page, root, rpc, wait, check, shot }) {
   assert.equal(await remove.count(), 0);
   await page.keyboard.press("Escape");
   check("停用和启用时均无删除渠道操作");
-  check("默认全部私聊和群备注前缀以只读文本展示");
   await toggle.click();
-  await direct.selectOption({ label: "按备注匹配" });
-  for (const value of ["", "  ", "[", "a".repeat(257)]) {
-    await pattern.fill(value);
-    assert.equal(await pattern.evaluate(el => el.checkValidity()), false);
-    assert(await toggle.isDisabled());
-  }
-  await pattern.fill("^客户");
-  await group.selectOption({ label: "不同步" });
-  assert.equal(await groupPattern.count(), 0);
-  assert.match(await form.innerText(), /停止同步和发送群消息/);
-  await group.selectOption({ label: "按备注匹配" });
-  assert.equal(await groupPattern.inputValue(), "^ai\\.");
-  await group.selectOption({ label: "不同步" });
-  await page.locator("#notice").waitFor({ state: "hidden" });
-  await shot("custom");
+  await wait(()=>groupPattern.isEnabled());
+  await groupPattern.fill("");
   await save.click();
   await wait(async () => (await config())?.group_remark_pattern === "");
-  assert.equal((await config()).direct_remark_pattern, "^客户");
-  check("选择备注匹配时拒绝空白、非法和过长表达式，切换时保留草稿");
-  await page.locator("#extensions-all").click();
-  await open();
-  assert.equal(await pattern.inputValue(), "^客户");
-  assert.equal(await group.locator("option:checked").textContent(), "不同步");
-  await direct.selectOption({ label: "全部私聊" });
-  await save.click();
-  await wait(async () => (await config()).direct_remark_pattern === "");
+  assert.equal((await defaults()).direct.automatic,true);
+  assert.equal((await defaults()).direct.trigger.regex.pattern,"^你好");
+  await shot("custom");
+  await add.click();
+  await page.locator("#notice").filter({hasText:"该账号已接入"}).waitFor();
   assert.equal((await config()).group_remark_pattern, "");
-  check("明确保存空字符串后群聊保持关闭，私聊可切回全部同步");
+  assert.equal(await page.locator("[data-account]").count(), 1);
+  check("重新保存渠道配置保留触发规则");
   const switchTo=async account=>{
     const key = "channel@wecom:"+account;
     fs.writeFileSync(accountFile,account);
@@ -135,17 +157,49 @@ async function channelSync({ page, root, rpc, wait, check, shot }) {
   assert.deepEqual(second.settings,{});
   const other=(await rpc("ListRooms")).find(r=>r.accountId==="B");
   assert(other && other.id!==first.id);
-  await rpc("ConfigureMessageChannel","channel@wecom:B",{values:{group_remark_pattern:"^other"}});
+  assert((await rpc("ListRooms")).filter(r=>r.accountId==="B").every(r=>!r.settings.automatic));
+  await page.locator('[data-account="channel@wecom:B"] button.trunc').click();
+  await wait(async () => (await groupPattern.inputValue()) === "^ai\\.");
+  await groupPattern.fill("^other");
+  await save.click();
+  await wait(async () => (await rpc("ReadExtensionConfig","channel@wecom:B")).settings?.group_remark_pattern === "^other");
+  await page.locator(`[data-account="${key}"] button.trunc`).click();
+  await wait(async () => (await groupPattern.inputValue()) === "");
+  assert.equal(await direct.getAttribute("aria-checked"),"true");
+  check("选择账号后切换表单，保存 B 的规则不影响 A 的设置");
   const back=await switchTo("A");
   assert.equal(back.cursor,"from-A");
   assert.equal(back.settings.group_remark_pattern,"");
-  assert.equal((await rpc("ListRooms")).length,2);
+  assert.equal((await rpc("ListRooms")).length,4);
+  assert.equal((await rpc("State")).messageChannels["channel@wecom:B"].triggerDefaults.direct.trigger.regex.enabled,false);
   assert.equal((await rpc("ReadRoomByID",first.id)).accountId,"A");
-  check("切换账号不需要解绑，同名会话隔离，切回后恢复同步规则和游标");
+  check("切换账号不需要解绑，同名会话隔离，切回后恢复账号规则和游标");
+  const bKey = "channel@wecom:B";
+  await rpc("SetExtensionEnabled", key, true);
+  await rpc("SetExtensionEnabled", bKey, true);
+  const phases = async (a, b) => {
+    const channels = (await rpc("State")).messageChannels;
+    return channels[key].phase === a && channels[bKey].phase === b;
+  };
+  await wait(() => phases("connected", "standby"));
+  await page.locator('[data-account="channel@wecom:B"]').getByText("等待切换").waitFor();
+  fs.writeFileSync(accountFile, "C");
+  await wait(() => phases("standby", "standby"));
+  assert(!(await rpc("State")).messageChannels["channel@wecom:C"]);
+  fs.writeFileSync(requests, "");
+  fs.writeFileSync(accountFile, "B");
+  await wait(() => phases("standby", "connected"));
+  await wait(() => fs.readFileSync(requests,"utf8").trim());
+  const resumed = JSON.parse(fs.readFileSync(requests,"utf8").split("\n")[0]);
+  assert.equal(resumed.account, "B");
+  assert.equal(resumed.cursor, "from-B");
+  assert.equal(resumed.settings.group_remark_pattern, "^other");
+  await rpc("SetExtensionEnabled", key, false);
+  await rpc("SetExtensionEnabled", bKey, false);
+  check("已绑定账号可以在后台启用并等待，切到未知账号全部暂停，切回只恢复当前账号");
   await page.locator('[data-account="channel@wecom:A"] button.trunc').click();
   await rpc("SetPreferences", { language: "en", theme: "dark" });
   await page.setViewportSize({ width: 820, height: 720 });
-  await form.getByRole("combobox", { name: "Sync scope for Group chats" }).selectOption({ label: "Match remarks" });
   await groupPattern.fill("^" + "a".repeat(255));
   await wait(() => form.evaluate(el => el.scrollWidth <= el.clientWidth));
   assert(!(await form.innerText()).includes("a".repeat(255)));

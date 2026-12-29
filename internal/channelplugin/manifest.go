@@ -18,6 +18,8 @@ const ChannelAPI = 4
 type Manifest struct {
 	Agent          *AgentManifest               `json:"agent,omitempty"`
 	ChannelID      string                       `json:"channel_id"`
+	SharedProcess  bool                         `json:"sharedProcess,omitempty"`
+	FixedUsername  string                       `json:"username,omitempty"`
 	Scenes         map[string]string            `json:"scenes,omitempty"`
 	StatusMessages map[string]map[string]string `json:"statusMessages,omitempty"`
 	API            int                          `json:"api"`
@@ -183,6 +185,9 @@ func inspectManifest(packageDir string, d Descriptor) (Manifest, string, error) 
 			return Manifest{}, "", errors.New("渠道配置字段无效")
 		}
 		fields[f.Key] = f
+	}
+	if u := m.FixedUsername; u != "" && (len(u) > 256 || strings.TrimSpace(u) != u || strings.ContainsAny(u, "\x00\r\n") || fields["username"].Key != "") {
+		return Manifest{}, "", errors.New("渠道固定 username 无效")
 	}
 	entry, err := safeEntry(packageDir, m.Entry)
 	return m, entry, err

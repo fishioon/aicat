@@ -60,6 +60,7 @@ type Host struct {
 	ctx               context.Context
 	home              string
 	plugins           *channelplugin.Store
+	processes         messages.ProcessPool
 	items             []*Item
 	changed, activity func()
 	roomsRevision     atomic.Uint64
@@ -173,7 +174,7 @@ func (h *Host) Snapshot(cfg config.Config) ([]State, map[string]messages.State) 
 		}
 		if ext.PackageFormat == "http" {
 			ext.CanSend = it.channel.CanSend()
-			ch := it.channel.Snapshot(channelplugin.Status{Installed: true}, cfg.Extensions[it.ID])
+			ch := it.channel.Snapshot(channelplugin.Status{Installed: true}, cfg)
 			channels[it.ID] = ch
 			customName := ext.Name
 			ext.Name = cmp.Or(customName, ch.ServiceName, ext.ID)
@@ -185,7 +186,7 @@ func (h *Host) Snapshot(cfg config.Config) ([]State, map[string]messages.State) 
 		}
 		d, ok := packages[ext.PluginID]
 		if ext.PackageSource == "managed" {
-			ch := it.channel.Snapshot(d, cfg.Extensions[it.ID])
+			ch := it.channel.Snapshot(d, cfg)
 			channels[it.ID] = ch
 			ext.Name = cmp.Or(d.Name, ext.PluginID)
 			if ch.AccountID != "" {

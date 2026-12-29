@@ -71,7 +71,13 @@ Traffic records are held in bounded memory. Records may be evicted or truncated 
 
 In **Extensions**, choose [WeCom](https://github.com/fishioon/aicat-wecom-local) or [XChat](https://github.com/fishioon/aicat-xchat#配置项) and select **Install**. Both install from the default branch of a public GitHub repository without a GitHub sign-in. Before enabling XChat, follow the extension’s setup guide to prepare your X app credentials, user credentials, and XChat private key.
 
-For [WeChat for Linux](https://github.com/fishioon/aicat-wechat-linux), start the container and install its managed plugin to configure message filters in AICat. Direct [HTTP connections](message-api.html) apply only server-side rules.
+After installation, select **Add account**. Review the account and its settings, then enable it in the account list. To add another company, switch to that company in WeCom first.
+
+For [WeChat for Linux](https://github.com/fishioon/aicat-wechat-linux), start the container and install its managed plugin or use a direct [HTTP connection](message-api.html).
+
+Select an account in Extensions and open **Conversation defaults**. New accounts store messages with the Agent off. Turn it on separately for direct or group chats to configure triggers, Agent, model, prompt and context. Earlier messages are not replayed.
+
+Each Room can override individual fields. Use the Agent and model menus to resume following defaults. The global Agent applies when neither the account nor the Room selects one. Switching to a different Agent uses that Agent’s default model. A context override replaces the entire JSON object. Schedules belong only to individual Rooms.
 
 For other sources, go to **Extensions → Add** and enter a trusted npm package, Git repository, archive URL, or local path. Include a version or branch in the same field, for example `@publisher/channel@^1.0.0` or `https://github.com/owner/repo#main`. Disable the extension and select **Check for updates** to have the bundled Bun update the saved dependency. Installation skips lifecycle scripts, so the repository must include a ready-to-load plugin entry point.
 

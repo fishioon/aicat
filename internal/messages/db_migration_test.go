@@ -56,8 +56,9 @@ func TestPlatformAccountAndCursorScope(t *testing.T) {
 	if err := first.saveCursor("linux-42"); err != nil {
 		t.Fatal(err)
 	}
-	room := newID()
-	if err := db.recordMessages(room, "wechat", "one", "group", "", []Message{{MsgID: "first", From: "peer"}}, 10); err != nil {
+	saved, err := first.appendRoom("one", "group", "", []Message{{MessageHeader: MessageHeader{MsgID: "first", From: "peer"}}})
+	room := saved.id
+	if err != nil {
 		t.Fatal(err)
 	}
 	other := connect(linux, "two")
@@ -168,7 +169,7 @@ func TestV5AccountMigration(t *testing.T) {
 	}
 }
 
-func TestEditSyncRuleAfterRestart(t *testing.T) {
+func TestRemoveLegacySyncRuleAfterRestart(t *testing.T) {
 	home := t.TempDir()
 	if _, err := config.Load(home); err != nil {
 		t.Fatal(err)
@@ -186,7 +187,7 @@ func TestEditSyncRuleAfterRestart(t *testing.T) {
 	if before["direct_remark_pattern"] != "^oldprivate" {
 		t.Fatal(before)
 	}
-	m := channelplugin.Manifest{ID: ch.PluginID, ChannelID: ch.ID, Fields: []channelplugin.Field{{Key: "group_remark_pattern", Type: "string"}, {Key: "direct_remark_pattern", Type: "string"}}}
+	m := channelplugin.Manifest{ID: ch.PluginID, ChannelID: ch.ID, Fields: []channelplugin.Field{{Key: "group_remark_pattern", Type: "string"}}}
 	next := New(home, ch, nil, nil, nil)
 	edited, _, err := next.PrepareManaged(t.Context(), m, map[string]any{"group_remark_pattern": "^newgroup"}, c)
 	if err != nil {
@@ -202,7 +203,7 @@ func TestEditSyncRuleAfterRestart(t *testing.T) {
 	if after["group_remark_pattern"] != "^newgroup" {
 		t.Fatal(after)
 	}
-	if after["direct_remark_pattern"] != old["direct_remark_pattern"] {
-		t.Error("private rule lost")
+	if _, ok := after["direct_remark_pattern"]; ok {
+		t.Error("obsolete private rule retained")
 	}
 }

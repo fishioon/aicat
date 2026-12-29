@@ -153,11 +153,14 @@ footer{padding:17px 0 28px;border-top:1px solid var(--line)}
     <details>
       <summary><b>POST</b><code>/v1/connect</code><span>确认服务与当前身份</span><em>必需</em></summary>
       <div class="example">
-        <p><code>password</code> 和 <code>config</code> 按需提供。服务校验凭据，重复握手保留登录进度。</p>
+        <p><code>password</code> 和 <code>config</code> 按需提供。仅当旧版托管插件在清单中声明固定的 <code>aicat.username</code> 时，宿主才在请求中附带该 <code>username</code>。服务校验凭据，重复握手保留登录进度。</p>
         <pre data-json>{"password":"example-key","config":{}}</pre>
         <p>响应必须提供稳定的 <code>channel_id</code>、<code>name</code>、会话 <code>token</code>、平台原始 <code>account_id</code> 和字符串数组 <code>capabilities</code>。字符串均非空，能力数组可为空。</p>
         <p>响应中的 <code>username</code> 可选，仅用于显示。添加时以响应的 <code>(channel_id, account_id)</code> 识别账号，按平台会话 ID 区分 Room。重复添加会打开已有连接并保留配置和凭据。启用和重连时核对平台和账号，身份变化时停止收发。游标按插件 ID 或 HTTP 服务地址分别保存。</p>
-        <p>宿主给托管插件提供渠道根目录 <code>AICAT_STATE_DIR</code>。插件根据已核验的 <code>account_id</code> 隔离账号状态。需要后台收消息时，在首次 <code>GET /v1/messages</code> 时启动。</p>
+        <p>宿主给托管插件提供渠道根目录 <code>AICAT_STATE_DIR</code>。默认按账号启动进程。添加账号时 <code>AICAT_ACCOUNT_ID</code> 为空，运行已添加的账号时为该账号的 <code>account_id</code>。插件应在初始化凭据前核对账号，并按账号隔离状态。需要后台收消息时，在首次 <code>GET /v1/messages</code> 时启动。</p>
+        <p>仅托管插件在账号已绑定、客户端选中了其他账号时，可返回 HTTP 409 和 <code>{"error":"ACCOUNT_INACTIVE"}</code>。宿主停止当前会话，默认每秒重试连接，重新核对账号后从原游标续读。若插件要求用户手动重新启用，返回 HTTP 409 和 <code>{"error":"ACCOUNT_REENABLE_REQUIRED"}</code>，宿主停止本次运行的自动重连。</p>
+        <p>对于同一时间只能使用一个账号的客户端，插件可声明 <code>aicat.sharedProcess</code> 为 <code>true</code>。支持该模式的宿主设置 <code>AICAT_SHARED_PROCESS=1</code>，同一插件共用一个进程，改用 <code>POST /v1/connect</code> 请求体的 <code>account_id</code> 指定账号。<code>probe:true</code> 表示仅验证配置或识别新账号，不得替换当前会话。</p>
+        <p>共享进程中，非当前账号的连接请求返回 <code>ACCOUNT_INACTIVE</code> 时，可在响应中附带 <code>active_account_id</code> 以唤醒对应的已启用账号。有活动会话时其他账号不轮询，全部等待时共用一次每 5 秒的连接重试。宿主使用会话令牌调用 <code>POST /v1/disconnect</code> 释放原会话，插件应接受已暂停会话的令牌并在成功后使其失效。最后一个账号停用后进程退出。</p>
         <p>成功响应可提供 <code>url</code>，表示当前账号支持<a href="#web-page">打开网页</a>。它是申请一次性网页地址的接口路径，无需增加 <code>capabilities</code>。省略时隐藏入口。</p>
         <p>可选的 <code>icon</code> 为 PNG、JPEG 或 WebP 的 Base64 Data URL，解码后最多 256 KiB。AICat 缓存图标，缺失或无效时显示默认图标。</p>
         <div class="pair">

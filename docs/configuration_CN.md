@@ -71,7 +71,13 @@ traffic:
 
 在「扩展 → 官方推荐」中选择[企业微信](https://github.com/fishioon/aicat-wecom-local)或 [XChat](https://github.com/fishioon/aicat-xchat#配置项)，点击「安装」。两者都从公开 GitHub 仓库的默认分支安装，无需登录 GitHub。启用 XChat 前，请按扩展说明准备 X 应用和账号凭据及 XChat 私钥。
 
-使用 [Linux 微信](https://github.com/fishioon/aicat-wechat-linux) 时，启动容器并安装配套托管插件，在渠道设置中配置消息同步。直接接入 [HTTP 消息源](message-api.html) 时只应用服务端规则。
+安装后，点「添加账号」接入当前账号。确认账号和设置后，在账号行启用。添加其他企业前，先在企业微信中切换到目标企业。
+
+使用 [Linux 微信](https://github.com/fishioon/aicat-wechat-linux) 时，可启动容器并安装配套托管插件，也可以直接接入 [HTTP 消息源](message-api.html)。
+
+在扩展详情中选中账号，在「会话默认设置」里分别配置私聊和群聊。新账号默认关闭 Agent，连接后仍接收和保存消息。开启后可设置触发规则、Agent、模型、Prompt 和上下文，不会补跑之前收到的消息。
+
+Room 只覆盖单独设置过的字段，定时任务只在 Room 中管理。Agent 和模型可在下拉框中恢复跟随，未指定 Agent 时使用全局 Agent。换用其他 Agent 后，模型跟随新 Agent 的默认值。上下文作为一个完整的 JSON 对象覆盖。
 
 也可以在「扩展 → 添加」里输入可信的 npm 包名、Git 仓库地址、安装包链接或本地路径。需要指定版本时，把版本写在同一个输入框中，例如 `@publisher/channel@^1.0.0` 或 `https://github.com/owner/repo#main`。停用扩展后点「检查更新」，内置 Bun 会根据已保存的依赖更新。安装时不执行生命周期脚本，仓库应包含可直接加载的插件入口。
 

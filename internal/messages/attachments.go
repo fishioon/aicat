@@ -157,7 +157,7 @@ func (c *Channel) GetRoomMedia(ctx context.Context, room RoomIdentity, mediaID s
 	if room.Channel != c.id || !config.ValidRoomID(room.ID) || strings.TrimSpace(mediaID) == "" || len(mediaID) > 1024 {
 		return RoomMedia{}, errors.New("无效媒体引用")
 	}
-	roomDir := c.rooms.dirByID(room.ID)
+	roomDir := c.roomDir(room.ID)
 	if err := ctx.Err(); err != nil {
 		return RoomMedia{}, err
 	}

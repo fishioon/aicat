@@ -461,6 +461,10 @@ func (d *Desktop) RegisterHTTPChannel(ctx context.Context, id, name, rawURL, pas
 		return d.app.r.extensions.RegisterHTTPChannel(ctx, id, name, rawURL, password)
 	})
 }
+func (d *Desktop) UpdateAccountTriggers(ctx context.Context, id, kind string, patch messages.RoomPatch) error {
+	return d.readyNotify(func() error { return d.app.r.extensions.UpdateAccountTriggers(ctx, id, kind, patch) })
+}
+
 func (d *Desktop) ReadExtensionConfig(ctx context.Context, id string) (map[string]any, error) {
 	return withReadyCtx(d, ctx, func() (map[string]any, error) { return d.app.r.extensions.ReadConfig(id) })
 }

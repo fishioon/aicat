@@ -22,11 +22,24 @@ func (c *Channel) credentials() (AccountConfig, error) {
 	return account, err
 }
 
-func (c *Channel) Snapshot(pkg channelplugin.Status, cfg config.Extension) State {
+func (c *Channel) Snapshot(pkg channelplugin.Status, cfg config.Config) State {
+	ext := cfg.Extensions[c.Account.ExtensionID()]
 	c.mu.Lock()
 	s := c.state
 	s.CanOpenWeb = c.connectedLocked() && c.httpSession.info.URL != ""
 	c.mu.Unlock()
+	if c.AccountID() != "" {
+		s.TriggerDefaults = make(map[string]AccountRoomSettings, 2)
+		for _, kind := range []string{"direct", "group"} {
+			base := cfg.RoomDefaults.ForConversation(kind, pkg.Manifest.Room)
+			overrides := ext.TriggerDefaults[kind]
+			settings := overrides.Apply(base, cfg.Extensions)
+			s.TriggerDefaults[kind] = AccountRoomSettings{
+				RoomSettings: settings, AgentOverride: overrides.Agent != nil,
+				ModelOverride: overrides.ModelAgent == settings.Agent && overrides.Model != nil,
+			}
+		}
+	}
 	if !c.managed {
 		s.Configured = true
 		s.Validated = true
@@ -41,7 +54,7 @@ func (c *Channel) Snapshot(pkg channelplugin.Status, cfg config.Extension) State
 		return s
 	}
 	account, err := c.credentials()
-	values := cfg.Values
+	values := ext.Values
 	s.Configured = pkg.Installed && err == nil && c.validatePluginSettings(pkg.Manifest, mergedSettings(values, account)) == nil
 	s.Validated = s.Configured
 	for _, f := range pkg.Manifest.Fields {
@@ -50,6 +63,41 @@ func (c *Channel) Snapshot(pkg channelplugin.Status, cfg config.Extension) State
 		}
 	}
 	return s
+}
+
+func (c *Channel) UpdateRoomDefaults(ctx context.Context, kind string, patch RoomPatch) error {
+	if patch.Name != nil || (kind != "direct" && kind != "group") {
+		return errors.New("无效的会话默认设置")
+	}
+	cfg, err := config.Load(c.home)
+	if err != nil {
+		return err
+	}
+	var template *config.RoomTemplate
+	if c.managed {
+		m, err := channelplugin.New(c.home).Manifest(c.Account.PluginID)
+		if err != nil {
+			return err
+		}
+		template = m.Room
+	}
+	base := cfg.RoomDefaults.ForConversation(kind, template)
+	id := c.Account.ExtensionID()
+	old := cfg.Extensions[id].TriggerDefaults[kind]
+	room := roomSnapshot{cfg: cfg, defaults: base, settings: old.Apply(base, cfg.Extensions)}
+	if patch.Model != nil && *patch.Model != "" {
+		if err := c.runner.ValidateModel(ctx, patch.targetAgent(room), c.home, *patch.Model); err != nil {
+			return err
+		}
+	}
+	next, err := patch.merge(c.home, old, room)
+	if err != nil {
+		return err
+	}
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	return config.SetAccountRules(c.home, id, kind, next)
 }
 
 func (c *Channel) Installed() bool {
@@ -112,6 +160,9 @@ func (c *Channel) validatePluginSettings(m channelplugin.Manifest, settings map[
 			}
 		}
 	}
+	if !known["direct_remark_pattern"] && known["group_remark_pattern"] {
+		delete(settings, "direct_remark_pattern")
+	}
 	for key := range settings {
 		if !known[key] {
 			return errors.New("未知渠道配置：" + key)
@@ -153,11 +204,12 @@ func (c *Channel) PrepareManaged(ctx context.Context, m channelplugin.Manifest, 
 		return nil, nil, err
 	}
 	defer proc.Close()
+	req.Probe = m.SharedProcess
 	client, err := newHTTPSourceClient(proc.Endpoint, proc.Token)
 	if err != nil {
 		return nil, nil, err
 	}
-	info, err := client.Connect(ctx, req)
+	info, err := proc.connect(ctx, client, req)
 	var failure *httpAPIError
 	if errors.As(err, &failure) && failure.Status == 503 {
 		return nil, httpLoginProgress(failure.Message, client.resolveURL(failure.URL)), nil

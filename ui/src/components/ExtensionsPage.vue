@@ -11,14 +11,14 @@ import {
   problem,
   refresh,
   say,
-  modal,
-  closeDialog,
   busy,
   errorMessage,
   type MenuEntry,
   confirmDestructive,
 } from "../state/desktop";
 import { copy } from "../state/traffic";
+import RoomPreferences from "./RoomPreferences.vue";
+import { useRoomActions } from "../state/room-actions";
 import { host } from "../host";
 import { locale, t } from "../i18n";
 import {
@@ -29,7 +29,10 @@ import {
   pluginId,
 } from "../extensions/groups";
 import { extensionName, uiOf } from "../extensions";
-import { useChannelRegistration } from "../channels/registration";
+import {
+  isConnectionField,
+  useChannelRegistration,
+} from "../channels/registration";
 import type { ExtensionState } from "../generated/mygo";
 import { cancelInstall, installPackage, isInstalling } from "../state/packages";
 import ChannelWebButton from "./ChannelWebButton.vue";
@@ -65,19 +68,21 @@ const current = computed(() => {
   if (adding.value) return plugin.value;
   return accounts.value.length === 1 ? accounts.value[0] : selected.value;
 });
+const { saving: savingRules, updateAccountTriggers } = useRoomActions();
+const triggerDefaults = computed(
+  () =>
+    current.value &&
+    state.value?.messageChannels[current.value.id]?.triggerDefaults,
+);
+const accountPlugin = computed(() => plugin.value?.packageFormat === "aicat");
 const showAccount = computed(
-  () => !multiple.value || adding.value || current.value !== plugin.value,
+  () => !accountPlugin.value || current.value?.packageSource === "managed",
 );
 const inUse = (x: ExtensionState) =>
   x.packageFormat !== "agent" &&
   [x, ...accountsOf(x)].some(
     (a) => a.enabled || a.enabling || pending.has(a.id),
   );
-const quickSetup = (x: ExtensionState) =>
-  x.packageFormat === "aicat" &&
-  x.installed &&
-  x.packageSource !== "managed" &&
-  !x.configFields?.length;
 const installedOpen = ref(true);
 const ui = computed(() => uiOf(current.value));
 const installedExtensions = computed(() =>
@@ -99,9 +104,15 @@ const loginChannel = computed(() =>
     ? current.value.id
     : undefined,
 );
+const standby = computed(
+  () =>
+    current.value &&
+    state.value?.messageChannels[current.value.id]?.phase === "standby",
+);
 const lede = computed(() => {
   const x = current.value;
   if (!x) return "";
+  if (standby.value) return x.statusMessages?.[locale.value]?.STANDBY ?? "";
   const guide =
     x.statusMessages?.[locale.value]?.[x.enabled ? "CONNECTED" : "SETUP"];
   return guide || t(plugin.value?.lede ?? x.lede);
@@ -170,8 +181,10 @@ function choose(id: string) {
 }
 
 function detailStateLabel(x: ExtensionState) {
-  if (!x.enabled) return t(x.canEnable || quickSetup(x) ? "未开启" : "待配置");
+  if (!x.enabled) return t(x.canEnable ? "未开启" : "待配置");
   const ch = state.value?.messageChannels[x.id];
+  if (ch?.phase === "standby")
+    return x.statusMessages?.[locale.value]?.ACCOUNT_INACTIVE ?? t("等待切换");
   if (ch)
     return t(
       ch.phase === "error"
@@ -189,7 +202,7 @@ const toggleDisabled = (x: ExtensionState) =>
     busy.value ||
     isInstalling(extensionOf(pluginId(x))) ||
     (!x.enabled &&
-      ((!x.canEnable && !quickSetup(x)) ||
+      (!x.canEnable ||
         (x.id === current.value?.id && !!settings.value?.dirty))));
 
 function saved(id: string, enable = false) {
@@ -244,14 +257,19 @@ const {
 } = useChannelRegistration();
 watch(() => selected.value?.id, cancelLogin);
 
-async function toggle(x: ExtensionState) {
-  if (quickSetup(x)) {
-    if (waiting.value) return cancelLogin();
-    return register(
-      () => host.configureMessageChannel(x.id, { values: {} }),
-      (result) => saved(result.id, !result.existing),
-    );
+function addAccount(x: ExtensionState) {
+  if (waiting.value) return cancelLogin();
+  if (adding.value || x.configFields?.some(isConnectionField)) {
+    adding.value = !adding.value;
+    return;
   }
+  return register(
+    () => host.configureMessageChannel(x.id, { values: {} }),
+    (result) => saved(result.id),
+  );
+}
+
+async function toggle(x: ExtensionState) {
   if (multiple.value && !x.enabled && !x.enabling) choose(x.id);
   if (x.enabling) return host.cancelExtensionEnable(x.id).catch(problem);
   return set(x, !x.enabled);
@@ -268,7 +286,7 @@ function openExtensionMenu(event: MouseEvent, x: ExtensionState) {
     inDir &&
     x.installed &&
     x.packageFormat !== "agent" &&
-    accounts.length < 2
+    (x.packageFormat !== "aicat" || accounts.length === 1)
   )
     entries.push({
       label: target.enabling ? "取消启用" : target.enabled ? "停用" : "启用",
@@ -293,18 +311,6 @@ function openExtensionMenu(event: MouseEvent, x: ExtensionState) {
     run: () => copy("extension-id", x.id),
   });
   popup(event.currentTarget as Element, entries);
-}
-function openAccount(account: ExtensionState) {
-  if (account.enabled && account.packageSource === "managed") {
-    const channel = state.value!.messageChannels[account.id];
-    modal.value = {
-      title: "账号详情",
-      message: channel.error || t("当前账号 {id}", { id: channel.accountId }),
-      actions: [{ label: "关闭", run: closeDialog }],
-    };
-    return;
-  }
-  choose(account.id);
 }
 </script>
 
@@ -417,7 +423,7 @@ function openAccount(account: ExtensionState) {
                 <div class="flex-1 min0">
                   <h1 class="xd-page-title">{{ extensionName(plugin) }}</h1>
                   <div class="xd-meta-row fx">
-                    <span v-if="multiple" class="ink2">{{
+                    <span v-if="accountList && !adding" class="ink2">{{
                       t("{count} 个账号，{connected} 个已连接", {
                         count: accounts.length,
                         connected: accounts.filter(connected).length,
@@ -445,6 +451,11 @@ function openAccount(account: ExtensionState) {
                         · {{ current.installedVersion }}</template
                       >
                     </span>
+                    <span
+                      v-else-if="accountPlugin && current.installed"
+                      class="ink2"
+                      >{{ t("已安装") }}</span
+                    >
                     <div v-else-if="current.installed" class="xd-switch-wrap">
                       <ToggleSwitch
                         :id="'feature-' + current.id"
@@ -486,7 +497,7 @@ function openAccount(account: ExtensionState) {
               </div>
 
               <button
-                v-if="(current.enabling || waiting) && !multiple"
+                v-if="current.enabling && !accountPlugin"
                 :id="'feature-' + current.id"
                 type="button"
                 class="btn flex-none"
@@ -536,7 +547,15 @@ function openAccount(account: ExtensionState) {
               </div>
             </div>
 
-            <p v-if="!multiple && !current.enabling && lede" class="lede">
+            <p
+              v-if="
+                !multiple &&
+                !current.enabling &&
+                lede &&
+                (!accountPlugin || !current.installed || adding || accountList)
+              "
+              class="lede"
+            >
               <ExtensionHint :text="lede" />
             </p>
 
@@ -604,22 +623,31 @@ function openAccount(account: ExtensionState) {
           </header>
 
           <section
-            v-if="plugin.installed && accountList"
-            class="extension-panel"
+            v-if="plugin.installed && accountPlugin"
+            :class="accountList || adding ? 'extension-panel' : 'account-start'"
           >
             <div class="fx between">
-              <h2 class="account-heading">
-                {{ t(adding ? "添加账号" : multiple ? "账号" : "当前账号") }}
+              <h2 v-if="accountList || adding" class="account-heading">
+                {{
+                  t(
+                    adding
+                      ? "添加账号"
+                      : multiple || standby
+                        ? "账号"
+                        : "当前账号",
+                  )
+                }}
               </h2>
               <button
                 id="add-account"
                 type="button"
-                class="account-add fx g4"
+                class="fx g4"
+                :class="accountList || adding ? 'account-add' : 'btn primary'"
                 :disabled="busy || installing"
-                @click="adding = !adding"
+                @click="addAccount(plugin)"
               >
-                <Icon v-if="!adding" name="plus" />{{
-                  t(adding ? "取消" : "添加账号")
+                <Icon v-if="!adding && !waiting" name="plus" />{{
+                  t(adding || waiting ? "取消" : "添加账号")
                 }}
               </button>
             </div>
@@ -629,7 +657,7 @@ function openAccount(account: ExtensionState) {
                 :key="a.id"
                 class="account-row fx g8"
                 :class="{
-                  editing: multiple && current.id === a.id && !a.enabled,
+                  editing: multiple && current.id === a.id,
                 }"
                 :data-account="a.id"
               >
@@ -641,7 +669,11 @@ function openAccount(account: ExtensionState) {
                   )[0].toUpperCase()
                 }}</span>
                 <div class="col g4 flex-1 min0">
-                  <button class="trunc" @click="openAccount(a)">
+                  <button
+                    class="trunc"
+                    @click="choose(a.id)"
+                    :aria-current="current.id === a.id ? 'true' : undefined"
+                  >
                     {{
                       state.messageChannels[a.id]?.username ||
                       state.messageChannels[a.id]?.accountId
@@ -659,28 +691,26 @@ function openAccount(account: ExtensionState) {
                   >
                 </div>
                 <ChannelWebButton v-if="a.enabled" :id="a.id" />
-                <template v-if="multiple">
-                  <button
-                    v-if="a.enabling"
+                <button
+                  v-if="a.enabling"
+                  :id="'feature-' + a.id"
+                  class="btn"
+                  @click="toggle(a)"
+                >
+                  {{ t("取消启用") }}
+                </button>
+                <template v-else>
+                  <span class="xd-state-text ink2 t12 flex-none">{{
+                    a.enabled ? detailStateLabel(a) : t("已停用")
+                  }}</span>
+                  <ToggleSwitch
                     :id="'feature-' + a.id"
-                    class="btn"
-                    @click="toggle(a)"
-                  >
-                    {{ t("取消启用") }}
-                  </button>
-                  <template v-else>
-                    <span class="ink2 t12 flex-none">{{
-                      a.enabled ? detailStateLabel(a) : t("已停用")
-                    }}</span>
-                    <ToggleSwitch
-                      :id="'feature-' + a.id"
-                      class="sm"
-                      :checked="a.enabled"
-                      :label="t(a.enabled ? '停用' : '启用')"
-                      :disabled="toggleDisabled(a)"
-                      @change="toggle(a)"
-                    />
-                  </template>
+                    class="sm"
+                    :checked="a.enabled"
+                    :label="t(a.enabled ? '停用' : '启用')"
+                    :disabled="toggleDisabled(a)"
+                    @change="toggle(a)"
+                  />
                 </template>
               </div>
             </template>
@@ -694,12 +724,41 @@ function openAccount(account: ExtensionState) {
             :messages="current.statusMessages?.[locale]"
           />
           <section
+            v-if="showAccount && current.installed && triggerDefaults"
+            :key="current.id"
+            id="account-triggers"
+            class="extension-panel"
+          >
+            <h2>{{ t("会话默认设置") }}</h2>
+            <p class="ink2 t12">
+              {{
+                t(
+                  "会话单独修改的设置优先，其他设置跟随账号。关闭 Agent 仍会接收消息。",
+                )
+              }}
+            </p>
+            <RoomPreferences
+              v-for="kind in ['direct', 'group']"
+              :key="kind"
+              :source="triggerDefaults[kind]"
+              :direct="kind === 'direct'"
+              :title="
+                kind === 'direct' ? t('私聊启用 Agent') : t('群聊启用 Agent')
+              "
+              :prefix="'account-' + kind"
+              :saving="savingRules"
+              :save="
+                (patch, message) =>
+                  updateAccountTriggers(current!.id, kind, patch, message)
+              "
+            />
+          </section>
+          <section
             v-if="
-              showAccount &&
+              (showAccount || adding) &&
               current.installed &&
               !current.enabling &&
-              ui.Settings &&
-              !quickSetup(current)
+              ui.Settings
             "
             class="extension-panel"
             id="extension-settings-page"
@@ -813,6 +872,9 @@ function openAccount(account: ExtensionState) {
   overflow-wrap: anywhere;
 }
 
+.account-start {
+  margin-top: 24px;
+}
 .account-heading {
   margin: 0;
 }
