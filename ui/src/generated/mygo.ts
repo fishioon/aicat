@@ -364,6 +364,8 @@ export interface MessagesState {
   canOpenWeb?: boolean;
   endpoint?: string;
   username?: string;
+  accountName?: string;
+  organizationId?: string;
   icon?: string;
   savedSecrets?: string[];
   accountId: string;

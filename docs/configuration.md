@@ -78,6 +78,8 @@ Traffic records are held in bounded memory. Records may be evicted or truncated 
 
 In **Extensions**, choose [WeCom](https://github.com/fishioon/aicat-wecom-local) or [XChat](https://github.com/fishioon/aicat-xchat#配置项) and select **Install**. Both install from the default branch of a public GitHub repository without a GitHub sign-in. Before enabling XChat, follow the extension’s setup guide to prepare your X app credentials, user credentials, and XChat private key.
 
+For WeCom, sign in to the desired company on this computer. Select **Add account**, check the account and turn on its switch. Only new messages sync on first connection. See the [WeCom guide](https://github.com/fishioon/aicat-wecom-local#使用) for company switching and group sending under **Advanced settings**.
+
 For [WeChat for Linux](https://github.com/fishioon/aicat-wechat-linux), start the container and install its managed plugin or use a direct [HTTP connection](message-api.html).
 
 Select an account in Extensions and open **Conversation defaults**. New accounts store messages with the Agent off. Turn it on separately for direct or group chats to configure triggers, Agent, model, prompt and context. Earlier messages are not replayed.

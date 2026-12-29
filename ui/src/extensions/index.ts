@@ -76,7 +76,9 @@ export function uiOf(x?: ExtensionState): ExtensionUI {
       channelIcons[`./${x.pluginId || x.id}/assets/${x.pluginId || x.id}.png`],
     recovery: uis[x.pluginId || x.id]?.recovery,
     Settings:
-      native && (!x.enabled || editable.some((field) => field.section))
+      native &&
+      editable.length &&
+      (!x.enabled || editable.some((field) => field.section))
         ? ChannelSettings
         : undefined,
     workArea: () => {

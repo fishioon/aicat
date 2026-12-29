@@ -222,6 +222,7 @@ func (c *Channel) PrepareManaged(ctx context.Context, m channelplugin.Manifest, 
 	}
 	c.Account.AccountID = info.AccountID
 	c.Account.Username = info.Username
+	c.Account.AccountName, c.Account.OrganizationID = info.AccountName, info.OrganizationID
 	return settings, nil, nil
 }
 
@@ -255,6 +256,7 @@ func (c *Channel) checkIdentity(info httpConnectResponse) error {
 	}
 	c.mu.Lock()
 	c.state.Username = info.Username
+	c.state.AccountName, c.state.OrganizationID = info.AccountName, info.OrganizationID
 	c.mu.Unlock()
 	return nil
 }

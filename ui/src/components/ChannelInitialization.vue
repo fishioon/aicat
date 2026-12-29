@@ -14,7 +14,7 @@ const steps = computed(() =>
   props.progress?.steps?.length ? props.progress.steps : [t("正在启用…")],
 );
 const current = computed(() => props.progress?.current ?? 0);
-const translate = (key: string) => props.messages?.[key] ?? key;
+const translate = (key: string) => props.messages?.[key] ?? t(key);
 </script>
 
 <template>

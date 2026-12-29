@@ -1,9 +1,20 @@
 import { onUnmounted, ref } from "vue";
 import { t } from "../i18n";
-import type { HTTPRegistration, Progress } from "../generated/mygo";
-import { run, say } from "../state/desktop";
+import type { HTTPRegistration, Progress, Field } from "../generated/mygo";
+import { errorMessage, run, say } from "../state/desktop";
 
-export function useChannelRegistration() {
+export function isConnectionField(field: Field) {
+  return (
+    field.required ||
+    !field.section ||
+    field.type === "secret" ||
+    field.input === "url"
+  );
+}
+
+export function useChannelRegistration({ inlineErrors = false } = {}) {
+  const error = ref("");
+  const pending = ref(false);
   const login = ref<Progress>();
   let timer: ReturnType<typeof setTimeout>;
   let revision = 0;
@@ -11,6 +22,8 @@ export function useChannelRegistration() {
     revision++;
     clearTimeout(timer);
     login.value = undefined;
+    error.value = "";
+    pending.value = false;
   }
   onUnmounted(cancel);
 
@@ -21,12 +34,23 @@ export function useChannelRegistration() {
     cancel();
     const current = revision;
     async function attempt() {
-      let result!: HTTPRegistration;
+      pending.value = true;
+      let result: HTTPRegistration | undefined;
       const ok = await run(async () => {
-        result = await request();
+        try {
+          result = await request();
+        } catch (e) {
+          if (!inlineErrors) throw e;
+          if (current === revision) error.value = errorMessage(e);
+        }
       });
       if (current !== revision) return;
+      pending.value = false;
       if (!ok) return cancel();
+      if (!result) {
+        login.value = undefined;
+        return;
+      }
       login.value = result.login;
       if (result.login) {
         timer = setTimeout(attempt, 2000);
@@ -37,5 +61,5 @@ export function useChannelRegistration() {
     }
     return attempt();
   }
-  return { register, login, cancel };
+  return { register, login, cancel, error, pending };
 }

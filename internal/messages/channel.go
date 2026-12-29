@@ -34,7 +34,10 @@ func New(home string, account config.Channel, runner *agent.Runner, changed, roo
 	c := &Channel{
 		home: home, id: account.ID, Account: account, managed: account.PluginID != "", runner: runner,
 		changed: changed, roomsChanged: roomsChanged,
-		state: State{Phase: "stopped", AccountID: account.AccountID, Username: account.Username, Endpoint: account.Endpoint},
+		state: State{
+			Phase: "stopped", AccountID: account.AccountID, Username: account.Username, Endpoint: account.Endpoint,
+			AccountName: account.AccountName, OrganizationID: account.OrganizationID,
+		},
 	}
 	if account.ID == "" {
 		return c

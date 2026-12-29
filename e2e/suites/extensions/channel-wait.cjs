@@ -44,14 +44,14 @@ async function channelWait({ page, root, rpc, wait, check }) {
   await rpc("InstallExtensionSource", { source: file });
   await page.locator("#nav-extensions").click();
   await page.locator(`[id="extension-${id}"]`).click();
-  await page.locator(`[id="feature-${id}"]`).click();
-  assert.equal(await page.locator("#native-channel-settings, #add-account").count(),0);
-  const toggle = page.locator(`[id="feature-${id}"]`);
+  const toggle = page.locator("#add-account");
+  await toggle.click();
+  assert.equal(await page.locator("#native-channel-settings, #feature-"+id).count(),0);
   const guide = page.locator("#channel-initialization a").first();
   await guide.waitFor({ timeout: 5000 });
   assert.equal(await guide.getAttribute("href"), link);
   assert.equal(await guide.innerText(), "打开登录页");
-  assert.equal(await toggle.innerText(), "取消启用");
+  assert.equal(await toggle.innerText(), "取消");
   assert(await toggle.isEnabled());
   const state = await rpc("State");
   assert(!state.extensions.some(x=>x.packageSource==="managed"&&x.channelId===id));
@@ -69,7 +69,7 @@ async function channelWait({ page, root, rpc, wait, check }) {
   check("登录前显示动态提示，点击本机链接保留查询参数，外部 HTTP 与文件链接不可用");
   await page.screenshot({path:path.join(root, "waiting.png")});
   await toggle.click();
-  await wait(async () => (await toggle.getAttribute("aria-label")) === "启用" && await toggle.isEnabled());
+  await wait(async () => (await toggle.innerText()) === "添加账号" && await toggle.isEnabled());
   const cancelled = await rpc("State");
   assert(!cancelled.extensions.find(x => x.id === id).enabled);
   assert(!cancelled.messageChannels[id].error && !cancelled.messageChannels[id].progress);
@@ -78,13 +78,17 @@ async function channelWait({ page, root, rpc, wait, check }) {
   await toggle.click();
   await guide.waitFor({ timeout: 5000 });
   fs.writeFileSync(login, "ok");
-  await page.locator(".xd-state-text").filter({hasText:"已连接"}).waitFor();
   const key="channel@"+id+":fixture-user";
+  const enable = page.locator(`[id="feature-${key}"]`);
+  await enable.waitFor();
+  assert.equal(await enable.getAttribute("aria-checked"),"false");
+  await enable.click();
+  await page.locator(".xd-state-text").filter({hasText:"已连接"}).waitFor();
   assert.equal(await page.locator(`[id="extension-${key}"]`).count(),0);
   await page.locator(`[data-account="${key}"]`).filter({ hasText: "fixture-user" }).waitFor({timeout:5000});
   assert.equal(await guide.count(), 0);
   assert((await rpc("State")).extensions.find(x => x.id === key).enabled);
-  check("再次启用后完成登录后按平台账号接入");
+  check("重新添加后完成登录，账号需单独启用");
 }
 
 module.exports = { fn: channelWait, opts: {} };

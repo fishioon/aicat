@@ -47,7 +47,7 @@ async function importFile() {
 }
 </script>
 <template>
-  <label :for="id">{{ field.label || field.key }}</label>
+  <label :for="id">{{ t(field.label || field.key) }}</label>
   <input
     v-if="field.type === 'boolean'"
     :id="id"

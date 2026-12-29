@@ -37,6 +37,9 @@ async function extensionDetails({ page, root, current, proxyPort, setLocale, sho
     if (!ext.installed) {
       assert.equal(await page.locator("#extension-install").count(), 1);
       assert.equal(await page.locator("#extension-configure").count(), 0);
+    } else if (ext.packageFormat === "aicat") {
+      assert.equal(await panel.locator("#add-account").count(), 1);
+      assert.equal(await panel.locator("#feature-" + ext.id).count(), 0);
     } else if (ext.packageFormat !== "agent") {
       assert.equal(await page.locator("#feature-" + ext.id).isDisabled(), !ext.enabled && !ext.ready);
     }

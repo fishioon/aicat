@@ -78,6 +78,8 @@ traffic:
 
 在「扩展 → 官方推荐」中选择[企业微信](https://github.com/fishioon/aicat-wecom-local)或 [XChat](https://github.com/fishioon/aicat-xchat#配置项)，点击「安装」。两者都从公开 GitHub 仓库的默认分支安装，无需登录 GitHub。启用 XChat 前，请按扩展说明准备 X 应用和账号凭据及 XChat 私钥。
 
+接入企业微信时，先在本机登录目标企业，点「添加账号」，核对账号后打开同一行的开关。首次连接只同步新消息。切换企业和群聊发送的选项在账号的「高级设置」里，详见[企业微信接入说明](https://github.com/fishioon/aicat-wecom-local#使用)。
+
 使用 [Linux 微信](https://github.com/fishioon/aicat-wechat-linux) 时，可启动容器并安装配套托管插件，也可以直接接入 [HTTP 消息源](message-api.html)。
 
 在扩展详情中选中账号，在「会话默认设置」里分别配置私聊和群聊。新账号默认关闭 Agent，连接后仍接收和保存消息。开启后可设置触发规则、Agent、模型、Prompt 和上下文，不会补跑之前收到的消息。
@@ -90,7 +92,7 @@ Room 只覆盖单独设置过的字段，定时任务只在 Room 中管理。Age
 
 卸载会清除安装包和自定义来源，保留配置、凭据和消息数据。重新安装推荐扩展时默认使用官方仓库，其他扩展需重新添加来源。
 
-在 macOS 27 上首次启用时，若提示需要文件访问权限，点「打开文件与文件夹」，展开云朵图标的 aicat，打开「企业微信」（WeCom），再切回 AICat。扩展会自动重试一次。启用成功后，重新打开 AICat 会自动连接。
+在 macOS 27 上添加或启用账号时，若提示需要文件访问权限，点「打开文件与文件夹」，展开云朵图标的 aicat，打开「企业微信」（WeCom），再切回 AICat。扩展会自动重试一次。启用成功后，重新打开 AICat 会自动连接。
 
 如果升级后 WeCom 开关一启用就关闭，旧授权可能仍绑定以前的签名。选中「文件与文件夹」里 aicat 下的 WeCom 子项，点减号移除该条记录，再回到扩展页重试。等 WeCom 子项重新出现后再授权。仅需授权 WeCom。
 
