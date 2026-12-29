@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, ref, watch } from "vue";
-import { useChannelRegistration } from "./registration";
+import { isConnectionField, useChannelRegistration } from "./registration";
 import { host } from "../host";
 import { busy, say, state } from "../state/desktop";
 import { t } from "../i18n";
@@ -15,7 +15,11 @@ const props = defineProps<{
 }>();
 const id = props.extension.id;
 const channel = computed(() => state.value?.messageChannels[id]);
-const fields = computed(() => props.extension.configFields ?? []);
+const adding = props.extension.packageSource !== "managed";
+const fields = computed(() => {
+  const all = props.extension.configFields ?? [];
+  return adding ? all.filter(isConnectionField) : all;
+});
 const required = computed(() =>
   props.extension.enabled ? [] : fields.value.filter((f) => f.required),
 );
@@ -58,15 +62,15 @@ watch(
     ready.value = false;
     error.value = "";
     try {
-      const config = await host.readExtensionConfig(id);
+      const config = adding ? undefined : await host.readExtensionConfig(id);
       if (cancelled) return;
-      const settings = config.settings as Record<string, unknown> | undefined;
+      const settings = config?.settings as Record<string, unknown> | undefined;
       const next: Values = {};
       for (const f of fields.value) {
         const v = settings?.[f.key] ?? f.defaultValue;
         next[f.key] =
           f.type === "boolean"
-            ? !!v
+            ? v === true || v === "true"
             : f.type !== "secret" && typeof v === "string"
               ? v
               : "";
@@ -99,7 +103,8 @@ function save() {
         if (f.type === "secret") values.value[f.key] = "";
       initial.value = { ...values.value };
       emit("saved", result.id);
-      if (!result.existing) say(t("渠道配置已保存，可以启用"));
+      if (!result.existing)
+        say(t(adding ? "账号已添加，可以启用" : "账号设置已保存"));
     },
   );
 }
@@ -160,7 +165,7 @@ function save() {
             busy || (!dirty && !channel?.endpoint && channel?.configured)
           "
         >
-          {{ t("保存渠道配置") }}
+          {{ t(adding ? "添加账号" : "保存账号设置") }}
         </button>
       </div>
     </form>

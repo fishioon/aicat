@@ -49,10 +49,10 @@ async function channelInstallFailure({ root,page, home, current, stop, launch, p
     await launch({extraEnv:{AICAT_E2E_PLUGIN_REGISTRY:registry,AICAT_E2E_PLUGIN_VERSION:version}});
     await choose();
     await page.locator("#extension-install").click();
-    await page.locator("#native-channel-settings").waitFor({ timeout: 120000 });
+    await page.locator("#add-account").waitFor({ timeout: 120000 });
     await page.locator("#extension-install-status").waitFor({ state: "detached" });
     assert.equal((await current()).extensions.find((x) => x.id === "xchat").installed, true);
-    assert.equal(await page.locator("#feature-xchat").isDisabled(), true);
+    assert.equal(await page.locator("#feature-xchat, #native-channel-settings").count(), 0);
     assert(!fs.existsSync(path.join(home, "state/channel-host")));
     await shot("installation-recovered");
 
@@ -70,7 +70,7 @@ async function channelInstallFailure({ root,page, home, current, stop, launch, p
     await launch({extraEnv:{AICAT_E2E_PLUGIN_REGISTRY:registry,AICAT_E2E_PLUGIN_VERSION:version}});
     await choose();
     await page.locator("#extension-install").click();
-    await page.locator("#native-channel-settings").waitFor({ timeout: 120000 });
+    await page.locator("#add-account").waitFor({ timeout: 120000 });
     await page.locator("#extension-install-status").waitFor({ state: "detached" });
     assert.equal(JSON.parse(fs.readFileSync(stamp, "utf8")).version, "1.0.0");
     assert(!fs.readdirSync(parent).some((x) => x.startsWith(".replaced-")));

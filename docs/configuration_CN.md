@@ -77,6 +77,8 @@ traffic:
 
 在「扩展 → 官方推荐」中选择[企业微信](https://github.com/fishioon/aicat-wecom-local)或 [XChat](https://github.com/fishioon/aicat-xchat#配置项)，点击「安装」。两者都从公开 GitHub 仓库的默认分支安装，无需登录 GitHub。启用 XChat 前，请按扩展说明准备 X 应用和账号凭据及 XChat 私钥。
 
+安装后，点「添加账号」接入当前账号。确认账号和设置后，在账号行启用。添加其他企业前，先在企业微信中切换到目标企业。
+
 使用 [Linux 微信](https://github.com/fishioon/aicat-wechat-linux) 时，可启动容器并安装配套托管插件，也可以直接接入 [HTTP 消息源](message-api.html)。
 
 在扩展详情中选中账号，在「会话默认设置」里分别配置私聊和群聊。新账号默认关闭 Agent，连接后仍接收和保存消息。开启后可设置触发规则、Agent、模型、Prompt 和上下文，不会补跑之前收到的消息。
