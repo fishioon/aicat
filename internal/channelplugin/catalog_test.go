@@ -29,3 +29,16 @@ func TestUninstallRestoresRecommendedSource(t *testing.T) {
 		}
 	}
 }
+
+func TestNPMRegistrySelection(t *testing.T) {
+	const custom = "https://example.org"
+	for _, d := range Catalog {
+		if d.DownloadRegistry("npm") != "https://registry.npmjs.org" || d.DownloadRegistry("npmmirror") != "https://registry.npmmirror.com" {
+			t.Errorf("wrong registry for %s", d.ID)
+		}
+	}
+	d := Descriptor{Package: "@aicat/example", Source: "@aicat/example", Registry: custom}
+	if d.DownloadRegistry("npmmirror") != custom || d.trustedDependency() != "" {
+		t.Fatal("a global preference must not redirect or trust an explicitly separate registry")
+	}
+}

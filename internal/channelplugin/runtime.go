@@ -6,6 +6,8 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"slices"
+	"strings"
 )
 
 func BunPath(dir string) string {
@@ -30,6 +32,22 @@ func RuntimeEnv(searchPath, home, tmp string) []string {
 		}
 	}
 	return env
+}
+
+// AgentEnvironment replaces inherited proxy settings, including lowercase aliases.
+func AgentEnvironment(env, network []string) []string {
+	if len(network) == 0 {
+		return env
+	}
+	env = slices.DeleteFunc(env, func(pair string) bool {
+		name, _, _ := strings.Cut(pair, "=")
+		switch strings.ToUpper(name) {
+		case "HTTP_PROXY", "HTTPS_PROXY", "ALL_PROXY", "NO_PROXY", "NODE_EXTRA_CA_CERTS", "NODE_USE_ENV_PROXY", "CODEX_CA_CERTIFICATE":
+			return true
+		}
+		return false
+	})
+	return append(env, network...)
 }
 
 func RuntimeDir() (string, error) {

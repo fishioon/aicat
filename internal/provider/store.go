@@ -3,7 +3,7 @@ package provider
 import (
 	"cmp"
 	"context"
-	"encoding/json"
+	"crypto/rand"
 	"errors"
 	"fmt"
 	"log/slog"
@@ -12,27 +12,29 @@ import (
 	"net/http"
 	"net/url"
 	"os"
-	"path/filepath"
 	"slices"
 	"strings"
 	"sync"
 	"time"
 
+	"github.com/fishioon/aicat/internal/config"
 	"github.com/fishioon/aicat/internal/fileio"
+	layout "github.com/fishioon/aicat/internal/home"
 	"github.com/fishioon/aicat/internal/kit"
 )
 
 type entry struct {
-	ID      string    `json:"id"`
-	Name    string    `json:"name"`
-	BaseURL string    `json:"baseUrl"`
-	Key     string    `json:"key"`
-	Icon    string    `json:"icon,omitempty"`
-	Enabled *[]string `json:"enabled,omitempty"`
+	config.Provider
+	Key string
+}
+
+type Credential struct {
+	BaseURL string `json:"baseUrl"`
+	Key     string `json:"key"`
 }
 
 func (e entry) offers(id string) bool {
-	return e.Enabled == nil || slices.Contains(*e.Enabled, id)
+	return !slices.Contains(e.Disabled, id)
 }
 
 type Input struct {
@@ -63,10 +65,9 @@ type ChatModel struct {
 type Store struct {
 	revision   uint64
 	mu         sync.RWMutex
-	path       string
-	modelsPath string
+	home       string
 	entries    []entry
-	models     map[string]ModelList
+	models     map[string]ModelState
 	generation map[string]uint64
 	syncing    map[string]bool
 	client     *http.Client
@@ -75,29 +76,44 @@ type Store struct {
 
 func Open(home string) (*Store, error) {
 	s := &Store{
-		path:       filepath.Join(home, "providers.json"),
-		modelsPath: filepath.Join(home, "provider-models.json"),
-		models:     map[string]ModelList{},
+		home:       home,
+		models:     map[string]ModelState{},
 		generation: map[string]uint64{},
 		syncing:    map[string]bool{},
 		client:     &http.Client{Transport: direct, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }},
 	}
-	var f struct {
-		Providers []entry `json:"providers"`
+	cfg, err := config.Load(home)
+	if err != nil {
+		return nil, err
 	}
-	if err := kit.ReadJSON(s.path, &f); err == nil {
-		if err = os.Chmod(s.path, 0600); err != nil {
+	var keys map[string]Credential
+	path := layout.ProviderKeys(home)
+	if err := kit.ReadJSON(path, &keys); err == nil {
+		if err = os.Chmod(path, 0600); err != nil {
 			return nil, err
 		}
-		if f.Providers == nil {
-			return nil, fmt.Errorf("read %s: providers must be an array", s.path)
-		}
-		s.entries = f.Providers
 	} else if !errors.Is(err, os.ErrNotExist) {
-		return nil, fmt.Errorf("read %s: %w", s.path, err)
+		return nil, fmt.Errorf("read %s: %w", path, err)
 	}
-	if kit.ReadJSON(s.modelsPath, &s.models) != nil || s.models == nil {
-		s.models = map[string]ModelList{}
+	for _, p := range cfg.Providers {
+		if p.ID == "" || strings.Contains(p.ID, "/") || s.find(p.ID) >= 0 || validateBaseURL(p.BaseURL) != nil {
+			return nil, fmt.Errorf("无效的供应商配置 %q", p.ID)
+		}
+		e := entry{Provider: p}
+		if p.Credential != "" {
+			k := keys[p.Credential]
+			if k.BaseURL != p.BaseURL || k.Key == "" {
+				return nil, fmt.Errorf("供应商 %s 缺少凭据或接口地址与凭据不匹配", p.ID)
+			}
+			e.Key = k.Key
+		}
+		s.entries = append(s.entries, e)
+	}
+	if err := kit.ReadJSON(layout.Models(home), &s.models); err != nil && !os.IsNotExist(err) {
+		return nil, fmt.Errorf("read %s: %w", layout.Models(home), err)
+	}
+	if s.models == nil {
+		s.models = map[string]ModelState{}
 	}
 	for id := range s.models {
 		if s.find(id) < 0 {
@@ -105,6 +121,21 @@ func Open(home string) (*Store, error) {
 		}
 	}
 	return s, nil
+}
+
+func disabledModels(models []Model, enabled, previous []string) []string {
+	var disabled []string
+	for _, id := range previous {
+		if !slices.ContainsFunc(models, func(m Model) bool { return m.ID == id }) {
+			disabled = append(disabled, id)
+		}
+	}
+	for _, m := range models {
+		if !slices.Contains(enabled, m.ID) {
+			disabled = append(disabled, m.ID)
+		}
+	}
+	return disabled
 }
 
 func (s *Store) OnChange(fn func()) func() { return s.changes.Subscribe(fn) }
@@ -144,8 +175,8 @@ func (s *Store) Snapshot() ([]Provider, uint64) {
 			}
 		}
 		views = append(views, Provider{
-			ID: e.ID, Name: e.Name, BaseURL: e.BaseURL, KeyHint: hint, Icon: e.Icon,
-			Models: list, Enabled: enabled, Picked: e.Enabled != nil, Syncing: s.syncing[e.ID],
+			ID: e.ID, Name: e.Name, BaseURL: e.BaseURL, KeyHint: hint, Icon: list.Icon,
+			Models: list.ModelList, Enabled: enabled, Picked: len(e.Disabled) > 0, Syncing: s.syncing[e.ID],
 		})
 	}
 	return views, s.revision
@@ -169,7 +200,8 @@ func (s *Store) Save(ctx context.Context, in Input) (string, error) {
 	}
 	defer s.changes.Notify()
 	s.mu.Lock()
-	e := entry{ID: in.ID, Name: name, BaseURL: baseURL, Key: key}
+	e := entry{Provider: config.Provider{ID: in.ID, Name: name, BaseURL: baseURL}, Key: key}
+	var icon string
 	var old entry
 	if in.ID != "" {
 		i := s.find(in.ID)
@@ -178,12 +210,17 @@ func (s *Store) Save(ctx context.Context, in Input) (string, error) {
 			return "", fmt.Errorf("供应商 %s 尚未保存", in.ID)
 		}
 		old = s.entries[i]
+		if old.BaseURL != e.BaseURL && old.Key != "" && key == "" {
+			s.mu.Unlock()
+			return "", errors.New("更改接口地址后，请重新输入 API Key")
+		}
 		e.Key = cmp.Or(e.Key, old.Key)
-		e.Enabled = old.Enabled
+		e.Disabled = old.Disabled
 		if old.BaseURL == e.BaseURL {
-			e.Icon = old.Icon
+			icon = s.models[in.ID].Icon
 		}
 		if old.BaseURL == e.BaseURL && old.Key == e.Key {
+			e.Credential = old.Credential
 			defer s.mu.Unlock()
 			next := slices.Clone(s.entries)
 			next[i] = e
@@ -198,7 +235,7 @@ func (s *Store) Save(ctx context.Context, in Input) (string, error) {
 
 	models, source, err := fetchModels(ctx, s.client, e.BaseURL, e.Key)
 	if err == nil {
-		e.Icon = cmp.Or(fetchIcon(ctx, e.BaseURL), e.Icon)
+		icon = cmp.Or(fetchIcon(ctx, e.BaseURL), icon)
 	}
 
 	s.mu.Lock()
@@ -213,7 +250,7 @@ func (s *Store) Save(ctx context.Context, in Input) (string, error) {
 		return "", saveError(err)
 	}
 	if old.BaseURL != e.BaseURL {
-		e.Enabled = nil
+		e.Disabled = nil
 	}
 	next := slices.Clone(s.entries)
 	if in.ID == "" {
@@ -226,9 +263,9 @@ func (s *Store) Save(ctx context.Context, in Input) (string, error) {
 		return "", err
 	}
 	lists := maps.Clone(s.models)
-	lists[e.ID] = ModelList{Models: models, SyncedAt: time.Now(), Source: source}
+	lists[e.ID] = ModelState{Icon: icon, ModelList: ModelList{Models: models, SyncedAt: time.Now(), Source: source}}
 	if err := s.saveModelsLocked(lists); err != nil {
-		slog.Warn("save provider model cache failed", "provider", e.ID, "err", err)
+		slog.Warn("save provider model state failed", "provider", e.ID, "err", err)
 	}
 	return e.ID, nil
 }
@@ -259,7 +296,7 @@ func (s *Store) SetEnabled(id string, models []string) error {
 		return fmt.Errorf("供应商 %s 尚未保存", id)
 	}
 	next := slices.Clone(s.entries)
-	next[i].Enabled = &enabled
+	next[i].Disabled = disabledModels(s.models[id].Models, enabled, next[i].Disabled)
 	return s.saveLocked(next)
 }
 
@@ -313,7 +350,7 @@ func (s *Store) Delete(id string) error {
 		next := maps.Clone(s.models)
 		delete(next, id)
 		if err := s.saveModelsLocked(next); err != nil {
-			slog.Warn("remove provider model cache failed", "err", err)
+			slog.Warn("remove provider model state failed", "err", err)
 		}
 	}
 	s.generation[id]++
@@ -363,14 +400,8 @@ func (s *Store) sync(ctx context.Context, id string, gen uint64) error {
 	if err != nil {
 		list.Error, list.ErrorKind = err.Error(), errorKind(err)
 	} else {
-		list = ModelList{Models: models, SyncedAt: time.Now(), Source: source}
-		if image != "" && image != e.Icon {
-			fixed := slices.Clone(s.entries)
-			fixed[s.find(id)].Icon = image
-			if saveErr := s.saveLocked(fixed); saveErr != nil {
-				slog.Warn("save provider icon failed", "provider", id, "err", saveErr)
-			}
-		}
+		list.Icon = cmp.Or(image, list.Icon)
+		list.ModelList = ModelList{Models: models, SyncedAt: time.Now(), Source: source}
 	}
 	next := maps.Clone(s.models)
 	next[id] = list
@@ -394,35 +425,67 @@ func (s *Store) ChatModels(api string) []ChatModel {
 	return out
 }
 
-func (s *Store) saveLocked(next []entry) error {
-	if next == nil {
-		next = []entry{}
+func credentials(entries []entry) map[string]Credential {
+	keys := map[string]Credential{}
+	for _, e := range entries {
+		if e.Credential != "" {
+			keys[e.Credential] = Credential{BaseURL: e.BaseURL, Key: e.Key}
+		}
 	}
-	if err := writeJSONFile(s.path, struct {
-		Providers []entry `json:"providers"`
-	}{Providers: next}); err != nil {
+	return keys
+}
+
+// Publish new credentials before their references. Keep old references valid until YAML commits.
+func (s *Store) saveLocked(next []entry) error {
+	providers := make([]config.Provider, len(next))
+	for i := range next {
+		if next[i].Key != "" && next[i].Credential == "" {
+			next[i].Credential = rand.Text()
+		}
+		providers[i] = next[i].Provider
+	}
+	old, keys := credentials(s.entries), credentials(next)
+	both := maps.Clone(old)
+	maps.Copy(both, keys)
+	path := layout.ProviderKeys(s.home)
+	if len(both) > len(old) {
+		if err := os.MkdirAll(layout.Credentials(s.home), 0700); err != nil {
+			return err
+		}
+		if err := fileio.WriteJSONAtomic(path, both); err != nil {
+			return err
+		}
+	}
+	if err := config.SetProviders(s.home, providers); err != nil {
+		if len(both) > len(old) {
+			err = errors.Join(err, fileio.WriteJSONAtomic(path, old))
+		}
 		return err
 	}
 	s.entries = next
 	s.revision++
+	if len(both) > len(keys) {
+		// The YAML rename must be durable before withdrawing its previous credentials.
+		if err := fileio.SyncDir(s.home); err != nil {
+			return err
+		}
+		if err := fileio.WriteJSONAtomic(path, keys); err != nil {
+			return fmt.Errorf("供应商已更新，清理旧凭据失败: %w", err)
+		}
+	}
 	return nil
 }
 
-func (s *Store) saveModelsLocked(next map[string]ModelList) error {
-	if err := writeJSONFile(s.modelsPath, next); err != nil {
+func (s *Store) saveModelsLocked(next map[string]ModelState) error {
+	if err := os.MkdirAll(layout.State(s.home), 0700); err != nil {
+		return err
+	}
+	if err := fileio.WriteJSONAtomic(layout.Models(s.home), next); err != nil {
 		return err
 	}
 	s.models = next
 	s.revision++
 	return nil
-}
-
-func writeJSONFile(path string, v any) error {
-	data, err := json.MarshalIndent(v, "", "  ")
-	if err != nil {
-		return err
-	}
-	return fileio.ReplaceSynced(path, append(data, '\n'))
 }
 
 func validateBaseURL(raw string) error {

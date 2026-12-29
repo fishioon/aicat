@@ -6,7 +6,7 @@ import { t } from "../i18n";
 import { host } from "../host";
 import ChannelInitialization from "./ChannelInitialization.vue";
 import { useChannelRegistration } from "../channels/registration";
-import { shell, busy, problem } from "../state/desktop";
+import { busy, problem } from "../state/desktop";
 
 const emit = defineEmits<{ added: [id: string] }>();
 
@@ -33,10 +33,7 @@ function addHTTPChannel() {
         rawURL.value.trim(),
         token.value,
       ),
-    ({ id }) => {
-      shell.httpChannelAddOpen = false;
-      emit("added", id);
-    },
+    ({ id }) => emit("added", id),
   );
 }
 </script>
@@ -44,7 +41,6 @@ function addHTTPChannel() {
 <template>
   <div class="xd">
     <header class="xd-head-below col">
-      <h1 class="xd-page-title">{{ t("接入 HTTP 消息源") }}</h1>
       <p class="lede">
         {{ t("连接本机容器或远程服务器上运行的标准 AICat HTTP v1 消息服务。") }}
       </p>
@@ -69,13 +65,6 @@ function addHTTPChannel() {
             :disabled="busy || !rawURL.trim()"
           >
             {{ t("添加消息源") }}
-          </button>
-          <button
-            class="btn"
-            type="button"
-            @click="shell.httpChannelAddOpen = false"
-          >
-            {{ t("返回扩展") }}
           </button>
         </div>
       </form>

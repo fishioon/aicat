@@ -81,7 +81,7 @@ func response(f *proxy.Flow) *store.Response {
 }
 
 func (a *Addon) Requestheaders(f *proxy.Flow) {
-	if requestmeta.IsControl(f.Request.Raw()) || (f.Request.Method == http.MethodConnect && f.ConnContext.Intercept) || !a.recording.Load() {
+	if requestmeta.Agent(f.Request.Raw()) != "" || requestmeta.IsControl(f.Request.Raw()) || (f.Request.Method == http.MethodConnect && f.ConnContext.Intercept) || !a.recording.Load() {
 		return
 	}
 	st := &flowState{req: request(f)}

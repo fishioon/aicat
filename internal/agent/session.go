@@ -7,14 +7,17 @@ import (
 	"errors"
 	"fmt"
 	"runtime"
-	"slices"
+	"strings"
 	"sync"
 
+	"github.com/fishioon/aicat/internal/channelplugin"
 	"github.com/fishioon/aicat/internal/config"
+	"github.com/fishioon/aicat/internal/kit"
 	"github.com/fishioon/aicat/internal/provider"
 )
 
 type SessionState struct {
+	AccountSession   string `json:"accountSession,omitempty"`
 	CallerHash       string `json:"callerHash,omitempty"`
 	HeadersHash      string `json:"headersHash,omitempty"`
 	Agent            string `json:"agent,omitempty"`
@@ -48,6 +51,7 @@ type Steerable interface {
 
 // Runtime contains process configuration. The host alone issues credentials and selects workspace grants.
 type Runtime struct {
+	UseAccount   bool
 	Home         string
 	ModelBaseURL string
 	Providers    *provider.Store
@@ -56,6 +60,7 @@ type Runtime struct {
 }
 
 type Options struct {
+	AgentNetwork func(string) []string
 	Runtime
 	SSHConfig      func(room, token string) (string, []string, error)
 	IssueRoomToken func(map[string]string) string
@@ -80,28 +85,39 @@ type Driver interface {
 }
 
 type Definition struct {
-	New         func(Runtime) Driver
-	Role        string
-	PublicFiles bool
-	PrivateSSH  bool
+	ConfigureGateway GatewaySetup
+	Account          *AccountActions
+	New              func(Runtime) Driver
+	Role             string
+	PublicFiles      bool
+	PrivateSSH       bool
 }
 
 type Runner struct {
-	mu          sync.Mutex
-	active      map[string]int
-	reload      map[string]bool
-	drivers     map[string]Driver
-	definitions map[string]Definition
-	options     Options
-	closed      bool
+	plugins       *channelplugin.Store
+	mu            sync.Mutex
+	changing      map[string]bool
+	active        map[string]int
+	reload        map[string]bool
+	drivers       map[driverKey]Driver
+	discovered    map[string][]Model
+	modelsChanged kit.Notifier
+	definitions   map[string]Definition
+	options       Options
+	closed        bool
 }
 
 func New(options Options, definitions map[string]Definition) *Runner {
+	plugins := channelplugin.New(options.Home)
+	plugins.AgentNetwork = options.AgentNetwork
 	return &Runner{
+		plugins:     plugins,
 		options:     options,
 		definitions: definitions,
-		drivers:     map[string]Driver{},
+		drivers:     map[driverKey]Driver{},
+		discovered:  map[string][]Model{},
 		active:      map[string]int{},
+		changing:    map[string]bool{},
 		reload:      map[string]bool{},
 	}
 }
@@ -122,22 +138,36 @@ func (r *Runner) Open(ctx context.Context, room RoomSession, previous SessionSta
 		return nil, SessionState{}, errors.New("Agent 未启动")
 	}
 	release := r.acquire(room.Agent)
+	if release == nil {
+		return nil, SessionState{}, errChanging
+	}
 	defer func() {
 		if err != nil {
 			release()
 		}
 	}()
-	cmd, err := resolveCommand(r.options.Home, room.Agent)
+	cmd, err := r.resolveCommand(room.Agent)
 	if err != nil {
 		return nil, SessionState{}, err
 	}
 	if cmd.ModelAPI != "" {
 		if room.Model == "" {
-			return nil, SessionState{}, errors.New("请在 Agent 扩展或会话中选择供应商模型")
+			return nil, SessionState{}, errors.New("请先接入供应商并选择可用模型")
 		}
-		if r.options.Providers == nil || !slices.ContainsFunc(providerModels(r.options.Providers, cmd.ModelAPI), func(m Model) bool { return m.Model == room.Model }) {
+		account := r.definitions[room.Agent].Account
+		if account != nil && strings.HasPrefix(room.Model, account.ID+"/") {
+			cmd.AccountSession = cmd.Settings.AccountSession
+			if cmd.AccountSession == "" || cmd.AccountSession != room.AccountSession {
+				return nil, SessionState{}, ErrSignInRequired
+			}
+		}
+		if !HasModel(r.Models(room.Agent, cmd.ModelAPI, cmd.Settings), room.Model) {
 			return nil, SessionState{}, fmt.Errorf("模型 %s 不可用，请选择已启用且兼容的对话模型", room.Model)
 		}
+	}
+	room.AccountSession = cmd.AccountSession
+	if cmd.ACP != nil {
+		room.AccountSession = cmd.Settings.ACPRevision
 	}
 	driver, def, err := r.driver(room.Agent, cmd)
 	if err != nil {
@@ -163,7 +193,7 @@ func (r *Runner) Open(ctx context.Context, room RoomSession, previous SessionSta
 	instructionsHash := shaHex([]string{def.Role, room.Instructions()})
 	callerHash := shaHex([]string{room.Headers["X-Aicat-Peer"], room.Headers["X-Aicat-Peer-Identity"]})
 	// Injecting replacement instructions would leave the old rules in the thread.
-	reset := previous.Agent != room.Agent || previous.Model != room.Model || previous.InstructionsHash != instructionsHash
+	reset := previous.AccountSession != room.AccountSession || previous.Agent != room.Agent || previous.Model != room.Model || previous.InstructionsHash != instructionsHash
 	if previous.ThreadID != "" && (reset || previous.HeadersHash != headersHash) {
 		if err := r.unsubscribe(ctx, previous); err != nil {
 			return nil, SessionState{}, err
@@ -172,10 +202,18 @@ func (r *Runner) Open(ctx context.Context, room RoomSession, previous SessionSta
 	if reset || previous.HeadersHash != headersHash && previous.CallerHash != callerHash {
 		previous = SessionState{}
 	}
-	next := SessionState{CallerHash: callerHash, HeadersHash: headersHash, Agent: room.Agent, Model: room.Model, InstructionsHash: instructionsHash, ContextHash: shaHex(room.ContextInput())}
+	next := SessionState{AccountSession: room.AccountSession, CallerHash: callerHash, HeadersHash: headersHash, Agent: room.Agent, Model: room.Model, InstructionsHash: instructionsHash, ContextHash: shaHex(room.ContextInput())}
 	resume := Resume{ThreadID: previous.ThreadID, ContextChanged: previous.ContextHash != next.ContextHash}
+	if cmd.AccountSession != "" {
+		// Native protocols expect their own slug. Persist the qualified ID above.
+		_, room.Model, _ = strings.Cut(room.Model, "/")
+		cmd.ModelAPI = ""
+	}
 	opened, threadID, err := driver.Open(ctx, cmd, room, resume)
 	if err != nil {
+		if errors.Is(err, ErrSignInRequired) || errors.Is(err, ErrACPLogin) {
+			r.rememberModels(room.Agent, nil)
+		}
 		return nil, SessionState{}, err
 	}
 	next.ThreadID = threadID

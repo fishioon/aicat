@@ -48,6 +48,27 @@ const every = computed(() =>
   props.hourly ? 3 : columns.value.length > 10 ? 5 : 1,
 );
 const hover = shallowRef(-1);
+const focus = shallowRef(-1);
+const active = computed(() => (hover.value === -1 ? focus.value : hover.value));
+const selected = computed(() => columns.value[active.value]);
+const number = (n: number) => n.toLocaleString();
+
+function move(event: KeyboardEvent, index: number) {
+  const col = event.currentTarget as HTMLElement;
+  const last = columns.value.length - 1;
+  const next = {
+    ArrowLeft: index - 1,
+    ArrowRight: index + 1,
+    Home: 0,
+    End: last,
+  }[event.key];
+  if (next === undefined) return;
+  event.preventDefault();
+  const target = col.parentElement?.children[
+    Math.max(0, Math.min(next, last))
+  ] as HTMLElement;
+  target?.focus();
+}
 </script>
 <template>
   <div class="uc" @mouseleave="hover = -1">
@@ -65,7 +86,18 @@ const hover = shallowRef(-1);
           v-for="(col, index) in columns"
           :key="col.start"
           class="uc-col"
-          :class="{ on: hover === index }"
+          :class="{ on: active === index }"
+          role="group"
+          :tabindex="index === Math.max(0, focus) ? 0 : -1"
+          :aria-label="col.label"
+          :aria-describedby="active === index ? 'usage-tip' : undefined"
+          @focus="
+            hover = -1;
+            focus = index;
+          "
+          @blur="focus = -1"
+          @keydown="move($event, index)"
+          @keydown.esc="focus = hover = -1"
           @mouseenter="hover = index"
         >
           <div
@@ -82,20 +114,26 @@ const hover = shallowRef(-1);
           <span class="uc-x num" :class="{ hide: index % every }">{{
             col.label
           }}</span>
-          <div v-if="hover === index" class="uc-tip" role="tooltip">
-            <strong>{{ col.label }}</strong>
-            <span class="num"
-              >{{ count(col.total) }} Token · {{ col.requests }}
-              {{ t("次请求") }}</span
-            >
-            <ul>
-              <li v-for="part in col.parts" :key="part.key">
-                <i :class="'s' + part.slot"></i>{{ part.name
-                }}<b class="num">{{ count(part.value) }}</b>
-              </li>
-            </ul>
-          </div>
         </div>
+      </div>
+      <div
+        v-if="selected"
+        id="usage-tip"
+        :style="{ '--anchor': ((active + 0.5) / columns.length) * 100 + '%' }"
+        class="uc-tip"
+        role="tooltip"
+      >
+        <strong>{{ selected.label }}</strong>
+        <span class="num"
+          >{{ number(selected.total) }} Token · {{ selected.requests }}
+          {{ t("次请求") }}</span
+        >
+        <ul>
+          <li v-for="part in selected.parts" :key="part.key">
+            <i :class="'s' + part.slot"></i>{{ part.name
+            }}<b class="num">{{ number(part.value) }}</b>
+          </li>
+        </ul>
       </div>
     </div>
   </div>

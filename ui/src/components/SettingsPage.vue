@@ -11,7 +11,9 @@ import {
   say,
   toggleSystemProxy,
 } from "../state/desktop";
+import { setNpmRegistry, registryLocked } from "../state/packages";
 import { host } from "../host";
+import { agentStatus } from "../extensions/groups";
 import { t } from "../i18n";
 import { installedAgents, defaultAgent, openAgent } from "../state/room-models";
 import WorkScreen from "./WorkScreen.vue";
@@ -104,6 +106,10 @@ const setPreference = (key: "language" | "theme", value: string) =>
     host.setPreferences({ ...state.value!.preferences, [key]: value }),
   );
 
+const npmRegistries = [
+  ["npm", "官方源"],
+  ["npmmirror", "国内镜像"],
+] as const;
 const cert = computed(() => state.value!.certificate);
 const certState = computed(() =>
   cert.value.pendingDeletion
@@ -187,8 +193,9 @@ const day = (value: string) => (value ? value.slice(0, 10) : "");
       </SidebarItem>
     </SidebarPanel>
     <section class="main main-col">
-      <MainHeader :title="title" />
-      <div class="main-scroll">
+      <MCPServices v-if="shell.route === 'mcp'" :title="title" />
+      <MainHeader v-else :title="title" />
+      <div v-if="shell.route !== 'mcp'" class="main-scroll">
         <div class="doc" v-if="shell.route === 'general'">
           <div class="rows">
             <div v-for="item in prefRows" :key="item.key" class="row">
@@ -211,7 +218,13 @@ const day = (value: string) => (value ? value.slice(0, 10) : "");
                 <h2>
                   <label for="default-agent">{{ t("默认 Agent") }}</label>
                 </h2>
-                <p>{{ t("未单独指定 Agent 的会话使用此设置。") }}</p>
+                <p v-if="defaultAgent?.installed && !defaultAgent.ready">
+                  {{ agentStatus(defaultAgent) }}
+                  <button class="link" @click="openAgent(defaultAgent.id)">
+                    {{ t("查看扩展") }}
+                  </button>
+                </p>
+                <p v-else>{{ t("未单独指定 Agent 的会话使用此设置。") }}</p>
               </div>
               <div class="ctl">
                 <select
@@ -228,9 +241,11 @@ const day = (value: string) => (value ? value.slice(0, 10) : "");
                     :value="state.roomDefaultAgent"
                   >
                     {{
-                      t("{model}（不可用）", {
-                        model: defaultAgent?.name ?? state.roomDefaultAgent,
-                      })
+                      !state.roomDefaultAgent
+                        ? t("未设置默认 Agent")
+                        : t("{model}（不可用）", {
+                            model: defaultAgent?.name ?? state.roomDefaultAgent,
+                          })
                     }}
                   </option>
                   <option
@@ -251,10 +266,31 @@ const day = (value: string) => (value ? value.slice(0, 10) : "");
                 </button>
               </div>
             </div>
+            <div class="row">
+              <div>
+                <h2>{{ t("npm 下载源") }}</h2>
+                <p>
+                  {{
+                    t("安装和更新扩展时使用 {source}。", {
+                      source: state.npmRegistryURL,
+                    })
+                  }}
+                </p>
+              </div>
+              <div class="ctl">
+                <Seg
+                  :model-value="state.npmRegistry"
+                  :options="npmRegistries"
+                  :disabled="registryLocked"
+                  label="npm 下载源"
+                  id-prefix="npm-registry-"
+                  @update:model-value="setNpmRegistry"
+                />
+              </div>
+            </div>
             <WorkScreen />
           </div>
         </div>
-        <MCPServices v-else-if="shell.route === 'mcp'" />
         <div class="doc" v-else>
           <p class="lede">
             {{ t("只有明确配置了代理的客户端，流量才会经过 aicat。") }}

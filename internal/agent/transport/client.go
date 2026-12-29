@@ -19,7 +19,7 @@ type Client struct {
 }
 
 func Start(command *exec.Cmd, version string) (*Client, error) {
-	command.Env = protectProxyCredentials(command.Environ())
+	command.Env = ProtectProxyCredentials(command.Environ())
 	events := make(chan Message, 1024)
 	rpc, err := kit.StartStdioRPC(command, kit.StdioRPCOptions{
 		Version:  version,
@@ -41,7 +41,7 @@ func (c *Client) Request(ctx context.Context, method string, params any) (json.R
 	raw, err := c.rpc.Call(ctx, method, params)
 	if err != nil {
 		var rpcErr *kit.RPCError
-		if errors.As(err, &rpcErr) {
+		if errors.As(err, &rpcErr) && rpcErr.Code != -32000 {
 			return nil, fmt.Errorf("%s failed (%d): %s", method, rpcErr.Code, rpcErr.Message)
 		}
 		return nil, fmt.Errorf("%s: %w", method, err)

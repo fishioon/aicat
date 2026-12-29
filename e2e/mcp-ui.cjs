@@ -48,7 +48,7 @@ const scenarios = {
         else res.writeHead(200, { "Content-Type": "application/json" }).end(JSON.stringify(result));
       },
     }, async ({ page, home, proxyPort, fixturePort, shot, check, wait, stop, launch }) => {
-      const token = fs.readFileSync(path.join(home, "mcp-token"), "utf8").trim();
+      const token = fs.readFileSync(path.join(home, "credentials/mcp-token"), "utf8").trim();
       const mcp = createMCPClient(proxyPort, token);
       const rpc = async (method, params = {}) => {
         const res = await mcp.rpc(method, params, { headers: { "MCP-Protocol-Version": "2025-11-25" } });
@@ -92,10 +92,18 @@ const scenarios = {
 
       const work = page.locator('[data-target="work"]');
       const editWork = work.getByRole("button", { name: /^(编辑|Edit)$/ });
+      assert(await page.locator(".main-header #mcp-add").isVisible());
+      await editWork.click();
+      assert.equal(await page.evaluate(() => document.activeElement.id), "mcp-service-url");
+      assert.equal(await add.count(), 0);
+      assert.match(await page.locator(".main-header:visible").innerText(), /work/);
+      await page.locator("#mcp-service-form").getByRole("button", { name: /^(取消|Cancel)$/ }).click();
+      assert(await editWork.evaluate(el => document.activeElement === el));
       await editWork.click();
       await test.click();
       await page.getByRole("status").filter({ hasText: "Echo Fixture" }).waitFor();
       await saveTarget("work");
+      assert(await editWork.evaluate(el => document.activeElement === el));
       assert.equal((await call("work_echo")).result.content[0].text, "http:message");
       check("editing the HTTP service keeps its credential and tools");
 
@@ -130,8 +138,27 @@ const scenarios = {
       assert.deepEqual((await list()).sort(), builtins);
       assert.ok((await rpc("tools/call", { name: "rooms_list", arguments: {} })).result);
       assert.ok(!fs.readFileSync(path.join(home, "aicat.yaml"), "utf8").includes(key));
-      assert.equal(fs.readdirSync(path.join(home, "mcp-credentials")).length, 1);
+      assert.equal(fs.readdirSync(path.join(home, "credentials/mcp")).length, 1);
       check("per-server settings survive restart, built-ins stay available and credentials stay separate");
+      await editWork.click();
+      await page.locator("#mcp-service-name").fill("unsaved");
+      const remove = page.locator("#mcp-service-form .acts").last().locator("button").last();
+      const confirm = page.locator("#dialog[open]");
+      await remove.click();
+      assert.match(await confirm.innerText(), /work_echo/);
+      assert.doesNotMatch(await confirm.innerText(), /unsaved/);
+      assert(await confirm.locator("button").first().evaluate(el=>el===document.activeElement));
+      await page.keyboard.press("Escape");
+      assert.equal(await page.locator("#mcp-service-name").inputValue(), "unsaved");
+      await remove.click();
+      await confirm.locator("button").first().click();
+      assert.equal(await page.locator("#mcp-service-name").inputValue(), "unsaved");
+      assert.equal(await work.count(), 0);
+      await remove.click();
+      await confirm.locator("button.danger").click();
+      await personal.waitFor();
+      assert.equal(await work.count(), 0);
+      check("MCP deletion confirms the stored server and tools, escape and cancel keep the draft");
     });
   },
 
@@ -139,7 +166,7 @@ const scenarios = {
     await setLocale(page, "zh-Hans");
     await page.locator("#nav-overview").click();
     const base = `http://127.0.0.1:${proxyPort}`;
-    const token = fs.readFileSync(path.join(home, "mcp-token"), "utf8").trim();
+    const token = fs.readFileSync(path.join(home, "credentials/mcp-token"), "utf8").trim();
     const dialog = page.locator("#service-access");
     const noLeak = async () => {
       assert(!(await page.locator("body").textContent()).includes(token));

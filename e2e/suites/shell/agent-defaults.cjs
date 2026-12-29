@@ -36,8 +36,14 @@ module.exports = () =>
       });
       await rpc("InstallExtensionSource", { source: file });
       const agent = page.locator("select#default-agent");
-      await agent.selectOption("load");
+      assert.equal((await rpc("State")).roomDefaultAgent, "load");
+      assert(!fs.existsSync(root+"/acp.jsonl"));
+      await navigate("extensions");
+      await page.locator("#extension-load").click();
+      await page.locator("button#agent-default-model").click();
       await wait(async () => (await rpc("State")).roomDefaultAgent === "load");
+      await navigate("settings");
+      check("The first explicit install selects the Agent without running custom code.");
       await wait(
         async () =>
           (await agent.isEnabled()) && (await agent.inputValue()) === "load",
@@ -60,10 +66,10 @@ module.exports = () =>
         (await rpc("State")).extensions.find((x) => x.id === "load");
       assert.equal((await rpc("State")).roomDefaultAgent, "load");
       assert.equal((await current()).defaultModel, "load-model");
-      await rpc("SetAgentDefaultModel", "load", "");
-      assert(!(await current()).defaultModel);
+      await assert.rejects(rpc("SetAgentDefaultModel", "load", ""));
+      assert.equal((await current()).defaultModel,"load-model");
       check(
-        "The Agent supplies its own models, persists its default and supports clearing it.",
+        "The Agent supplies its own models, persists its default and rejects empty choices.",
       );
     },
   );

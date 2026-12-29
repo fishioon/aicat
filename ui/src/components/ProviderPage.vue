@@ -51,7 +51,17 @@ const highlightSave = computed(
     baseUrl.value !== saved.value.baseUrl ||
     key.value !== "",
 );
-const incomplete = computed(() => !name.value.trim() || !baseUrl.value.trim());
+const needsKey = computed(
+  () =>
+    !!saved.value?.keyHint &&
+    baseUrl.value.trim().replace(/\/+$/, "") !== saved.value.baseUrl,
+);
+const incomplete = computed(
+  () =>
+    !name.value.trim() ||
+    !baseUrl.value.trim() ||
+    (needsKey.value && !key.value.trim()),
+);
 const modelBusy = computed(
   () => busy.value || saving.value || syncing.value || !!saved.value?.syncing,
 );
@@ -100,7 +110,7 @@ function remove() {
   const id = shell.provider,
     label = saved.value?.name ?? "";
   confirmDestructive(
-    "移除供应商",
+    t("移除供应商「{name}」？", { name: label }),
     "删除保存的接口地址和 API Key。指向 aicat 的 Agent 将无法再调用这个供应商。",
     async () => {
       if (await run(() => host.deleteProvider(id))) {
@@ -109,6 +119,7 @@ function remove() {
           navigate("overview");
       }
     },
+    t("移除 {name}", { name: label }),
   );
 }
 
@@ -245,7 +256,7 @@ const tickShown = (on: boolean) =>
                 class="field code"
                 type="password"
                 :placeholder="
-                  saved
+                  saved?.keyHint && !needsKey
                     ? t('已保存 ····{hint}，留空保持不变', {
                         hint: saved.keyHint,
                       })
@@ -254,7 +265,13 @@ const tickShown = (on: boolean) =>
                 autocomplete="off"
               />
             </div>
-            <p class="provider-key-note">{{ t("密钥仅保存在本机。") }}</p>
+            <p class="provider-key-note">
+              {{
+                needsKey
+                  ? t("更改接口地址后，请重新输入 API Key。")
+                  : t("密钥仅保存在本机。")
+              }}
+            </p>
             <div class="acts">
               <button
                 id="provider-save"
@@ -263,7 +280,7 @@ const tickShown = (on: boolean) =>
                 :class="{ primary: highlightSave }"
                 :disabled="incomplete || modelBusy"
               >
-                {{ t(saving ? "正在保存…" : saved ? "保存" : "添加") }}
+                {{ t(saving ? "正在保存…" : saved ? "保存连接设置" : "添加") }}
               </button>
               <button
                 v-if="saved"
@@ -273,7 +290,7 @@ const tickShown = (on: boolean) =>
                 class="btn danger"
                 @click="remove"
               >
-                {{ t("移除") }}
+                {{ t("移除供应商…") }}
               </button>
             </div>
           </form>
@@ -284,6 +301,12 @@ const tickShown = (on: boolean) =>
             :class="status.kind"
           >
             {{ status.text }}
+            <span
+              v-if="status.kind === 'ok' && modelStatus"
+              id="provider-models-status"
+            >
+              · {{ modelStatus }}</span
+            >
           </p>
           <section
             v-if="saved"
@@ -293,7 +316,12 @@ const tickShown = (on: boolean) =>
           >
             <header>
               <strong>{{ t("模型列表") }}</strong>
-              <span id="provider-models-status">{{ modelStatus }}</span>
+              <span v-if="saved.models.models.length" class="model-immediate">{{
+                t("勾选立即生效")
+              }}</span>
+              <span v-if="status?.kind !== 'ok'" id="provider-models-status">{{
+                modelStatus
+              }}</span>
               <button
                 id="provider-sync"
                 class="btn"
@@ -308,12 +336,24 @@ const tickShown = (on: boolean) =>
               {{ saved.models.error }}
             </details>
             <template v-if="saved.models.models.length">
-              <div class="model-tools">
+              <div
+                v-if="
+                  saved.models.models.length > 1 ||
+                  modelQuery ||
+                  saved.models.error
+                "
+                class="model-tools"
+              >
                 <span id="provider-models-enabled">{{
-                  t("已启用 {n} / {total}", {
-                    n: saved.enabled.length,
-                    total: saved.models.models.length,
-                  })
+                  modelQuery.trim()
+                    ? t("匹配 {total} 项 · 已启用 {n} 项", {
+                        total: shownModels.length,
+                        n: shownEnabled,
+                      })
+                    : t("已启用 {n} / {total}", {
+                        n: saved.enabled.length,
+                        total: saved.models.models.length,
+                      })
                 }}</span>
                 <input
                   id="provider-models-filter"
@@ -329,7 +369,7 @@ const tickShown = (on: boolean) =>
                   :disabled="modelBusy || shownEnabled === shownModels.length"
                   @click="tickShown(true)"
                 >
-                  {{ t("全选") }}
+                  {{ t("全部启用") }}
                 </button>
                 <button
                   id="provider-models-none"
@@ -337,7 +377,7 @@ const tickShown = (on: boolean) =>
                   :disabled="modelBusy || !shownEnabled"
                   @click="tickShown(false)"
                 >
-                  {{ t("全不选") }}
+                  {{ t("全部停用") }}
                 </button>
               </div>
               <ul>
@@ -367,7 +407,7 @@ const tickShown = (on: boolean) =>
                 {{ t("没有匹配的模型") }}
               </p>
               <p v-if="saved.picked">
-                {{ t("供应商新增的模型不会自动启用。") }}
+                {{ t("新增模型会自动启用，已禁用的模型保持关闭。") }}
               </p>
             </template>
           </section>

@@ -3,6 +3,7 @@ import { onBeforeUnmount, ref } from "vue";
 import {
   state,
   shell,
+  navigate,
   run,
   busy,
   say,
@@ -101,6 +102,29 @@ async function removeDomain(domain: string) {
       </div>
       <p v-if="domainError" id="decryption-domain-error" class="wide error">
         {{ domainError }}
+      </p>
+      <p
+        v-if="
+          (state.domains.length || domainError) &&
+          (state.certificate.pendingDeletion ||
+            state.certificate.expired ||
+            !state.certificate.exists)
+        "
+        class="wide"
+        role="status"
+      >
+        {{
+          t(
+            state.certificate.pendingDeletion
+              ? "根证书删除未完成"
+              : state.certificate.expired
+                ? "根证书已过期"
+                : "根证书不可用，HTTPS 暂不解密。",
+          )
+        }}
+        <button type="button" class="link" @click="navigate('proxy')">
+          {{ t("代理设置") }}
+        </button>
       </p>
       <ul class="hosts" v-if="state.domains.length">
         <li v-for="domain in state.domains" :key="domain">

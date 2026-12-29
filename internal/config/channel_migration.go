@@ -11,6 +11,7 @@ import (
 	"path/filepath"
 
 	"github.com/fishioon/aicat/internal/fileio"
+	layout "github.com/fishioon/aicat/internal/home"
 	"go.yaml.in/yaml/v4"
 	_ "modernc.org/sqlite"
 )
@@ -29,9 +30,12 @@ func migrateLegacyChannels(home string) error {
 	var oldFiles []string
 	err := updateSection(home, "extensions", func(exts *yaml.Node) error {
 		var db *sql.DB
-		path := filepath.Join(home, "rooms.db")
+		path := layout.RoomDB(home)
 		if _, err := os.Stat(path); err == nil {
 			u := url.URL{Scheme: "file", Path: filepath.ToSlash(path), RawQuery: "mode=ro"}
+			if filepath.IsAbs(path) && len(filepath.VolumeName(path)) == 2 && path[1] == ':' {
+				u.Path = "/" + u.Path
+			}
 			db, err = sql.Open("sqlite", u.String())
 			if err != nil {
 				return err
@@ -99,7 +103,7 @@ func migrateLegacyChannels(home string) error {
 			if !ValidChannelID(ch.ID) || ch.PluginID != "" && !ValidChannelID(ch.PluginID) || ch.Username == "" || ch.AccountID != "" || key.Value != source+":"+ch.Username {
 				return fmt.Errorf("无效渠道配置 %s", key.Value)
 			}
-			old := filepath.Join(home, "credentials", "channels", source, fmt.Sprintf("%x.json", sha256.Sum256([]byte(ch.Username))))
+			old := filepath.Join(layout.Credentials(home), "channels", source, fmt.Sprintf("%x.json", sha256.Sum256([]byte(ch.Username))))
 			if db != nil {
 				var count int
 				err := db.QueryRow("SELECT count(*), coalesce(min(account_id),'') FROM channel_accounts WHERE channel_id=? AND plugin_id=? AND username=?", ch.ID, ch.PluginID, ch.Username).Scan(&count, &ch.AccountID)
@@ -161,8 +165,11 @@ func migrateLegacyChannels(home string) error {
 }
 
 func backupChannels(home string) error {
-	path := filepath.Join(home, "aicat.yaml")
-	dst := path + ".before-channels"
+	path := layout.Config(home)
+	if err := os.MkdirAll(layout.State(home), 0700); err != nil {
+		return err
+	}
+	dst := filepath.Join(layout.State(home), "aicat.yaml.before-channels")
 	data, err := os.ReadFile(path)
 	if err != nil {
 		return err

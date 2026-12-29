@@ -43,7 +43,7 @@ function createMCPClient(port, token, { host = "127.0.0.1" } = {}) {
 }
 
 async function roomMCP(home, port, name, args, { auth = true, headers, method = "tools/call" } = {}) {
-  const token = auth ? fs.readFileSync(path.join(home, "mcp-token"), "utf8").trim() : "";
+  const token = auth ? fs.readFileSync(path.join(home, "credentials/mcp-token"), "utf8").trim() : "";
   const client = createMCPClient(port, token);
   if (auth) {
     const init = await client.rpc("initialize", {

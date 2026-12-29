@@ -9,7 +9,7 @@ import (
 
 // Git tries to store the proxy password after a successful request. An Agent
 // can inherit AICat's temporary label even when launched by a different build.
-func protectProxyCredentials(env []string) []string {
+func ProtectProxyCredentials(env []string) []string {
 	seen := make(map[string]bool)
 	for _, pair := range env {
 		name, raw, _ := strings.Cut(pair, "=")

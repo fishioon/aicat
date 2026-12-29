@@ -11,13 +11,11 @@ import (
 	"strings"
 	"time"
 
-	"github.com/fishioon/aicat/internal/extension/agentcatalog"
+	layout "github.com/fishioon/aicat/internal/home"
 	"github.com/fishioon/aicat/internal/traffic"
 	"go.yaml.in/yaml/v4"
 	"golang.org/x/net/idna"
 )
-
-const DefaultMessageAgent = agentcatalog.DefaultID
 
 type MessageExecution struct {
 	TriggerMaxAge string `yaml:"triggerMaxAge,omitempty"`
@@ -70,11 +68,11 @@ func (c Channel) StateDir(home string) string {
 	if source == "" {
 		source = "http@" + c.ID
 	}
-	return filepath.Join(home, "state", "channels", source, fmt.Sprintf("%x", sha256.Sum256([]byte(c.AccountID))))
+	return filepath.Join(layout.Channels(home), source, fmt.Sprintf("%x", sha256.Sum256([]byte(c.AccountID))))
 }
 
 func (c Channel) CredentialPath(home string) string {
-	return filepath.Join(home, "credentials", "accounts", c.ID, fmt.Sprintf("%x.json", sha256.Sum256([]byte(c.AccountID))))
+	return filepath.Join(layout.Credentials(home), "accounts", c.ID, fmt.Sprintf("%x.json", sha256.Sum256([]byte(c.AccountID))))
 }
 
 func ValidAccountID(id string) bool {
@@ -82,14 +80,41 @@ func ValidAccountID(id string) bool {
 }
 
 type Extension struct {
-	TriggerDefaults map[string]RoomOverrides `yaml:"triggerDefaults,omitempty"`
+	ACPGateway        bool   `yaml:"acpGateway,omitempty"`
+	ACPAlternateModel string `yaml:"acpAlternateModel,omitempty"`
+	ACPRevision       string `yaml:"acpRevision,omitempty"`
+	// AccountSession is a non-secret marker. Never resume a thread after a new login.
+	AccountSession  string                   `yaml:"accountSession,omitempty"`
 	DefaultModel    string                   `yaml:"defaultModel,omitempty"`
+	TriggerDefaults map[string]RoomOverrides `yaml:"triggerDefaults,omitempty"`
 	Channel         *Channel                 `yaml:"channel,omitempty"`
 	Enabled         bool                     `yaml:"enabled"`
 	Values          map[string]any           `yaml:",inline"`
 }
 
+const (
+	NPMOfficial = "npm"
+	NPMMirror   = "npmmirror"
+)
+
+func validateNPMRegistry(name string) error {
+	if name != NPMOfficial && name != NPMMirror {
+		return fmt.Errorf("npmRegistry must be npm or npmmirror")
+	}
+	return nil
+}
+
+type Provider struct {
+	ID         string   `yaml:"id"`
+	Name       string   `yaml:"name"`
+	BaseURL    string   `yaml:"baseUrl"`
+	Credential string   `yaml:"credential,omitempty"`
+	Disabled   []string `yaml:"disabled,omitempty"`
+}
+
 type Config struct {
+	Providers        []Provider          `yaml:"providers,omitempty"`
+	NPMRegistry      string              `yaml:"npmRegistry"`
 	MessageExecution MessageExecution    `yaml:"messageExecution,omitempty"`
 	Prompts          Prompts             `yaml:"prompts,omitempty"`
 	RoomDefaults     RoomDefaults        `yaml:"roomDefaults"`
@@ -119,6 +144,7 @@ type Config struct {
 
 func Load(home string) (Config, error) {
 	var c Config
+	c.NPMRegistry = NPMOfficial
 	c.UI = Preferences{Language: "system", Theme: "system"}
 	c.Extensions = map[string]Extension{"traffic": {Enabled: true}}
 	c.RoomDefaults = defaultRoomDefaults()
@@ -127,7 +153,7 @@ func Load(home string) (Config, error) {
 	if err := os.MkdirAll(home, 0700); err != nil {
 		return c, err
 	}
-	path := filepath.Join(home, "aicat.yaml")
+	path := layout.Config(home)
 	data, err := os.ReadFile(path)
 	if os.IsNotExist(err) {
 		if data, err = yaml.Dump(c); err == nil {
@@ -158,7 +184,7 @@ func Load(home string) (Config, error) {
 		}
 		c.Extensions["traffic"] = Extension{Enabled: true}
 	}
-	for _, err := range []error{c.UI.Validate(), c.RoomDefaults.Validate(), c.Prompts.Validate(), c.validateMessageAgents(), c.validateChannels()} {
+	for _, err := range []error{validateNPMRegistry(c.NPMRegistry), c.UI.Validate(), c.RoomDefaults.Validate(), c.Prompts.Validate(), c.validateMessageAgents(), c.validateChannels()} {
 		if err != nil {
 			return c, err
 		}
@@ -170,8 +196,13 @@ func Load(home string) (Config, error) {
 }
 
 func (c Config) validateMessageAgents() error {
+	for id, e := range c.Extensions {
+		if e.AccountSession != "" && !ValidChannelID(id) {
+			return fmt.Errorf("无效的账号插件标识 %q", id)
+		}
+	}
 	// Package-backed defaults may be temporarily unavailable after uninstall.
-	if id := c.RoomDefaults.Settings().Agent; !ValidChannelID(id) {
+	if id := c.RoomDefaults.Agent; id != "" && !ValidChannelID(id) {
 		return fmt.Errorf("无效的消息 Agent 标识 %q", id)
 	}
 	return nil

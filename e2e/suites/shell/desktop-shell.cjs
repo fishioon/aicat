@@ -24,7 +24,7 @@ module.exports = () => runE2E({ scenario: "desktop-shell", upstream: true }, asy
     assert.equal(await page.locator("#nav-more, #more-pop").count(), 0);
     await page.locator("#nav-extensions").click();
     await page.locator("#extensions-all").click();
-    await page.locator("#directory-extension-codex").click();
+    await page.locator("#directory-extension-traffic").click();
     await page.locator("#extension-menu").click(); await page.locator("#popup").waitFor();
     await page.keyboard.press("Meta+,"); await page.locator("#settings-general").waitFor();
     assert.equal(await page.locator("#popup").count(), 0, "navigation must dismiss an old context menu");

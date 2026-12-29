@@ -10,7 +10,7 @@ import (
 
 func setupRelayFixture(t *testing.T) (*Channel, string, string, RoomIdentity, RoomIdentity) {
 	t.Helper()
-	home := t.TempDir()
+	home := roomTestHome(t)
 	const (
 		chID   = "wecom"
 		selfID = "bot-1"

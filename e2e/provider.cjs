@@ -82,11 +82,15 @@ async function runCoreProvider(mode) {
         });
       },
     }, async ({ page, home, proxyPort: port, fixturePort: fixture, launch, shot, state, check, wait }) => {
-      const secrets = path.join(home, "providers.json");
-      fs.writeFileSync(secrets, JSON.stringify({ providers: [{ id: "openai", name: "OpenAI", baseUrl: `http://127.0.0.1:${fixture}/v1`, key: SAVED_KEY }] }), { mode: 0o600 });
-      fs.writeFileSync(path.join(home, "provider-models.json"), "null");
+      const secrets = path.join(home, "credentials/providers.json");
+      const fixtureUrl = `http://127.0.0.1:${fixture}/v1`;
+      fs.mkdirSync(path.dirname(secrets), { mode: 0o700, recursive: true });
+      fs.mkdirSync(path.join(home, "state"), { mode: 0o700, recursive: true });
+      fs.appendFileSync(path.join(home, "aicat.yaml"), `providers: [{id: openai, name: OpenAI, baseUrl: "${fixtureUrl}", credential: openai}]\n`);
+      fs.writeFileSync(secrets, JSON.stringify({ openai: {baseUrl: fixtureUrl, key: SAVED_KEY} }), { mode: 0o600 });
+      fs.writeFileSync(path.join(home, "state/provider-models.json"), "null");
       if (mode === "overview-provider") {
-        fs.writeFileSync(path.join(home, "usage.jsonl"), ["", "removed-provider", "openai"].map((p) => JSON.stringify({
+        fs.writeFileSync(path.join(home, "state/usage.jsonl"), ["", "removed-provider", "openai"].map((p) => JSON.stringify({
           t: new Date().toISOString(), provider: p, agent: "codex", model: "sample-model", api: "responses", status: 200, in: 100, ms: 100,
         })).join("\n") + "\n", { mode: 0o600 });
       }
@@ -101,12 +105,14 @@ async function runCoreProvider(mode) {
         const row = page.locator('#module-sidebar [data-provider-id="openai"]');
         await row.waitFor();
         assert.equal(await row.locator(".provider-icon svg").count(), 1);
+        assert.equal((await row.locator(".provider-icon").boundingBox()).width, 16);
         await shot("provider-default-icon-list-light");
         await row.click();
         const detailIcon = page.locator(".provider-heading .provider-icon svg");
         assert.equal(await detailIcon.count(), 1);
         const bounds = await detailIcon.boundingBox();
         assert(bounds.width > 0 && bounds.height > 0);
+        assert.equal((await page.locator(".provider-heading .provider-icon").boundingBox()).width, 20);
         await shot("provider-default-icon-detail-light");
         await page.locator("#home-overview").click();
         await page.locator("#connect-provider").click();
@@ -206,7 +212,7 @@ async function runCoreProvider(mode) {
       await wait(async () => (await state()).providers[0]?.models.models.length === 2);
       const savedProvider = (await state()).providers[0];
       assert.deepEqual([savedProvider.id, savedProvider.name, savedProvider.baseUrl], ["openai", "OpenAI", `http://127.0.0.1:${fixture}/v1`]);
-      assert.equal(JSON.parse(fs.readFileSync(secrets)).providers[0].id, "openai");
+      assert.equal(JSON.parse(fs.readFileSync(secrets)).openai.key, SAVED_KEY);
       await page.reload();
       await page.locator('#module-sidebar [data-provider-id="openai"]').waitFor();
       assert.equal(await page.locator("#usage-tokens").count(), 0);
@@ -335,7 +341,7 @@ async function runCoreProvider(mode) {
       await ticks.first().uncheck();
       await wait(async () => (await anthropic()).enabled.join() === "claude-other");
       assert.equal((await anthropic()).picked, true);
-      assert.deepEqual(JSON.parse(fs.readFileSync(secrets)).providers.find((p) => p.id === "anthropic").enabled, ["claude-other"]);
+      assert.match(fs.readFileSync(path.join(home, "aicat.yaml"), "utf8"), /disabled:\s*- claude-test/);
       assert.deepEqual(await ids({ "anthropic-version": "2023-06-01" }), ["openai/saved-test", "openai/saved-other", "anthropic/claude-other"]);
       assert.equal((await message("claude-test")).status, 400);
       assert.equal((await message("anthropic/claude-test")).status, 200);
@@ -396,7 +402,7 @@ async function runCoreProvider(mode) {
       assert(held.ttftMs >= 300, "first token time " + held.ttftMs);
       const summary = await usage();
       assert(summary.agents.some((a) => a.name === "Claude Code") && summary.models.some((m) => m.key === "claude-test"));
-      const ledger = path.join(home, "usage.jsonl");
+      const ledger = path.join(home, "state/usage.jsonl");
       assert.equal(fs.statSync(ledger).mode & 0o777, 0o600);
       const lines = fs.readFileSync(ledger, "utf8");
       assert(!lines.includes(KEY) && !lines.includes(AGENT_KEY));
@@ -408,12 +414,27 @@ async function runCoreProvider(mode) {
       await page.locator("#usage-period-7d").click(); await page.locator("#usage-period-7d[aria-checked=true]").waitFor();
       await page.locator("#usage-period-today").click();
       await shot("provider-usage-light");
+      const originalSize = page.viewportSize();
+      await page.setViewportSize({width: 900, height: 600});
+      await page.locator(".uc-col").first().focus();
+      const tip = page.getByRole("tooltip");
+      for (const key of ["End", "Home"]) {
+        await page.keyboard.press(key);
+        const bounds = await tip.boundingBox();
+        const plot = await page.locator(".uc-plot").boundingBox();
+        assert(bounds && bounds.x >= plot.x - 1 && bounds.x + bounds.width <= plot.x + plot.width + 1);
+      }
+      await page.keyboard.press("Tab");
+      await tip.waitFor({state:"hidden"});
+      await page.setViewportSize(originalSize);
 
       const row = page.locator(".provider").filter({ hasText: "Anthropic" });
       await row.first().waitFor();
       const manage = row.getByText("管理");
       await ((await manage.count()) ? manage : row).first().click();
       await page.locator("#provider-url").fill(`http://localhost:${fixture}/v1`);
+      assert(await page.locator("#provider-save").isDisabled());
+      await page.locator("#provider-key").fill(KEY);
       await page.locator("#provider-save").click();
       await wait(async () => (await anthropic()).baseUrl === `http://localhost:${fixture}/v1`);
       assert.equal((await message()).status, 200);
@@ -423,7 +444,8 @@ async function runCoreProvider(mode) {
       await page.keyboard.press("Escape"); await page.locator("#dialog").waitFor({ state: "hidden" });
       assert.equal(await page.evaluate(() => document.activeElement?.id), "provider-delete");
       await page.locator("#provider-delete").click();
-      await page.locator("#dialog button").filter({ hasText: "确定" }).click();
+      assert.match(await page.locator("#dialog-title").innerText(), /Anthropic/);
+      await page.locator("#dialog button.danger").filter({ hasText: "移除 Anthropic" }).click();
       await wait(async () => (await state()).providers.length === 1);
       await page.locator("#overview").waitFor();
       assert.equal(await page.locator('#module-sidebar [data-provider-id="anthropic"]').count(), 0);
@@ -463,7 +485,7 @@ async function runCoreProvider(mode) {
       const timing = (await state()).providers.find((p) => p.id === "icon-timing");
       assert.match(timing.icon, /^data:image\/png;base64,/);
       assert(iconSeen.findIndex((r) => r.url === "/favicon.ico") > iconSeen.findLastIndex((r) => r.url === "/v1/models"));
-      assert.equal(JSON.parse(fs.readFileSync(secrets)).providers.find((p) => p.id === "icon-timing").icon, timing.icon);
+      assert.equal(JSON.parse(fs.readFileSync(path.join(home, "state/provider-models.json")))["icon-timing"].icon, timing.icon);
       const afterSave = iconSeen.length;
       await page.locator("#home-overview").click();
       await page.locator('#module-sidebar [data-provider-id="icon-timing"] .provider-icon img').waitFor();
@@ -637,6 +659,7 @@ async function runModelState() {
       await wait(async () => (await saved()).enabled.length === 2); await settled();
       assert(await tick("alpha").isChecked());
       await page.locator("#provider-models-filter").fill("alpha");
+      assert.equal(await page.locator("#provider-models-enabled").innerText(), "匹配 1 项 · 已启用 1 项");
       assert(await page.locator("#provider-models-all").isDisabled());
       await page.locator("#provider-models-none").click();
       await wait(async () => (await saved()).enabled.join() === "beta"); await settled();
@@ -652,11 +675,13 @@ async function runModelState() {
       await page.locator("#provider-models-filter").fill("");
       assert.equal(selections, before);
 
+      await tick("alpha").uncheck();
+      await wait(async () => (await saved()).enabled.join() === "beta"); await settled();
       models = ["alpha", "beta", "gamma"];
       await page.locator("#provider-sync").click();
       await wait(async () => (await saved()).models.models.length === 3);
-      assert.deepEqual((await saved()).enabled, ["alpha", "beta"]);
-      assert(!(await tick("gamma").isChecked()));
+      assert.deepEqual((await saved()).enabled, ["beta", "gamma"]);
+      assert(await tick("gamma").isChecked());
       assert(!(await page.locator("#provider-status").innerText()).includes("密钥有效"));
       modelStatus = 503; await page.locator("#provider-sync").click();
       await page.locator("#provider-status.warn").waitFor();
@@ -677,8 +702,9 @@ async function runModelState() {
       await page.locator("#provider-save").click();
       await wait(async () => (await saved()).keyHint.endsWith("-key"));
       await page.waitForFunction(() => !document.querySelector("#provider-name").disabled);
-      assert.deepEqual((await saved()).enabled, ["alpha", "beta"]);
+      assert.deepEqual((await saved()).enabled, ["beta", "gamma"]);
       await page.locator("#provider-url").fill(origin + "/b/v1");
+      await page.locator("#provider-key").fill("fixture-replacement-key");
       await page.locator("#provider-save").click();
       await wait(async () => (await saved()).baseUrl === origin + "/b/v1");
       await page.waitForFunction(() => !document.querySelector("#provider-name").disabled);
@@ -690,9 +716,21 @@ async function runModelState() {
       assert.equal(inference.at(-1).auth, "Bearer fixture-replacement-key");
       check("model selection, filter, sync errors, key/url edits");
 
+      await page.locator("#provider-models-filter").fill("beta");
+      models = ["alpha"];
+      await page.locator("#provider-sync").click();
+      await wait(async () => (await saved()).models.models.length === 1);
+      await page.locator("#provider-models-filter").fill("");
+      await page.locator(".model-tools").waitFor({state:"detached"});
+      await tick("alpha").uncheck();
+      await wait(async () => !(await saved()).enabled.length);
+      await tick("alpha").check();
+      await wait(async () => (await saved()).enabled.join() === "alpha");
+      check("a pending filter stays clearable after sync, a single model only needs a checkbox");
+
       holdDelete = true;
       await page.locator("#provider-delete").click();
-      await page.locator("#dialog").getByRole("button", { name: "确定", exact: true }).click();
+      await page.locator("#dialog button.danger").click();
       await wait(() => deleted);
       await page.locator("#history-back").click();
       await page.locator("#history-back").click();

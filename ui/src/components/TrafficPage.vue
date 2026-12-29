@@ -15,7 +15,9 @@ import {
   busy,
   navigate,
   run,
+  confirmDestructive,
   proxyAddress,
+  popup,
 } from "../state/desktop";
 import {
   records,
@@ -40,7 +42,7 @@ import { dot, status, type, duration, size, reasons } from "../state/format";
 import { host } from "../host";
 import { useFollowLatest } from "../state/follow-latest";
 import { t } from "../i18n";
-import BrandMark from "./BrandMark.vue";
+import PageEmpty from "./PageEmpty.vue";
 import SearchField from "./SearchField.vue";
 import MainHeader from "./MainHeader.vue";
 import IconButton from "./IconButton.vue";
@@ -121,6 +123,52 @@ function urlParts(url: string, parsed: URL | null | undefined) {
     : { host: parsed.host, path: url.slice(origin.length) };
 }
 const filteredOut = computed(() => !!(shell.query || shell.trafficFilter));
+const cannotClear = computed(
+  () => clearing.value || (!recordCount.value && !filteredOut.value),
+);
+const clearLabel = computed(() =>
+  filteredOut.value
+    ? recordCount.value
+      ? t("清空全部 {n} 条…", { n: recordCount.value })
+      : t("重置筛选")
+    : t("清空"),
+);
+const exportLabel = computed(() =>
+  filteredOut.value
+    ? t("导出 {n} 条", { n: filtered.value.length })
+    : t("导出为 JSON"),
+);
+function requestClear() {
+  if (!filteredOut.value) return clearTraffic();
+  if (!recordCount.value) {
+    shell.query = "";
+    shell.trafficFilter = null;
+    return;
+  }
+  confirmDestructive(
+    t("清空全部 {n} 条请求？", { n: recordCount.value }),
+    t("当前显示 {n} 条。清空会删除全部采集记录和正文，包括筛选隐藏的请求。", {
+      n: filtered.value.length,
+    }),
+    clearTraffic,
+    t("清空全部"),
+  );
+}
+function exportRecords() {
+  if (filtered.value.length)
+    return run(() => host.exportTraffic(filtered.value));
+}
+function showTrafficActions(event: MouseEvent) {
+  popup(event.currentTarget as Element, [
+    { label: clearLabel.value, disabled: cannotClear.value, run: requestClear },
+    {
+      label: exportLabel.value,
+      disabled: !filtered.value.length,
+      requiresIdle: true,
+      run: exportRecords,
+    },
+  ]);
+}
 const curl = computed(
   () => `curl --proxy http://${proxyAddress()} https://example.com`,
 );
@@ -181,6 +229,8 @@ async function key(event: KeyboardEvent) {
         <template #actions>
           <button
             id="recording"
+            :aria-label="t(recordingAction)"
+            :title="t(recordingAction)"
             class="btn"
             :disabled="busy || !state?.trafficEnabled"
             @click="run(() => host.setRecording(!state?.recording))"
@@ -191,20 +241,34 @@ async function key(event: KeyboardEvent) {
             >
           </button>
           <button
-            id="clear"
-            class="btn"
-            :disabled="clearing || (!recordCount && !filteredOut)"
-            :aria-busy="clearing"
-            @click="clearTraffic"
+            id="export"
+            type="button"
+            :class="filteredOut ? 'btn' : 'icon-btn'"
+            :disabled="busy || !filtered.length"
+            :title="t('导出为 JSON')"
+            :aria-label="exportLabel"
+            @click="exportRecords"
           >
-            {{ t("清空") }}
+            <Icon name="down" /><span v-if="filteredOut">{{
+              exportLabel
+            }}</span>
+          </button>
+          <button
+            id="clear"
+            type="button"
+            class="btn"
+            :disabled="cannotClear"
+            :aria-busy="clearing"
+            @click="requestClear"
+          >
+            {{ clearLabel }}
           </button>
           <IconButton
-            id="export"
-            :disabled="busy || !filtered.length"
-            icon="down"
-            :label="t('导出为 JSON')"
-            @click="run(() => host.exportTraffic(filtered))"
+            id="traffic-actions"
+            icon="more"
+            aria-haspopup="menu"
+            :label="t('更多操作')"
+            @click="showTrafficActions"
           />
         </template>
       </MainHeader>
@@ -278,17 +342,18 @@ async function key(event: KeyboardEvent) {
                 </div>
               </div>
             </div>
-            <div id="list-empty" class="empty" v-if="!filtered.length">
-              <BrandMark v-if="!recordCount" />
-              <template v-if="recordCount"
-                ><h2>{{ t("没有符合条件的请求") }}</h2>
-                <p>
-                  {{
-                    t("共 {n} 个请求，都被当前的搜索或筛选排除了。", {
-                      n: recordCount,
-                    })
-                  }}
-                </p>
+            <template v-if="!filtered.length">
+              <PageEmpty
+                v-if="recordCount"
+                id="list-empty"
+                hide-mark
+                :title="t('没有符合条件的请求')"
+                :description="
+                  t('共 {n} 个请求，都被当前的搜索或筛选排除了。', {
+                    n: recordCount,
+                  })
+                "
+              >
                 <button
                   v-if="filteredOut"
                   id="reset-filters"
@@ -296,30 +361,38 @@ async function key(event: KeyboardEvent) {
                   @click="navigate('traffic', { query: '' })"
                 >
                   {{ t("清除筛选") }}
-                </button></template
+                </button>
+              </PageEmpty>
+              <PageEmpty
+                v-else-if="!state?.recording"
+                id="list-empty"
+                :title="
+                  t(state?.captureStarted ? '采集已暂停' : '尚未开始采集')
+                "
+                :description="
+                  state?.captureStarted
+                    ? t('代理仍在转发请求，只是不再记录。')
+                    : t('开始采集后，经过代理的请求会显示在这里。')
+                "
               >
-              <template v-else-if="!state?.recording"
-                ><h2>
-                  {{ t(state?.captureStarted ? "采集已暂停" : "尚未开始采集") }}
-                </h2>
-                <p>{{ t("代理仍在转发请求，只是不再记录。") }}</p>
                 <button
                   class="btn primary"
-                  :disabled="busy"
+                  :disabled="busy || !state?.trafficEnabled"
                   @click="run(() => host.setRecording(true))"
                 >
-                  <Icon name="play" />{{ t(recordingAction) }}
-                </button></template
+                  {{ t(recordingAction) }}
+                </button>
+              </PageEmpty>
+              <PageEmpty
+                v-else
+                id="list-empty"
+                :title="t('还没有请求经过网关')"
+                :description="
+                  t(
+                    '让客户端使用 AICat 的代理地址，或复制下面的命令发送测试请求。',
+                  )
+                "
               >
-              <template v-else
-                ><h2>{{ t("还没有请求经过网关") }}</h2>
-                <p>
-                  {{
-                    t(
-                      "让客户端使用 aicat 的代理地址，请求就会出现在这里。可以先用下面这条命令试一下。",
-                    )
-                  }}
-                </p>
                 <div class="copyline">
                   <code>{{ curl }}</code><IconButton
                     icon="copy"
@@ -328,8 +401,8 @@ async function key(event: KeyboardEvent) {
                     @click="copy('curl', curl)"
                   />
                 </div>
-              </template>
-            </div>
+              </PageEmpty>
+            </template>
           </div>
         </section>
         <template v-if="open">

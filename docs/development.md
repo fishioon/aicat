@@ -20,11 +20,15 @@ Go、Bun 和 UI 依赖版本分别以 `go.mod`、`runtime/channel-host/bun.json`
 
 前端开发可分别运行 `npm --prefix ui run dev` 和 `MYGO_DEV_URL=http://127.0.0.1:5173 bin/aicat-dev --home <隔离目录>`；先生成绑定和开发二进制。生产构建忽略开发 URL。生成绑定不能启动服务、读取 Home 或操作 OS。
 
+## 界面图标
+
+同一位置按可见底板对齐，尺寸从 [共享样式](../ui/src/app.css) 的 `--icon-*` 变量取值。保留官方图案的长宽比和内边距。带 macOS 标准画布留白的内置图标在扩展声明中设置 `iconLayout: "macos"`，由[图标组件](../ui/src/components/ChannelIcon.vue)统一扣除外留白。新图标用 [extension-icons](../e2e/suites/extensions/extension-icons.cjs) 核对浅色和深色下的实际边界，避免只看图片宽高。
+
 ## Room 的 Codex 运行时
 
 Room 使用 Codex 时，回复结束后若上下文已占有效窗口的 15%（百万窗口约 15 万 Token），就提前压缩，为下一轮留出空间。执行中仍保留 20 万 Token 的自动压缩上限，小窗口模型可能更早触发。[启动参数](../internal/extension/codex/client.go)仅作用于 Room 启动的进程，不修改全局 Codex 配置。
 
-首次使用 Codex 扩展时从本地供应商配置和 `provider-models.json` 生成 `cache/codex-models.json`，保存供应商、同步模型或调整启用范围后会更新这份缓存。Room 启动 Codex 时通过 `model_catalog_json` 传入文件路径，子代理可以用 `供应商 ID/模型 ID` 指定已启用的对话模型。已加载的会话会沿用原目录，直到重新加载。
+首次使用 Codex 扩展时从本地供应商配置和 `state/provider-models.json` 生成 `cache/codex-models.json`，保存供应商、同步模型或调整启用范围后会更新这份缓存。Room 启动 Codex 时通过 `model_catalog_json` 传入文件路径，子代理可以用 `供应商 ID/模型 ID` 指定已启用的对话模型。已加载的会话会沿用原目录，直到重新加载。
 
 ## 内置 Agent 驱动
 
@@ -36,7 +40,11 @@ Agent 统一由[扩展](configuration_CN.md#接入)安装和启动。更新 Code
 
 ## Room 接入 ACP Agent
 
-在「扩展 → 添加 → 自定义安装插件」安装可信的 ACP 包，然后在会话设置中选择 Agent。包的 `package.json` 示例见下方。
+已收录在 [ACP Registry](https://github.com/agentclientprotocol/registry/blob/main/FORMAT.md) 且可由 Bun 直接运行的 npm Agent，优先从[官方目录接入](configuration_CN.md#接入)，无需新建仓库或声明 `aicat`。宿主按 `distribution.npx` 解析 npm 入口和启动参数，只接受控制自动更新的布尔环境变量。安装和检查更新跟随目录版本，启动使用已保存的参数和本地依赖锁。额外下载或协议适配等特殊逻辑放入独立扩展。
+
+Registry Agent 遵循 [ACP v1 认证协议](https://agentclientprotocol.com/protocol/v1/authentication)。登录方法来自当前进程的 `initialize.authMethods`。宿主只通过 `authenticate` 调用 Agent 自行处理的登录方式，使用独立主目录，重连后检查持久化状态。登录和退出不分配 Room 凭据。
+
+在插件目录运行 `npm pack`，将生成的 `.tgz` 绝对路径填入「扩展 → 添加 → 自定义安装插件」。也可填写 npm 包名或 GitHub 仓库地址。下面的 `package.json` 示例使用 AICat 模型网关。
 
 ```json
 {
@@ -46,14 +54,17 @@ Agent 统一由[扩展](configuration_CN.md#接入)安装和启动。更新 Code
   "aicat": {
     "api": 1,
     "id": "example-assistant",
-    "agent": { "protocol": "acp", "bin": "assistant", "args": ["--acp"] }
+    "name": "Example Assistant",
+    "icon": "icon.svg",
+    "summaries": { "en": "Example chat agent" },
+    "agent": { "protocol": "acp", "bin": "assistant", "modelApi": "chat" }
   }
 }
 ```
 
-`aicat.id` 在扩展中须唯一，`codex` 保留给官方包。`agent.bin` 选择包内可由 Bun 运行的 npm 入口。安装禁用生命周期脚本。查询模型和处理消息时会以当前用户身份运行入口，通过标准输入输出使用 ACP。卸载保留会话设置，恢复同一 ID 后可重新使用。
+`aicat.id` 在扩展中须唯一，内置 Agent 的 ID 保留给官方包。可选的 `name`、`icon`（包内 PNG、SVG 或 WebP，最多 128 KiB）和 `summaries`（按界面语言覆盖 npm 简介）供宿主渲染通用界面。`agent.bin` 选择包内可由 Bun 运行的 npm 入口。安装脚本遵循[来源信任规则](configuration_CN.md#配置)。查询模型和处理消息时会以当前用户身份运行入口，通过标准输入输出使用 ACP。卸载保留会话设置，恢复同一 ID 后可重新使用。
 
-默认由扩展处理账号登录或 API 配置，通过 ACP 提供模型列表。要使用 aicat 的供应商模型，在 `aicat.agent` 中声明 `modelApi`（`responses`、`chat` 或 `anthropic`）。宿主按协议筛选已启用的对话模型，启动时传入 `AICAT_MODEL_API`、`AICAT_MODEL_BASE_URL`（含 `/v1`）和 `AICAT_MODEL`（`供应商ID/模型ID`）。扩展负责按协议发起请求，并支持通过 ACP 选择对应模型。
+默认由扩展处理账号登录或 API 配置，通过 ACP 提供模型列表。需要宿主管理原生 ACP 登录的 npm 扩展声明 `aicat.agent.nativeAuth: true`，使用独立主目录和原生模型，不支持切换网关。该选项与 `modelApi` 互斥，不改变安装来源或安装脚本权限。要使用 aicat 的供应商模型，在 `aicat.agent` 中声明 `modelApi`（`responses`、`chat` 或 `anthropic`）。宿主按协议筛选已启用的对话模型，为这类 ACP 进程分配独立的 `HOME`（`agents/<agent-id>/gateway/`），启动时传入 `AICAT_MODEL_API`、`AICAT_MODEL_BASE_URL`（含 `/v1`）和 `AICAT_MODEL`（`供应商ID/模型ID`）。扩展负责按协议发起请求，并支持通过 ACP 选择对应模型。
 
 `args` 用于每次启动。只有新建或恢复 Room 对话时才追加 `roomArgs`，查询模型列表时不追加。aicat 将 `roomArgs` 中的 `${roomDir}` 替换为当前 Room 工作目录的物理绝对路径，`${roomId}` 替换为当前 Room 的原始 ID。每一项作为一个参数直接传递，不执行 shell 展开。权限规则由 Agent 解释，不要把路径拼入 shell 命令。
 
@@ -100,6 +111,7 @@ python e2e/runtime.py --binary C:\aicat-test\aicat\aicat-cli.exe --installer C:\
 | 增量后台验收构建 | `make frontend-e2e e2e-fast`；仅 Go 改动可省略 frontend-e2e |
 | 带 race 的完整验收构建 | `make e2e-build` |
 | 生产构建、打包和 smoke | `make verify` |
+| Room 指令的真实模型回归 | [`make test-prompt`](#room-指令回归) |
 | 整轮结束的完整后台 E2E | `make e2e` |
 
 按改动选择检查，不重复运行已经通过且未受后续改动影响的项目。全套 E2E 在确有需要时放到开发结束执行，不要求每次修改都跑全量；产物回收机制使用 `make artifacts-check`，涉及构建接入时再验证实际构建入口。不在只读检查中运行 `format` 改写文件。
@@ -129,7 +141,7 @@ ACP 的定向入口为 `node e2e/rooms.cjs bin/aicat-e2e build/agents-<run> agen
 
 默认浏览器 headless，应用设置 `AICAT_E2E_BACKGROUND=1`。测试使用隔离 `--home`、本地平台和模型夹具，OS 授权使用适配器，不修改真实账号、钥匙串或系统代理。浏览器默认使用已安装 Chrome，可由 `AICAT_CHROMIUM` 指定路径。
 
-`e2e/desktop.cjs` 与 `prototype.py --only desktop` 会操作真实窗口，须先取得同意；`prototype.py` 无参数同样会操作桌面。真实模型、平台发送和系统授权单独明确范围。`room-attachments.cjs ... real-model` 和 `schedules.cjs ... real-agent` 须显式设置 `AICAT_TEST_PROVIDER_URL`、`AICAT_TEST_PROVIDER_KEY`、`AICAT_TEST_MODEL`，经 aicat 供应商 API 调用，不复用个人 ChatGPT 登录。后台通过不代表这些入口通过。
+`e2e/desktop.cjs` 与 `prototype.py --only desktop` 会操作真实窗口，须先取得同意；`prototype.py` 无参数同样会操作桌面。真实模型、平台发送和系统授权单独明确范围。`make test-prompt`、`room-attachments.cjs ... real-model` 和 `schedules.cjs ... real-agent` 须显式设置 `AICAT_TEST_PROVIDER_URL`、`AICAT_TEST_PROVIDER_KEY`、`AICAT_TEST_MODEL`，经 aicat 供应商 API 调用，不复用个人 ChatGPT 登录。后台通过不代表这些入口通过。
 
 从正常用户入口走通受影响场景，并核对落盘文件或实际调用结果。报告标明夹具和未覆盖部分，保存命令、二进制摘要、日志与必要截图；不把凭据写入可分享的证据。
 
@@ -138,6 +150,12 @@ ACP 的定向入口为 `node e2e/rooms.cjs bin/aicat-e2e build/agents-<run> agen
 `make e2e-clean` 同时回收登记工件和 `build/` 下超过 14 天未修改的临时文件、独立脚本输出及审查目录，以目录内最新修改时间判断。它保留 `go.mod`、`app-icon/`、`desktop/`、活跃进程使用的路径及归档证据；不跟随符号链接。常用构建入口会自动执行它，期限到后在下次构建、测试或显式清理时回收，不依赖后台定时任务。长期资料、安装备份不要直接放在临时目录，应移到仓库外。
 
 单独验收或临时调查优先使用 `python3 e2e/artifacts.py run -- <命令> '{work}'`，将产物写进 `{work}`，获得成功后即时回收；直接运行脚本的输出只受上述 14 天兜底清理。`make artifacts-check` 在隔离目录验证整个生命周期，包括中断、到期、进程占用和符号链接；`make verify` 也包含此检查。外部扩展的专属验收在各自仓库运行 `npm run e2e -- --aicat ../aicat`。
+
+### Room 指令回归
+
+设置上文三个模型变量，选用支持 Responses 和工具调用的测试模型。运行 `git fetch origin main` 后执行 `make test-prompt`，默认与 `origin/main` 对照。可用 `AICAT_PROMPT_BASE` 指定改动前的提交，`AICAT_CODEX_BINARY` 指定 Codex CLI。测试会产生真实模型费用，消息和业务工具均隔离。检查 `build/prompt-*/report.json` 中两版的回复、耗时和失败记录。
+
+在 GitHub 的 `prompt-regression` 环境中配置同名 URL 和模型变量，密钥放入同名 Secret。使用测试专用配额，限制可访问该环境的分支或设置审核人。将 `prompt-checks` 和 `prompt-regression` 设为主线合入必需的检查。
 
 ## 重启运行中的应用
 
@@ -209,12 +227,25 @@ python3 scripts/release-macos.py finish-dmg "$release"
    )
    ```
 
-3. 将应用放到目标路径同一卷上的临时目录，复核签名。通过应用菜单正常退出，等系统代理恢复并确认进程结束。不要用 `kill -TERM` 代替正常退出。原子替换应用，保留旧包直至验收通过。日常部署只替换应用，保留 `~/.aicat/`，不要从暂存目录复制 `plugins/` 或 `channel-catalog.json`。需要同步更新插件时，使用[扩展的推荐源](configuration_CN.md#配置)，不要指定版本或部署归档路径。
+3. 将应用放到目标路径同一卷上的临时目录，复核签名。通过应用菜单正常退出，等系统代理恢复并确认进程结束。不要用 `kill -TERM` 代替正常退出。首次升级旧布局时，先完成[数据目录迁移](#数据目录迁移)。原子替换应用，保留旧包直至验收通过。日常部署只替换应用，保留 `~/.aicat/`，不要从暂存目录复制 `plugins/` 或 `state/channel-catalog.json`。需要同步更新插件时，使用[扩展的推荐源](configuration_CN.md#配置)，不要指定版本或部署归档路径。
 4. 在最终路径复核签名后启动，验证进程路径、网关 API、原生主页、渠道宿主、配置和系统代理状态。失败时正常退出并恢复原包。记录提交、摘要、签名及就绪检查结果，验收通过后清理临时安装副本。安装备份和验收工件不入库。
+
+## 数据目录迁移
+
+若 `rooms.db`、`mcp-token` 或 `providers.json` 仍在 Home 顶层，正常退出旧版并停止所有使用该目录的服务。确认有空间容纳完整副本，在新版源码根目录运行以下命令。自定义 Home 请替换路径。数据库版本 1、2 使用下方的[账号映射工具](#版本-1-和-2-离线迁移)，输出已采用新布局。
+
+```sh
+go run ./scripts/migrate-home -home "$HOME/.aicat" -check
+go run ./scripts/migrate-home -home "$HOME/.aicat"
+```
+
+`-check` 在临时副本中试迁移，不切换目录。正式执行会重新校验副本，成功后将原目录保留为同级的 `.aicat.before-layout`。遇到同名备份、目标冲突或无法识别的顶层文件时停止，核对后重跑。新版只读取[新布局](configuration_CN.md#数据目录)。使用文件路径的客户端和脚本需同步更新。核对账号、Room、模型和 MCP 接入后再处理备份。
+
+回退时先停机，保留新 Home，再把整份备份放回原路径，配套启动旧版。若切换中断且原路径不存在，先恢复备份再重试。切勿混用两版数据。
 
 ## 渠道账号迁移
 
-版本 5、6 升级到 7 时，宿主自动按平台账号迁移渠道配置和凭据，保留 Room、定时任务及各来源的游标。升级前备份完整 Home，回退时一起恢复。旧配置中从未验证过的账号需重新添加。原配置保存在 `aicat.yaml.before-channels`，未匹配的凭据保留在原路径。版本 6 的本机账号迁移后需手动启用。更早版本须先停机并离线迁移。托管插件的 `plugin_id` 对应清单的 `aicat.id`，平台与账号按 [Channel API v1](message-api.html) 核对。切勿仅根据登录名合并账号。
+版本 5、6 升级到 7 时，宿主自动按平台账号迁移渠道配置和凭据，保留 Room、定时任务及各来源的游标。升级前备份完整 Home，回退时一起恢复。旧配置中从未验证过的账号需重新添加。原配置保存在 `state/aicat.yaml.before-channels`，未匹配的凭据保留在原路径。版本 6 的本机账号迁移后需手动启用。更早版本须先停机并离线迁移。托管插件的 `plugin_id` 对应清单的 `aicat.id`，平台与账号按 [Channel API v1](message-api.html) 核对。切勿仅根据登录名合并账号。
 
 ### 版本 1 和 2 离线迁移
 

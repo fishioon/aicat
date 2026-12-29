@@ -170,8 +170,8 @@ func Run(o Options, version string) error {
 				r.connection.startup()
 			}
 			a.r, a.recording, a.captureStarted = r, r.initialRecording, r.capture.Recording()
-			r.providers.OnChange(a.notifyState)
 			r.extensions.OnChange(a.notifyState, a.notifyActivity)
+			r.providers.OnChange(r.extensions.ModelsChanged)
 			r.schedules.OnChange(func() { a.schedulesRevision.Add(1); a.notifyActivity() })
 			stop, err := desktopPreview(a.service)
 			result <- startupResult{runtime: r, stopPreview: stop, err: err}

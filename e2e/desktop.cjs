@@ -180,6 +180,17 @@ async function launch() {
       return;
     }
 
+    await evaluate("(window.desktop.navigate('extensions'),true)");
+    await wait(async () => await evaluate("!!document.querySelector('.main-header #channel-package-add')"));
+    assert(await evaluate(`(() => {
+      const fields = ["npm-mirror", "extension-search", "channel-package-add"].map(id => document.getElementById(id));
+      return fields.every((el, i) => el.closest(".main-header") && el.offsetWidth &&
+        (!i || fields[i-1].getBoundingClientRect().right <= el.getBoundingClientRect().left));
+    })()`));
+    fs.writeFileSync(path.join(root, "wkwebview-extensions.png"), Buffer.from((await auto.call("capture")).png, "base64"));
+    await evaluate("(window.desktop.navigate('traffic'),true)");
+    check("native WebView shows mirror, search and add together in the extension title bar");
+
     await auto.call("menu", { path: ["E2E", "关闭窗口"] });
     assert.equal((await auto.call("windows")).windows[0].visible, false);
     await send("/while-hidden");

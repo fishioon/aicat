@@ -113,6 +113,7 @@ async function trafficLifecycle({ page, root, send, api, wait, setLocale }) {
     holdClear = false;
     failClear = true;
     await page.locator("#clear").click();
+    await page.locator("#dialog button.danger").click();
     await page.locator("#notice", { hasText: "Clear connection interrupted" }).waitFor();
     await wait(() => page.locator("#clear").isEnabled());
     assert.equal(await page.locator("#search").inputValue(), "new-draft");

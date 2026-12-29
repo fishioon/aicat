@@ -39,9 +39,10 @@ func (p Prompts) Validate() error {
 }
 
 type RoomSettings struct {
-	Model        string `json:"model"`
-	Name         string `yaml:"name,omitempty" json:"name"`
-	RoomDefaults `yaml:",inline"`
+	AccountSession string `json:"-" yaml:"-"`
+	Model          string `json:"model"`
+	Name           string `yaml:"name,omitempty" json:"name"`
+	RoomDefaults   `yaml:",inline"`
 }
 
 type RoomDefaults struct {
@@ -75,6 +76,10 @@ type PatternOverrides struct {
 	Pattern *string `yaml:"pattern,omitempty" json:"pattern,omitempty"`
 }
 
+func (o *RoomOverrides) OverridesModel(agent string) bool {
+	return o != nil && o.Model != nil && o.ModelAgent == agent
+}
+
 func (o RoomOverrides) Apply(s RoomSettings, extensions map[string]Extension) RoomSettings {
 	applyPtr(&s.Name, o.Name)
 	applyPtr(&s.Prompt, o.Prompt)
@@ -85,11 +90,12 @@ func (o RoomOverrides) Apply(s RoomSettings, extensions map[string]Extension) Ro
 		s.Agent = *o.Agent
 		s.Model = ""
 	}
-	if s.Model == "" {
-		s.Model = extensions[s.Agent].DefaultModel
-	}
-	if o.ModelAgent == s.Agent {
-		applyPtr(&s.Model, o.Model)
+	ext := extensions[s.Agent]
+	s.AccountSession = ext.AccountSession
+	if o.OverridesModel(s.Agent) {
+		s.Model = *o.Model
+	} else if s.Model == "" {
+		s.Model = ext.DefaultModel
 	}
 	applyPtr(&s.Automatic, o.Automatic)
 	o.Trigger.Apply(&s.Trigger)
@@ -176,9 +182,6 @@ func defaultRoomDefaults() RoomDefaults {
 func (d RoomDefaults) Validate() error { return d.Settings().Validate() }
 
 func (d RoomDefaults) Settings() RoomSettings {
-	if d.Agent == "" {
-		d.Agent = DefaultMessageAgent
-	}
 	d.Context = cloneContext(d.Context)
 	return RoomSettings{RoomDefaults: d}
 }

@@ -1,11 +1,6 @@
 <script setup lang="ts">
 import { computed, ref, watch } from "vue";
-import {
-  roomExtensionId,
-  channelName,
-  navigate,
-  shell,
-} from "../state/desktop";
+import { roomExtensionId, channelName, shell } from "../state/desktop";
 import { messageTypeLabel, roomMode, roomModeText } from "../state/format";
 import { locale, t } from "../i18n";
 import type { RoomSummary } from "../generated/mygo";
@@ -15,8 +10,12 @@ import Icon from "./Icon.vue";
 import RoomChannelFilter from "./RoomChannelFilter.vue";
 import RoomChannelIcon from "./RoomChannelIcon.vue";
 
-const props = defineProps<{ rooms: RoomSummary[]; scheduleCount: number }>();
-defineEmits<{ choose: [id: string]; schedules: [] }>();
+const props = defineProps<{
+  rooms: RoomSummary[];
+  scheduleCount?: number;
+  showAdd: boolean;
+}>();
+defineEmits<{ choose: [id: string]; schedules: []; add: [] }>();
 const panel = ref<InstanceType<typeof SidebarPanel>>();
 const query = ref("");
 const selected = ref<string[]>([]);
@@ -76,38 +75,31 @@ function roomTime(value: string) {
     .map((n) => String(n).padStart(2, "0"))
     .join("/");
 }
-
-function addChannel() {
-  shell.customInstallOpen = false;
-  shell.httpChannelAddOpen = false;
-  navigate("extensions", {
-    extensionQuery: "",
-    extensionCategory: "channel",
-    extensionSource: "all",
-    extension: "",
-  });
-}
 </script>
 <template>
   <SidebarPanel
     ref="panel"
     v-model:query="query"
-    :search="{ id: 'room-search', label: t('搜索 Room') }"
+    :search="
+      rooms.length || query
+        ? { id: 'room-search', label: t('搜索会话') }
+        : undefined
+    "
     :heading="t('消息')"
     class="room-sidebar"
     id="module-sidebar"
-    :aria-label="t('Room 列表')"
+    :aria-label="t('会话列表')"
   >
-    <template #actions>
+    <template v-if="showAdd" #actions>
       <IconButton
         id="room-add-channel"
         icon="plus"
         :label="t('添加消息渠道')"
-        @click="addChannel"
+        @click="$emit('add')"
       />
     </template>
 
-    <template v-if="rooms.length" #filters>
+    <template v-if="channels.length > 1 || selected.length" #filters>
       <RoomChannelFilter
         v-model="selected"
         :channels="channels"
@@ -148,37 +140,28 @@ function addChannel() {
       </span>
       <span class="room-line room-preview">
         <RoomChannelIcon
-          v-if="selected.length !== 1"
+          v-if="channels.length > 1 && selected.length !== 1"
           :channel="roomExtensionId(item)"
         />
         <span class="room-summary">{{ roomPreview(item) }}</span>
       </span>
     </button>
-    <p v-if="!filteredRooms.length" class="room-empty-list">
-      {{
-        rooms.length
-          ? t("没有匹配的 Room")
-          : t("渠道收到消息后，Room 会显示在这里。")
-      }}
-      <button
-        v-if="!rooms.length"
-        class="btn primary"
-        id="room-empty-add-channel"
-        @click="addChannel"
-      >
-        {{ t("添加消息渠道") }}
-      </button>
-      <button v-else-if="searched.length" class="link" @click="selected = []">
+    <p
+      v-if="!filteredRooms.length && (rooms.length || query)"
+      class="room-empty-list"
+    >
+      {{ t("没有匹配的会话") }}
+      <button v-if="searched.length" class="link" @click="selected = []">
         {{ t("查看全部渠道（{n}）", { n: searched.length }) }}
       </button>
-      <button v-else class="link" @click="query = ''">
+      <button v-else-if="query" class="link" @click="query = ''">
         {{ t("清空搜索") }}
       </button>
     </p>
 
     <template #footer>
       <span aria-live="polite">{{
-        t("{n} 个 Room", { n: filteredRooms.length })
+        t("{n} 个会话", { n: filteredRooms.length })
       }}</span>
       <button
         class="btn ghost"
@@ -189,7 +172,9 @@ function addChannel() {
       >
         <Icon name="schedule" />
         <span>{{ t("定时规则") }}</span>
-        <span class="room-schedules-count">{{ scheduleCount }}</span>
+        <span v-if="scheduleCount !== undefined" class="room-schedules-count">{{
+          scheduleCount
+        }}</span>
       </button>
     </template>
   </SidebarPanel>

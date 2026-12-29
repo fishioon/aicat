@@ -4,6 +4,7 @@ go 1.27.5
 
 require (
 	github.com/egoist/mygo v1.0.0-beta.15
+	github.com/fishioon/aicat-plugins/plugins/deepseek v0.0.0-20261229023020-1fa8016e2a41
 	github.com/google/jsonschema-go v0.4.4
 	github.com/gorilla/websocket v1.5.4-0.20250319132907-e064f32e3674
 	github.com/lqqyt2423/go-mitmproxy v1.9.6
@@ -12,6 +13,7 @@ require (
 	github.com/sirupsen/logrus v1.10.2
 	go.yaml.in/yaml/v4 v4.0.0
 	golang.org/x/crypto v0.62.0
+	golang.org/x/mod v0.44.0
 	golang.org/x/net v0.65.0
 	golang.org/x/sys v0.51.0
 	modernc.org/sqlite v1.64.0
@@ -74,7 +76,6 @@ require (
 	go4.org/netipx v0.0.0-20260823151212-3075585bcbeb // indirect
 	golang.org/x/exp v0.0.0-20260908205506-85c1c2202aba // indirect
 	golang.org/x/image v0.49.0 // indirect
-	golang.org/x/mod v0.44.0 // indirect
 	golang.org/x/oauth2 v0.38.0 // indirect
 	golang.org/x/sync v0.25.0 // indirect
 	golang.org/x/term v0.49.0 // indirect

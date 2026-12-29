@@ -9,13 +9,13 @@ import (
 	"maps"
 	"net/http"
 	"os"
-	"path/filepath"
 	"slices"
 	"strings"
 	"sync"
 	"time"
 
 	"github.com/fishioon/aicat/internal/extension/agentcatalog"
+	layout "github.com/fishioon/aicat/internal/home"
 	"github.com/fishioon/aicat/internal/kit"
 )
 
@@ -29,7 +29,7 @@ const (
 var (
 	Periods = []string{"today", "7d", "30d"}
 	known   = map[string]string{
-		"claude-cli": "Claude Code", "claude-code": "Claude Code", "claude-desktop": "Claude Desktop",
+		"claude": "Claude Code", "claude-cli": "Claude Code", "claude-code": "Claude Code", "claude-desktop": "Claude Desktop",
 		"opencode": "OpenCode", "cursor": "Cursor", "cline": "Cline",
 		"roo-code": "Roo Code", "kilo-code": "Kilo Code", "zed": "Zed",
 		"goose": "Goose", "aider": "Aider", "crush": "Crush",
@@ -92,7 +92,10 @@ type Store struct {
 }
 
 func Open(home string) (*Store, error) {
-	path := filepath.Join(home, "usage.jsonl")
+	if err := os.MkdirAll(layout.State(home), 0700); err != nil {
+		return nil, err
+	}
+	path := layout.Usage(home)
 	s := &Store{path: path}
 	if f, err := os.Open(path); err == nil {
 		since := time.Now().Add(-keep)

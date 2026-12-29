@@ -88,6 +88,15 @@ async function trafficContent({ page, root, home, proxyPort, api, wait, stop, la
     assert(!fs.existsSync(path.join(root, "CURL_UNEXPECTED")));
 
     await page.locator("#search").fill("/echo");
+    const total = (await api()).length;
+    assert.equal(await page.locator("#export").innerText(), "导出 1 条");
+    assert.equal(await page.locator("#clear").innerText(), "清空全部 " + total + " 条…");
+    await page.locator("#clear").click();
+    await page.locator("#dialog[open]").waitFor();
+    assert(await page.locator("#dialog button").first().evaluate(el => el === document.activeElement));
+    await page.keyboard.press("Escape");
+    assert.equal((await api()).length, total);
+    assert.equal(await page.locator("#search").inputValue(), "/echo");
     await page.locator("#export").click();
     const target = path.join(root, "aicat-traffic.json");
     await wait(() => fs.existsSync(target));
@@ -169,7 +178,7 @@ async function trafficContent({ page, root, home, proxyPort, api, wait, stop, la
     await page.locator("#search").fill("no-results");
     assert(await page.locator("#export").isDisabled(), "empty filtered export has no useful output");
     assert(await page.locator("#clear").isEnabled(), "clear can still reset an active filter");
-    await clearTrafficUI(page, api, wait);
+    await page.locator("#clear").click();
     assert.equal(await page.locator("#search").inputValue(), "");
     assert(await page.locator("#clear").isDisabled());
     return {

@@ -44,7 +44,7 @@ const agentActions = async (conv, id, actions) => { await emit(conv, id, "schedu
 
 (async () => {
   try {
-    require("./fixtures/room-provider.cjs").seedRoomProvider(home);
+    const providers = require("./fixtures/room-provider.cjs").seedRoomProvider(home);
     portNum = await freePort();
     const codex = require("./fixtures/codex-launcher.cjs").installCodex(root);
     if (realAgent) {
@@ -58,7 +58,7 @@ const agentActions = async (conv, id, actions) => { await emit(conv, id, "schedu
       require("./fixtures/codex-launcher.cjs").writeLauncher(codex, bridge);
       Object.assign(report, { codexVersion: execFileSync(realBinary, ["--version"], { env, encoding: "utf8" }).trim(), realCodex: true, realModel: true });
     }
-    fs.writeFileSync(path.join(home, "aicat.yaml"), JSON.stringify({ ui: { language: "zh-Hans", theme: "light" }, gateway: { addr: "127.0.0.1:" + portNum }, systemProxy: { enabled: false }, extensions: { traffic: { enabled: false } } }));
+    fs.writeFileSync(path.join(home, "aicat.yaml"), JSON.stringify({ providers, ui: { language: "zh-Hans", theme: "light" }, gateway: { addr: "127.0.0.1:" + portNum }, systemProxy: { enabled: false }, extensions: { traffic: { enabled: false } } }));
     fs.writeFileSync(path.join(root, "os-state.json"), JSON.stringify({ services: [], trusted: true, recordProxyWrites: true }));
     registry = await createRegistry(root,
       { name: "@fixture/room-channel", version: "1.0.0", type: "module", aicat: { api: 4, id: channel, channel_id: channel, entry: "index.mjs",  fields: [{ key: "accountId", type: "string", required: true, label: "账号" }],  room: { trigger: { chat: { enabled: true }, regex: { enabled: true, pattern: ".*" } } } } },

@@ -30,10 +30,11 @@ const turnInput = (frame) => JSON.parse(frame.params.input[0].text);
 
 (async () => {
   try {
-    require("./fixtures/room-provider.cjs").seedRoomProvider(home);
+    const providers = require("./fixtures/room-provider.cjs").seedRoomProvider(home);
     portNum = await freePort();
     const codex = require("./fixtures/codex-launcher.cjs").installCodex(root);
     fs.writeFileSync(path.join(home, "aicat.yaml"), JSON.stringify({
+      providers,
       ui: { language: "zh-Hans", theme: "light" },
       gateway: { addr: "127.0.0.1:" + portNum },
       systemProxy: { enabled: false },

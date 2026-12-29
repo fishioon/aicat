@@ -7,11 +7,11 @@ import {
   type ExtensionSourceFilter,
 } from "../state/desktop";
 import { t } from "../i18n";
-import { active, extensionList } from "../extensions/groups";
-import { extensionName } from "../extensions";
+import { active, agentStatus, extensionList } from "../extensions/groups";
+import { extensionName, extensionSummary } from "../extensions";
 import type { ExtensionState } from "../generated/mygo";
 import { installPackage, isInstalling } from "../state/packages";
-import SearchField from "./SearchField.vue";
+
 import IconButton from "./IconButton.vue";
 import Icon from "./Icon.vue";
 import ExtensionIcon from "./ExtensionIcon.vue";
@@ -37,25 +37,6 @@ const sources = {
   recommended: "官方推荐",
   custom: "自定义",
 } as const;
-
-function openAddMenu(event: MouseEvent) {
-  popup(event.currentTarget as Element, [
-    {
-      label: "接入 HTTP 消息源",
-      run: () => {
-        shell.customInstallOpen = false;
-        shell.httpChannelAddOpen = true;
-      },
-    },
-    {
-      label: "自定义安装插件",
-      run: () => {
-        shell.httpChannelAddOpen = false;
-        shell.customInstallOpen = true;
-      },
-    },
-  ]);
-}
 
 function openSourceFilter(event: MouseEvent) {
   popup(
@@ -84,7 +65,7 @@ const categories = computed(() => {
       extensionName(x),
       x.id,
       "aicat",
-      t(x.summary),
+      extensionSummary(x),
       ...x.categories.map((c) => t(c)),
     ]
       .join(" ")
@@ -124,60 +105,37 @@ function resetFilters() {
 
 <template>
   <div class="ext-dir" id="extensions-directory">
-    <header class="ext-dir-head">
-      <div>
-        <h1 class="ext-dir-title">{{ t("扩展") }}</h1>
-        <p class="ext-dir-sub">
-          {{ t("管理 Agent、消息渠道和核心功能") }}
-        </p>
-      </div>
-      <div class="ext-dir-toolbar fx g8">
-        <SearchField
-          id="extension-search"
-          v-model="shell.extensionQuery"
-          :label="t('在扩展中搜索')"
-          :placeholder="t('搜索扩展')"
-        />
-        <button
-          id="extension-source-filter"
-          type="button"
-          class="btn ext-pill-btn"
-          aria-haspopup="menu"
-          @click="openSourceFilter"
-        >
-          <span>{{ t(sources[shell.extensionSource]) }}</span>
-          <Icon name="chev" class="ext-chev-down" />
-        </button>
-        <button
-          id="channel-package-add"
-          type="button"
-          class="btn primary ext-pill-btn"
-          aria-haspopup="menu"
-          @click="openAddMenu"
-        >
-          <Icon name="plus" />
-          <span>{{ t("添加") }}</span>
-        </button>
-      </div>
-    </header>
-
-    <div
-      class="ext-filter-pills fx g6"
-      role="tablist"
-      :aria-label="t('扩展分类')"
-    >
-      <button
-        v-for="tab in categories"
-        :key="tab.key"
-        :id="'extension-cat-' + tab.key"
-        type="button"
-        class="ext-pill-tab t12 ink2"
-        :class="{ active: shell.extensionCategory === tab.key }"
-        :aria-selected="shell.extensionCategory === tab.key"
-        @click="shell.extensionCategory = tab.key"
+    <div class="ext-filters fx g8">
+      <div
+        class="ext-filter-pills fx g6"
+        role="tablist"
+        :aria-label="t('扩展分类')"
       >
-        <span>{{ tab.title }}</span>
-        <span class="ext-pill-count t11 ink3 num">{{ tab.items.length }}</span>
+        <button
+          v-for="tab in categories"
+          :key="tab.key"
+          :id="'extension-cat-' + tab.key"
+          type="button"
+          class="ext-pill-tab t12 ink2"
+          :class="{ active: shell.extensionCategory === tab.key }"
+          :aria-selected="shell.extensionCategory === tab.key"
+          @click="shell.extensionCategory = tab.key"
+        >
+          <span>{{ tab.title }}</span>
+          <span class="ext-pill-count t11 ink3 num">{{
+            tab.items.length
+          }}</span>
+        </button>
+      </div>
+      <button
+        id="extension-source-filter"
+        type="button"
+        class="btn ext-pill-btn"
+        aria-haspopup="menu"
+        @click="openSourceFilter"
+      >
+        <span>{{ t(sources[shell.extensionSource]) }}</span>
+        <Icon name="chev" class="ext-chev-down" />
       </button>
     </div>
 
@@ -202,6 +160,7 @@ function resetFilters() {
             tabindex="0"
             @click="emit('choose', x.id)"
             @keydown.enter.self="emit('choose', x.id)"
+            @keydown.space.self.prevent="emit('choose', x.id)"
           >
             <ExtensionIcon :extension="x" class="ext-dir-icon" />
             <div class="flex-1 min0">
@@ -209,31 +168,33 @@ function resetFilters() {
                 <span class="ext-dir-name trunc">{{ extensionName(x) }}</span>
                 <span
                   v-if="x.installed"
-                  class="ext-badge t11 ink3"
+                  class="ext-badge t11 ink3 trunc"
+                  :title="
+                    x.packageFormat === 'agent' ? agentStatus(x) : undefined
+                  "
                   :class="{ on: active(x) }"
                 >
                   {{
-                    t(
-                      x.packageFormat === "agent"
-                        ? "已安装"
-                        : active(x)
-                          ? "已启用"
-                          : "未开启",
-                    )
+                    x.packageFormat === "agent"
+                      ? agentStatus(x)
+                      : t(active(x) ? "已启用" : "未开启")
                   }}
                 </span>
               </div>
-              <p class="t12 ink2 trunc mt2">{{ t(x.summary) }}</p>
+              <p class="t12 ink2 trunc mt2">{{ extensionSummary(x) }}</p>
             </div>
             <div class="fx flex-none" @click.stop>
-              <IconButton
+              <button
                 v-if="!x.installed"
+                type="button"
+                class="btn directory-install"
                 :id="'directory-install-' + x.id"
                 :disabled="busy || isInstalling(x)"
-                icon="plus"
-                :label="t('安装')"
+                :aria-label="t('安装 {name}', { name: extensionName(x) })"
                 @click="installFromDirectory(x)"
-              />
+              >
+                {{ t("安装") }}
+              </button>
               <IconButton
                 v-else
                 :id="'directory-menu-' + x.id"

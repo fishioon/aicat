@@ -28,6 +28,11 @@ type Model struct {
 	Images  *bool    `json:"images,omitempty"`
 }
 
+type ModelState struct {
+	ModelList
+	Icon string `json:"icon,omitempty"`
+}
+
 type ModelList struct {
 	Models    []Model   `json:"models"`
 	SyncedAt  time.Time `json:"syncedAt,omitzero"`

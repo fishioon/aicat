@@ -64,6 +64,32 @@ module.exports = () => runE2E({
     await page.locator("#nav-overview").click(); await page.locator("#overview").waitFor();
     assert((await page.locator("#breadcrumb").boundingBox()).x > collapsedX);
     check("All five modules retain sidebar visibility and alignment through navigation/history");
+    await page.setViewportSize({ width:900, height:600 });
+    await page.locator("#nav-traffic").click();
+    await page.locator("#sidebar-split").press("End");
+    for (const locale of ["en","zh-Hans"]) {
+      await setLocale(page,locale);
+      await page.locator("#nav-traffic").click();
+      const search = await page.locator("#search").boundingBox();
+      const pause = await page.locator("#recording").boundingBox();
+      const more = page.locator("#traffic-actions");
+      assert(search.width > 70 && search.x + search.width <= pause.x);
+      assert(await more.isVisible());
+      assert(!await page.locator("#clear").isVisible());
+      assert(!await page.locator("#export").isVisible());
+      await more.click();
+      assert.equal(await page.locator("#popup [role=menuitem]").count(), 2);
+      await page.keyboard.press("Escape");
+      await page.locator("#nav-extensions").click();
+      await page.locator("#extension-search").fill("codex");
+      await page.locator("#extension-search").press("Escape");
+      assert.equal(await page.locator("#extension-search").inputValue(), "");
+      for (const id of ["#npm-mirror","#extension-search","#channel-package-add"]) {
+        const box = await page.locator(id).boundingBox();
+        assert(box && box.x >= 572 && box.x + box.width <= 900);
+      }
+    }
+    check("Narrow toolbars keep search, capture, mirror and add accessible in both locales");
     await page.close();
 
     const win = await browser.newPage({ viewport: { width: 900, height: 600 } });
@@ -88,6 +114,32 @@ module.exports = () => runE2E({
       assert(await toggle.evaluate((el) => el === document.activeElement));
     }
     await win.screenshot({ path: path.join(root, "windows-narrow.png") });
+    await win.locator("#nav-traffic").click();
+    await win.locator("#sidebar-split").press("End");
+    await win.route("**/rpc", route => route.request().postDataJSON()?.method === "Desktop.ListACPAgents" ? route.fulfill({ json: [] }) : route.continue());
+    await win.locator("#nav-extensions").click();
+    await win.locator("#channel-package-add").click();
+    await win.getByRole("menuitem", { name: /ACP Registry/ }).click();
+    const back = await win.locator("#extension-back-directory").boundingBox();
+    const mirror = await win.locator(".npm-mirror").boundingBox();
+    const search = await win.locator("#acp-search").boundingBox();
+    const refresh = await win.locator("#acp-registry-refresh").boundingBox();
+    assert(back.x + back.width <= mirror.x && mirror.x + mirror.width <= search.x);
+    assert(search.x + search.width <= refresh.x && refresh.x + refresh.width <= 900 - 138);
+    await win.locator("#nav-traffic").click();
+    const more = win.locator("#traffic-actions");
+    const box = await more.boundingBox();
+    assert(box && box.x + box.width <= 900 - 138);
+    await win.locator("#search").fill("no matches");
+    await more.click();
+    const actions = win.locator("#popup [role=menuitem]");
+    assert.equal(await actions.count(), 2);
+    assert(await actions.last().isDisabled());
+    await actions.first().click();
+    await win.waitForFunction(() => !document.querySelector("#search").value);
+    await win.locator("#sidebar-split").press("Home");
+    await win.locator("#clear").waitFor();
+    check("Windows compact actions stay outside the caption buttons and clear a search");
     await win.close();
     check("Windows layout at 900x600 keeps brand, focus and header clearance across all five modules");
   });

@@ -34,3 +34,14 @@ func MarkControl(request *http.Request) {
 func IsControl(request *http.Request) bool {
 	return request.Context().Value(controlKey{}) == true
 }
+
+type agentKey struct{}
+
+func MarkAgent(request *http.Request, id string) {
+	*request = *request.WithContext(context.WithValue(request.Context(), agentKey{}, id))
+}
+
+func Agent(request *http.Request) string {
+	id, _ := request.Context().Value(agentKey{}).(string)
+	return id
+}

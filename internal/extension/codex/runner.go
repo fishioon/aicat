@@ -14,6 +14,7 @@ import (
 	"github.com/fishioon/aicat/internal/agent"
 	"github.com/fishioon/aicat/internal/agent/transport"
 	"github.com/fishioon/aicat/internal/extension/codex/spec"
+	layout "github.com/fishioon/aicat/internal/home"
 )
 
 const (
@@ -41,21 +42,21 @@ type turnSession struct {
 func Definition() agent.Definition {
 	return agent.Definition{
 		Role:        role,
+		Account:     &agent.AccountActions{ID: "@chatgpt", Name: "ChatGPT", Login: login, Logout: logout},
 		PublicFiles: true,
 		PrivateSSH:  true,
 		New: func(o agent.Runtime) agent.Driver {
-			return &codexRunner{
-				options:     o,
-				sessions:    map[string]*turnSession{},
-				loaded:      map[string]bool{},
-				unsubscribe: cacheRoomModels(o.Providers, catalogPath(o.Home), role),
+			r := &codexRunner{options: o, sessions: map[string]*turnSession{}}
+			if !o.UseAccount {
+				r.unsubscribe = cacheRoomModels(o.Providers, catalogPath(o.Home), role)
 			}
+			return r
 		},
 	}
 }
 
 func catalogPath(home string) string {
-	return filepath.Join(home, "cache", "codex-models.json")
+	return filepath.Join(layout.Cache(home), "codex-models.json")
 }
 
 func (r *codexRunner) connect(ctx context.Context, cli agent.Command, workspace string) (*transport.Client, error) {
@@ -64,12 +65,16 @@ func (r *codexRunner) connect(ctx context.Context, cli agent.Command, workspace 
 	if r.closed {
 		return nil, errors.New("Codex 驱动已停止")
 	}
+	if (cli.AccountSession != "") != r.options.UseAccount {
+		return nil, errors.New("模型来源已更改，请重试")
+	}
 	if r.client != nil && !r.client.IsDone() {
 		return r.client, nil
 	}
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
+
 	client, err := startCodexClient(cli, workspace, r.options)
 	if err != nil {
 		return nil, err
@@ -124,6 +129,11 @@ func (r *codexRunner) thread(ctx context.Context, cli agent.Command, threadID st
 	if err != nil {
 		return "", err
 	}
+	if r.options.UseAccount {
+		if err := requireAccount(ctx, client); err != nil {
+			return "", err
+		}
+	}
 	r.mu.Lock()
 	loaded := r.loaded[threadID]
 	r.mu.Unlock()
@@ -134,7 +144,10 @@ func (r *codexRunner) thread(ctx context.Context, cli agent.Command, threadID st
 	if room.Public != nil {
 		roots = append(roots, room.Public.Directory)
 	}
-	params := map[string]any{"cwd": workspace, "modelProvider": "aicat", "approvalPolicy": "never", "permissions": "aicat-room", "runtimeWorkspaceRoots": roots, "developerInstructions": room.Instructions()}
+	params := map[string]any{"cwd": workspace, "approvalPolicy": "never", "permissions": "aicat-room", "runtimeWorkspaceRoots": roots, "developerInstructions": room.Instructions()}
+	if !r.options.UseAccount {
+		params["modelProvider"] = "aicat"
+	}
 	if room.Model != "" {
 		params["model"] = room.Model
 	}
@@ -193,9 +206,10 @@ func isMissingThreadError(err error) bool {
 func (r *codexRunner) Unsubscribe(ctx context.Context, threadID string) error {
 	r.mu.Lock()
 	client := r.client
+	loaded := r.loaded[threadID]
 	delete(r.loaded, threadID)
 	r.mu.Unlock()
-	if client == nil || client.IsDone() {
+	if !loaded || client == nil || client.IsDone() {
 		return nil
 	}
 	callCtx, cancel := context.WithTimeout(ctx, 3*time.Second)
@@ -326,7 +340,9 @@ func (r *codexRunner) Steer(ctx context.Context, threadID, prompt string) error 
 func (r *codexRunner) Close() {
 	r.mu.Lock()
 	r.closed = true
-	r.unsubscribe()
+	if r.unsubscribe != nil {
+		r.unsubscribe()
+	}
 	client := r.client
 	r.mu.Unlock()
 	if client != nil {

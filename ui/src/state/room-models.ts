@@ -1,4 +1,3 @@
-import type { Model } from "../generated/mygo";
 import { computed } from "vue";
 import { host } from "../host";
 import { t } from "../i18n";
@@ -11,9 +10,24 @@ import {
   state,
 } from "./desktop";
 import { useList } from "./list";
+import type { Model, ExtensionState } from "../generated/mygo";
 
 function defaultModel(models: Model[], selected?: string) {
   return models.find((m) => (selected ? m.model === selected : m.isDefault));
+}
+
+export function agentModelLabel(agent: ExtensionState) {
+  const model = defaultModel(agent.models ?? [], agent.defaultModel);
+  if (!model) return agent.defaultModel || t("跟随 Agent 默认模型");
+  if (!agent.modelApi) return model.displayName;
+
+  const source = model.model.split("/", 1)[0];
+  const id = model.model.slice(source.length + 1);
+  if (agent.nativeAccount?.id === source) return model.displayName;
+  const provider = state.value?.providers.find((p) => p.id === source);
+  if (!provider) return model.displayName;
+  const name = provider.models.models.find((m) => m.id === id)?.name;
+  return `${provider.name || source} · ${name || id}`;
 }
 
 export function defaultModelLabel(
@@ -39,7 +53,7 @@ export const defaultAgent = computed(() =>
   extensionOf(state.value?.roomDefaultAgent ?? ""),
 );
 export function openAgent(id: string) {
-  shell.customInstallOpen = shell.httpChannelAddOpen = false;
+  shell.extensionAddView = "";
   navigate("extensions", {
     extension: extensionOf(id)?.packageFormat === "agent" ? id : "",
     extensionCategory: "agent",
@@ -47,32 +61,28 @@ export function openAgent(id: string) {
     extensionSource: "all",
   });
 }
-function matchingModels(api?: string) {
+export const chatModels = computed(() => {
   const ids = new Set<string>();
   for (const provider of state.value?.providers ?? []) {
     const enabled = new Set(provider.enabled);
     for (const model of provider.models.models) {
-      if (
-        model.kind === "chat" &&
-        enabled.has(model.id) &&
-        (!api || !model.apis?.length || model.apis.includes(api))
-      )
+      if (model.kind === "chat" && enabled.has(model.id))
         ids.add(provider.id + "/" + model.id);
     }
   }
   return ids;
-}
-export const chatModels = computed(() => matchingModels());
-const apiModels = computed(() => {
-  const byAPI = new Map<string, Set<string>>();
-  for (const { modelApi } of installedAgents.value) {
-    if (modelApi && !byAPI.has(modelApi))
-      byAPI.set(modelApi, matchingModels(modelApi));
-  }
-  return byAPI;
 });
-export function modelsFor(api: string) {
-  return apiModels.value.get(api) ?? new Set<string>();
+
+export function agentProviderAction(agent: ExtensionState) {
+  const id = agent.defaultModel?.split("/")[0];
+  if (agent.nativeAccount && agent.nativeAccount.id === id)
+    return { label: t("查看扩展"), run: () => openAgent(agent.id) };
+  if (id && state.value?.providers.some((p) => p.id === id))
+    return {
+      label: t("启用模型"),
+      run: () => navigate("provider", { provider: id }),
+    };
+  return providerAction.value;
 }
 
 export const providerAction = computed(() => {
@@ -86,7 +96,7 @@ export const providerAction = computed(() => {
   };
 });
 
-const enabledChannels = computed(() => {
+export const enabledChannels = computed(() => {
   const current = state.value;
   return new Set(
     current?.extensions
@@ -108,7 +118,9 @@ function needsModel(id: string, model: string) {
   const item = extensionOf(id);
   return (
     !item?.installed ||
-    (item.modelApi ? !modelsFor(item.modelApi).has(model) : false)
+    (!!item.modelApi &&
+      item.agentStatus !== "checking" &&
+      !item.models?.some((m) => m.model === model))
   );
 }
 export const roomsNeedingModel = computed(() =>
@@ -118,14 +130,4 @@ export const roomsNeedingModel = computed(() =>
       room.settings.automatic &&
       needsModel(room.settings.agent, room.settings.model),
   ),
-);
-
-export const suggestDefaultModel = computed(
-  () =>
-    enabledChannels.value.size > 0 &&
-    state.value?.roomDefaultAutomatic &&
-    needsModel(
-      state.value.roomDefaultAgent,
-      defaultAgent.value?.defaultModel ?? "",
-    ),
 );

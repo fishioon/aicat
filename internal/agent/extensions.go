@@ -3,19 +3,39 @@ package agent
 import (
 	"context"
 	"errors"
+	"os/exec"
 	"sync"
 
 	"github.com/fishioon/aicat/internal/channelplugin"
+	"github.com/fishioon/aicat/internal/config"
 )
 
+// GatewaySetup adapts a trusted ACP package's native launch configuration.
+type GatewaySetup func(cmd *exec.Cmd, home, baseURL, model string) (cleanup func(), err error)
+
 type Command struct {
+	ConfigureGateway   GatewaySetup
+	NetworkEnv         []string
+	ACP                *channelplugin.ACPLaunch
+	AgentID            string
+	Settings           config.Extension
+	AccountSession     string
 	Command            string
 	Args, RoomArgs     []string
 	ModelAPI, Protocol string
 }
 
-func resolveCommand(home, id string) (Command, error) {
-	plugin, err := channelplugin.New(home).ResolveAgent(id)
+func (c Command) ConfigureNetwork(p *exec.Cmd) {
+	if len(c.NetworkEnv) != 0 {
+		p.Env = channelplugin.AgentEnvironment(p.Environ(), c.NetworkEnv)
+	}
+}
+
+func (r *Runner) Plugins() *channelplugin.Store { return r.plugins }
+
+func (r *Runner) resolveCommand(id string) (Command, error) {
+	home := r.options.Home
+	plugin, err := r.plugins.ResolveAgent(id)
 	if err != nil {
 		return Command{}, err
 	}
@@ -24,12 +44,40 @@ func resolveCommand(home, id string) (Command, error) {
 		return Command{}, err
 	}
 	args := append([]string{"--no-install", "--no-env-file", plugin.Entry}, plugin.Agent.Args...)
-	return Command{Command: channelplugin.BunPath(rt), Args: args, RoomArgs: plugin.Agent.RoomArgs, ModelAPI: plugin.Agent.ModelAPI, Protocol: plugin.Agent.Protocol}, nil
+	cmd := Command{
+		AgentID: id, ACP: plugin.ACP, Protocol: plugin.Agent.Protocol,
+		ConfigureGateway: r.definitions[id].ConfigureGateway, ModelAPI: plugin.Agent.ModelAPI,
+		Command: channelplugin.BunPath(rt), Args: args, RoomArgs: plugin.Agent.RoomArgs,
+	}
+	cfg, err := config.Load(home)
+	if err != nil {
+		return Command{}, err
+	}
+	if r.options.AgentNetwork != nil {
+		cmd.NetworkEnv = r.options.AgentNetwork(id)
+	}
+	cmd.Settings = cfg.Extensions[id]
+	cmd.ModelAPI = cmd.ACP.ModelAPI(cmd.Settings, cmd.ModelAPI)
+	return cmd, nil
+}
+
+func (r *Runner) beginChange(id string) (func(), error) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if r.closed || r.changing[id] || r.active[id] != 0 {
+		return nil, errors.New("Agent 正在处理任务，请稍后重试")
+	}
+	r.changing[id] = true
+	return func() { r.mu.Lock(); defer r.mu.Unlock(); delete(r.changing, id) }, nil
 }
 
 // Hold the installed package during model discovery and for the lifetime of a session.
 func (r *Runner) acquire(id string) func() {
 	r.mu.Lock()
+	if r.changing[id] || r.closed {
+		r.mu.Unlock()
+		return nil
+	}
 	r.active[id]++
 	r.mu.Unlock()
 	return sync.OnceFunc(func() {
@@ -48,7 +96,7 @@ func (r *Runner) acquire(id string) func() {
 func (r *Runner) UninstallAgent(id string, remove func() error) error {
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	if r.active[id] > 0 {
+	if r.active[id] > 0 || r.changing[id] {
 		return errors.New("Agent 正在处理消息，请稍后再卸载")
 	}
 	r.reset(id)
@@ -67,8 +115,14 @@ func (r *Runner) Reload(id string) {
 
 func (r *Runner) reset(id string) {
 	delete(r.reload, id)
-	if d := r.drivers[id]; d != nil {
-		delete(r.drivers, id)
+	delete(r.discovered, id)
+	r.closeDriver(driverKey{id, true})
+	r.closeDriver(driverKey{id, false})
+}
+
+func (r *Runner) closeDriver(key driverKey) {
+	if d := r.drivers[key]; d != nil {
+		delete(r.drivers, key)
 		d.Close()
 	}
 }
@@ -77,9 +131,14 @@ func (r *Runner) Close() {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	r.closed = true
-	for id := range r.drivers {
-		r.reset(id)
+	for key := range r.drivers {
+		r.reset(key.id)
 	}
+}
+
+type driverKey struct {
+	id      string
+	account bool
 }
 
 func (r *Runner) driver(id string, cmd Command) (Driver, Definition, error) {
@@ -95,10 +154,13 @@ func (r *Runner) driver(id string, cmd Command) (Driver, Definition, error) {
 	if !ok || def.New == nil {
 		return nil, Definition{}, errors.New("Agent 扩展缺少协议驱动")
 	}
-	if r.drivers[id] == nil {
-		r.drivers[id] = def.New(r.options.Runtime)
+	key := driverKey{id, cmd.AccountSession != ""}
+	if r.drivers[key] == nil {
+		runtime := r.options.Runtime
+		runtime.UseAccount = cmd.AccountSession != ""
+		r.drivers[key] = def.New(runtime)
 	}
-	return r.drivers[id], def, nil
+	return r.drivers[key], def, nil
 }
 
 type subscriber interface {
@@ -107,7 +169,7 @@ type subscriber interface {
 
 func (r *Runner) unsubscribe(ctx context.Context, previous SessionState) error {
 	r.mu.Lock()
-	d, ok := r.drivers[previous.Agent].(subscriber)
+	d, ok := r.drivers[driverKey{previous.Agent, previous.AccountSession != ""}].(subscriber)
 	r.mu.Unlock()
 	if !ok {
 		return nil

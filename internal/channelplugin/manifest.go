@@ -16,6 +16,10 @@ import (
 const ChannelAPI = 4
 
 type Manifest struct {
+	Name      string            `json:"name,omitempty"`
+	Icon      string            `json:"icon,omitempty"`
+	Summaries map[string]string `json:"summaries,omitempty"`
+
 	Agent          *AgentManifest               `json:"agent,omitempty"`
 	ChannelID      string                       `json:"channel_id"`
 	SharedProcess  bool                         `json:"sharedProcess,omitempty"`

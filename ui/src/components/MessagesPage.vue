@@ -4,9 +4,9 @@ import { host } from "../host";
 import {
   activity,
   extensionOf,
-  state,
   channelName,
   navigate,
+  newReading,
   shell,
   roomExtensionId,
 } from "../state/desktop";
@@ -20,16 +20,14 @@ import {
 import { t } from "../i18n";
 import { useList } from "../state/list";
 import {
-  defaultAgent,
+  enabledChannels,
   openAgent,
-  modelsFor,
-  providerAction,
+  agentProviderAction,
   roomList,
   roomsNeedingModel,
-  suggestDefaultModel,
 } from "../state/room-models";
 import type { Message, MessageType } from "../generated/mygo";
-import BrandMark from "./BrandMark.vue";
+import PageEmpty from "./PageEmpty.vue";
 import SearchField from "./SearchField.vue";
 import MainHeader from "./MainHeader.vue";
 import RoomSidebar from "./RoomSidebar.vue";
@@ -38,8 +36,17 @@ import Icon from "./Icon.vue";
 import RoomSettings from "./RoomSettings.vue";
 import ScheduleList from "./ScheduleList.vue";
 
-const roomSearch = ref("");
-const expanded = ref("");
+function manageChannels() {
+  shell.extensionAddView = "";
+  navigate("extensions", {
+    extensionQuery: "",
+    extensionCategory: "channel",
+    extensionSource: "all",
+    extension: "",
+  });
+}
+const reading = computed(() => shell.reading);
+const stream = ref<HTMLElement>();
 const {
   items: rooms,
   loading,
@@ -48,10 +55,16 @@ const {
 } = roomList;
 const {
   items: schedules,
+  loading: schedulesLoading,
   error: schedulesError,
   reload: reloadSchedules,
 } = useList(host.listSchedules, () => activity.schedules);
 const error = computed(() => roomsError.value || schedulesError.value);
+const scheduleCount = computed(() =>
+  schedulesError.value || (schedulesLoading.value && !schedules.value.length)
+    ? undefined
+    : schedules.value.length,
+);
 const room = computed(() => rooms.value.find((item) => item.id === shell.room));
 const settingsDrawer = ref<InstanceType<typeof RoomSettings>>();
 const modelWarning = computed(() => {
@@ -65,15 +78,18 @@ const modelWarning = computed(() => {
   const extension = extensionOf(current.settings.agent);
   if (!extension?.installed)
     return {
-      text: t("Agent 未安装"),
+      text: current.settings.agent ? t("Agent 未安装") : t("未设置默认 Agent"),
       label: t("查看扩展"),
       run: () => openAgent(current.settings.agent),
     };
   if (!extension.modelApi) return;
-  if (!modelsFor(extension.modelApi).size)
+  if (
+    !extension.models?.length ||
+    (!current.modelOverride && extension.agentStatus === "account")
+  )
     return {
       text: t("没有可用的对话模型，Agent 无法自动处理新消息。"),
-      ...providerAction.value,
+      ...agentProviderAction(extension),
     };
   return {
     text: current.settings.model
@@ -88,11 +104,6 @@ const modelWarning = computed(() => {
   };
 });
 
-async function openDefaultModel() {
-  openAgent(state.value!.roomDefaultAgent);
-  await nextTick();
-  document.getElementById("agent-default-model")?.focus();
-}
 const {
   items: messages,
   loading: messagesLoading,
@@ -205,7 +216,7 @@ function messageSummary(msg: Message) {
 
 const filteredMessages = computed(() => {
   const ordered = [...messages.value].reverse();
-  const q = roomSearch.value.trim().toLocaleLowerCase();
+  const q = reading.value.query.trim().toLocaleLowerCase();
   if (!q) return ordered;
   return ordered.filter((msg) =>
     [
@@ -268,6 +279,11 @@ function messageDetails(msg: Message) {
   return fields;
 }
 
+function closeSearch(event: KeyboardEvent) {
+  reading.value.query = "";
+  (event.target as HTMLInputElement).blur();
+}
+
 function choose(id: string) {
   if (!shell.schedulesOpen && shell.room === id) return;
   shell.roomDrawerOpen = false;
@@ -284,15 +300,21 @@ watch(
   rooms,
   (list) => {
     if (!shell.schedulesOpen && !room.value && list.length)
-      navigate("messages", { room: list[0].id, schedulesOpen: false }, false);
+      navigate(
+        "messages",
+        { room: list[0].id, schedulesOpen: false, reading: newReading() },
+        false,
+      );
   },
   { immediate: true },
 );
 watch(
-  () => shell.room,
+  [stream, messages],
   () => {
-    roomSearch.value = expanded.value = "";
+    if (stream.value && messages.value.length)
+      stream.value.scrollTop = reading.value.top;
   },
+  { flush: "post" },
 );
 watch(
   () => shell.schedulesOpen || !room.value,
@@ -309,7 +331,11 @@ onBeforeUnmount(() => {
   <div class="split" id="messages-page">
     <RoomSidebar
       :rooms="rooms"
-      :schedule-count="schedules.length"
+      :schedule-count="scheduleCount"
+      :show-add="
+        !!(rooms.length || enabledChannels.size || shell.schedulesOpen)
+      "
+      @add="manageChannels"
       @choose="choose"
       @schedules="openSchedules"
     />
@@ -321,24 +347,22 @@ onBeforeUnmount(() => {
         "
       >
         <template #context>
-          <span v-if="shell.schedulesOpen" class="mh-sub">{{
-            t("{enabled} 条已启用，共 {total} 条", {
-              enabled: enabledScheduleCount,
-              total: schedules.length,
-            })
-          }}</span>
-          <template v-else-if="room">
-            <span class="mh-sub">{{ channelName(roomExtensionId(room)) }}</span>
-            <button
-              v-if="room.conversation"
-              id="room-conversation-copy"
-              type="button"
-              class="room-crumb-id trunc"
-              :title="t('点击复制会话标识')"
-              @click="copy('room-conversation', room.conversation)"
+          <span
+            v-if="shell.schedulesOpen && scheduleCount !== undefined"
+            class="mh-sub trunc"
+            >{{
+              t("{enabled} 条已启用，共 {total} 条", {
+                enabled: enabledScheduleCount,
+                total: schedules.length,
+              })
+            }}</span
+          >
+          <template v-else-if="!shell.schedulesOpen && room">
+            <span
+              class="mh-sub trunc"
+              :title="channelName(roomExtensionId(room))"
+              >{{ channelName(roomExtensionId(room)) }}</span
             >
-              {{ room.conversation }}
-            </button>
             <span
               v-if="roomModeText(room)"
               class="room-crumb-mode t11 ink3"
@@ -350,8 +374,11 @@ onBeforeUnmount(() => {
         <template v-if="!shell.schedulesOpen && room" #actions>
           <SearchField
             id="room-stream-search"
-            v-model="roomSearch"
+            type="search"
+            v-model="reading.query"
             class="titlebar-search"
+            :class="{ filled: reading.query }"
+            @escape.stop.prevent="closeSearch"
             :label="t('搜索发送者、ID 或内容')"
           />
           <IconButton
@@ -384,7 +411,25 @@ onBeforeUnmount(() => {
       </p>
 
       <div v-if="shell.schedulesOpen" class="room-panel-body scroll wrap">
-        <ScheduleList :items="schedules" :rooms="rooms" @open-room="choose" />
+        <p
+          v-if="schedulesLoading && !schedules.length"
+          class="room-empty-state"
+        >
+          {{ t("正在加载…") }}
+        </p>
+        <PageEmpty
+          v-else-if="!schedules.length && !schedulesError"
+          :title="t('还没有定时规则')"
+          :description="
+            t('在会话中请 Agent 创建定时任务，就能在这里管理规则。')
+          "
+        />
+        <ScheduleList
+          v-else-if="schedules.length"
+          :items="schedules"
+          :rooms="rooms"
+          @open-room="choose"
+        />
       </div>
 
       <div v-else-if="room" class="room-workspace-body">
@@ -396,32 +441,43 @@ onBeforeUnmount(() => {
             </button>
           </p>
 
-          <div class="room-stream-list scroll" id="room-stream-list">
+          <div
+            class="room-stream-list scroll"
+            id="room-stream-list"
+            :key="room.id"
+            ref="stream"
+            @scroll="
+              reading.top = ($event.currentTarget as HTMLElement).scrollTop
+            "
+          >
             <p v-if="messagesLoading && !messages.length" class="room-empty">
               {{ t("正在加载消息") }}
             </p>
-            <p v-else-if="!filteredMessages.length" class="room-empty">
-              <BrandMark v-if="!messages.length" />
-              {{
-                messages.length
-                  ? t("没有匹配的消息")
-                  : t("这个会话还没有消息。")
-              }}
+            <PageEmpty
+              v-else-if="!messages.length && !messagesError"
+              :title="t('这个会话还没有消息')"
+              :description="t('收到新消息后，会在这里显示。')"
+            />
+            <p
+              v-else-if="messages.length && !filteredMessages.length"
+              class="room-empty"
+            >
+              {{ t("没有匹配的消息") }}
             </p>
             <div v-if="filteredMessages.length" class="msg-group-card">
               <div
                 v-for="(msg, index) in filteredMessages"
                 :key="messageKey(msg, index)"
                 class="msg-item"
-                :class="{ open: expanded === messageKey(msg, index) }"
+                :class="{ open: reading.expanded === messageKey(msg, index) }"
               >
                 <button
                   type="button"
                   class="msg-row fx"
-                  :aria-expanded="expanded === messageKey(msg, index)"
+                  :aria-expanded="reading.expanded === messageKey(msg, index)"
                   @click="
-                    expanded =
-                      expanded === messageKey(msg, index)
+                    reading.expanded =
+                      reading.expanded === messageKey(msg, index)
                         ? ''
                         : messageKey(msg, index)
                   "
@@ -445,9 +501,6 @@ onBeforeUnmount(() => {
                         class="room-pill verified"
                         :title="msg.sender_identity.authority"
                         >✓ {{ msg.sender_identity.subject }}</span
-                      ><span>· {{ msg.msgtype }}</span
-                      ><span class="code"
-                        >· {{ (msg.msgid || "").slice(0, 10) }}</span
                       ></span
                     >
                   </span>
@@ -464,7 +517,7 @@ onBeforeUnmount(() => {
                   /></span>
                 </button>
                 <div
-                  v-if="expanded === messageKey(msg, index)"
+                  v-if="reading.expanded === messageKey(msg, index)"
                   class="msg-detail sel-text"
                 >
                   <div class="msg-body wrap">{{ messageText(msg) }}</div>
@@ -504,15 +557,15 @@ onBeforeUnmount(() => {
           </div>
 
           <footer class="room-stream-footer fx between t11 ink3">
-            <span>{{
-              roomSearch.trim()
+            <span class="flex-none">{{
+              reading.query.trim()
                 ? t("匹配 {n} / {total} 条消息", {
                     n: filteredMessages.length,
                     total: messages.length,
                   })
                 : t("共 {n} 条消息", { n: messages.length })
             }}</span>
-            <span>
+            <span class="trunc">
               {{ channelName(roomExtensionId(room))
               }}<template v-if="memberCount">
                 · {{ t("{n} 位成员", { n: memberCount }) }}</template
@@ -536,27 +589,33 @@ onBeforeUnmount(() => {
           :key="room.id"
           :room="room"
           :schedules="roomSchedules"
+          :loading-schedules="schedulesLoading"
+          :schedules-error="schedulesError"
+          @retry="reloadSchedules()"
+          @dismiss="shell.roomDrawerOpen = false"
           :self-id="selfID"
         />
       </div>
 
-      <div v-else class="room-empty">
-        <BrandMark v-if="!loading" />
-        <p>{{ t(loading && !roomsError ? "正在加载 Room" : "还没有 Room") }}</p>
-        <p
-          v-if="!loading && !roomsError && suggestDefaultModel"
-          class="room-default-hint"
+      <p v-else-if="!roomsError && loading" class="room-empty" role="status">
+        {{ t("正在加载会话…") }}
+      </p>
+      <PageEmpty
+        v-else-if="!roomsError"
+        :title="
+          t(enabledChannels.size ? '正在等待第一条消息' : '尚未启用消息渠道')
+        "
+        role="status"
+      >
+        <button
+          v-if="!enabledChannels.size"
+          class="btn primary"
+          id="room-empty-add-channel"
+          @click="manageChannels"
         >
-          {{
-            defaultAgent?.installed
-              ? t("提前设置默认模型，Agent 就能在新会话中处理消息。")
-              : t("Agent 未安装")
-          }}
-          <button class="link" @click="openDefaultModel">
-            {{ defaultAgent?.installed ? t("设置默认模型") : t("查看扩展") }}
-          </button>
-        </p>
-      </div>
+          {{ t("管理渠道") }}
+        </button>
+      </PageEmpty>
     </section>
   </div>
 </template>

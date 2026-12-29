@@ -120,14 +120,39 @@ func (m *Meter) event(line []byte) {
 	if len(data) == 0 || data[0] != '{' {
 		return
 	}
+	m.ObserveEvent(data)
+}
+
+// ObserveEvent accepts the same JSON event in a WebSocket frame or SSE data line.
+func (m *Meter) ObserveEvent(data []byte) {
+	if m == nil {
+		return
+	}
 	var e event
 	if json.Unmarshal(data, &e) != nil {
 		return
+	}
+	// A stream may fail after the upstream has already sent HTTP 200.
+	switch e.Type {
+	case "error", "response.failed", "response.cancelled", "response.incomplete":
+		m.rec.Error = e.Type
 	}
 	if m.rec.TTFTMs == 0 && e.content(m.rec.API) {
 		m.rec.TTFTMs = max(1, time.Since(m.start).Milliseconds())
 	}
 	m.read(e)
+}
+
+// Failed reports the final outcome after the response body has closed.
+func (m *Meter) Failed() bool { return m != nil && m.rec.Failed() }
+
+// Complete finishes a request carried over an upgraded connection or without a body.
+func (m *Meter) Complete(status int) {
+	if m == nil {
+		return
+	}
+	m.rec.Status = status
+	m.finish()
 }
 
 func (m *Meter) finish() {

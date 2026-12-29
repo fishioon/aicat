@@ -8,7 +8,7 @@ import (
 )
 
 func TestRoomPreviewFollowsLatestMessage(t *testing.T) {
-	home := t.TempDir()
+	home := roomTestHome(t)
 	store := New(home, config.Channel{ID: "wecom-local"}, nil, nil, nil)
 	const source, conv = "local", "group"
 	var id string
@@ -46,7 +46,7 @@ func TestRoomPreviewFollowsLatestMessage(t *testing.T) {
 }
 
 func TestReadRoomMessages(t *testing.T) {
-	home := t.TempDir()
+	home := roomTestHome(t)
 	store := New(home, config.Channel{ID: "wecom-local"}, nil, nil, nil)
 	source := "bot-1"
 	conv := "R:100"

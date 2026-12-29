@@ -4,6 +4,33 @@ import { bind, event, type Channel } from "mygo-runtime";
 
 // ---- Types ----
 
+export interface ACPAuth {
+  state: string;
+  methods: ACPMethod[];
+  accounts?: string[];
+  logout: boolean;
+  modelError?: string;
+}
+
+export interface ACPEntry {
+  id: string;
+  name: string;
+  description: string;
+  repository?: string;
+  website?: string;
+  version: string;
+  package: string;
+  args: string[];
+  env?: Record<string, string>;
+}
+
+export interface ACPMethod {
+  id: string;
+  name: string;
+  description?: string;
+  revision: string;
+}
+
 export interface AccountConfig {
   values?: Record<string, unknown>;
   secret?: string;
@@ -105,8 +132,9 @@ export interface DesktopIntent {
 }
 
 export interface DesktopState {
+  npmRegistryURL: string;
+  npmRegistry: string;
   roomDefaultAgent: string;
-  roomDefaultAutomatic: boolean;
   providersRevision: number;
   roomsRevision: number;
   schedulesRevision: number;
@@ -152,12 +180,17 @@ export interface EventItem {
 }
 
 export interface ExtensionState {
+  agentHome?: string;
+  iconImage?: string;
+  summaries?: Record<string, string>;
+  agentStatus?: string;
+  nativeAccount?: NativeAccount;
+  models?: Model[];
   defaultModel?: string;
   modelApi?: string;
   pluginId?: string;
   channelId?: string;
   statusMessages?: Record<string, Record<string, string>>;
-  canSend: boolean;
   packageSource?: string;
   packageOrigin?: string;
   packageFormat?: string;
@@ -385,6 +418,14 @@ export interface ModelList {
   errorKind?: string;
 }
 
+export interface NativeAccount {
+  id: string;
+  name: string;
+  linked: boolean;
+  checking: boolean;
+  available: boolean;
+}
+
 export interface News {
   item?: NewsItem[];
 }
@@ -608,6 +649,7 @@ export interface SenderIdentity {
 
 export interface SourceRequest {
   source: string;
+  acpPackage?: string;
 }
 
 export interface SphFeed {
@@ -772,7 +814,10 @@ export interface WorkScreen {
 // ---- Services ----
 
 export const Desktop = {
+  acpAccount: bind<[string, string, string], ACPAuth>("Desktop.ACPAccount", (id: string, action: string, revision: string) => [id, action, revision]),
+  agentAccount: bind<[string, string], void>("Desktop.AgentAccount", (id: string, action: string) => [id, action]),
   body: bind<[BodyID], BodySnapshot>("Desktop.Body", (id: BodyID) => [id]),
+  cancelAgentLogin: bind<[string], void>("Desktop.CancelAgentLogin", (id: string) => [id]),
   cancelExtensionEnable: bind<[string], void>("Desktop.CancelExtensionEnable", (id: string) => [id]),
   cancelExtensionInstallation: bind<[string], void>("Desktop.CancelExtensionInstallation", (id: string) => [id]),
   cancelExtensionSourceInstallation: bind<[], void>("Desktop.CancelExtensionSourceInstallation", () => []),
@@ -792,6 +837,8 @@ export const Desktop = {
   installCertificate: bind<[], void>("Desktop.InstallCertificate", () => []),
   installExtension: bind<[string], void>("Desktop.InstallExtension", (id: string) => [id]),
   installExtensionSource: bind<[SourceRequest], string>("Desktop.InstallExtensionSource", (request: SourceRequest) => [request]),
+  latestAgentVersion: bind<[string], string>("Desktop.LatestAgentVersion", (id: string) => [id]),
+  listACPAgents: bind<[], ACPEntry[]>("Desktop.ListACPAgents", () => []),
   listAgentModels: bind<[string], Model[]>("Desktop.ListAgentModels", (id: string) => [id]),
   listRoomMessages: bind<[string, number], Message[]>("Desktop.ListRoomMessages", (id: string, limit: number) => [id, limit]),
   listRoomModels: bind<[string], Model[]>("Desktop.ListRoomModels", (id: string) => [id]),
@@ -810,6 +857,7 @@ export const Desktop = {
   resumeHTTPLogin: bind<[string], void>("Desktop.ResumeHTTPLogin", (id: string) => [id]),
   saveMCPService: bind<[MCPServiceInput], void>("Desktop.SaveMCPService", (in_: MCPServiceInput) => [in_]),
   saveProvider: bind<[Input], string>("Desktop.SaveProvider", (in_: Input) => [in_]),
+  setACPSource: bind<[string, boolean], void>("Desktop.SetACPSource", (id: string, gateway: boolean) => [id, gateway]),
   setAgentDefaultModel: bind<[string, string], void>("Desktop.SetAgentDefaultModel", (id: string, model: string) => [id, model]),
   setDecryptionDomain: bind<[string, boolean], void>("Desktop.SetDecryptionDomain", (host: string, enabled: boolean) => [host, enabled]),
   setDefaultAgent: bind<[string], void>("Desktop.SetDefaultAgent", (id: string) => [id]),
@@ -817,6 +865,7 @@ export const Desktop = {
   setExtensionEnabled: bind<[string, boolean], void>("Desktop.SetExtensionEnabled", (id: string, enabled: boolean) => [id, enabled]),
   setListener: bind<[string], void>("Desktop.SetListener", (address: string) => [address]),
   setMCPServiceEnabled: bind<[string, boolean], void>("Desktop.SetMCPServiceEnabled", (name: string, enabled: boolean) => [name, enabled]),
+  setNPMRegistry: bind<[string], void>("Desktop.SetNPMRegistry", (name: string) => [name]),
   setPreferences: bind<[Preferences], void>("Desktop.SetPreferences", (p: Preferences) => [p]),
   setProviderModels: bind<[string, string[]], void>("Desktop.SetProviderModels", (id: string, models: string[]) => [id, models]),
   setRecording: bind<[boolean], void>("Desktop.SetRecording", (enabled: boolean) => [enabled]),

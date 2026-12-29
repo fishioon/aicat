@@ -17,6 +17,7 @@ import (
 	"sync/atomic"
 	"time"
 
+	layout "github.com/fishioon/aicat/internal/home"
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 )
 
@@ -105,7 +106,7 @@ func (g *Gateway) SetRoomHeaders(fn func(context.Context) map[string]string) {
 func New(home string) *Gateway {
 	return &Gateway{
 		home:      home,
-		sshRoot:   filepath.Join(home, "cache", "ssh-"+rand.Text()),
+		sshRoot:   filepath.Join(layout.Cache(home), "ssh-"+rand.Text()),
 		published: map[string]*publishedTarget{},
 		clients:   map[*mcp.ServerSession]*clientPool{},
 		failures:  map[string]string{},
@@ -541,7 +542,7 @@ func (g *Gateway) prepare(ctx, baseCtx context.Context, target savedTarget, toke
 	}
 	if t.Tailnet != nil {
 		keep = true
-		next.network = &tailnetPool{session: session, closeSession: closeSession, control: t.Tailnet.ControlURL, root: filepath.Join(g.home, "tailnet"), service: t.Name + "\x00" + t.URL}
+		next.network = &tailnetPool{session: session, closeSession: closeSession, control: t.Tailnet.ControlURL, root: layout.Tailnet(g.home), service: t.Name + "\x00" + t.URL}
 	}
 	return next, nil
 }

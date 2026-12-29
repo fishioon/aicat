@@ -3,26 +3,67 @@ import { computed, ref } from "vue";
 import { host } from "../host";
 import { t } from "../i18n";
 import { busy, run, say, state } from "../state/desktop";
+import { useAgentAccount } from "../state/agent-account";
 import { useList } from "../state/list";
-import { providerAction } from "../state/room-models";
+import {
+  agentProviderAction,
+  providerAction as apiAction,
+} from "../state/room-models";
 import type { ExtensionState } from "../generated/mygo";
-
 const props = defineProps<{ agent: ExtensionState }>();
-const selected = computed(() => props.agent.defaultModel ?? "");
+const account = computed(() => props.agent.nativeAccount);
+const { pending, progress, failure, disabled, act, cancel, signOut } =
+  useAgentAccount(props.agent.id);
+const accountStatus = computed(() => {
+  const a = account.value;
+  if (progress.value) return progress.value;
+  if (a?.checking) return t("正在检查…");
+  if (!a?.linked) return t("未登录");
+  if (!a.available) return t("无法读取账号模型，请重新登录。");
+  return t("已登录 · 仅供 {agent} 使用", { agent: props.agent.name });
+});
 const requested = ref(false);
-const {
-  items: models,
-  loading,
-  error,
-  reload,
-} = useList(
-  host.listAgentModels,
-  () => (props.agent.modelApi ? state.value?.providersRevision : undefined),
-  () => (props.agent.modelApi || requested.value ? props.agent.id : undefined),
+const autoLoad = computed(
+  () =>
+    !!props.agent.modelApi ||
+    !!(props.agent.agentHome && props.agent.models?.length),
 );
-const unavailable = computed(
-  () => selected.value && !models.value.some((m) => m.model === selected.value),
+const needsRequest = computed(() => !autoLoad.value && !requested.value);
+const configured = computed(() => props.agent.defaultModel ?? "");
+
+const providerAction = computed(() =>
+  account.value ? apiAction.value : agentProviderAction(props.agent),
 );
+const { items, loading, error, reload } = useList(
+  () => host.listAgentModels(props.agent.id),
+  () => undefined,
+  () => (!autoLoad.value && requested.value ? props.agent.id : undefined),
+);
+const models = computed(() =>
+  autoLoad.value ? (props.agent.models ?? []) : items.value,
+);
+const selected = computed(
+  () => models.value.find((m) => m.model === configured.value)?.model ?? "",
+);
+const description = computed(() => {
+  const { nativeAccount: account, agentStatus } = props.agent;
+  if (agentStatus === "checking") return t("正在检查…");
+  if (needsRequest.value || loading.value)
+    return configured.value || t("使用此 Agent 的会话默认采用该模型。");
+  if (agentStatus === "account" && account && !account.linked)
+    return t("使用 {model} 需要登录 {name}。", {
+      model: configured.value.slice(account.id.length + 1),
+      name: account.name,
+    });
+  if (!models.value.length) return t("暂无兼容的对话模型。");
+  if (configured.value && !selected.value)
+    return t("原默认模型 {model} 暂不可用。", { model: configured.value });
+  return t("使用此 Agent 的会话默认采用该模型。");
+});
+async function setDefault() {
+  if (await run(() => host.setDefaultAgent(props.agent.id)))
+    say(t("设置已保存"));
+}
 async function change(event: Event) {
   const field = event.target as HTMLSelectElement;
   const next = field.value;
@@ -33,52 +74,86 @@ async function change(event: Event) {
 </script>
 
 <template>
+  <div v-if="account" class="row">
+    <div>
+      <h2>{{ t("{name} 账号", { name: account.name }) }}</h2>
+      <p aria-live="polite">{{ accountStatus }}</p>
+      <p v-if="failure" class="room-error" role="alert">{{ failure }}</p>
+    </div>
+    <button
+      v-if="pending === 'login'"
+      id="agent-cancel"
+      class="btn"
+      @click="cancel"
+    >
+      {{ t("取消登录") }}
+    </button>
+    <div v-else class="ctl fx g8">
+      <button
+        v-if="account.available"
+        id="agent-refresh"
+        class="btn"
+        :disabled="disabled"
+        @click="act('refresh')"
+      >
+        {{ t("刷新状态") }}
+      </button>
+      <button
+        v-else
+        id="agent-login"
+        class="btn primary"
+        :disabled="disabled || account.checking"
+        @click="act('login')"
+      >
+        {{ t("登录 {name}", { name: account.name }) }}
+      </button>
+      <button
+        v-if="account.linked"
+        id="agent-logout"
+        class="btn ghost ink2"
+        :disabled="disabled || account.checking"
+        @click="signOut(account.name)"
+      >
+        {{ t("退出登录…") }}
+      </button>
+    </div>
+  </div>
   <div class="row">
     <div>
-      <h2>
-        <label for="agent-default-model">{{ t("默认模型") }}</label>
-      </h2>
-      <p>{{ t("使用此 Agent 的会话默认采用该模型。") }}</p>
+      <h2 id="agent-model-label">{{ t("默认模型") }}</h2>
       <p v-if="error" class="room-error" role="alert">{{ error }}</p>
-      <p v-else-if="!agent.modelApi && !requested && selected" class="wrap">
-        {{ selected }}
-      </p>
-      <p v-else-if="agent.modelApi && !loading && !models.length">
-        {{ t("暂无兼容的对话模型。") }}
-      </p>
+      <p v-else id="agent-model-description" class="wrap">{{ description }}</p>
     </div>
     <div class="ctl">
       <button
-        v-if="!agent.modelApi && !requested"
+        v-if="needsRequest"
         id="agent-default-model"
         class="btn"
         @click="requested = true"
       >
         {{ t("读取模型列表") }}
       </button>
-      <button v-else-if="error" class="btn" @click="reload">
+      <button
+        v-else-if="error || (!autoLoad && !loading && !models.length)"
+        id="agent-default-model"
+        class="btn"
+        @click="reload"
+      >
         {{ t("重试") }}
       </button>
       <select
-        v-else-if="!agent.modelApi || models.length || selected || loading"
+        v-else-if="models.length || loading"
         id="agent-default-model"
         class="field"
-        :disabled="busy"
+        aria-labelledby="agent-model-label"
+        aria-describedby="agent-model-description"
+        :disabled="busy || loading"
         :aria-busy="loading"
-        :value="selected"
+        :value="loading ? '' : selected"
         @change="change"
       >
-        <option value="" :disabled="loading">
-          {{
-            loading
-              ? t("正在读取…")
-              : agent.modelApi
-                ? t("未设置")
-                : t("跟随 Agent 默认模型")
-          }}
-        </option>
-        <option v-if="unavailable" :value="selected" disabled>
-          {{ t("{model}（不可用）", { model: selected }) }}
+        <option v-if="loading || !selected" disabled value="">
+          {{ loading ? t("正在读取…") : t("请选择模型") }}
         </option>
         <option
           v-for="m in models"
@@ -86,7 +161,7 @@ async function change(event: Event) {
           :key="m.model"
           :value="m.model"
         >
-          {{ m.model }}
+          {{ m.displayName }}
         </option>
       </select>
       <button
@@ -98,12 +173,23 @@ async function change(event: Event) {
         {{ providerAction.label }}
       </button>
     </div>
+  </div>
+  <div class="row">
+    <div>
+      <h2>{{ t("默认 Agent") }}</h2>
+      <p>{{ t("未单独指定 Agent 的会话使用此设置。") }}</p>
+    </div>
+    <span v-if="state?.roomDefaultAgent === agent.id" class="ink2">{{
+      t("已设为默认")
+    }}</span>
     <button
-      v-if="agent.modelApi && !loading && !models.length && selected"
-      class="link"
-      @click="providerAction.run"
+      v-else
+      id="agent-set-default"
+      class="btn"
+      :disabled="busy"
+      @click="setDefault"
     >
-      {{ providerAction.label }}
+      {{ t("设为默认") }}
     </button>
   </div>
 </template>
@@ -116,8 +202,8 @@ h2 {
   font-weight: 570;
   margin: 0 0 5px;
 }
-select {
-  width: min(265px, 35vw);
+select.field {
+  width: min(290px, 35vw);
   max-width: 100%;
   height: var(--control-md);
   text-overflow: ellipsis;
@@ -129,7 +215,7 @@ select {
     justify-items: start;
   }
   .ctl,
-  select {
+  select.field {
     width: 100%;
   }
 }

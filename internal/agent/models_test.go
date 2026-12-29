@@ -3,9 +3,12 @@ package agent
 import (
 	"context"
 	"errors"
+	"os"
+	"path/filepath"
 	"slices"
 	"testing"
 
+	"github.com/fishioon/aicat/internal/config"
 	"github.com/fishioon/aicat/internal/provider"
 )
 
@@ -74,5 +77,82 @@ func TestProviderModelDiscoverySkipsDriver(t *testing.T) {
 		if models, err := r.listModels(t.Context(), "native", cmd, home); err != nil || len(models) != 0 {
 			t.Fatalf("unexpected %s provider models %v, err = %v", protocol, models, err)
 		}
+	}
+}
+
+func TestProviderModelNames(t *testing.T) {
+	got := ProviderModels([]provider.ChatModel{
+		{Provider: "netcat", ProviderName: "Netcat", Model: provider.Model{ID: "model-id", Name: "Readable Name"}},
+		{Provider: "a", ProviderName: "Other", Model: provider.Model{ID: "first", Name: "Duplicate"}},
+		{Provider: "b", ProviderName: "Other", Model: provider.Model{ID: "second", Name: "Duplicate"}},
+	})
+	want := []Model{
+		{Model: "netcat/model-id", DisplayName: "Readable Name · Netcat"},
+		{Model: "a/first", DisplayName: "Duplicate · Other (a/first)"},
+		{Model: "b/second", DisplayName: "Duplicate · Other (b/second)"},
+	}
+	if !slices.Equal(got, want) {
+		t.Fatalf("provider labels: %v", got)
+	}
+}
+
+func TestNativeAccountIsolation(t *testing.T) {
+	home := t.TempDir()
+	if err := os.MkdirAll(filepath.Join(home, "state"), 0700); err != nil {
+		t.Fatal(err)
+	}
+	for name, data := range map[string]string{
+		"aicat.yaml": `extensions:
+  codex:
+    defaultModel: "@chatgpt/same"
+    accountSession: linked
+  other:
+    defaultModel: "@chatgpt/same"
+providers:
+  - {id: chatgpt, name: API, baseUrl: "https://example.com/v1"}
+`,
+		"state/provider-models.json": `{"chatgpt":{"models":[{"id":"same"}]}}`,
+	} {
+		if err := os.WriteFile(filepath.Join(home, name), []byte(data), 0600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	store, err := provider.Open(home)
+	if err != nil {
+		t.Fatal(err)
+	}
+	cfg, err := config.Load(home)
+	if err != nil {
+		t.Fatal(err)
+	}
+	r := New(Options{Runtime: Runtime{Home: home, Providers: store}}, map[string]Definition{
+		"codex": {Account: &AccountActions{ID: "@chatgpt", Name: "ChatGPT"}},
+	})
+	defer r.Close()
+	id := "codex"
+	r.rememberModels(id, []Model{{Model: "first"}, {Model: "same", IsDefault: true}})
+	s := cfg.Extensions[id]
+	models := r.Models(id, "responses", s)
+	if len(models) != 3 || models[1].Model != "@chatgpt/same" || !models[1].IsDefault || models[2].Model != "chatgpt/same" || models[2].IsDefault {
+		t.Fatalf("mixed catalog: %+v", models)
+	}
+	for _, api := range []string{"chat", "responses", "anthropic"} {
+		if got := r.Models("other", api, cfg.Extensions["other"]); len(got) != 1 || got[0].Model != "chatgpt/same" || got[0].IsDefault {
+			t.Fatalf("another Agent saw native models: %v", got)
+		}
+	}
+	if err := config.SetAgentAccount(home, id, ""); err != nil {
+		t.Fatal(err)
+	}
+	cfg, err = config.Load(home)
+	if err != nil {
+		t.Fatal(err)
+	}
+	s = cfg.Extensions[id]
+	if s.AccountSession != "" || s.DefaultModel != "@chatgpt/same" {
+		t.Fatal("sign-out must clear the account session and preserve model selection")
+	}
+	if got := r.Models(id, "responses", s); len(got) != 1 || got[0].IsDefault {
+		t.Fatal("signed out", got)
 	}
 }

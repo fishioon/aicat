@@ -25,6 +25,7 @@ import { locale, t } from "../i18n";
 import {
   accountsOf,
   active,
+  agentStatus,
   connected,
   extensionList,
   pluginId,
@@ -35,10 +36,19 @@ import {
   useChannelRegistration,
 } from "../channels/registration";
 import type { ExtensionState } from "../generated/mygo";
-import { cancelInstall, installPackage, isInstalling } from "../state/packages";
+import { useAgentUpdate } from "../state/agent-updates";
+import {
+  cancelInstall,
+  installPackage,
+  isInstalling,
+  isNpmSpec,
+  registryLocked,
+  setNpmRegistry,
+} from "../state/packages";
 import ChannelWebButton from "./ChannelWebButton.vue";
 import ChannelInitialization from "./ChannelInitialization.vue";
 import ExtensionHint from "./ExtensionHint.vue";
+import SearchField from "./SearchField.vue";
 import MainHeader from "./MainHeader.vue";
 import InstallProgress from "./InstallProgress.vue";
 import SidebarPanel from "./SidebarPanel.vue";
@@ -46,6 +56,8 @@ import SidebarItem from "./SidebarItem.vue";
 import SidebarGroup from "./SidebarGroup.vue";
 import ExtensionDirectory from "./ExtensionDirectory.vue";
 import AgentDefaultModel from "./AgentDefaultModel.vue";
+import ACPAccount from "./ACPAccount.vue";
+import ACPRegistry from "./ACPRegistry.vue";
 import ExtensionSource from "./ExtensionSource.vue";
 import HTTPChannelAdd from "./HTTPChannelAdd.vue";
 import ToggleSwitch from "./ToggleSwitch.vue";
@@ -94,6 +106,7 @@ const pending = reactive(new Set<string>());
 const enableErrors = reactive<Record<string, string>>({});
 const operation = computed(() => plugin.value?.operation);
 const installing = computed(() => plugin.value && isInstalling(plugin.value));
+const { agentUpdate, checkAgentUpdate } = useAgentUpdate(plugin);
 const settings = ref<{ dirty?: boolean }>();
 const enabled = computed(() => !!current.value?.enabled);
 const progress = computed(() =>
@@ -115,7 +128,9 @@ const lede = computed(() => {
     return messages?.SETUP ?? "";
   }
   const guide = messages?.[x.enabled ? "CONNECTED" : "SETUP"];
-  return guide || t(plugin.value?.lede ?? x.lede);
+  return (
+    guide || x.summaries?.[locale.value] || t(plugin.value?.lede ?? x.lede)
+  );
 });
 const accountHint = computed(() => {
   const x = current.value;
@@ -169,22 +184,29 @@ const result = computed(() => {
 });
 
 function installLabel(x: ExtensionState) {
-  if (installing.value) return t(x.installed ? "更新中…" : "安装中…");
   if (!x.installed)
     return t(
       ["failed", "cancelled"].includes(x.operation.status)
         ? "重新安装"
         : "安装",
     );
-  return x.packageSource === "registry" && x.version
-    ? t("更新至 {version}", { version: x.version })
+  const version =
+    agentUpdate.value?.status === "available"
+      ? agentUpdate.value.version
+      : x.version;
+  return x.packageSource === "registry" && version
+    ? t("更新至 {version}", { version })
     : t("检查更新");
 }
 
 function uninstall(x: ExtensionState) {
   confirmDestructive(
     "卸载扩展",
-    "删除扩展安装包和自定义安装来源，保留配置、凭据和消息数据。",
+    x.nativeAccount?.linked
+      ? t("卸载会退出 {name} 账号。使用该账号的会话将暂停，消息记录会保留。", {
+          name: x.nativeAccount.name,
+        })
+      : "删除扩展安装包和自定义安装来源，保留配置、凭据和消息数据。",
     async () => {
       if (await run(() => host.uninstallExtension(x.id))) {
         if (current.value?.id === x.id)
@@ -195,11 +217,55 @@ function uninstall(x: ExtensionState) {
   );
 }
 
+function openAddMenu(event: MouseEvent) {
+  popup(event.currentTarget as Element, [
+    { label: "接入 HTTP 消息源", run: () => (shell.extensionAddView = "http") },
+    {
+      label: "从 ACP Registry 安装",
+      run: () => (shell.extensionAddView = "acp"),
+    },
+    { label: "自定义安装插件", run: () => (shell.extensionAddView = "custom") },
+  ]);
+}
+
+const acp = ref<InstanceType<typeof ACPRegistry>>();
+const acpQuery = ref("");
+const directory = computed(() => !shell.extensionAddView && !current.value);
+const showMirror = computed(() => {
+  if (shell.extensionAddView === "http") return false;
+  if (shell.extensionAddView === "acp") return true;
+  if (shell.extensionAddView === "custom") {
+    const source = shell.customInstallSource.trim();
+    return !source || isNpmSpec(source);
+  }
+  if (directory.value) return shell.extensionSource !== "builtin";
+  const item = plugin.value;
+  return (
+    item &&
+    !item.builtin &&
+    (item.packageSource === "registry" ||
+      (item.packageSource === "custom" && isNpmSpec(item.packageOrigin ?? "")))
+  );
+});
+const scroll = ref<HTMLElement>();
+let directoryTop = 0;
+watch(directory, (open) => {
+  if (!open) directoryTop = scroll.value?.scrollTop ?? 0;
+});
+watch(
+  [directory, () => shell.extensionAddView, () => current.value?.id],
+  () => {
+    if (shell.extensionAddView !== "acp") acpQuery.value = "";
+    if (scroll.value)
+      scroll.value.scrollTop = directory.value ? directoryTop : 0;
+  },
+  { flush: "post" },
+);
+
 function choose(id: string) {
   cancelLogin();
   adding.value = false;
-  shell.customInstallOpen = false;
-  shell.httpChannelAddOpen = false;
+  shell.extensionAddView = "";
   navigate("extensions", { extension: id });
 }
 
@@ -329,9 +395,8 @@ async function toggle(x: ExtensionState) {
   return set(x, !x.enabled);
 }
 
-function openExtensionMenu(event: MouseEvent, x: ExtensionState) {
+function extensionMenu(x: ExtensionState, inDir: boolean) {
   const xui = uiOf(x);
-  const inDir = !plugin.value;
   const accounts = accountsOf(x);
   const target = accounts[0] ?? x;
   const entries: MenuEntry[] = [];
@@ -347,6 +412,13 @@ function openExtensionMenu(event: MouseEvent, x: ExtensionState) {
       disabled: toggleDisabled(target),
       run: () => toggle(target),
     });
+  if (!inDir && agentUpdate.value)
+    entries.push({
+      label: "检查更新",
+      id: "extension-menu-check-update",
+      disabled: agentUpdate.value.status === "checking",
+      run: () => checkAgentUpdate(),
+    });
   if (!inDir && x.installed && x.packageFormat !== "http")
     entries.push({
       id: "extension-info",
@@ -360,11 +432,17 @@ function openExtensionMenu(event: MouseEvent, x: ExtensionState) {
       disabled: inUse(x) || busy.value || isInstalling(x),
       run: () => uninstall(x),
     });
-  entries.push(...(xui.menu?.() ?? []), {
-    label: "复制扩展标识符",
-    run: () => copy("extension-id", x.id),
-  });
-  popup(event.currentTarget as Element, entries);
+  entries.push(...(xui.menu?.() ?? []));
+  return entries;
+}
+const detailMenu = computed(() =>
+  plugin.value ? extensionMenu(plugin.value, false) : [],
+);
+function openExtensionMenu(event: MouseEvent, item?: ExtensionState) {
+  popup(
+    event.currentTarget as Element,
+    item ? extensionMenu(item, true) : detailMenu.value,
+  );
 }
 </script>
 
@@ -378,9 +456,7 @@ function openExtensionMenu(event: MouseEvent, x: ExtensionState) {
       <SidebarItem
         id="extensions-all"
         class="xitem"
-        :current="
-          !shell.customInstallOpen && !shell.httpChannelAddOpen && !current
-        "
+        :current="directory"
         :label="t('全部扩展')"
         @click="choose('')"
       >
@@ -400,11 +476,7 @@ function openExtensionMenu(event: MouseEvent, x: ExtensionState) {
               :id="'extension-' + x.id"
               class="xitem"
               :class="{ muted: !active(x) }"
-              :current="
-                !shell.customInstallOpen &&
-                !shell.httpChannelAddOpen &&
-                plugin?.id === x.id
-              "
+              :current="!shell.extensionAddView && plugin?.id === x.id"
               :label="extensionName(x)"
               @click="choose(x.id)"
             >
@@ -412,7 +484,9 @@ function openExtensionMenu(event: MouseEvent, x: ExtensionState) {
               <span
                 v-if="active(x)"
                 class="ext-status-dot"
-                :title="t('已启用')"
+                :title="
+                  x.packageFormat === 'agent' ? agentStatus(x) : t('已启用')
+                "
               ></span>
             </SidebarItem>
           </li>
@@ -420,13 +494,18 @@ function openExtensionMenu(event: MouseEvent, x: ExtensionState) {
       </SidebarGroup>
     </SidebarPanel>
 
-    <section class="main main-col">
-      <MainHeader class="mh-borderless">
+    <section class="main main-col extensions-main">
+      <MainHeader
+        class="extension-header"
+        :class="{
+          'mh-borderless':
+            !directory &&
+            (!shell.extensionAddView || shell.extensionAddView === 'http'),
+        }"
+      >
         <template #leading>
           <nav
-            v-if="
-              shell.customInstallOpen || shell.httpChannelAddOpen || current
-            "
+            v-if="!directory"
             class="ext-crumb fx g6"
             id="breadcrumb"
             :aria-label="t('当前位置')"
@@ -435,30 +514,118 @@ function openExtensionMenu(event: MouseEvent, x: ExtensionState) {
               type="button"
               id="extension-back-directory"
               class="ext-crumb-btn"
+              :aria-label="t('扩展')"
+              :title="t('扩展')"
               @click="choose('')"
             >
-              {{ t("扩展") }}
+              <Icon name="back" class="compact-only" /><span
+                class="full-label"
+                >{{ t("扩展") }}</span
+              >
             </button>
             <span class="ink3" aria-hidden="true">/</span>
-            <span v-if="shell.customInstallOpen" class="ext-crumb-cur trunc">{{
-              t("自定义安装")
+            <span v-if="shell.extensionAddView" class="ext-crumb-cur trunc">{{
+              shell.extensionAddView === "acp"
+                ? "ACP Registry"
+                : t(
+                    shell.extensionAddView === "http"
+                      ? "接入 HTTP 消息源"
+                      : "自定义安装",
+                  )
             }}</span>
-            <span
-              v-else-if="shell.httpChannelAddOpen"
-              class="ext-crumb-cur trunc"
-              >{{ t("接入 HTTP 消息源") }}</span
-            >
             <span v-else-if="plugin" class="ext-crumb-cur trunc">{{
               extensionName(plugin)
             }}</span>
           </nav>
-          <span v-else id="breadcrumb" class="sr">{{ t("扩展") }}</span>
+          <h1 v-else id="breadcrumb" class="mh-title trunc">
+            {{ t("全部扩展") }}
+          </h1>
+        </template>
+        <template #actions v-if="directory || showMirror">
+          <label
+            v-if="showMirror"
+            class="npm-mirror fx g6 t12 ink2"
+            :title="t('npm 下载源') + ' · ' + state.npmRegistryURL"
+          >
+            <span class="full-label">{{ t("npm 国内镜像") }}</span><span
+              class="compact-only"
+              >{{ t("镜像") }}</span
+            >
+            <ToggleSwitch
+              id="npm-mirror"
+              class="sm"
+              :checked="state.npmRegistry === 'npmmirror'"
+              :disabled="registryLocked"
+              :label="t('npm 国内镜像')"
+              @change="setNpmRegistry($event ? 'npmmirror' : 'npm')"
+            />
+          </label>
+          <template v-if="directory">
+            <SearchField
+              id="extension-search"
+              v-model="shell.extensionQuery"
+              :class="{ filled: shell.extensionQuery }"
+              :label="t('在扩展中搜索')"
+              @escape="
+                shell.extensionQuery = '';
+                ($event.target as HTMLInputElement).blur();
+              "
+            />
+            <button
+              id="channel-package-add"
+              type="button"
+              class="btn primary"
+              aria-haspopup="menu"
+              :aria-label="t('添加')"
+              :title="t('添加')"
+              @click="openAddMenu"
+            >
+              <Icon name="plus" /><span>{{ t("添加") }}</span>
+            </button>
+          </template>
+          <template v-else-if="shell.extensionAddView === 'acp'">
+            <SearchField
+              id="acp-search"
+              v-model="acpQuery"
+              :class="{ filled: acpQuery }"
+              :label="t('搜索 Agent 或 npm 包')"
+              @escape="
+                acpQuery = '';
+                ($event.target as HTMLInputElement).blur();
+              "
+            />
+            <button
+              id="acp-registry-refresh"
+              :aria-label="t('刷新目录')"
+              class="btn"
+              :disabled="acp?.loading || isInstalling()"
+              :title="t('刷新目录')"
+              @click="acp?.refresh()"
+            >
+              <Icon name="refresh" class="compact-only" /><span
+                class="full-label"
+                >{{ t("刷新") }}</span
+              >
+            </button>
+          </template>
         </template>
       </MainHeader>
 
-      <div class="main-scroll">
-        <ExtensionSource v-if="shell.customInstallOpen" @installed="choose" />
-        <HTTPChannelAdd v-else-if="shell.httpChannelAddOpen" @added="choose" />
+      <div ref="scroll" class="main-scroll">
+        <ACPRegistry
+          v-if="shell.extensionAddView === 'acp'"
+          ref="acp"
+          :query="acpQuery"
+          @installed="choose"
+        />
+        <ExtensionSource
+          v-else-if="shell.extensionAddView === 'custom'"
+          @installed="choose"
+        />
+        <HTTPChannelAdd
+          v-else-if="shell.extensionAddView === 'http'"
+          @added="choose"
+        />
         <ExtensionDirectory
           v-else-if="!current"
           @choose="choose"
@@ -500,7 +667,7 @@ function openExtensionMenu(event: MouseEvent, x: ExtensionState) {
                       <template v-if="current.publisher"
                         >{{ current.publisher }} ·
                       </template>
-                      {{ t(current.installed ? "已安装" : "未安装") }}
+                      {{ agentStatus(current) }}
                       <template v-if="current.installedVersion">
                         · {{ current.installedVersion }}</template
                       >
@@ -567,32 +734,63 @@ function openExtensionMenu(event: MouseEvent, x: ExtensionState) {
                   v-if="!accountList && current.enabled"
                   :id="current.id"
                 />
+                <InstallProgress
+                  v-if="installing"
+                  :button-id="
+                    plugin.installed ? 'extension-update' : 'extension-install'
+                  "
+                  :operation="operation"
+                  :agent="plugin.packageFormat === 'agent'"
+                  @cancel="cancelInstall(plugin.id)"
+                />
+                <span
+                  v-else-if="agentUpdate && agentUpdate.status !== 'available'"
+                  id="extension-update-status"
+                  class="fx g8 ink2 t12"
+                  role="status"
+                >
+                  <template v-if="agentUpdate.status === 'failed'">
+                    {{ t("检查更新失败") }}
+                    <button
+                      type="button"
+                      class="btn"
+                      @click="checkAgentUpdate()"
+                    >
+                      {{ t("重试") }}
+                    </button>
+                  </template>
+                  <template v-else>
+                    {{
+                      t(
+                        agentUpdate.status === "current"
+                          ? "已是最新版本"
+                          : "正在检查更新…",
+                      )
+                    }}
+                  </template>
+                </span>
                 <button
-                  v-if="!plugin.installed || plugin.updateAvailable"
+                  v-else-if="
+                    !plugin.installed || plugin.updateAvailable || agentUpdate
+                  "
                   :id="
                     plugin.installed ? 'extension-update' : 'extension-install'
                   "
                   type="button"
                   class="btn"
                   :class="{ 'primary ext-pill-btn': !plugin.installed }"
-                  :disabled="
-                    (plugin.installed && inUse(plugin)) || busy || installing
-                  "
+                  :disabled="(plugin.installed && inUse(plugin)) || busy"
                   @click="installPackage(plugin, plugin.installed)"
                 >
                   {{ installLabel(plugin) }}
                 </button>
                 <IconButton
-                  v-if="
-                    plugin.installed ||
-                    plugin.packagePresent ||
-                    plugin.packageFormat === 'agent'
-                  "
+                  v-if="detailMenu.length"
                   id="extension-menu"
                   aria-haspopup="menu"
                   icon="more"
                   :label="t('更多操作')"
-                  @click="openExtensionMenu($event, plugin)"
+                  @click="openExtensionMenu"
                 />
               </div>
             </div>
@@ -602,18 +800,12 @@ function openExtensionMenu(event: MouseEvent, x: ExtensionState) {
             </p>
 
             <section
-              v-if="!current.enabling && (installing || (result && !recovery))"
+              v-if="!current.enabling && !installing && result && !recovery"
               id="extension-install-status"
               class="extension-install-status"
               :aria-busy="installing"
             >
-              <InstallProgress
-                v-if="installing"
-                :operation="operation"
-                :agent="plugin.packageFormat === 'agent'"
-                @cancel="cancelInstall(plugin.id)"
-              />
-              <p v-else role="status" aria-live="polite">{{ result }}</p>
+              <p role="status" aria-live="polite">{{ result }}</p>
               <button
                 v-if="
                   operation?.status === 'failed' &&
@@ -622,7 +814,7 @@ function openExtensionMenu(event: MouseEvent, x: ExtensionState) {
                 "
                 type="button"
                 class="btn"
-                @click="shell.customInstallOpen = true"
+                @click="shell.extensionAddView = 'custom'"
               >
                 {{ t("从其他来源安装") }}
               </button>
@@ -807,7 +999,34 @@ function openExtensionMenu(event: MouseEvent, x: ExtensionState) {
             v-if="current.packageFormat === 'agent' && current.installed"
             class="extension-panel"
           >
-            <AgentDefaultModel :key="current.id" :agent="current" />
+            <ACPAccount
+              v-if="current.agentHome"
+              :key="current.agentHome + current.installedVersion"
+              :agent="current"
+            />
+            <div v-if="current.agentHome" class="row">
+              <div class="min0">
+                <h2>{{ t("独立主目录") }}</h2>
+                <p>
+                  {{
+                    t(
+                      "请在独立主目录中配置 Agent 的工具权限。Room 回复需要 messages_send。",
+                    )
+                  }}
+                </p>
+                <p class="sel-text wrap">{{ current.agentHome }}</p>
+              </div>
+              <button
+                class="btn flex-none"
+                @click="copy('agent-home', current.agentHome)"
+              >
+                {{ t("复制路径") }}
+              </button>
+            </div>
+            <AgentDefaultModel
+              :key="current.agentHome || current.id"
+              :agent="current"
+            />
           </section>
           <section v-if="ui.Body" class="extension-panel">
             <component :is="ui.Body" :key="current.id" />
@@ -819,7 +1038,7 @@ function openExtensionMenu(event: MouseEvent, x: ExtensionState) {
             v-if="plugin.packageFormat !== 'http'"
             :key="plugin.id"
             id="extension-information"
-            class="extension-information t12 ink2"
+            class="extension-information sel-text t12 ink2"
           >
             <div class="fx between">
               <h2 id="extension-info-title">{{ t("扩展信息") }}</h2>
@@ -904,9 +1123,5 @@ function openExtensionMenu(event: MouseEvent, x: ExtensionState) {
 .account-add {
   color: var(--brand-ink);
   font-size: var(--t13);
-}
-.account-add .icon {
-  width: 15px;
-  height: 15px;
 }
 </style>

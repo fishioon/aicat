@@ -18,6 +18,7 @@ async function clearTrafficUI(page, api, wait) {
     (r) => r.url().endsWith("/rpc") && r.request().postDataJSON()?.method === "Desktop.ClearTraffic",
   );
   await page.locator("#clear").click();
+  if (await page.locator("#dialog[open]").count()) await page.locator("#dialog button.danger").click();
   await (await response).finished();
   await page.evaluate(() => new Promise(requestAnimationFrame));
   if (api && wait) await wait(async () => !(await api()).length);

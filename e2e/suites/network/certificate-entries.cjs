@@ -27,7 +27,7 @@ async function certificateEntries({ page, root, home, current, wait, fixture, st
     const ca = inspect
       ? undefined
       : decrypted
-        ? fs.readFileSync(path.join(home, "ca", "mitmproxy-ca-cert.pem"))
+        ? fs.readFileSync(path.join(home, "credentials/ca", "mitmproxy-ca-cert.pem"))
         : upstreamCert.cert;
     const { cert, response } = await tlsConnectProbe(proxyPort, hostname, port, { ca, requestPath: "/" + label });
     assert.match(response, /HTTP\/1\.1 200/);
@@ -53,13 +53,16 @@ async function certificateEntries({ page, root, home, current, wait, fixture, st
   try {
     await setLocale("zh-Hans");
     await stop();
-    writeCertificate(root, path.join(home, "ca"), true);
+    writeCertificate(root, path.join(home, "credentials/ca"), true);
     await launch();
     await page.locator("#nav-extensions").click();
     await page.locator("#extension-traffic").click();
     await page.locator("#decryption-domain-input").fill("localhost");
     await page.locator("#add-decryption-domain").click();
     await page.locator('[id="remove-decryption-localhost"]').waitFor();
+    await page.getByText("根证书已过期", {exact:false}).first().waitFor();
+    await page.getByRole("button", {name:"代理设置", exact:true}).click();
+    await page.locator("#settings-proxy").waitFor();
     await capture();
     await probe("localhost", "expired-root", false, true);
     await probe("localhost", "expired-root-verified");

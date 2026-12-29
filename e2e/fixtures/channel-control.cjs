@@ -2,7 +2,7 @@ const fs = require("node:fs");
 const path = require("node:path");
 const { randomUUID, createHash } = require("node:crypto");
 
-function fixtureChannel({ media, sent, me } = {}) {
+function fixtureChannel({ media, sent, me, timestamp } = {}) {
   const { id } = require("./package.json").aicat;
   const root = process.env.AICAT_STATE_DIR;
   const file = path.join(root, "fixture-control.json");
@@ -42,7 +42,7 @@ function fixtureChannel({ media, sent, me } = {}) {
         route === "/v1/connect" &&
         auth === "Bearer " + process.env.AICAT_TOKEN
       ) {
-        const {config} = await req.json();
+        const { config, username } = await req.json();
         accountId = me || config?.accountId;
         dir = path.join(root, createHash("sha256").update(accountId).digest("hex"));
         fs.mkdirSync(dir, { recursive: true });
@@ -53,6 +53,7 @@ function fixtureChannel({ media, sent, me } = {}) {
         });
         return reply({
           channel_id: id,
+          username,
           name: id,
           token: session,
           capabilities: ["rooms", "send", "media"],
@@ -98,7 +99,7 @@ function fixtureChannel({ media, sent, me } = {}) {
           return new Response(null, { status: 400 });
         fs.appendFileSync(
           sent || path.join(dir, "sent.jsonl"),
-          JSON.stringify(event) + "\n",
+          JSON.stringify(timestamp ? { ...event, receivedAt: Date.now() } : event) + "\n",
         );
         if (event.text?.content.includes("uncertain"))
           return reply({ error: "PLATFORM_UNCERTAIN" }, { status: 500 });

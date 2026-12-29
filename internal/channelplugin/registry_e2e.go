@@ -13,6 +13,13 @@ func registry() string {
 	return "https://registry.npmjs.org"
 }
 
+func mirrorRegistry() string {
+	if value := os.Getenv("AICAT_E2E_PLUGIN_MIRROR"); value != "" {
+		return value
+	}
+	return "https://registry.npmmirror.com"
+}
+
 // Keep fixture installs on the local registry even when production uses private Git repositories.
 func init() {
 	if os.Getenv("AICAT_E2E_PLUGIN_REGISTRY") != "" {
@@ -39,4 +46,11 @@ func catalogVersion(version string) string {
 func (s *Store) Register(d Descriptor) error {
 	defer s.invalidateStatuses()
 	return s.register(d, false)
+}
+
+func acpRegistryURL() string {
+	if u := os.Getenv("AICAT_E2E_ACP_REGISTRY"); u != "" {
+		return u
+	}
+	return acpIndex
 }

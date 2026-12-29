@@ -87,16 +87,13 @@ async function httpChannelName({ page, fixturePort, rpc, navigate, wait, check, 
   assert((await channel()).enabled);
   await shot("http-rename");
   await navigate("messages");
-  const badge = page.locator(".room-item .channel-icon");
-  await expectIcon(".room-item .channel-icon");
-  assert.equal(await badge.getAttribute("title"), "团队消息");
+  const source = page.locator(".room-main .mh-sub");
+  await source.waitFor();
+  assert.equal(await source.innerText(), "团队消息");
   assert.equal(await page.locator(".room-item").getAttribute("data-room-id"), room.id);
+  assert.equal(await page.locator(".room-item .channel-icon, #room-channel-filter").count(), 0);
   await shot("http-messages");
-  await page.locator("#room-channel-filter").click();
-  assert((await page.locator('[data-channel="' + id + '"]').innerText()).includes("团队消息"));
-  await expectIcon('[data-channel="' + id + '"]');
-  await shot("http-filter");
-  check("启用中改名后，原会话、渠道图标和筛选器同步更新");
+  check("启用中改名后，原会话的标题栏同步更新，单渠道不重复展示图标和筛选器");
 
   await stop();
   await launch();
@@ -143,7 +140,7 @@ async function httpChannelName({ page, fixturePort, rpc, navigate, wait, check, 
   await page.locator(`[id="extension-${id}"]` + " svg").waitFor();
   assert.equal((await rpc("State")).messageChannels[id].phase, "connected");
   await navigate("messages");
-  await wait(async () => (await badge.first().innerText()) === "团");
+  await wait(async () => (await source.innerText()) === "团队消息");
   check("确认换址后 Room 不变，握手省略图标则恢复默认图标");
 }
 

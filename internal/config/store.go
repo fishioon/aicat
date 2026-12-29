@@ -1,13 +1,14 @@
 package config
 
 import (
+	"crypto/rand"
 	"errors"
 	"fmt"
 	"os"
-	"path/filepath"
 	"sync"
 
 	"github.com/fishioon/aicat/internal/fileio"
+	layout "github.com/fishioon/aicat/internal/home"
 	"github.com/fishioon/aicat/internal/listenaddr"
 	"go.yaml.in/yaml/v4"
 )
@@ -17,7 +18,7 @@ var updateMu sync.Mutex
 func updateConfig(home string, edit func(*yaml.Node) error) error {
 	updateMu.Lock()
 	defer updateMu.Unlock()
-	path := filepath.Join(home, "aicat.yaml")
+	path := layout.Config(home)
 	data, err := os.ReadFile(path)
 	if err != nil {
 		return err
@@ -45,6 +46,12 @@ func updateSection(home, section string, edit func(*yaml.Node) error) error {
 			return fmt.Errorf("%s must contain a mapping", section)
 		}
 		return edit(n)
+	})
+}
+
+func SetProviders(home string, providers []Provider) error {
+	return updateConfig(home, func(root *yaml.Node) error {
+		return value(root, "providers", yaml.SequenceNode).Encode(providers)
 	})
 }
 
@@ -115,23 +122,86 @@ func SetDefaultAgent(home, id string) error {
 	return setSectionField(home, "roomDefaults", "agent", yaml.ScalarNode, id)
 }
 
-func SetAgentDefaultModel(home, id, model string) error {
+// A concurrent manual selection always wins over initial discovery.
+func SetInitialAgent(home, id string) error {
 	if !ValidChannelID(id) {
 		return errors.New("无效的 Agent 标识")
 	}
-	if err := (RoomSettings{Model: model}).Validate(); err != nil {
-		return err
+	return updateSection(home, "roomDefaults", func(n *yaml.Node) error {
+		if current := field(n, "agent"); current != nil && current.Value != "" {
+			return nil
+		}
+		return value(n, "agent", yaml.ScalarNode).Encode(id)
+	})
+}
+
+func editAgent(home, id string, update func(*yaml.Node) error) error {
+	if !ValidChannelID(id) {
+		return errors.New("无效的 Agent 标识")
 	}
 	return updateSection(home, "extensions", func(exts *yaml.Node) error {
 		section := mapping(value(exts, id, yaml.MappingNode))
 		if section == nil {
 			return fmt.Errorf("extensions.%s must contain a mapping", id)
 		}
-		if model == "" {
-			removeField(section, "defaultModel")
-			if len(section.Content) == 0 {
-				removeField(exts, id)
+		if err := update(section); err != nil {
+			return err
+		}
+		if len(section.Content) == 0 {
+			removeField(exts, id)
+		}
+		return nil
+	})
+}
+
+// A new login or source must never inherit a previous user's Room thread.
+// Swap the two model preferences in the same write as the source.
+func ChangeACPProfile(home, id string, gateway *bool) error {
+	return editAgent(home, id, func(section *yaml.Node) error {
+		if gateway != nil {
+			current, other := field(section, "defaultModel"), field(section, "acpAlternateModel")
+			var a, b string
+			if current != nil {
+				a = current.Value
 			}
+			if other != nil {
+				b = other.Value
+			}
+			for k, v := range map[string]string{"defaultModel": b, "acpAlternateModel": a} {
+				if v == "" {
+					removeField(section, k)
+				} else if err := value(section, k, yaml.ScalarNode).Encode(v); err != nil {
+					return err
+				}
+			}
+			if err := value(section, "acpGateway", yaml.ScalarNode).Encode(*gateway); err != nil {
+				return err
+			}
+		}
+		return value(section, "acpRevision", yaml.ScalarNode).Encode(rand.Text())
+	})
+}
+
+func SetAgentAccount(home, id, session string) error {
+	return editAgent(home, id, func(section *yaml.Node) error {
+		if session == "" {
+			removeField(section, "accountSession")
+			return nil
+		}
+		return value(section, "accountSession", yaml.ScalarNode).Encode(session)
+	})
+}
+
+// Initialize only once, even if catalogs change concurrently with a manual choice.
+func SetAgentModel(home, id, model string, initial bool) error {
+	if model == "" {
+		return errors.New("请选择可用模型")
+	}
+	if err := (RoomSettings{Model: model}).Validate(); err != nil {
+		return err
+	}
+	return editAgent(home, id, func(section *yaml.Node) error {
+		if current := field(section, "defaultModel"); initial && current != nil && current.Value != "" {
 			return nil
 		}
 		return value(section, "defaultModel", yaml.ScalarNode).Encode(model)
@@ -151,6 +221,15 @@ func SetGatewayAddress(home, address string) error {
 
 func SetPinnedDomains(home string, hosts []string) error {
 	return setSectionField(home, "traffic", "pinnedDomains", yaml.SequenceNode, hosts)
+}
+
+func SetNPMRegistry(home, name string) error {
+	if err := validateNPMRegistry(name); err != nil {
+		return err
+	}
+	return updateConfig(home, func(root *yaml.Node) error {
+		return value(root, "npmRegistry", yaml.ScalarNode).Encode(name)
+	})
 }
 
 func SetPreferences(home string, p Preferences) error {

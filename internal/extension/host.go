@@ -5,6 +5,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"log/slog"
 	"slices"
 	"sync"
 	"sync/atomic"
@@ -20,7 +21,6 @@ type Extension struct {
 	PluginID       string                       `json:"pluginId,omitempty"`
 	ChannelID      string                       `json:"channelId,omitempty"`
 	StatusMessages map[string]map[string]string `json:"statusMessages,omitempty"`
-	CanSend        bool                         `json:"canSend"`
 	PackageSource  string                       `json:"packageSource,omitempty"`
 	PackageOrigin  string                       `json:"packageOrigin,omitempty"`
 	PackageFormat  string                       `json:"packageFormat,omitempty"`
@@ -37,8 +37,14 @@ type Extension struct {
 }
 
 type State struct {
-	DefaultModel string `json:"defaultModel,omitempty"`
-	ModelAPI     string `json:"modelApi,omitempty"`
+	AgentHome     string               `json:"agentHome,omitempty"`
+	IconImage     string               `json:"iconImage,omitempty"`
+	Summaries     map[string]string    `json:"summaries,omitempty"`
+	AgentStatus   string               `json:"agentStatus,omitempty"`
+	NativeAccount *agent.NativeAccount `json:"nativeAccount,omitempty"`
+	Models        []agent.Model        `json:"models,omitempty"`
+	DefaultModel  string               `json:"defaultModel,omitempty"`
+	ModelAPI      string               `json:"modelApi,omitempty"`
 	Extension
 	CustomName       string                  `json:"customName,omitempty"`
 	Enabling         bool                    `json:"enabling"`
@@ -68,16 +74,20 @@ type Host struct {
 
 type Item struct {
 	Extension
-	channel *messages.Channel
-	on      atomic.Bool
-	opening atomic.Pointer[context.CancelFunc]
-	mu      sync.Mutex
-	cancel  context.CancelFunc
-	done    chan struct{}
+	channel     *messages.Channel
+	on          atomic.Bool
+	opening     atomic.Pointer[context.CancelFunc]
+	loginCancel atomic.Pointer[context.CancelFunc]
+	mu          sync.Mutex
+	cancel      context.CancelFunc
+	done        chan struct{}
 }
 
 func New(ctx context.Context, home string, runner *agent.Runner, builtins []*Item) (*Host, error) {
 	h := &Host{runner: runner, ctx: ctx, home: home, plugins: channelplugin.New(home)}
+	if runner != nil {
+		h.plugins = runner.Plugins()
+	}
 	for _, it := range builtins {
 		if h.find(it.ID) != nil {
 			return nil, fmt.Errorf("扩展 ID 重复：%s", it.ID)
@@ -100,10 +110,21 @@ func New(ctx context.Context, home string, runner *agent.Runner, builtins []*Ite
 	}
 	for _, d := range descriptors {
 		if err := h.plugins.RefreshRuntime(d.ID); err != nil {
+			h.Close()
 			return nil, fmt.Errorf("渠道兼容层更新失败：%w", err)
 		}
 		if err := h.addPackage(d); err != nil {
+			h.Close()
 			return nil, err
+		}
+	}
+	if runner != nil {
+		runner.OnModelsChanged(h.ModelsChanged)
+		h.initializeModels()
+		for id, s := range cfg.Extensions {
+			if s.AccountSession != "" && h.plugins.Statuses()[id].Installed {
+				h.checkAccount(id, s)
+			}
 		}
 	}
 	return h, nil
@@ -173,14 +194,13 @@ func (h *Host) Snapshot(cfg config.Config) ([]State, map[string]messages.State) 
 			continue
 		}
 		if ext.PackageFormat == "http" {
-			ext.CanSend = it.channel.CanSend()
 			ch := it.channel.Snapshot(channelplugin.Status{Installed: true}, cfg)
 			channels[it.ID] = ch
 			customName := ext.Name
 			ext.Name = cmp.Or(customName, ch.ServiceName, ext.ID)
 			out = append(out, State{
 				Extension: ext, CustomName: customName, Enabled: it.on.Load(), Enabling: it.opening.Load() != nil,
-				Installed: true, Ready: ch.Validated, CanEnable: ch.Configured,
+				Installed: true, Ready: ch.Configured, CanEnable: ch.Configured,
 			})
 			continue
 		}
@@ -195,12 +215,12 @@ func (h *Host) Snapshot(cfg config.Config) ([]State, map[string]messages.State) 
 			ext.Package = d.Package
 			ext.ConfigFields = d.Manifest.Fields
 			ext.StatusMessages = d.Manifest.StatusMessages
-			ext.CanSend = it.channel.CanSend()
-			out = append(out, State{Extension: ext, Enabled: it.on.Load(), Enabling: it.opening.Load() != nil, Installed: d.Installed, Ready: ch.Validated, CanEnable: ch.Configured})
+			out = append(out, State{Extension: ext, Enabled: it.on.Load(), Enabling: it.opening.Load() != nil, Installed: d.Installed, Ready: ch.Configured, CanEnable: ch.Configured})
 			continue
 		}
 		if ok {
-			ext.Version, ext.Name, ext.Summary, ext.Lede, ext.PackageOrigin = d.Version, d.Name, d.Summary, d.Summary, d.Registry
+			ext.Registry = d.DownloadRegistry(cfg.NPMRegistry)
+			ext.Version, ext.Name, ext.Summary, ext.Lede, ext.PackageOrigin = d.Version, d.Name, d.Summary, d.Summary, ext.Registry
 			if d.Source != "" {
 				ext.PackageOrigin = channelplugin.DisplaySource(d.Source)
 				ext.PackageSource = "custom"
@@ -211,22 +231,26 @@ func (h *Host) Snapshot(cfg config.Config) ([]State, map[string]messages.State) 
 			}
 		}
 		if ext.PackageFormat == channelplugin.AgentFormat {
-			out = append(out, State{Extension: ext, DefaultModel: cfg.Extensions[it.ID].DefaultModel, ModelAPI: d.ModelAPI,
-				Installed: d.Installed, Ready: d.Installed, InstalledVersion: d.InstalledVersion, PackagePresent: d.Present,
-				Operation: h.plugins.Operation(it.ID), UpdateAvailable: d.Installed})
+			settings := cfg.Extensions[it.ID]
+			account := h.runner.NativeAccount(it.ID, settings)
+			api, status, models := h.agentStatus(it.ID, d, settings, account)
+			var home string
+			if d.ACP != nil && d.Installed {
+				home = d.ACP.Home(h.home, it.ID, api)
+			}
+			out = append(out, State{AgentHome: home, Extension: ext, IconImage: d.Manifest.Icon, Summaries: d.Manifest.Summaries, DefaultModel: settings.DefaultModel, ModelAPI: api, Models: models, NativeAccount: account,
+				Installed: d.Installed, Ready: status == "ready", AgentStatus: status, InstalledVersion: d.InstalledVersion, PackagePresent: d.Present,
+				Operation:       h.plugins.Operation(it.ID),
+				UpdateAvailable: d.Installed && (ext.PackageSource != "registry" || (ext.Version != "" && ext.Version != d.InstalledVersion))})
 			continue
 		}
 		if ext.PackageFormat == "aicat" {
 			ext.ChannelID = d.Manifest.ChannelID
-			ext.CanSend, ext.ConfigFields, ext.StatusMessages = it.channel.CanSend(), d.Manifest.Fields, d.Manifest.StatusMessages
-		} else {
-			ext.CanSend = true
+			ext.ConfigFields, ext.StatusMessages = d.Manifest.Fields, d.Manifest.StatusMessages
 		}
-		ch := messages.State{Phase: "stopped"}
-		channels[it.ID] = ch
+		channels[it.ID] = messages.State{Phase: "stopped"}
 		out = append(out, State{
-			Extension: ext, Enabled: it.on.Load(), Enabling: it.opening.Load() != nil, Installed: d.Installed, Ready: ch.Validated,
-			CanEnable: false,
+			Extension: ext, Enabled: it.on.Load(), Enabling: it.opening.Load() != nil, Installed: d.Installed,
 			Operation: h.plugins.Operation(it.ID), PackagePresent: d.Present, InstalledVersion: d.InstalledVersion,
 			UpdateAvailable: d.Installed && (d.InstalledVersion != ext.Version || ext.PackageSource != "registry"),
 		})
@@ -329,7 +353,7 @@ func (h *Host) activateChannel(it *Item) error {
 		cancel := it.cancel
 		it.opening.Store(&cancel)
 		confirmed := false
-		err := it.channel.Run(ctx, func(activate func() error) error {
+		err := it.channel.Run(ctx, func() error {
 			if it.opening.Swap(nil) == nil {
 				return context.Canceled
 			}
@@ -340,10 +364,6 @@ func (h *Host) activateChannel(it *Item) error {
 				return err
 			}
 			it.on.Store(true)
-			if err := activate(); err != nil {
-				it.on.Store(false)
-				return errors.Join(err, config.SetExtensionEnabled(h.home, it.ID, false))
-			}
 			confirmed = true
 			opened <- nil
 			return nil
@@ -383,6 +403,9 @@ func (it *Item) stop() {
 func (h *Host) Close() {
 	for _, it := range h.registered() {
 		_ = h.Set(it.ID, false)
+	}
+	if err := messages.CloseRoomDB(h.home); err != nil {
+		slog.Error("close Room database", "error", err)
 	}
 }
 
@@ -438,6 +461,33 @@ func (h *Host) packageActive(id string) bool {
 func (h *Host) Install(ctx context.Context, id string) error {
 	return h.changePackage(ctx, id, "install", h.plugins.Install)
 }
+
+func (h *Host) agentInstalled(id string, reload, selectFirst bool) error {
+	if h.runner != nil {
+		if reload {
+			h.runner.Reload(id)
+		}
+		h.initializeModels()
+		if cfg, err := config.Load(h.home); err == nil {
+			h.checkAccount(id, cfg.Extensions[id])
+		}
+	}
+	if selectFirst {
+		return config.SetInitialAgent(h.home, id)
+	}
+	return nil
+}
+
+func (h *Host) LatestAgentVersion(ctx context.Context, id string) (string, error) {
+	cfg, err := config.Load(h.home)
+	if err != nil {
+		return "", err
+	}
+	s := h.plugins.Statuses()[id]
+	s.Registry = s.DownloadRegistry(cfg.NPMRegistry)
+	return s.LatestAgentVersion(ctx)
+}
+
 func (h *Host) Update(ctx context.Context, id string) error {
 	return h.changePackage(ctx, id, "update", h.plugins.Update)
 }
@@ -490,14 +540,24 @@ func (h *Host) changePackage(ctx context.Context, id, action string, op func(con
 	defer done()
 	var err error
 	if it.PackageFormat == channelplugin.AgentFormat && h.runner != nil && action == "uninstall" {
+		cfg, loadErr := config.Load(h.home)
+		if loadErr != nil {
+			return loadErr
+		}
+		if a := h.runner.NativeAccount(id, cfg.Extensions[id]); a != nil && a.Linked {
+			if err := h.runner.AgentAccount(opCtx, id, "logout", nil); err != nil {
+				return err
+			}
+		}
 		err = h.runner.UninstallAgent(id, func() error { return op(opCtx, id) })
 	} else {
 		err = op(opCtx, id)
 	}
+	if err == nil && it.PackageFormat == channelplugin.AgentFormat && action != "uninstall" {
+		changed := action == "update" && !h.plugins.Operation(id).Unchanged
+		err = h.agentInstalled(id, changed, action == "install")
+	}
 	if err == nil {
-		if h.runner != nil && it.PackageFormat == channelplugin.AgentFormat && action == "update" && !h.plugins.Operation(id).Unchanged {
-			h.runner.Reload(id)
-		}
 		h.notifyRooms()
 	}
 	return err
@@ -536,6 +596,11 @@ func (h *Host) InstallSource(ctx context.Context, request channelplugin.SourceRe
 	}
 	if h.find(d.ID) == nil {
 		if err := h.addPackage(d); err != nil {
+			return "", err
+		}
+	}
+	if d.Format == channelplugin.AgentFormat {
+		if err := h.agentInstalled(d.ID, true, true); err != nil {
 			return "", err
 		}
 	}

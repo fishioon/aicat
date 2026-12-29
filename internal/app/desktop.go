@@ -42,9 +42,10 @@ var (
 )
 
 type DesktopState struct {
-	RoomDefaultAgent     string `json:"roomDefaultAgent"`
-	RoomDefaultAutomatic bool   `json:"roomDefaultAutomatic"`
-	ProvidersRevision    uint64 `json:"providersRevision"`
+	NPMRegistryURL    string `json:"npmRegistryURL"`
+	NPMRegistry       string `json:"npmRegistry"`
+	RoomDefaultAgent  string `json:"roomDefaultAgent"`
+	ProvidersRevision uint64 `json:"providersRevision"`
 	StateChange
 	ExtensionInstallation channelplugin.Operation   `json:"extensionInstallation"`
 	Preferences           config.Preferences        `json:"preferences"`
@@ -179,9 +180,10 @@ func (d *Desktop) State(ctx context.Context) (DesktopState, error) {
 	extensions, channels := a.r.extensions.Snapshot(cfg)
 	providers, providersRevision := a.r.providers.Snapshot()
 	return DesktopState{
-		RoomDefaultAgent:     cfg.RoomDefaults.Settings().Agent,
-		RoomDefaultAutomatic: cfg.RoomDefaults.Automatic,
-		StateChange:          change, Preferences: cfg.UI, Language: mygo.App.Locale(), Production: !mygo.IsDev(),
+		NPMRegistryURL:   channelplugin.NPMRegistryURL(cfg.NPMRegistry),
+		NPMRegistry:      cfg.NPMRegistry,
+		RoomDefaultAgent: cfg.RoomDefaults.Settings().Agent,
+		StateChange:      change, Preferences: cfg.UI, Language: mygo.App.Locale(), Production: !mygo.IsDev(),
 		Extensions: extensions, MessageChannels: channels, ExtensionInstallation: a.r.extensions.SourceInstallation(),
 		Providers: providers, ProvidersRevision: providersRevision,
 		TrafficEnabled: a.r.extensions.Enabled(trafficID), Recording: a.recording, CaptureStarted: a.captureStarted,
@@ -189,6 +191,10 @@ func (d *Desktop) State(ctx context.Context) (DesktopState, error) {
 		Gateway: a.r.gateway.Status(), SavedAddress: a.r.connection.savedAddr, Addresses: addresses, Proxy: a.r.connection.status(),
 		Certificate: a.certificate, CertificateError: errorText(a.certificateError),
 	}, nil
+}
+
+func (d *Desktop) SetNPMRegistry(ctx context.Context, name string) error {
+	return d.mutate(ctx, func() error { return config.SetNPMRegistry(d.app.r.home, name) })
 }
 
 func (d *Desktop) SetPreferences(ctx context.Context, p config.Preferences) error {
@@ -429,6 +435,9 @@ func (d *Desktop) RequestCURL(ctx context.Context, id traffic.ID) (string, error
 	return curlRequest(record.RequestReceived, body.Reader)
 }
 
+func (d *Desktop) ListACPAgents(ctx context.Context) ([]channelplugin.ACPEntry, error) {
+	return withReadyCtx(d, ctx, func() ([]channelplugin.ACPEntry, error) { return channelplugin.ACPRegistry(ctx) })
+}
 func (d *Desktop) InstallExtensionSource(ctx context.Context, request channelplugin.SourceRequest) (string, error) {
 	return withReadyNotify(d, func() (string, error) { return d.app.r.extensions.InstallSource(ctx, request) })
 }
@@ -461,6 +470,7 @@ func (d *Desktop) RegisterHTTPChannel(ctx context.Context, id, name, rawURL, pas
 		return d.app.r.extensions.RegisterHTTPChannel(ctx, id, name, rawURL, password)
 	})
 }
+
 func (d *Desktop) UpdateAccountTriggers(ctx context.Context, id, kind string, patch messages.RoomPatch) error {
 	return d.readyNotify(func() error { return d.app.r.extensions.UpdateAccountTriggers(ctx, id, kind, patch) })
 }
@@ -470,6 +480,9 @@ func (d *Desktop) ReadExtensionConfig(ctx context.Context, id string) (map[strin
 }
 func (d *Desktop) InstallExtension(ctx context.Context, id string) error {
 	return d.readyNotify(func() error { return d.app.r.extensions.Install(ctx, id) })
+}
+func (d *Desktop) LatestAgentVersion(ctx context.Context, id string) (string, error) {
+	return withReadyCtx(d, ctx, func() (string, error) { return d.app.r.extensions.LatestAgentVersion(ctx, id) })
 }
 func (d *Desktop) UpdateExtension(ctx context.Context, id string) error {
 	return d.readyNotify(func() error { return d.app.r.extensions.Update(ctx, id) })
@@ -495,6 +508,26 @@ func (d *Desktop) SetDefaultAgent(ctx context.Context, id string) error {
 }
 func (d *Desktop) SetAgentDefaultModel(ctx context.Context, id, model string) error {
 	return d.readyNotify(func() error { return d.app.r.extensions.SetAgentDefaultModel(ctx, id, model) })
+}
+
+func (d *Desktop) SetACPSource(ctx context.Context, id string, gateway bool) error {
+	return d.readyNotify(func() error { return d.app.r.extensions.SetACPSource(ctx, id, gateway) })
+}
+
+func (d *Desktop) ACPAccount(ctx context.Context, id, action, revision string) (agent.ACPAuth, error) {
+	return withReadyNotify(d, func() (agent.ACPAuth, error) {
+		return d.app.r.extensions.ACPAccount(ctx, id, action, revision)
+	})
+}
+
+func (d *Desktop) AgentAccount(ctx context.Context, id, action string) error {
+	return d.readyNotify(func() error {
+		return d.app.r.extensions.AgentAccount(ctx, id, action, func(link string) error { return d.OpenLink(ctx, link) })
+	})
+}
+
+func (d *Desktop) CancelAgentLogin(ctx context.Context, id string) error {
+	return d.readyVoid(func() error { d.app.r.extensions.CancelAgentLogin(id); return nil })
 }
 
 func (d *Desktop) ListRooms(ctx context.Context) ([]messages.RoomSummary, error) {

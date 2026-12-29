@@ -14,6 +14,7 @@ import (
 	"github.com/fishioon/aicat/internal/agent"
 	"github.com/fishioon/aicat/internal/channelplugin"
 	"github.com/fishioon/aicat/internal/config"
+	layout "github.com/fishioon/aicat/internal/home"
 )
 
 type roomSnapshot struct {
@@ -90,13 +91,15 @@ func (p RoomPatch) targetAgent(room roomSnapshot) string {
 func UpdateRoomSettings(ctx context.Context, home, id string, patch RoomPatch, runner *agent.Runner) error {
 	// A plugin may start a process to list its models. Never hold a Room write lock during discovery.
 	checkedAgent := ""
+	checkedAccount := ""
 	if patch.Model != nil && *patch.Model != "" {
 		room, err := loadRoom(home, id, nil)
 		if err != nil {
 			return err
 		}
 		checkedAgent = patch.targetAgent(room)
-		if err := runner.ValidateModel(ctx, checkedAgent, filepath.Join(home, "rooms", id), *patch.Model); err != nil {
+		checkedAccount = room.cfg.Extensions[checkedAgent].AccountSession
+		if err := runner.ValidateModel(ctx, checkedAgent, filepath.Join(layout.Rooms(home), id), *patch.Model); err != nil {
 			return err
 		}
 	}
@@ -108,7 +111,7 @@ func UpdateRoomSettings(ctx context.Context, home, id string, patch RoomPatch, r
 		if err != nil {
 			return err
 		}
-		if checkedAgent != "" && checkedAgent != patch.targetAgent(room) {
+		if checkedAgent != "" && (checkedAgent != patch.targetAgent(room) || checkedAccount != room.cfg.Extensions[checkedAgent].AccountSession) {
 			return errors.New("会话 Agent 已更改，请重新选择模型")
 		}
 		var old config.RoomOverrides
@@ -132,7 +135,7 @@ func ListRoomModels(ctx context.Context, home, id string, runner *agent.Runner) 
 	if err != nil {
 		return nil, err
 	}
-	models, err := runner.ListModels(ctx, room.settings.Agent, filepath.Join(home, "rooms", id))
+	models, err := runner.ListModels(ctx, room.settings.Agent, filepath.Join(layout.Rooms(home), id))
 	if err != nil {
 		return nil, err
 	}
@@ -280,7 +283,7 @@ func ReadRoomMessages(ctx context.Context, home, id string, limit int) ([]Messag
 	if limit < 1 || limit > 200 {
 		limit = 50
 	}
-	return readMessageLog(filepath.Join(home, "rooms", id, "context", "messages.log"), limit)
+	return readMessageLog(filepath.Join(layout.Rooms(home), id, "context", "messages.log"), limit)
 }
 
 func (r RoomRecord) channelSettings(home string, cfg config.Config, m *channelplugin.Manifest) config.RoomSettings {
@@ -289,16 +292,21 @@ func (r RoomRecord) channelSettings(home string, cfg config.Config, m *channelpl
 			m = &manifest
 		}
 	}
-	return accountDefaults(cfg, config.Channel{ID: r.Channel, AccountID: r.AccountID, PluginID: r.pluginID}, r.kind, m)
+	return accountDefaults(cfg, config.Channel{ID: r.Channel, AccountID: r.AccountID, PluginID: r.pluginID}, r.kind, m).RoomSettings
 }
 
-func accountDefaults(cfg config.Config, ch config.Channel, kind string, m *channelplugin.Manifest) config.RoomSettings {
+func accountDefaults(cfg config.Config, ch config.Channel, kind string, m *channelplugin.Manifest) AccountRoomSettings {
 	var template *config.RoomTemplate
 	if m != nil && m.ID == ch.PluginID && m.ChannelID == ch.ID {
 		template = m.Room
 	}
 	base := cfg.RoomDefaults.ForConversation(kind, template)
-	return cfg.Extensions[ch.ExtensionID()].TriggerDefaults[kind].Apply(base, cfg.Extensions)
+	overrides := cfg.Extensions[ch.ExtensionID()].TriggerDefaults[kind]
+	settings := overrides.Apply(base, cfg.Extensions)
+	return AccountRoomSettings{
+		RoomSettings: settings, AgentOverride: overrides.Agent != nil,
+		ModelOverride: overrides.OverridesModel(settings.Agent),
+	}
 }
 
 func validDisplayText(value string, limit int) bool {

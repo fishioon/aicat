@@ -99,7 +99,7 @@ exports.checkGitHub = async ({ roomID, seed, emit, completed, wait, sent, setPha
           const content = before.content.replace("AICat", "AICat Pro");
           const result = await tools.exec_command({login: false, cmd:
             'test -z "$AICAT_TEST_GITHUB_AUTH$AICAT_MCP_TOKEN" || exit 41; ' +
-            'if test -r ../../mcp-token || test -r ../../mcp-credentials; then exit 42; fi; ' +
+            'if test -r ../../credentials/mcp-token || test -r ../../credentials/mcp; then exit 42; fi; ' +
             "mkdir -p aicat-1 && cd aicat-1 && echo '{}' > package.json && printf '%s' '" + content + "' > title.js && " +
             "node --preserve-symlinks --input-type=commonjs -e 'require(\\"node:assert/strict\\").equal(require(\\"./title.js\\")(), \\"AICat Pro\\")'"});
           if (result.exit_code !== 0) throw Error(JSON.stringify(result));

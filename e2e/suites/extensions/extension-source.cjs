@@ -14,7 +14,7 @@ async function extensionSource({ page, root, home, rpc, wait, launch, stop, erro
     const { buf } = buildTarball(root, key, {
       "package.json": JSON.stringify({
         name, version, description: "通用来源安装夹具", type: "module",
-        scripts: { postinstall: "touch INSTALL_SCRIPT_RAN", prepare: "touch PREPARE_SCRIPT_RAN" },
+        scripts: { postinstall: "echo ran > INSTALL_SCRIPT_RAN", prepare: "echo ran > PREPARE_SCRIPT_RAN" },
         aicat: { api, id, channel_id: id, entry, username:"fixture", fields: [], room: { trigger: { chat: { enabled: true } } } },
       }),
       "index.mjs": 'throw Error("INSTALL_MUST_NOT_EXECUTE_EXTENSION");\n',
@@ -153,7 +153,9 @@ async function extensionSource({ page, root, home, rpc, wait, launch, stop, erro
     assert(Math.abs(entryBox.y + entryBox.height / 2 - searchBox.y - searchBox.height / 2) < 2);
     assert(entryBox.x >= searchBox.x + searchBox.width);
     assert.equal(await installEntry.innerText(), "添加");
-    await page.locator("#extension-source-filter").focus();
+    assert(await page.locator(".main-header #channel-package-add").isVisible());
+    assert(await page.locator(".ext-filters #extension-source-filter").isVisible());
+    await page.locator("#extension-search").focus();
     await page.keyboard.press("Tab");
     assert(await installEntry.evaluate((el) => el === document.activeElement));
     await page.keyboard.press("Enter");
@@ -163,6 +165,13 @@ async function extensionSource({ page, root, home, rpc, wait, launch, stop, erro
     assert.equal(await page.locator("#channel-package-form input").count(), 1);
     assert.equal(await page.locator('input[type="password"]').count(), 0);
     assert.equal(await page.locator("#custom-install").isDisabled(), true);
+    for (const source of ["https://github.com/example/repo", "./plugin.tgz", "owner/repo", "/tmp/plugin"]) {
+      await page.locator("#custom-source").fill(source);
+      assert.equal(await page.locator("#npm-mirror").count(), 0);
+    }
+    await page.locator("#custom-source").fill("@fixture/source-channel@^1.0.0");
+    await page.locator("#npm-mirror").waitFor();
+    await page.locator("#custom-source").fill("");
     await page.screenshot({ path: path.join(root, "source-form.png") });
     checks.push("扩展目录添加入口、键盘打开表单、唯一来源框、无凭据输入及空值禁用");
 
@@ -223,7 +232,7 @@ async function extensionSource({ page, root, home, rpc, wait, launch, stop, erro
     checks.push("不要求 .tgz 后缀的安装包地址与临时授权链接可用；安装包不显示独立版本字段，界面来源不暴露查询参数");
 
     await rpc("InstallExtensionSource", { source: registry + "/signed-redirect?signature=fixture-signed-secret" });
-    const before = fs.readFileSync(path.join(home, "channel-catalog.json"), "utf8");
+    const before = fs.readFileSync(path.join(home, "state/channel-catalog.json"), "utf8");
     const stable = fs.readFileSync(currentFile("fixture.archive"), "utf8");
     for (const [src, pat] of [
       [registry + "/unauthorized", /插件安装失败/],
@@ -231,14 +240,14 @@ async function extensionSource({ page, root, home, rpc, wait, launch, stop, erro
       [registry + "/redirect-auth", /插件安装失败/],
       [registry + "/not-found", /插件安装失败/],
       [registry + "/invalid.tgz", /渠道 API/],
-      [registry + "/collision.tgz", /此 Agent 仅支持官方 npm 包/],
+      [registry + "/collision.tgz", /此 Agent 仅支持官方安装包/],
       [registry + "/identity.tgz", /扩展标识/],
       [registry + "/unsafe.tgz", /声明|安装失败/],
       ["--global", /有效的安装来源/],
       ["https://user:password@github.com/fixture/channel", /账号密码/],
     ]) await rejection(src, pat);
     await rejection("@fixture/bad-source-channel", /integrity/i);
-    assert.equal(fs.readFileSync(path.join(home, "channel-catalog.json"), "utf8"), before);
+    assert.equal(fs.readFileSync(path.join(home, "state/channel-catalog.json"), "utf8"), before);
     assert.equal(fs.readFileSync(currentFile("fixture.archive"), "utf8"), stable);
     assertClean();
     checks.push("401/403、重定向后认证、404、无效 API、内置 ID 与包身份冲突、无效归档、命令行参数及完整性错误拒绝；不污染目录或覆盖原安装");
@@ -257,6 +266,8 @@ async function extensionSource({ page, root, home, rpc, wait, launch, stop, erro
     await page.locator("#channel-package-add").click();
     await page.getByRole("menuitem",{name:/自定义安装插件|Custom install plugin/}).click();
     await page.locator("#custom-install-cancel").waitFor();
+    await page.locator("#custom-install:disabled .spin").waitFor();
+    await page.locator("#custom-install").getByText("正在下载插件…").waitFor();
     await page.screenshot({ path: path.join(root, "source-downloading.png") });
     await page.locator("#custom-install-cancel").click();
     await wait(async () => (await state()).extensionInstallation.status === "cancelled", 25000);
@@ -280,12 +291,16 @@ async function extensionSource({ page, root, home, rpc, wait, launch, stop, erro
     for (const selector of ["#extension-wecom-local", "#breadcrumb .ext-crumb-cur", ".xd-page-title"]) {
       assert.equal((await page.locator(selector).innerText()).trim(), "企业微信");
     }
-    const catalogFile = path.join(home, "channel-catalog.json");
+    const scriptMarkers = (id) => execFileSync("find", [installedPath(id), "-name", "INSTALL_SCRIPT_RAN", "-o", "-name", "PREPARE_SCRIPT_RAN"], { encoding: "utf8" })
+      .split("\n").filter(Boolean).map(file => path.basename(file)).sort();
+    assert.deepEqual(scriptMarkers("wecom-local"), []);
+    const catalogFile = path.join(home, "state/channel-catalog.json");
     const readCatalog = () => JSON.parse(fs.readFileSync(catalogFile));
     const local = path.join(root, "企业微信 客户端.tgz");
     fs.copyFileSync(path.join(root, "wecom-local.tgz"), local);
     await rejection(malicious, /声明|安装失败/);
     await install(local, "wecom-local");
+    assert.deepEqual(scriptMarkers("wecom-local"), []);
     assert.equal((await extension("wecom-local")).packageOrigin, local);
     assert.equal((await extension("wecom-local")).packageSource, "custom");
     assert.equal(readCatalog().find(x => x.id === "wecom-local").source, local);
@@ -330,16 +345,14 @@ async function extensionSource({ page, root, home, rpc, wait, launch, stop, erro
     await rpc("InstallExtensionSource", { source: signed });
     checks.push("卸载清除安装包和来源，重启后从推荐源重装，纯自定义扩展可重新添加");
 
-    const installedIds = ["fixture.source", "fixture.directory", "fixture.git", "fixture.archive", "fixture.slow", "wecom-local"];
-    for (const id of installedIds) {
-      const files = execFileSync("find", [installedPath(id), "-name", "INSTALL_SCRIPT_RAN", "-o", "-name", "PREPARE_SCRIPT_RAN"], { encoding: "utf8" });
-      assert.equal(files.trim(), "");
-    }
+    for (const id of ["fixture.source", "fixture.directory", "fixture.git", "fixture.archive", "fixture.slow"])
+      assert.deepEqual(scriptMarkers(id), []);
+    assert.deepEqual(scriptMarkers("wecom-local"), ["INSTALL_SCRIPT_RAN"]);
     assert(requests.every((r) => !r.authorization && !r.cookie && !r.referer?.includes("fixture-signed-secret")));
     const appLog = fs.readFileSync(path.join(root, "app.log"), "utf8");
     assert(!appLog.includes("fixture-signed-secret"));
     assert(!appLog.includes("DATA RACE"));
-    checks.push("安装与解析不执行扩展入口及生命周期脚本，下载不携带认证头，日志不泄露签名参数");
+    checks.push("只有直接从 npm 安装的 @aicat 包执行 postinstall，同名下载包和本地包跳过脚本，日志不泄露签名参数");
 
     await rpc("SetPreferences", { language: "en", theme: "dark" });
     await page.setViewportSize({ width: 860, height: 800 });

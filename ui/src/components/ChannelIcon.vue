@@ -26,6 +26,9 @@ img,
 .channel-app::after {
   position: absolute;
   inset: 0;
+}
+.channel-app:not(.macos-icon) img,
+.channel-app:not(.macos-icon)::after {
   border-radius: 23%;
 }
 img {
@@ -33,9 +36,17 @@ img {
   height: 100%;
   object-fit: contain;
 }
-.channel-app::after {
+.channel-app:not(.macos-icon)::after {
   content: "";
   box-shadow: inset 0 0 0 var(--hairline) var(--line);
+}
+.channel-app.macos-icon {
+  overflow: hidden;
+  border-radius: 0;
+}
+/* The macOS tile occupies the central 824 px of a 1024 px canvas. */
+.macos-icon img {
+  transform: scale(calc(1024 / 824));
 }
 .bot-badge {
   position: absolute;

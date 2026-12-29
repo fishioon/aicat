@@ -2,7 +2,12 @@
 import { computed, ref, watch } from "vue";
 import { t } from "../i18n";
 import { state, shell, errorMessage } from "../state/desktop";
-import { cancelInstall, installPackage, isInstalling } from "../state/packages";
+import {
+  cancelInstall,
+  installPackage,
+  isInstalling,
+  pendingSource,
+} from "../state/packages";
 import InstallProgress from "./InstallProgress.vue";
 
 const emit = defineEmits<{ installed: [id: string] }>();
@@ -36,7 +41,6 @@ async function addSource() {
 <template>
   <div class="xd">
     <header class="xd-head-below col">
-      <h1 class="xd-page-title">{{ t("自定义安装") }}</h1>
       <p class="lede">
         {{
           t(
@@ -63,12 +67,21 @@ async function addSource() {
             spellcheck="false"
             aria-describedby="custom-source-hint"
           />
+          <InstallProgress
+            v-if="installing"
+            button-id="custom-install"
+            custom
+            :agent="!!pendingSource?.acpPackage"
+            :operation="operation"
+            @cancel="cancelInstall()"
+          />
           <button
+            v-else
             class="btn primary"
             id="custom-install"
-            :disabled="!source || installing"
+            :disabled="!source"
           >
-            {{ t(installing ? "安装中…" : "安装") }}
+            {{ t("安装") }}
           </button>
         </div>
         <p class="wide t12 ink3" id="custom-source-hint">
@@ -77,34 +90,18 @@ async function addSource() {
           }}
         </p>
         <section
-          v-if="installing || operation?.status === 'cancelled' || failure"
+          v-if="!installing && (operation?.status === 'cancelled' || failure)"
           class="wide extension-install-status"
           id="custom-install-status"
-          :aria-busy="installing"
           aria-live="polite"
         >
-          <InstallProgress
-            v-if="installing"
-            custom
-            :operation="operation"
-            @cancel="cancelInstall()"
-          />
-          <p v-else-if="operation?.status === 'cancelled' && !failure">
+          <p v-if="operation?.status === 'cancelled' && !failure">
             {{ t("安装已取消。") }}
           </p>
           <p v-else-if="failure" role="alert" id="custom-install-error">
             {{ t(failure) }}
           </p>
         </section>
-        <div class="acts wide">
-          <button
-            class="btn"
-            type="button"
-            @click="shell.customInstallOpen = false"
-          >
-            {{ t("返回扩展") }}
-          </button>
-        </div>
       </form>
     </section>
   </div>

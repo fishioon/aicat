@@ -98,7 +98,7 @@ func TestNoTailnetRoute(t *testing.T) {
 	if err != nil || dir != "" || len(domains) != 0 {
 		t.Fatalf("unexpected SSH setup %q %v %v", dir, domains, err)
 	}
-	for _, path := range []string{g.sshRoot, filepath.Join(g.home, "tailnet")} {
+	for _, path := range []string{g.sshRoot, filepath.Join(g.home, "credentials", "tailnet")} {
 		if _, err := os.Stat(path); !os.IsNotExist(err) {
 			t.Fatalf("unexpected state at %s", path)
 		}
@@ -255,7 +255,7 @@ func TestTailnetSSH(t *testing.T) {
 		out, err := cmd.CombinedOutput()
 		return strings.TrimSpace(string(out)), err
 	}
-	if _, err := os.Stat(filepath.Join(g.home, "tailnet")); !os.IsNotExist(err) {
+	if _, err := os.Stat(filepath.Join(g.home, "credentials", "tailnet")); !os.IsNotExist(err) {
 		t.Fatal("created state before SSH")
 	}
 	pool := g.published["lab"].network
