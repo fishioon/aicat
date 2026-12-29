@@ -155,7 +155,7 @@ ACP 的定向入口为 `node e2e/rooms.cjs bin/aicat-e2e build/agents-<run> agen
 
 设置上文三个模型变量，选用支持 Responses 和工具调用的测试模型。运行 `git fetch origin main` 后执行 `make test-prompt`，默认与 `origin/main` 对照。可用 `AICAT_PROMPT_BASE` 指定改动前的提交，`AICAT_CODEX_BINARY` 指定 Codex CLI。测试会产生真实模型费用，消息和业务工具均隔离。检查 `build/prompt-*/report.json` 中两版的回复、耗时和失败记录。
 
-在 GitHub 的 `prompt-regression` 环境中配置同名 URL 和模型变量，密钥放入同名 Secret。使用测试专用配额，限制可访问该环境的分支或设置审核人。将 `prompt-checks` 和 `prompt-regression` 设为主线合入必需的检查。
+GitHub Actions 只运行无需密钥的检查。按 [AICAT-MSG-003](../AGENTS.md#消息与-room)，运行时指令变更须在合入前于本机完成群聊和私聊真实模型回归。发布前复核时用上一公开版标签作基线，例如 `AICAT_PROMPT_BASE=v0.1.0 make test-prompt`。核对报告的 `base`、`candidate`、`dirty` 和 `passed`，确认候选提交与待发布版本一致且工作区干净。报告含测试对话，留在本地。
 
 ## 重启运行中的应用
 

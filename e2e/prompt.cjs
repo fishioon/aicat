@@ -16,7 +16,9 @@ const output = fs.mkdtempSync("build/prompt-");
 const codex = execFileSync(process.env.AICAT_CODEX_BINARY || "codex", ["--version"], {
   env: require("./lib/cli-env.cjs").codexEnv(root), encoding: "utf8",
 }).trim();
-const report = { base, model, codex, passed: false, results: [] };
+const candidate = execFileSync("git", ["rev-parse", "HEAD"], { encoding: "utf8" }).trim();
+const dirty = execFileSync("git", ["status", "--porcelain"]).length > 0;
+const report = { base, candidate, dirty, model, codex, passed: false, results: [] };
 const save = () => fs.writeFileSync(output + "/report.json", JSON.stringify(report, null, 2) + "\n", { mode: 0o600 });
 
 // Use the same harness, CLI and frontend assets for both Go binaries.
