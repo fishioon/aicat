@@ -41,7 +41,6 @@ async function addSource() {
 <template>
   <div class="xd">
     <header class="xd-head-below col">
-      <h1 class="xd-page-title">{{ t("自定义安装") }}</h1>
       <p class="lede">
         {{
           t(
@@ -103,15 +102,6 @@ async function addSource() {
             {{ t(failure) }}
           </p>
         </section>
-        <div class="acts wide">
-          <button
-            class="btn"
-            type="button"
-            @click="shell.customInstallOpen = false"
-          >
-            {{ t("返回扩展") }}
-          </button>
-        </div>
       </form>
     </section>
   </div>

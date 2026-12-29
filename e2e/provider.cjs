@@ -438,7 +438,8 @@ async function runCoreProvider(mode) {
       await page.keyboard.press("Escape"); await page.locator("#dialog").waitFor({ state: "hidden" });
       assert.equal(await page.evaluate(() => document.activeElement?.id), "provider-delete");
       await page.locator("#provider-delete").click();
-      await page.locator("#dialog button").filter({ hasText: "确定" }).click();
+      assert.match(await page.locator("#dialog-title").innerText(), /Anthropic/);
+      await page.locator("#dialog button.danger").filter({ hasText: "移除 Anthropic" }).click();
       await wait(async () => (await state()).providers.length === 1);
       await page.locator("#overview").waitFor();
       assert.equal(await page.locator('#module-sidebar [data-provider-id="anthropic"]').count(), 0);
@@ -652,6 +653,7 @@ async function runModelState() {
       await wait(async () => (await saved()).enabled.length === 2); await settled();
       assert(await tick("alpha").isChecked());
       await page.locator("#provider-models-filter").fill("alpha");
+      assert.equal(await page.locator("#provider-models-enabled").innerText(), "匹配 1 项 · 已启用 1 项");
       assert(await page.locator("#provider-models-all").isDisabled());
       await page.locator("#provider-models-none").click();
       await wait(async () => (await saved()).enabled.join() === "beta"); await settled();
@@ -721,7 +723,7 @@ async function runModelState() {
 
       holdDelete = true;
       await page.locator("#provider-delete").click();
-      await page.locator("#dialog").getByRole("button", { name: "确定", exact: true }).click();
+      await page.locator("#dialog button.danger").click();
       await wait(() => deleted);
       await page.locator("#history-back").click();
       await page.locator("#history-back").click();

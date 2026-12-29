@@ -195,9 +195,15 @@ async function registryAgent({
     assert.equal(reads, 1);
     check("Registry and project links use the external browser, prefer repositories and skip unsafe URLs.");
     await page.locator("#acp-search").fill("example");
+    await page.locator(".main-header #acp-registry-refresh").click();
+    await wait(() => reads === 2);
+    await page.locator("#acp-registry-refresh:enabled").waitFor();
+    assert.equal(await page.locator("#acp-search").inputValue(), "example");
     await page.locator("#acp-install-sample").click();
     const active = page.locator("#acp-install-sample:disabled");
     await active.getByText("正在下载 Agent…").waitFor();
+    assert(await page.locator(".main-header #npm-mirror").isDisabled());
+    assert(await page.locator(".main-header #acp-registry-refresh").isDisabled());
     await page.locator("#acp-search").fill("");
     await active.locator(".spin").waitFor();
     assert.equal(await page.locator(".acp-entry .spin").count(), 1);

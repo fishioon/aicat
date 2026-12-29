@@ -131,11 +131,15 @@ func start(ctx context.Context, o Options) (result *runtime, startErr error) {
 	runCtx, cancel := context.WithCancel(context.WithoutCancel(ctx))
 	var calls *usage.Store
 	var messageRunner *agent.Runner
+	var extensions *extension.Host
 	defer func() {
 		if startErr != nil {
 			cancel()
 			if messageRunner != nil {
 				messageRunner.Close()
+			}
+			if extensions != nil {
+				extensions.Close()
 			}
 			service.Close()
 			if calls != nil {
@@ -183,7 +187,7 @@ func start(ctx context.Context, o Options) (result *runtime, startErr error) {
 		Public:         cfg.Gateway.Public,
 	})
 	mcpGateway.SetRoomHeaders(mcpserver.RoomHeadersFromContext)
-	extensions, err := extension.New(runCtx, o.Home, messageRunner, builtinExtensions())
+	extensions, err = extension.New(runCtx, o.Home, messageRunner, builtinExtensions())
 	if err != nil {
 		return nil, err
 	}

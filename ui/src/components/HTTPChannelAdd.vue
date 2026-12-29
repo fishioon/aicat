@@ -44,7 +44,6 @@ function addHTTPChannel() {
 <template>
   <div class="xd">
     <header class="xd-head-below col">
-      <h1 class="xd-page-title">{{ t("接入 HTTP 消息源") }}</h1>
       <p class="lede">
         {{ t("连接本机容器或远程服务器上运行的标准 AICat HTTP v1 消息服务。") }}
       </p>
@@ -69,13 +68,6 @@ function addHTTPChannel() {
             :disabled="busy || !rawURL.trim()"
           >
             {{ t("添加消息源") }}
-          </button>
-          <button
-            class="btn"
-            type="button"
-            @click="shell.httpChannelAddOpen = false"
-          >
-            {{ t("返回扩展") }}
           </button>
         </div>
       </form>

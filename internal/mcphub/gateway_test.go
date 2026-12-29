@@ -348,7 +348,7 @@ func TestClientSessionIsolationHTTP(t *testing.T) {
 }
 
 func TestStdioMCPHelper(t *testing.T) {
-	if os.Getenv("AICAT_TEST_STDIO_MCP") != "1" {
+	if !slices.Contains(os.Args, "aicat-stdio-helper") {
 		return
 	}
 	var state string
@@ -384,8 +384,8 @@ func TestClientSessionIsolationStdio(t *testing.T) {
 
 	if err := gateway.Save(ctx, MCPServiceInput{
 		Name:    "proc",
-		Command: "/usr/bin/env",
-		Args:    []string{"AICAT_TEST_STDIO_MCP=1", os.Args[0], "-test.run=^TestStdioMCPHelper$"},
+		Command: os.Args[0],
+		Args:    []string{"-test.run=^TestStdioMCPHelper$", "--", "aicat-stdio-helper"},
 		Tools:   []string{"set", "get"},
 		Enabled: true,
 	}); err != nil {

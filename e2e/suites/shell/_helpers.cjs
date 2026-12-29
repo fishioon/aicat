@@ -273,6 +273,7 @@ print('ready', flush=True); sys.stdin.read(); c.close()
     await app.click();
     await page.screenshot({ path: path.join(root, "traffic-flat-apps.png") });
     await page.locator("#clear").click();
+    await page.locator("#dialog[open] button.danger").click();
     await page.waitForFunction(() => window.trafficView.state().total === 0);
     assert.equal(await pinned.locator(".count").innerText(), "0");
     return { passed: true, requestCount: rows.length, appCount: 2 };

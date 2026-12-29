@@ -13,8 +13,43 @@ import (
 	"github.com/fishioon/aicat/internal/config"
 )
 
-func TestUnmigratedRoomsRequireOfflineMigration(t *testing.T) {
+func roomTestHome(t *testing.T) string {
+	t.Helper()
 	home := t.TempDir()
+	t.Cleanup(func() {
+		if err := CloseRoomDB(home); err != nil {
+			t.Error(err)
+		}
+	})
+	return home
+}
+
+func TestCloseRoomDB(t *testing.T) {
+	home, other := roomTestHome(t), roomTestHome(t)
+	first, err := openRoomDB(home)
+	if err != nil {
+		t.Fatal(err)
+	}
+	second, err := openRoomDB(other)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for range 2 {
+		if err := CloseRoomDB(home); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if first.sql.Ping() == nil || second.sql.Ping() != nil {
+		t.Fatal("closing a Room database must only release the selected home")
+	}
+	reopened, err := openRoomDB(home)
+	if err != nil || reopened == first || reopened.sql.Ping() != nil {
+		t.Fatal("failed to reopen Room database", err)
+	}
+}
+
+func TestUnmigratedRoomsRequireOfflineMigration(t *testing.T) {
+	home := roomTestHome(t)
 	db, err := sql.Open("sqlite", filepath.Join(home, "rooms.db"))
 	if err != nil {
 		t.Fatal(err)
@@ -33,7 +68,7 @@ func TestUnmigratedRoomsRequireOfflineMigration(t *testing.T) {
 }
 
 func TestPlatformAccountAndCursorScope(t *testing.T) {
-	home := t.TempDir()
+	home := roomTestHome(t)
 	if _, err := config.Load(home); err != nil {
 		t.Fatal(err)
 	}
@@ -92,7 +127,7 @@ func TestPlatformAccountAndCursorScope(t *testing.T) {
 }
 
 func TestV5AccountMigration(t *testing.T) {
-	home := t.TempDir()
+	home := roomTestHome(t)
 	db, err := sql.Open("sqlite", filepath.Join(home, "rooms.db"))
 	if err != nil {
 		t.Fatal(err)
@@ -170,7 +205,7 @@ func TestV5AccountMigration(t *testing.T) {
 }
 
 func TestRemoveLegacySyncRuleAfterRestart(t *testing.T) {
-	home := t.TempDir()
+	home := roomTestHome(t)
 	if _, err := config.Load(home); err != nil {
 		t.Fatal(err)
 	}

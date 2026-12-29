@@ -1,5 +1,13 @@
-import { reactive, shallowRef } from "vue";
-import { extensionOf, state, problem, refresh, say } from "./desktop";
+import { computed, reactive, shallowRef } from "vue";
+import {
+  busy,
+  run,
+  extensionOf,
+  state,
+  problem,
+  refresh,
+  say,
+} from "./desktop";
 import { host } from "../host";
 import { t } from "../i18n";
 import type { ExtensionState, SourceRequest } from "../generated/mygo";
@@ -12,6 +20,26 @@ export function isInstalling(x?: ExtensionState) {
   return (
     (x ? pending.has(x.id) : !!pendingSource.value) ||
     operation?.status === "running"
+  );
+}
+
+export const registryLocked = computed(
+  () =>
+    busy.value ||
+    isInstalling() ||
+    state.value?.extensions.some((x) => isInstalling(x)),
+);
+
+export function setNpmRegistry(name: string) {
+  if (!registryLocked.value && name !== state.value?.npmRegistry)
+    void run(() => host.setNPMRegistry(name));
+}
+
+// Display hint only. The host owns package resolution and trust decisions.
+export function isNpmSpec(source: string) {
+  return (
+    /^(?:@[a-z0-9_.-]+\/)?[a-z0-9][a-z0-9_.-]*(?:@[^/:\\#]+)?$/i.test(source) &&
+    !/\.(tgz|tar\.gz|zip)$/i.test(source)
   );
 }
 

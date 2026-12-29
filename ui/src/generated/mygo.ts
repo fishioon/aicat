@@ -837,6 +837,7 @@ export const Desktop = {
   installCertificate: bind<[], void>("Desktop.InstallCertificate", () => []),
   installExtension: bind<[string], void>("Desktop.InstallExtension", (id: string) => [id]),
   installExtensionSource: bind<[SourceRequest], string>("Desktop.InstallExtensionSource", (request: SourceRequest) => [request]),
+  latestAgentVersion: bind<[string], string>("Desktop.LatestAgentVersion", (id: string) => [id]),
   listACPAgents: bind<[], ACPEntry[]>("Desktop.ListACPAgents", () => []),
   listAgentModels: bind<[string], Model[]>("Desktop.ListAgentModels", (id: string) => [id]),
   listRoomMessages: bind<[string, number], Message[]>("Desktop.ListRoomMessages", (id: string, limit: number) => [id, limit]),

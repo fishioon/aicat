@@ -11,6 +11,7 @@ import {
   say,
   toggleSystemProxy,
 } from "../state/desktop";
+import { setNpmRegistry, registryLocked } from "../state/packages";
 import { host } from "../host";
 import { agentStatus } from "../extensions/groups";
 import { t } from "../i18n";
@@ -109,11 +110,6 @@ const npmRegistries = [
   ["npm", "官方源"],
   ["npmmirror", "国内镜像"],
 ] as const;
-function setNpmRegistry(name: string) {
-  if (name !== state.value?.npmRegistry)
-    void run(() => host.setNPMRegistry(name));
-}
-
 const cert = computed(() => state.value!.certificate);
 const certState = computed(() =>
   cert.value.pendingDeletion
@@ -197,8 +193,9 @@ const day = (value: string) => (value ? value.slice(0, 10) : "");
       </SidebarItem>
     </SidebarPanel>
     <section class="main main-col">
-      <MainHeader :title="title" />
-      <div class="main-scroll">
+      <MCPServices v-if="shell.route === 'mcp'" :title="title" />
+      <MainHeader v-else :title="title" />
+      <div v-if="shell.route !== 'mcp'" class="main-scroll">
         <div class="doc" v-if="shell.route === 'general'">
           <div class="rows">
             <div v-for="item in prefRows" :key="item.key" class="row">
@@ -284,7 +281,7 @@ const day = (value: string) => (value ? value.slice(0, 10) : "");
                 <Seg
                   :model-value="state.npmRegistry"
                   :options="npmRegistries"
-                  :disabled="busy"
+                  :disabled="registryLocked"
                   label="npm 下载源"
                   id-prefix="npm-registry-"
                   @update:model-value="setNpmRegistry"
@@ -294,7 +291,6 @@ const day = (value: string) => (value ? value.slice(0, 10) : "");
             <WorkScreen />
           </div>
         </div>
-        <MCPServices v-else-if="shell.route === 'mcp'" />
         <div class="doc" v-else>
           <p class="lede">
             {{ t("只有明确配置了代理的客户端，流量才会经过 aicat。") }}

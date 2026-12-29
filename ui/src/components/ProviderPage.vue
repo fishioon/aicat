@@ -100,7 +100,7 @@ function remove() {
   const id = shell.provider,
     label = saved.value?.name ?? "";
   confirmDestructive(
-    "移除供应商",
+    t("移除供应商「{name}」？", { name: label }),
     "删除保存的接口地址和 API Key。指向 aicat 的 Agent 将无法再调用这个供应商。",
     async () => {
       if (await run(() => host.deleteProvider(id))) {
@@ -109,6 +109,7 @@ function remove() {
           navigate("overview");
       }
     },
+    t("移除 {name}", { name: label }),
   );
 }
 
@@ -328,10 +329,15 @@ const tickShown = (on: boolean) =>
                 class="model-tools"
               >
                 <span id="provider-models-enabled">{{
-                  t("已启用 {n} / {total}", {
-                    n: saved.enabled.length,
-                    total: saved.models.models.length,
-                  })
+                  modelQuery.trim()
+                    ? t("匹配 {total} 项 · 已启用 {n} 项", {
+                        total: shownModels.length,
+                        n: shownEnabled,
+                      })
+                    : t("已启用 {n} / {total}", {
+                        n: saved.enabled.length,
+                        total: saved.models.models.length,
+                      })
                 }}</span>
                 <input
                   id="provider-models-filter"
@@ -347,7 +353,7 @@ const tickShown = (on: boolean) =>
                   :disabled="modelBusy || shownEnabled === shownModels.length"
                   @click="tickShown(true)"
                 >
-                  {{ t("全选") }}
+                  {{ t("全部启用") }}
                 </button>
                 <button
                   id="provider-models-none"
@@ -355,7 +361,7 @@ const tickShown = (on: boolean) =>
                   :disabled="modelBusy || !shownEnabled"
                   @click="tickShown(false)"
                 >
-                  {{ t("全不选") }}
+                  {{ t("全部停用") }}
                 </button>
               </div>
               <ul>

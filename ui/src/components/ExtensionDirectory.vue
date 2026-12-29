@@ -11,7 +11,7 @@ import { active, agentStatus, extensionList } from "../extensions/groups";
 import { extensionName, extensionSummary } from "../extensions";
 import type { ExtensionState } from "../generated/mygo";
 import { installPackage, isInstalling } from "../state/packages";
-import SearchField from "./SearchField.vue";
+
 import IconButton from "./IconButton.vue";
 import Icon from "./Icon.vue";
 import ExtensionIcon from "./ExtensionIcon.vue";
@@ -37,32 +37,6 @@ const sources = {
   recommended: "官方推荐",
   custom: "自定义",
 } as const;
-
-function openAddMenu(event: MouseEvent) {
-  popup(event.currentTarget as Element, [
-    {
-      label: "接入 HTTP 消息源",
-      run: () => {
-        shell.customInstallOpen = false;
-        shell.httpChannelAddOpen = true;
-      },
-    },
-    {
-      label: "从 ACP Registry 安装",
-      run: () => {
-        shell.httpChannelAddOpen = false;
-        shell.customInstallOpen = "acp";
-      },
-    },
-    {
-      label: "自定义安装插件",
-      run: () => {
-        shell.httpChannelAddOpen = false;
-        shell.customInstallOpen = true;
-      },
-    },
-  ]);
-}
 
 function openSourceFilter(event: MouseEvent) {
   popup(
@@ -131,54 +105,37 @@ function resetFilters() {
 
 <template>
   <div class="ext-dir" id="extensions-directory">
-    <header class="ext-dir-head">
-      <h1 class="ext-dir-title">{{ t("扩展") }}</h1>
-      <div class="ext-dir-toolbar fx g8">
-        <SearchField
-          id="extension-search"
-          v-model="shell.extensionQuery"
-          :label="t('在扩展中搜索')"
-        />
+    <div class="ext-filters fx g8">
+      <div
+        class="ext-filter-pills fx g6"
+        role="tablist"
+        :aria-label="t('扩展分类')"
+      >
         <button
-          id="extension-source-filter"
+          v-for="tab in categories"
+          :key="tab.key"
+          :id="'extension-cat-' + tab.key"
           type="button"
-          class="btn ext-pill-btn"
-          aria-haspopup="menu"
-          @click="openSourceFilter"
+          class="ext-pill-tab t12 ink2"
+          :class="{ active: shell.extensionCategory === tab.key }"
+          :aria-selected="shell.extensionCategory === tab.key"
+          @click="shell.extensionCategory = tab.key"
         >
-          <span>{{ t(sources[shell.extensionSource]) }}</span>
-          <Icon name="chev" class="ext-chev-down" />
-        </button>
-        <button
-          id="channel-package-add"
-          type="button"
-          class="btn primary ext-pill-btn"
-          aria-haspopup="menu"
-          @click="openAddMenu"
-        >
-          <Icon name="plus" />
-          <span>{{ t("添加…") }}</span>
+          <span>{{ tab.title }}</span>
+          <span class="ext-pill-count t11 ink3 num">{{
+            tab.items.length
+          }}</span>
         </button>
       </div>
-    </header>
-
-    <div
-      class="ext-filter-pills fx g6"
-      role="tablist"
-      :aria-label="t('扩展分类')"
-    >
       <button
-        v-for="tab in categories"
-        :key="tab.key"
-        :id="'extension-cat-' + tab.key"
+        id="extension-source-filter"
         type="button"
-        class="ext-pill-tab t12 ink2"
-        :class="{ active: shell.extensionCategory === tab.key }"
-        :aria-selected="shell.extensionCategory === tab.key"
-        @click="shell.extensionCategory = tab.key"
+        class="btn ext-pill-btn"
+        aria-haspopup="menu"
+        @click="openSourceFilter"
       >
-        <span>{{ tab.title }}</span>
-        <span class="ext-pill-count t11 ink3 num">{{ tab.items.length }}</span>
+        <span>{{ t(sources[shell.extensionSource]) }}</span>
+        <Icon name="chev" class="ext-chev-down" />
       </button>
     </div>
 

@@ -14,10 +14,10 @@ curl --proxy http://127.0.0.1:9981 http://example.com
 - **HTTPS 解密**：在「设置 → 代理」安装证书，再到「扩展 → 流量」添加要解密的域名（支持 `*.example.com`）；也可在流量详情里对某个 CONNECT 记录直接启用。未列入的域名保持直通。
 - **模型供应商**：在主页点击「供应商」旁的 +，添加供应商并保存密钥，然后让 Agent 指向 aicat（`ANTHROPIC_BASE_URL=http://127.0.0.1:9981` 或 `OPENAI_BASE_URL=http://127.0.0.1:9981/v1`），在「主页 → 接入指南 → 模型 API」选择并复制 `供应商ID/模型ID`。本机调用无需密钥，客户端强制要求填写时可用 `aicat` 占位。
 - **Codex 账号** 在「扩展 → Codex」登录 ChatGPT、刷新状态或退出。账号模型仅供 Codex 自己使用，不出现在网关的模型列表中。
-- **npm 下载源** 在「设置 → 通用」选择 npm 官方源（默认）或国内镜像 npmmirror。下次安装或更新扩展时生效。镜像同步可能有延迟，找不到新版本时可手动切回官方源。Git、压缩包直链和 ACP 目录地址保持不变。
+- **npm 下载源** 在「设置 → 通用」选择 npm 官方源（默认）或国内镜像 npmmirror，也可在扩展标题栏切换「npm 国内镜像」。下次安装或更新扩展时生效。镜像同步可能有延迟，找不到新版本时可手动切回官方源。Git、压缩包直链和 ACP 目录地址保持不变。
 - **Agent** 在「扩展」中按需安装和更新 Agent，无需预装命令行工具。第一个主动安装的 Agent 自动成为默认，也可在扩展详情中点击「设为默认」。Claude 和 CodeBuddy 直接从 ACP Registry 安装，默认使用各自的账号。Antigravity CLI 见[官方安装适配](https://github.com/fishioon/aicat-plugins/tree/main/plugins/agy)。
 - **内部 Agent 的用量** AICat 启动 Agent 时注入当前代理地址（默认 `127.0.0.1:9981`）和公开 CA 路径，无需修改系统代理或系统信任。原生登录由 Agent 处理。代理根据连接携带的临时标识区分 Agent，标识不转发给上游。缺少有效标识的连接按普通代理规则处理，不猜测来源。识别成功后，除「流量」中的解密列表外，代理还会解密 ChatGPT、OpenAI、Anthropic、CodeBuddy 和 DeepSeek 的指定模型域名，包括同一域名的其他请求。仅对识别出的模型调用计量，开启录制时只保存这些原生调用的摘要。WebSocket 按每次模型请求计数，包含预热。绕过代理或未携带标识时可能漏记，缺失的 Token 用量不估算。
-- **DeepSeek Harness** 在「供应商」配置支持 Chat Completions 的模型，然后在「扩展」安装 DeepSeek Harness。它使用内置 Bun 和 AICat 模型网关，无需安装 Node.js、登录 DeepSeek 或重复填写密钥。可在扩展详情切换模型。ACP 支持直接调用工具，暂不支持 PTC 的 `run_code` 程序化工具调用。
+- **DeepSeek Harness** 在「供应商」配置支持 Responses API 的模型，然后在「扩展」安装 DeepSeek Harness。它使用内置 Bun 和 AICat 模型网关，无需安装 Node.js、登录 DeepSeek 或重复填写密钥。可在扩展详情切换模型。ACP 支持直接调用工具，暂不支持 PTC 的 `run_code` 程序化工具调用。
 - **ACP Registry** 在「扩展 → 添加 → 从 ACP Registry 安装」搜索提供 npm 包的稳定版 Agent。安装和更新会以当前用户身份启动程序，检测 ACP、HTTP MCP 和会话恢复，请只选择可信的包。
 - **ACP 模型来源** 在扩展详情选择「Agent 自有账号」或「AiCat 模型网关」。前者通过 ACP 登录，账号仅供该 Agent 使用。点击「刷新状态」重新检查，支持退出时可在此退出。若 Agent 只支持终端登录或未提供登录方式，请按其说明在扩展页显示的独立主目录中手动配置，再点「刷新状态」或「读取模型列表」。网关模式要求 Agent 支持 OpenAI Chat Completions、`OPENAI_BASE_URL` 和 `OPENAI_MODEL`。两个来源分别保存配置和默认模型。切换来源或登录账号后，下次对话会创建新会话。Room 回复需要允许 `aicat` 服务的 `messages_send` 工具。
 - **默认模型** 每个 Agent 首次获得可用模型时保存第一个兼容模型。之后可在扩展详情中修改。登录、同步或停用模型都不会替换已有选择。模型失效时，需要手动重新选择。

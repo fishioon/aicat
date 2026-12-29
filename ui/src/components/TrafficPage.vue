@@ -15,6 +15,7 @@ import {
   busy,
   navigate,
   run,
+  confirmDestructive,
   proxyAddress,
   popup,
 } from "../state/desktop";
@@ -125,15 +126,43 @@ const filteredOut = computed(() => !!(shell.query || shell.trafficFilter));
 const cannotClear = computed(
   () => clearing.value || (!recordCount.value && !filteredOut.value),
 );
+const clearLabel = computed(() =>
+  filteredOut.value
+    ? recordCount.value
+      ? t("清空全部 {n} 条…", { n: recordCount.value })
+      : t("重置筛选")
+    : t("清空"),
+);
+const exportLabel = computed(() =>
+  filteredOut.value
+    ? t("导出 {n} 条", { n: filtered.value.length })
+    : t("导出为 JSON"),
+);
+function requestClear() {
+  if (!filteredOut.value) return clearTraffic();
+  if (!recordCount.value) {
+    shell.query = "";
+    shell.trafficFilter = null;
+    return;
+  }
+  confirmDestructive(
+    t("清空全部 {n} 条请求？", { n: recordCount.value }),
+    t("当前显示 {n} 条。清空会删除全部采集记录和正文，包括筛选隐藏的请求。", {
+      n: filtered.value.length,
+    }),
+    clearTraffic,
+    t("清空全部"),
+  );
+}
 function exportRecords() {
   if (filtered.value.length)
     return run(() => host.exportTraffic(filtered.value));
 }
 function showTrafficActions(event: MouseEvent) {
   popup(event.currentTarget as Element, [
-    { label: "清空", disabled: cannotClear.value, run: clearTraffic },
+    { label: clearLabel.value, disabled: cannotClear.value, run: requestClear },
     {
-      label: "导出为 JSON",
+      label: exportLabel.value,
       disabled: !filtered.value.length,
       requiresIdle: true,
       run: exportRecords,
@@ -212,21 +241,28 @@ async function key(event: KeyboardEvent) {
             >
           </button>
           <button
+            id="export"
+            type="button"
+            :class="filteredOut ? 'btn' : 'icon-btn'"
+            :disabled="busy || !filtered.length"
+            :title="t('导出为 JSON')"
+            :aria-label="exportLabel"
+            @click="exportRecords"
+          >
+            <Icon name="down" /><span v-if="filteredOut">{{
+              exportLabel
+            }}</span>
+          </button>
+          <button
             id="clear"
+            type="button"
             class="btn"
             :disabled="cannotClear"
             :aria-busy="clearing"
-            @click="clearTraffic"
+            @click="requestClear"
           >
-            {{ t("清空") }}
+            {{ clearLabel }}
           </button>
-          <IconButton
-            id="export"
-            :disabled="busy || !filtered.length"
-            icon="down"
-            :label="t('导出为 JSON')"
-            @click="exportRecords"
-          />
           <IconButton
             id="traffic-actions"
             icon="more"

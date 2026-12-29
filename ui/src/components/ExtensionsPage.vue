@@ -34,10 +34,19 @@ import {
 import { extensionName, uiOf } from "../extensions";
 import { useChannelRegistration } from "../channels/registration";
 import type { ExtensionState } from "../generated/mygo";
-import { cancelInstall, installPackage, isInstalling } from "../state/packages";
+import { useAgentUpdate } from "../state/agent-updates";
+import {
+  cancelInstall,
+  installPackage,
+  isInstalling,
+  isNpmSpec,
+  registryLocked,
+  setNpmRegistry,
+} from "../state/packages";
 import ChannelWebButton from "./ChannelWebButton.vue";
 import ChannelInitialization from "./ChannelInitialization.vue";
 import ExtensionHint from "./ExtensionHint.vue";
+import SearchField from "./SearchField.vue";
 import MainHeader from "./MainHeader.vue";
 import InstallProgress from "./InstallProgress.vue";
 import SidebarPanel from "./SidebarPanel.vue";
@@ -98,6 +107,7 @@ const pending = reactive(new Set<string>());
 const enableErrors = reactive<Record<string, string>>({});
 const operation = computed(() => plugin.value?.operation);
 const installing = computed(() => plugin.value && isInstalling(plugin.value));
+const { agentUpdate, checkAgentUpdate } = useAgentUpdate(plugin);
 const settings = ref<{ dirty?: boolean }>();
 const enabled = computed(() => !!current.value?.enabled);
 const progress = computed(() =>
@@ -162,8 +172,12 @@ function installLabel(x: ExtensionState) {
         ? "重新安装"
         : "安装",
     );
-  return x.packageSource === "registry" && x.version
-    ? t("更新至 {version}", { version: x.version })
+  const version =
+    agentUpdate.value?.status === "available"
+      ? agentUpdate.value.version
+      : x.version;
+  return x.packageSource === "registry" && version
+    ? t("更新至 {version}", { version })
     : t("检查更新");
 }
 
@@ -184,6 +198,73 @@ function uninstall(x: ExtensionState) {
     },
   );
 }
+
+function openAddMenu(event: MouseEvent) {
+  popup(event.currentTarget as Element, [
+    {
+      label: "接入 HTTP 消息源",
+      run: () => {
+        shell.customInstallOpen = false;
+        shell.httpChannelAddOpen = true;
+      },
+    },
+    {
+      label: "从 ACP Registry 安装",
+      run: () => {
+        shell.httpChannelAddOpen = false;
+        shell.customInstallOpen = "acp";
+      },
+    },
+    {
+      label: "自定义安装插件",
+      run: () => {
+        shell.httpChannelAddOpen = false;
+        shell.customInstallOpen = true;
+      },
+    },
+  ]);
+}
+
+const acp = ref<InstanceType<typeof ACPRegistry>>();
+const acpQuery = ref("");
+const directory = computed(
+  () => !shell.customInstallOpen && !shell.httpChannelAddOpen && !current.value,
+);
+const showMirror = computed(() => {
+  if (shell.httpChannelAddOpen) return false;
+  if (shell.customInstallOpen === "acp") return true;
+  if (shell.customInstallOpen) {
+    const source = shell.customInstallSource.trim();
+    return !source || isNpmSpec(source);
+  }
+  if (directory.value) return shell.extensionSource !== "builtin";
+  const item = plugin.value;
+  return (
+    item &&
+    !item.builtin &&
+    (item.packageSource === "registry" ||
+      (item.packageSource === "custom" && isNpmSpec(item.packageOrigin ?? "")))
+  );
+});
+const scroll = ref<HTMLElement>();
+let directoryTop = 0;
+watch(directory, (open) => {
+  if (!open) directoryTop = scroll.value?.scrollTop ?? 0;
+});
+watch(
+  [
+    directory,
+    () => shell.customInstallOpen,
+    () => shell.httpChannelAddOpen,
+    () => current.value?.id,
+  ],
+  () => {
+    if (shell.customInstallOpen !== "acp") acpQuery.value = "";
+    if (scroll.value)
+      scroll.value.scrollTop = directory.value ? directoryTop : 0;
+  },
+  { flush: "post" },
+);
 
 function choose(id: string) {
   adding.value = false;
@@ -299,6 +380,13 @@ function extensionMenu(x: ExtensionState, inDir: boolean) {
       disabled: toggleDisabled(target),
       run: () => toggle(target),
     });
+  if (!inDir && agentUpdate.value)
+    entries.push({
+      label: "检查更新",
+      id: "extension-menu-check-update",
+      disabled: agentUpdate.value.status === "checking",
+      run: () => checkAgentUpdate(),
+    });
   if (!inDir && x.installed && x.packageFormat !== "http")
     entries.push({
       id: "extension-info",
@@ -398,13 +486,14 @@ function openAccount(account: ExtensionState) {
       </SidebarGroup>
     </SidebarPanel>
 
-    <section class="main main-col">
-      <MainHeader class="mh-borderless">
+    <section class="main main-col extensions-main">
+      <MainHeader
+        class="extension-header"
+        :class="{ 'mh-borderless': !directory && !shell.customInstallOpen }"
+      >
         <template #leading>
           <nav
-            v-if="
-              shell.customInstallOpen || shell.httpChannelAddOpen || current
-            "
+            v-if="!directory"
             class="ext-crumb fx g6"
             id="breadcrumb"
             :aria-label="t('当前位置')"
@@ -413,9 +502,14 @@ function openAccount(account: ExtensionState) {
               type="button"
               id="extension-back-directory"
               class="ext-crumb-btn"
+              :aria-label="t('扩展')"
+              :title="t('扩展')"
               @click="choose('')"
             >
-              {{ t("扩展") }}
+              <Icon name="back" class="compact-only" /><span
+                class="full-label"
+                >{{ t("扩展") }}</span
+              >
             </button>
             <span class="ink3" aria-hidden="true">/</span>
             <span v-if="shell.customInstallOpen" class="ext-crumb-cur trunc">{{
@@ -432,13 +526,85 @@ function openAccount(account: ExtensionState) {
               extensionName(plugin)
             }}</span>
           </nav>
-          <span v-else id="breadcrumb" class="sr">{{ t("扩展") }}</span>
+          <h1 v-else id="breadcrumb" class="mh-title trunc">
+            {{ t("全部扩展") }}
+          </h1>
+        </template>
+        <template #actions v-if="directory || showMirror">
+          <label
+            v-if="showMirror"
+            class="npm-mirror fx g6 t12 ink2"
+            :title="t('npm 下载源') + ' · ' + state.npmRegistryURL"
+          >
+            <span class="full-label">{{ t("npm 国内镜像") }}</span><span
+              class="compact-only"
+              >{{ t("镜像") }}</span
+            >
+            <ToggleSwitch
+              id="npm-mirror"
+              class="sm"
+              :checked="state.npmRegistry === 'npmmirror'"
+              :disabled="registryLocked"
+              :label="t('npm 国内镜像')"
+              @change="setNpmRegistry($event ? 'npmmirror' : 'npm')"
+            />
+          </label>
+          <template v-if="directory">
+            <SearchField
+              id="extension-search"
+              v-model="shell.extensionQuery"
+              :class="{ filled: shell.extensionQuery }"
+              :label="t('在扩展中搜索')"
+              @escape="
+                shell.extensionQuery = '';
+                ($event.target as HTMLInputElement).blur();
+              "
+            />
+            <button
+              id="channel-package-add"
+              type="button"
+              class="btn primary"
+              aria-haspopup="menu"
+              :aria-label="t('添加')"
+              :title="t('添加')"
+              @click="openAddMenu"
+            >
+              <Icon name="plus" /><span>{{ t("添加") }}</span>
+            </button>
+          </template>
+          <template v-else-if="shell.customInstallOpen === 'acp'">
+            <SearchField
+              id="acp-search"
+              v-model="acpQuery"
+              :class="{ filled: acpQuery }"
+              :label="t('搜索 Agent 或 npm 包')"
+              @escape="
+                acpQuery = '';
+                ($event.target as HTMLInputElement).blur();
+              "
+            />
+            <button
+              id="acp-registry-refresh"
+              :aria-label="t('刷新目录')"
+              class="btn"
+              :disabled="acp?.loading || isInstalling()"
+              :title="t('刷新目录')"
+              @click="acp?.refresh()"
+            >
+              <Icon name="refresh" class="compact-only" /><span
+                class="full-label"
+                >{{ t("刷新") }}</span
+              >
+            </button>
+          </template>
         </template>
       </MainHeader>
 
-      <div class="main-scroll">
+      <div ref="scroll" class="main-scroll">
         <ACPRegistry
           v-if="shell.customInstallOpen === 'acp'"
+          ref="acp"
+          :query="acpQuery"
           @installed="choose"
         />
         <ExtensionSource
@@ -562,8 +728,36 @@ function openAccount(account: ExtensionState) {
                   :agent="plugin.packageFormat === 'agent'"
                   @cancel="cancelInstall(plugin.id)"
                 />
+                <span
+                  v-else-if="agentUpdate && agentUpdate.status !== 'available'"
+                  id="extension-update-status"
+                  class="fx g8 ink2 t12"
+                  role="status"
+                >
+                  <template v-if="agentUpdate.status === 'failed'">
+                    {{ t("检查更新失败") }}
+                    <button
+                      type="button"
+                      class="btn"
+                      @click="checkAgentUpdate()"
+                    >
+                      {{ t("重试") }}
+                    </button>
+                  </template>
+                  <template v-else>
+                    {{
+                      t(
+                        agentUpdate.status === "current"
+                          ? "已是最新版本"
+                          : "正在检查更新…",
+                      )
+                    }}
+                  </template>
+                </span>
                 <button
-                  v-else-if="!plugin.installed || plugin.updateAvailable"
+                  v-else-if="
+                    !plugin.installed || plugin.updateAvailable || agentUpdate
+                  "
                   :id="
                     plugin.installed ? 'extension-update' : 'extension-install'
                   "

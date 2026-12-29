@@ -4,7 +4,7 @@ go 1.27.5
 
 require (
 	github.com/egoist/mygo v1.0.0-beta.15
-	github.com/fishioon/aicat-plugins/plugins/deepseek v0.0.0-20261228131714-9a5528a11c1b
+	github.com/fishioon/aicat-plugins/plugins/deepseek v0.0.0-20261229023020-1fa8016e2a41
 	github.com/google/jsonschema-go v0.4.4
 	github.com/gorilla/websocket v1.5.4-0.20250319132907-e064f32e3674
 	github.com/lqqyt2423/go-mitmproxy v1.9.6

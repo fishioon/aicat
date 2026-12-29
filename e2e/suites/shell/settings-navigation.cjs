@@ -44,7 +44,15 @@ module.exports = () => runE2E({
       await page.locator("#npm-registry-npmmirror[aria-checked=true]").waitFor();
       await page.getByText("https://registry.npmmirror.com", {exact: false}).waitFor();
       await shot("npm-mirror");
-      await page.locator("#npm-registry-npm").click();
+      await page.locator("#nav-extensions").click();
+      await page.locator(".main-header #npm-mirror[aria-checked=true]").waitFor();
+      await page.locator("#directory-extension-wecom-local").click();
+      assert.equal(await page.locator("#npm-mirror").count(), 0);
+      await page.locator("#extension-back-directory").click();
+      await page.locator("#directory-extension-codex").click();
+      await page.locator("#npm-mirror[aria-checked=true]").click();
+      await page.locator("#npm-mirror[aria-checked=false]").waitFor();
+      await page.locator("#nav-settings").click();
       await page.locator("#npm-registry-npm[aria-checked=true]").waitFor();
       await page.locator("#settings-proxy").click();
       await page.locator("#listener-port").waitFor();

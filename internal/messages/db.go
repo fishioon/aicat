@@ -77,6 +77,19 @@ func openRoomDB(home string) (*roomDB, error) {
 	return handle, nil
 }
 
+// CloseRoomDB releases the shared connection after all channels for home have stopped.
+func CloseRoomDB(home string) error {
+	key := filepath.Clean(home)
+	roomDBMu.Lock()
+	defer roomDBMu.Unlock()
+	db := roomDBCache[key]
+	if db == nil {
+		return nil
+	}
+	delete(roomDBCache, key)
+	return db.sql.Close()
+}
+
 func InitRoomSchema(db *sql.DB) error {
 	var version int
 	if err := db.QueryRow(`PRAGMA user_version`).Scan(&version); err != nil {

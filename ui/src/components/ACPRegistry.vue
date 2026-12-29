@@ -12,17 +12,16 @@ import {
 } from "../state/packages";
 import InstallProgress from "./InstallProgress.vue";
 import ProjectLink from "./ProjectLink.vue";
-import SearchField from "./SearchField.vue";
 
 const emit = defineEmits<{ installed: [id: string] }>();
 const entries = ref<ACPEntry[]>([]);
-const query = ref("");
+const props = defineProps<{ query: string }>();
 const loading = ref(false);
 const failure = ref("");
 const result = ref<HTMLElement>();
 const installing = computed(() => isInstalling());
 const matches = computed(() => {
-  const term = query.value.trim().toLowerCase();
+  const term = props.query.trim().toLowerCase();
   return entries.value.filter((e) =>
     [e.name, e.id, e.package].some((v) => v.toLowerCase().includes(term)),
   );
@@ -46,6 +45,7 @@ async function refresh() {
   }
 }
 onMounted(refresh);
+defineExpose({ refresh, loading });
 
 async function install(entry: ACPEntry) {
   failure.value = "";
@@ -65,32 +65,13 @@ async function install(entry: ACPEntry) {
 <template>
   <div class="ext-dir">
     <header class="ext-dir-head">
-      <div>
-        <div class="acp-heading fx g8">
-          <h1 class="ext-dir-title">ACP Registry</h1>
-          <ProjectLink
-            name="ACP Registry"
-            repository="https://github.com/agentclientprotocol/registry"
-          />
-        </div>
-        <p class="ext-dir-sub">
-          {{ t("仅显示官方目录中提供 npm 包的稳定版。") }}
-        </p>
-      </div>
-      <div class="ext-dir-toolbar fx g8">
-        <SearchField
-          id="acp-search"
-          v-model="query"
-          :label="t('搜索 Agent 或 npm 包')"
-        />
-        <button
-          class="btn ext-pill-btn"
-          :disabled="loading || installing"
-          @click="refresh"
-        >
-          {{ t("刷新目录") }}
-        </button>
-      </div>
+      <p class="ext-dir-sub">
+        {{ t("仅显示官方目录中提供 npm 包的稳定版。") }}
+      </p>
+      <ProjectLink
+        name="ACP Registry"
+        repository="https://github.com/agentclientprotocol/registry"
+      />
     </header>
     <section class="ext-dir-section">
       <p class="ext-dir-sub">
@@ -162,12 +143,8 @@ async function install(entry: ACPEntry) {
 </template>
 
 <style scoped>
-.acp-heading,
 .ext-dir-name-line {
   flex-wrap: wrap;
-}
-.ext-dir-toolbar :deep(.search input) {
-  padding-right: 10px;
 }
 .acp-entry {
   gap: 16px;

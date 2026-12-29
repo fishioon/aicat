@@ -87,44 +87,38 @@ func TestLiveDSH(t *testing.T) {
 		w.Header().Set("Content-Type", "application/json")
 		switch r.URL.Path {
 		case "/v1/models":
-			io.WriteString(w, `{"data":[{"id":"fixture"}]}`)
-		case "/v1/chat/completions":
-			b, _ := io.ReadAll(r.Body)
-			var chat struct {
-				Model string
-				Tools []struct{ Function struct{ Name string } }
+			io.WriteString(w, `{"data":[{"id":"chat-only","supported_endpoints":["/chat/completions"]},{"id":"fixture","supported_endpoints":["/responses"]}]}`)
+		case "/v1/responses":
+			var req struct {
+				Model  string
+				Input  json.RawMessage
+				Tools  []struct{ Type, Name string }
+				Stream bool
 			}
-			if json.Unmarshal(b, &chat) != nil || chat.Model != "fixture" || !strings.Contains(string(b), "probe-one") || r.Header.Get("Authorization") != "Bearer fixture-key" || r.Header.Get(usage.AgentHeader) != "" {
-				t.Errorf("wrong routing or missing history, model %q", chat.Model)
+			if err := json.NewDecoder(r.Body).Decode(&req); err != nil || !req.Stream || req.Model != "fixture" ||
+				!strings.Contains(string(req.Input), "probe-one") || r.Header.Get("Authorization") != "Bearer fixture-key" || r.Header.Get(usage.AgentHeader) != "" {
+				t.Errorf("wrong routing or missing history, model %q, decode error %v", req.Model, err)
 			}
-			w.Header().Set("Content-Type", "text/event-stream")
-			// Exercise the native tool registry with PTC disabled, including the return path.
 			step := turns.Add(1)
+			var toolName string
 			if step == 1 {
-				for _, tool := range chat.Tools {
-					if strings.Contains(tool.Function.Name, "fixture_read") {
-						fmt.Fprintf(w, `data: {"id":"chatcmpl-fixture","object":"chat.completion.chunk","created":1,"model":"fixture","choices":[{"index":0,"delta":{"role":"assistant","tool_calls":[{"index":0,"id":"call_1","type":"function","function":{"name":%q,"arguments":"{}"}}]},"finish_reason":null}]}
-
-data: {"id":"chatcmpl-fixture","object":"chat.completion.chunk","created":1,"model":"fixture","choices":[{"index":0,"delta":{},"finish_reason":"tool_calls"}],"usage":{"prompt_tokens":7,"completion_tokens":3,"total_tokens":10}}
-
-data: [DONE]
-
-`, tool.Function.Name)
-						return
+				for _, tool := range req.Tools {
+					if tool.Type == "function" && strings.Contains(tool.Name, "fixture_read") {
+						toolName = tool.Name
+						break
 					}
 				}
-				t.Errorf("fixture_read missing from %d tools", len(chat.Tools))
+				if toolName == "" {
+					t.Errorf("fixture_read missing from %d tools", len(req.Tools))
+				}
 			}
-			if step == 2 && !strings.Contains(string(b), "fixture-result-success") {
+			if step == 2 && !strings.Contains(string(req.Input), "fixture-result-success") {
 				t.Error("missing MCP tool result")
 			}
-			io.WriteString(w, `data: {"id":"chatcmpl-fixture","object":"chat.completion.chunk","created":1,"model":"fixture","choices":[{"index":0,"delta":{"role":"assistant","content":"ok"},"finish_reason":null}]}
-
-data: {"id":"chatcmpl-fixture","object":"chat.completion.chunk","created":1,"model":"fixture","choices":[{"index":0,"delta":{},"finish_reason":"stop"}],"usage":{"prompt_tokens":7,"completion_tokens":3,"total_tokens":10}}
-
-data: [DONE]
-
-`)
+			if step == 3 && !strings.Contains(string(req.Input), "probe-two") {
+				t.Error("missing prompt in resumed session")
+			}
+			writeDSHResponse(w, step, toolName)
 		default:
 			if r.Method != "GET" {
 				t.Errorf("unexpected %s", r.URL.Path)
@@ -199,7 +193,7 @@ data: [DONE]
 	for scanner.Scan() {
 		var r usage.Record
 		must(json.Unmarshal(scanner.Bytes(), &r))
-		if r.Agent != deepseek.ID || r.Failed() || r.Input != 7 || r.Output != 3 {
+		if r.Agent != deepseek.ID || r.API != "responses" || r.Failed() || r.Input != 7 || r.Output != 3 {
 			t.Fatalf("usage = %+v", r)
 		}
 		count++
@@ -211,4 +205,36 @@ data: [DONE]
 	if count != 3 {
 		t.Fatalf("got %d model requests", count)
 	}
+}
+
+func writeDSHResponse(w http.ResponseWriter, step int32, toolName string) {
+	w.Header().Set("Content-Type", "text/event-stream")
+	event := func(kind string, fields map[string]any) {
+		fields["type"] = "response." + kind
+		body, _ := json.Marshal(fields)
+		fmt.Fprintf(w, "event: response.%s\ndata: %s\n\n", kind, body)
+	}
+	response := map[string]any{"id": fmt.Sprintf("resp_%d", step), "object": "response", "created_at": 1, "model": "fixture", "status": "in_progress", "output": []any{}}
+	event("created", map[string]any{"response": response})
+	var item map[string]any
+	if toolName != "" {
+		item = map[string]any{"id": "fc_1", "type": "function_call", "call_id": "call_1", "name": toolName, "arguments": "", "status": "in_progress"}
+		event("output_item.added", map[string]any{"output_index": 0, "item": item})
+		event("function_call_arguments.delta", map[string]any{"output_index": 0, "item_id": item["id"], "delta": "{}"})
+		item["arguments"] = "{}"
+	} else {
+		item = map[string]any{"id": fmt.Sprintf("msg_%d", step), "type": "message", "role": "assistant", "status": "in_progress", "content": []any{}}
+		event("output_item.added", map[string]any{"output_index": 0, "item": item})
+		part := map[string]any{"type": "output_text", "text": "", "annotations": []any{}}
+		event("content_part.added", map[string]any{"output_index": 0, "item_id": item["id"], "content_index": 0, "part": part})
+		event("output_text.delta", map[string]any{"output_index": 0, "item_id": item["id"], "content_index": 0, "delta": "ok"})
+		part["text"] = "ok"
+		item["content"] = []any{part}
+	}
+	item["status"] = "completed"
+	event("output_item.done", map[string]any{"output_index": 0, "item": item})
+	response["status"] = "completed"
+	response["output"] = []any{item}
+	response["usage"] = map[string]int{"input_tokens": 7, "output_tokens": 3, "total_tokens": 10}
+	event("completed", map[string]any{"response": response})
 }

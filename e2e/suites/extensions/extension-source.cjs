@@ -152,8 +152,10 @@ async function extensionSource({ page, root, home, rpc, wait, launch, stop, erro
     const entryBox = await installEntry.boundingBox();
     assert(Math.abs(entryBox.y + entryBox.height / 2 - searchBox.y - searchBox.height / 2) < 2);
     assert(entryBox.x >= searchBox.x + searchBox.width);
-    assert.equal(await installEntry.innerText(), "添加…");
-    await page.locator("#extension-source-filter").focus();
+    assert.equal(await installEntry.innerText(), "添加");
+    assert(await page.locator(".main-header #channel-package-add").isVisible());
+    assert(await page.locator(".ext-filters #extension-source-filter").isVisible());
+    await page.locator("#extension-search").focus();
     await page.keyboard.press("Tab");
     assert(await installEntry.evaluate((el) => el === document.activeElement));
     await page.keyboard.press("Enter");
@@ -163,6 +165,13 @@ async function extensionSource({ page, root, home, rpc, wait, launch, stop, erro
     assert.equal(await page.locator("#channel-package-form input").count(), 1);
     assert.equal(await page.locator('input[type="password"]').count(), 0);
     assert.equal(await page.locator("#custom-install").isDisabled(), true);
+    for (const source of ["https://github.com/example/repo", "./plugin.tgz", "owner/repo", "/tmp/plugin"]) {
+      await page.locator("#custom-source").fill(source);
+      assert.equal(await page.locator("#npm-mirror").count(), 0);
+    }
+    await page.locator("#custom-source").fill("@fixture/source-channel@^1.0.0");
+    await page.locator("#npm-mirror").waitFor();
+    await page.locator("#custom-source").fill("");
     await page.screenshot({ path: path.join(root, "source-form.png") });
     checks.push("扩展目录添加入口、键盘打开表单、唯一来源框、无凭据输入及空值禁用");
 

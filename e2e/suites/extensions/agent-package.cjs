@@ -31,10 +31,18 @@ async function agentPackage({
           : `console.log("codex-cli ${version}")`,
     }).buf;
   }
+  let lookups = 0, offline = false;
   let latest = "1.0.0",
     stall = true;
   const server = http.createServer((req, res) => {
     if (stall) return;
+    if (req.url === "/mirror/" + name + "/latest")
+      return res.end(JSON.stringify({ name, version: "1.2.0" }));
+    if (req.url === "/" + name + "/latest") {
+      lookups++;
+      if (offline) return res.writeHead(503).end();
+      return res.end(JSON.stringify({ name, version: latest }));
+    }
     const version = req.url.slice(1, -4);
     if (archives[version]) return res.end(archives[version]);
     res.setHeader("Content-Type", "application/json");
@@ -72,6 +80,7 @@ async function agentPackage({
     await launch({
       extraEnv: {
         AICAT_E2E_PLUGIN_REGISTRY: registry,
+        AICAT_E2E_PLUGIN_MIRROR: registry + "/mirror",
         PATH: "/usr/bin:/bin",
         HOME: home,
       },
@@ -83,6 +92,20 @@ async function agentPackage({
   const state = async () =>
     (await rpc("State")).extensions.find((x) => x.id === "codex");
   const current = path.join(home, "plugins/codex/current.json");
+  const header = page.locator(".agent-detail .xd-head-top");
+  const status = page.locator("#extension-update-status");
+  const update = page.locator("#extension-update");
+  const checkNow = async () => {
+    await page.locator("#extension-menu").click();
+    await page.locator('[data-action="extension-menu-check-update"]').click();
+  };
+  const upToDate = () =>
+    status.filter({ hasText: "已是最新版本" }).waitFor({ timeout: 6000 });
+  const revisit = async () => {
+    await page.locator("#extension-back-directory").click();
+    await page.locator("#directory-extension-codex").click();
+    await upToDate();
+  };
   try {
     await start();
     assert.equal((await state()).installed, false);
@@ -93,7 +116,7 @@ async function agentPackage({
     await page.locator("#extension-install").click();
     await wait(async () => (await state()).operation.stage === "downloading");
     await page.locator("#extension-install:disabled").getByText("正在下载 Agent…").waitFor();
-    await page.locator(".agent-detail .xd-head-top").screenshot({ path: path.join(root, "codex-downloading.png") });
+    await header.screenshot({ path: path.join(root, "codex-downloading.png") });
     await page.locator("#extension-install-cancel").click();
     await wait(async () => (await state()).operation.status === "cancelled");
     assert(!fs.existsSync(current));
@@ -101,12 +124,11 @@ async function agentPackage({
     assert.equal((await rpc("State")).roomDefaultAgent, "");
     await page.locator("#extension-install:enabled").click();
     await wait(async () => (await state()).operation.status !== "running");
-    await page
-      .locator("#extension-update:enabled")
-      .waitFor({ timeout: 6000 })
-      .catch(async () => {
-        throw Error(JSON.stringify(await state()));
-      });
+    await upToDate();
+    assert.equal(await update.count(), 0);
+    assert.equal(lookups, 1);
+    await revisit();
+    assert.equal(lookups, 1);
     const first = fs.readFileSync(current, "utf8");
     assert.equal((await state()).installedVersion,"1.0.0");
     assert.equal((await rpc("State")).roomDefaultAgent, "codex");
@@ -119,6 +141,27 @@ async function agentPackage({
     assert.equal((await state()).nativeAccount.name,"ChatGPT");
     await page.locator("#agent-default-model").waitFor();
     await shot("codex-managed");
+    offline = true;
+    await checkNow();
+    await status.getByText("重试").waitFor();
+    assert.match(await status.innerText(), /检查更新失败/);
+    assert.equal(await update.count(), 0);
+    assert.equal(lookups, 2);
+    offline = false;
+    await status.getByText("重试").click();
+    await upToDate();
+    assert.equal(lookups, 3);
+    await rpc("SetNPMRegistry", "npmmirror");
+    await update.filter({ hasText: "更新至 1.2.0" }).waitFor();
+    await header.screenshot({ path: path.join(root, "codex-update-available.png") });
+    await rpc("SetNPMRegistry", "npm");
+    await upToDate();
+    assert.equal(lookups, 3);
+    await page.clock.setFixedTime(Date.now() + 6 * 60 * 60 * 1000);
+    await revisit();
+    assert.equal(lookups, 4);
+    assert.equal(fs.readFileSync(current, "utf8"), first);
+    check("Read-only version checks support retry and cache each registry separately for six hours.");
     await page.locator("#agent-login").waitFor();
     await page.locator("#nav-overview").click();
     await page.locator("#connect-provider").waitFor();
@@ -134,12 +177,20 @@ async function agentPackage({
     await assert.rejects(rpc("UpdateExtension", "codex"), /版本校验/);
     assert.equal(fs.readFileSync(current, "utf8"), first);
     latest = "1.2.0";
-    await rpc("UpdateExtension", "codex");
+    await page.locator("#nav-extensions").click();
+    await page.locator("#extension-codex").click();
+    await checkNow();
+    await update.filter({ hasText: "更新至 1.2.0" }).waitFor();
+    assert.equal(fs.readFileSync(current, "utf8"), first);
+    await update.click();
+    await upToDate();
     assert.equal((await state()).installedVersion, latest);
     await rpc("UpdateExtension", "codex");
     assert((await state()).operation.unchanged);
     await stop();
     await start();
+    await upToDate();
+    await header.screenshot({ path: path.join(root, "codex-current.png") });
     assert.equal((await state()).installedVersion, latest);
     await page.locator("#extension-menu").click();
     await page.locator('[data-action="extension-menu-uninstall"]').click();

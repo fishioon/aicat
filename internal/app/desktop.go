@@ -483,6 +483,9 @@ func (d *Desktop) ReadExtensionConfig(ctx context.Context, id string) (map[strin
 func (d *Desktop) InstallExtension(ctx context.Context, id string) error {
 	return d.readyNotify(func() error { return d.app.r.extensions.Install(ctx, id) })
 }
+func (d *Desktop) LatestAgentVersion(ctx context.Context, id string) (string, error) {
+	return withReadyCtx(d, ctx, func() (string, error) { return d.app.r.extensions.LatestAgentVersion(ctx, id) })
+}
 func (d *Desktop) UpdateExtension(ctx context.Context, id string) error {
 	return d.readyNotify(func() error { return d.app.r.extensions.Update(ctx, id) })
 }

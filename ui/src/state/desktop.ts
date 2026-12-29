@@ -331,6 +331,7 @@ export function confirmDestructive(
   title: string,
   message: string,
   action: () => unknown,
+  confirmLabel = "确定",
 ) {
   modal.value = {
     title,
@@ -338,7 +339,7 @@ export function confirmDestructive(
     actions: [
       { label: "取消", run: closeDialog },
       {
-        label: "确定",
+        label: confirmLabel,
         tone: "danger",
         run: () => {
           closeDialog();

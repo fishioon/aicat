@@ -27,7 +27,7 @@ type httpMessagesResponse struct {
 }
 
 func TestHTTPChannelEndToEnd(t *testing.T) {
-	home := t.TempDir()
+	home := roomTestHome(t)
 	const token = "secret-token-123"
 	const extRoomID = "123456@chatroom"
 	const remoteID = "https://cdn.example.test/spec%20v1.pdf?key=a%2Bb&part=2"
@@ -312,7 +312,7 @@ func TestHTTPChannelEndToEnd(t *testing.T) {
 func TestHTTPRejectsMessagesWithoutCursorProgress(t *testing.T) {
 	for _, next := range []string{"", "previous"} {
 		t.Run("cursor="+next, func(t *testing.T) {
-			ch := New(t.TempDir(), config.Channel{ID: "test", Username: "src"}, nil, func() {}, func() {})
+			ch := New(roomTestHome(t), config.Channel{ID: "test", Username: "src"}, nil, func() {}, func() {})
 			bindTestAccount(t, ch, "src")
 			if err := ch.saveCursor("previous"); err != nil {
 				t.Fatal(err)
@@ -345,7 +345,7 @@ func TestHTTPRejectsMessagesWithoutCursorProgress(t *testing.T) {
 }
 
 func TestHTTPReconnectRejectsChangedAccount(t *testing.T) {
-	home := t.TempDir()
+	home := roomTestHome(t)
 	const token = "edge-token-123"
 
 	var (
@@ -459,7 +459,7 @@ func TestConnectRequiresAccount(t *testing.T) {
 }
 
 func TestPartialBatchRetriesOnlyFailedRoom(t *testing.T) {
-	home := t.TempDir()
+	home := roomTestHome(t)
 	ch := New(home, config.Channel{ID: "inbox", Username: "alice"}, nil, func() {}, func() {})
 	src := "alice"
 	ch.dispatcher = newDispatcher(t.Context(), ch, src)
@@ -535,7 +535,7 @@ func TestRoomRefreshOnNewSenderAndExpiry(t *testing.T) {
 		}
 	}))
 	defer srv.Close()
-	ch := New(t.TempDir(), config.Channel{ID: "inbox", AccountID: "me"}, nil, nil, nil)
+	ch := New(roomTestHome(t), config.Channel{ID: "inbox", AccountID: "me"}, nil, nil, nil)
 	client, _ := newHTTPSourceClient(srv.URL, "")
 	s := &httpSession{client: client, selfID: "me", info: httpConnectResponse{Capabilities: []string{"rooms"}}, rooms: make(map[string]sessionRoom)}
 	refresh := func(from string) error {
@@ -562,7 +562,7 @@ func TestRoomRefreshOnNewSenderAndExpiry(t *testing.T) {
 }
 
 func TestHTTPTriggerWindowAndReplay(t *testing.T) {
-	ch := New(t.TempDir(), config.Channel{ID: "inbox", Username: "alice"}, nil, func() {}, func() {})
+	ch := New(roomTestHome(t), config.Channel{ID: "inbox", Username: "alice"}, nil, func() {}, func() {})
 	if err := ch.saveRooms("platform", []Room{{ID: "chat", RoomProfile: RoomProfile{Type: "direct", Name: "Chat"}}}); err != nil {
 		t.Fatal(err)
 	}
@@ -614,7 +614,7 @@ func TestCursorWriteRetryDoesNotRepollBatch(t *testing.T) {
 	defer cancel()
 	var ch *Channel
 	var db *roomDB
-	ch = New(t.TempDir(), config.Channel{ID: "inbox", Username: "alice"}, nil, func() {
+	ch = New(roomTestHome(t), config.Channel{ID: "inbox", Username: "alice"}, nil, func() {
 		if ch.state.Error != "" {
 			if _, err := db.sql.Exec("DROP TRIGGER deny_cursor"); err != nil {
 				t.Error(err)
@@ -665,7 +665,7 @@ func TestCursorWriteRetryDoesNotRepollBatch(t *testing.T) {
 func TestPollSkipsInvalidMessagesWithoutRooms(t *testing.T) {
 	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
 	defer cancel()
-	ch := New(t.TempDir(), config.Channel{ID: "inbox", Username: "alice"}, nil, func() {}, func() {})
+	ch := New(roomTestHome(t), config.Channel{ID: "inbox", Username: "alice"}, nil, func() {}, func() {})
 	bindTestAccount(t, ch, "me")
 	var logs strings.Builder
 	prev := slog.Default()
@@ -755,7 +755,7 @@ func TestInvalidExternalMessage(t *testing.T) {
 }
 
 func TestFileDeliveryStopsWhenSessionChanges(t *testing.T) {
-	ch := New(t.TempDir(), config.Channel{ID: "inbox", Username: "alice"}, nil, func() {}, func() {})
+	ch := New(roomTestHome(t), config.Channel{ID: "inbox", Username: "alice"}, nil, func() {}, func() {})
 	bindTestAccount(t, ch, "alice")
 	room := RoomIdentity{ID: newID(), Channel: ch.id, AccountID: "alice", Conversation: "chat"}
 	dir := ch.roomDir(room.ID)
@@ -803,7 +803,7 @@ func bindTestAccount(t *testing.T, ch *Channel, id string) *roomDB {
 }
 
 func TestRoomImagePreviewUpgrade(t *testing.T) {
-	ch := New(t.TempDir(), config.Channel{ID: "inbox", Username: "alice"}, nil, func() {}, func() {})
+	ch := New(roomTestHome(t), config.Channel{ID: "inbox", Username: "alice"}, nil, func() {}, func() {})
 	room := RoomIdentity{ID: newID(), Channel: ch.id, AccountID: "alice", Conversation: "chat"}
 	dir := ch.roomDir(room.ID)
 	if err := os.MkdirAll(filepath.Join(dir, "context"), 0700); err != nil {
@@ -850,7 +850,7 @@ func TestRoomImagePreviewUpgrade(t *testing.T) {
 }
 
 func TestManagedFileDeliveryUsesRoomOriginal(t *testing.T) {
-	ch := New(t.TempDir(), config.Channel{ID: "inbox", PluginID: "inbox-local", Username: "alice"}, nil, func() {}, func() {})
+	ch := New(roomTestHome(t), config.Channel{ID: "inbox", PluginID: "inbox-local", Username: "alice"}, nil, func() {}, func() {})
 	bindTestAccount(t, ch, "alice")
 	room := RoomIdentity{ID: newID(), Channel: ch.id, AccountID: "alice", Conversation: "chat"}
 	dir := ch.roomDir(room.ID)
@@ -914,7 +914,7 @@ func TestManagedFileDeliveryUsesRoomOriginal(t *testing.T) {
 }
 
 func TestRoomOutputRejectsLinkedDirectory(t *testing.T) {
-	home := t.TempDir()
+	home := roomTestHome(t)
 	room := RoomIdentity{ID: newID()}
 	dir := filepath.Join(home, "rooms", room.ID)
 	other := t.TempDir()

@@ -691,6 +691,7 @@ select.field {
   flex: none;
 }
 .traffic-header-search {
+  min-width: 0;
   width: 300px;
   max-width: 340px;
   flex: 0 1 300px;
@@ -2133,10 +2134,15 @@ dialog h2 {
   margin: 0;
 }
 .model-tools .field {
-  width: 180px;
+  width: 152px;
   min-width: 0;
 }
-@container (max-width: 420px) {
+@container (max-width: 330px) {
+  .model-tools span {
+    flex-basis: 100%;
+  }
+}
+@container (max-width: 460px) {
   .model-tools .field {
     flex: 1 1 100%;
     order: -1;
@@ -2196,7 +2202,7 @@ dialog h2 {
     padding: 0 6px;
   }
 }
-@container (max-width: 299px) {
+@container (max-width: 400px) {
   #traffic-actions {
     display: inline-grid;
   }
@@ -2577,21 +2583,114 @@ pre.body {
   gap: 10px;
   flex-wrap: wrap;
 }
-.ext-dir-title {
-  font: 650 24px / 1.25 var(--ui);
-  letter-spacing: -0.02em;
+/* The header's content box excludes native window controls and history. */
+.extensions-main,
+.extension-header {
+  container-type: inline-size;
 }
-.ext-dir-toolbar {
-  flex: 0 1 410px;
+.extension-header .compact-only {
+  display: none;
+}
+.extension-header .search {
+  flex: none;
+  width: clamp(148px, 30cqi, 188px);
   min-width: 0;
-  flex-wrap: wrap;
 }
-.ext-dir-toolbar .search {
-  min-width: 114px;
-}
-.ext-dir-toolbar input {
+.extension-header .search input {
   min-width: 0;
   padding-right: 8px;
+}
+.extension-header .mh-right {
+  gap: 12px;
+}
+.npm-mirror {
+  white-space: nowrap;
+  cursor: pointer;
+}
+.ext-filters {
+  flex-wrap: wrap;
+  margin-top: 10px;
+}
+#extension-source-filter {
+  margin-left: auto;
+}
+@container (max-width: 515px) {
+  .extension-header .mh-right {
+    gap: 6px;
+    margin-left: auto;
+  }
+  .extension-header .btn {
+    padding: 0 8px;
+  }
+  .extension-header .grow,
+  .extension-header
+    #breadcrumb:has(~ .mh-right .search:is(:focus-within, .filled)) {
+    display: none;
+  }
+  .extension-header .search:not(:focus-within, .filled) {
+    width: var(--control-md);
+  }
+  .extension-header .search:not(:focus-within, .filled) input {
+    padding: 0;
+    cursor: pointer;
+    background: transparent;
+    border-color: transparent;
+  }
+  .extension-header .search:not(:focus-within, .filled) input::placeholder {
+    color: transparent;
+  }
+  .extension-header .mh-right:has(.search:is(:focus-within, .filled)),
+  .extension-header .search:is(:focus-within, .filled) {
+    flex: 1;
+    min-width: 0;
+  }
+}
+@container (max-width: 380px) {
+  .ext-dir {
+    padding-inline: 16px;
+  }
+  .extensions-main .extension-header {
+    padding-left: 8px;
+    padding-right: calc(var(--mygo-titlebar-inset-right, 0px) + 8px);
+    gap: 4px;
+  }
+  .extension-header .full-label,
+  .extension-header .ext-crumb .ink3 {
+    display: none;
+  }
+  .extension-header .compact-only {
+    display: inline-flex;
+  }
+  .extension-header .ext-crumb-btn {
+    display: inline-flex;
+    padding: 6px;
+  }
+  .extension-header #acp-registry-refresh {
+    padding: 0 6px;
+  }
+}
+@container (max-width: 290px) {
+  .extension-header #channel-package-add span:not(.icon),
+  .extension-header .ext-crumb-cur,
+  .extension-header
+    .mh-right:has(.search:is(:focus-within, .filled))
+    .npm-mirror {
+    display: none;
+  }
+  .extension-header .mh-right {
+    gap: 4px;
+  }
+  .extension-header .npm-mirror {
+    gap: 3px;
+  }
+  .extension-header #channel-package-add {
+    padding: 0 5px;
+  }
+}
+@container (max-width: 215px) {
+  .extension-header h1#breadcrumb {
+    display: none;
+  }
 }
 .directory-install {
   color: var(--brand-ink);
@@ -2606,12 +2705,11 @@ pre.body {
   transform: rotate(90deg);
 }
 .ext-filter-pills {
-  margin-top: 16px;
   flex-wrap: wrap;
 }
 .ext-pill-tab {
   height: 28px;
-  padding: 0 12px;
+  padding: 0 clamp(6px, 2.3cqi, 12px);
   border-radius: 999px;
   font-weight: 500;
   display: inline-flex;
@@ -2934,6 +3032,15 @@ dialog p {
   margin-top: 8px;
   color: var(--ink-2);
   white-space: pre-wrap;
+}
+#dialog h2 {
+  overflow-wrap: anywhere;
+}
+#dialog footer .danger {
+  display: block;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 dialog footer {
   display: flex;

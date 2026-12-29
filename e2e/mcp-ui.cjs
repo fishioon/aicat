@@ -92,10 +92,18 @@ const scenarios = {
 
       const work = page.locator('[data-target="work"]');
       const editWork = work.getByRole("button", { name: /^(编辑|Edit)$/ });
+      assert(await page.locator(".main-header #mcp-add").isVisible());
+      await editWork.click();
+      assert.equal(await page.evaluate(() => document.activeElement.id), "mcp-service-url");
+      assert.equal(await add.count(), 0);
+      assert.match(await page.locator(".main-header:visible").innerText(), /work/);
+      await page.locator("#mcp-service-form").getByRole("button", { name: /^(取消|Cancel)$/ }).click();
+      assert(await editWork.evaluate(el => document.activeElement === el));
       await editWork.click();
       await test.click();
       await page.getByRole("status").filter({ hasText: "Echo Fixture" }).waitFor();
       await saveTarget("work");
+      assert(await editWork.evaluate(el => document.activeElement === el));
       assert.equal((await call("work_echo")).result.content[0].text, "http:message");
       check("editing the HTTP service keeps its credential and tools");
 
@@ -144,11 +152,12 @@ const scenarios = {
       assert.equal(await page.locator("#mcp-service-name").inputValue(), "unsaved");
       await remove.click();
       await confirm.locator("button").first().click();
-      assert(await work.isVisible());
+      assert.equal(await page.locator("#mcp-service-name").inputValue(), "unsaved");
+      assert.equal(await work.count(), 0);
       await remove.click();
       await confirm.locator("button.danger").click();
-      await work.waitFor({state:"detached"});
-      assert(await personal.isVisible());
+      await personal.waitFor();
+      assert.equal(await work.count(), 0);
       check("MCP deletion confirms the stored server and tools, escape and cancel keep the draft");
     });
   },

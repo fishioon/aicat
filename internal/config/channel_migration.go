@@ -32,6 +32,9 @@ func migrateLegacyChannels(home string) error {
 		path := filepath.Join(home, "rooms.db")
 		if _, err := os.Stat(path); err == nil {
 			u := url.URL{Scheme: "file", Path: filepath.ToSlash(path), RawQuery: "mode=ro"}
+			if filepath.IsAbs(path) && len(filepath.VolumeName(path)) == 2 && path[1] == ':' {
+				u.Path = "/" + u.Path
+			}
 			db, err = sql.Open("sqlite", u.String())
 			if err != nil {
 				return err

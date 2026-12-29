@@ -10,8 +10,8 @@ import (
 func Packages() []manifest.Package {
 	return []manifest.Package{
 		codex.Package(),
-		{ID: deepseek.ID, Name: "DeepSeek Harness", Publisher: "DeepSeek", Summary: "使用 AICat 网关的 Chat Completions 模型，无需登录 DeepSeek",
-			NPM: deepseek.NPM, Version: deepseek.Version, Bin: deepseek.ID, Protocol: "acp", ModelAPI: "chat"},
+		{ID: deepseek.ID, Name: "DeepSeek Harness", Publisher: "DeepSeek", Summary: "处理消息和定时任务，无需登录 DeepSeek",
+			NPM: deepseek.NPM, Version: deepseek.Version, Bin: deepseek.ID, Protocol: "acp", ModelAPI: deepseek.ModelAPI},
 	}
 }
 

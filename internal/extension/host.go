@@ -5,6 +5,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"log/slog"
 	"slices"
 	"sync"
 	"sync/atomic"
@@ -110,9 +111,11 @@ func New(ctx context.Context, home string, runner *agent.Runner, builtins []*Ite
 	}
 	for _, d := range descriptors {
 		if err := h.plugins.RefreshRuntime(d.ID); err != nil {
+			h.Close()
 			return nil, fmt.Errorf("渠道兼容层更新失败：%w", err)
 		}
 		if err := h.addPackage(d); err != nil {
+			h.Close()
 			return nil, err
 		}
 	}
@@ -240,7 +243,8 @@ func (h *Host) Snapshot(cfg config.Config) ([]State, map[string]messages.State) 
 			}
 			out = append(out, State{AgentHome: home, Extension: ext, IconImage: d.Manifest.Icon, Summaries: d.Manifest.Summaries, DefaultModel: settings.DefaultModel, ModelAPI: api, Models: models, NativeAccount: account,
 				Installed: d.Installed, Ready: status == "ready", AgentStatus: status, InstalledVersion: d.InstalledVersion, PackagePresent: d.Present,
-				Operation: h.plugins.Operation(it.ID), UpdateAvailable: d.Installed})
+				Operation:       h.plugins.Operation(it.ID),
+				UpdateAvailable: d.Installed && (ext.PackageSource != "registry" || (ext.Version != "" && ext.Version != d.InstalledVersion))})
 			continue
 		}
 		if ext.PackageFormat == "aicat" {
@@ -411,6 +415,9 @@ func (h *Host) Close() {
 	for _, it := range h.registered() {
 		_ = h.Set(it.ID, false)
 	}
+	if err := messages.CloseRoomDB(h.home); err != nil {
+		slog.Error("close Room database", "error", err)
+	}
 }
 
 func (h *Host) ReadConfig(id string) (map[string]any, error) {
@@ -480,6 +487,16 @@ func (h *Host) agentInstalled(id string, reload, selectFirst bool) error {
 		return config.SetInitialAgent(h.home, id)
 	}
 	return nil
+}
+
+func (h *Host) LatestAgentVersion(ctx context.Context, id string) (string, error) {
+	cfg, err := config.Load(h.home)
+	if err != nil {
+		return "", err
+	}
+	s := h.plugins.Statuses()[id]
+	s.Registry = s.DownloadRegistry(cfg.NPMRegistry)
+	return s.LatestAgentVersion(ctx)
 }
 
 func (h *Host) Update(ctx context.Context, id string) error {
