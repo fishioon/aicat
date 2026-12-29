@@ -28,6 +28,7 @@ import {
   agentStatus,
   connected,
   extensionList,
+  extensionSource,
   pluginId,
 } from "../extensions/groups";
 import { extensionName, uiOf } from "../extensions";
@@ -41,7 +42,6 @@ import {
   cancelInstall,
   installPackage,
   isInstalling,
-  isNpmSpec,
   registryLocked,
   setNpmRegistry,
 } from "../state/packages";
@@ -93,7 +93,6 @@ const showAccount = computed(
   () => !accountPlugin.value || current.value?.packageSource === "managed",
 );
 const inUse = (x: ExtensionState) =>
-  x.packageFormat !== "agent" &&
   [x, ...accountsOf(x)].some(
     (a) => a.enabled || a.enabling || pending.has(a.id),
   );
@@ -196,7 +195,7 @@ function installLabel(x: ExtensionState) {
       : x.version;
   return x.packageSource === "registry" && version
     ? t("更新至 {version}", { version })
-    : t("检查更新");
+    : t("检查并更新");
 }
 
 function uninstall(x: ExtensionState) {
@@ -235,22 +234,6 @@ function searchACP(query: string) {
   shell.extensionAddView = "acp";
 }
 const directory = computed(() => !shell.extensionAddView && !current.value);
-const showMirror = computed(() => {
-  if (shell.extensionAddView === "http") return false;
-  if (shell.extensionAddView === "acp") return true;
-  if (shell.extensionAddView === "custom") {
-    const source = shell.customInstallSource.trim();
-    return !source || isNpmSpec(source);
-  }
-  if (directory.value) return shell.extensionSource !== "builtin";
-  const item = plugin.value;
-  return (
-    item &&
-    !item.builtin &&
-    (item.packageSource === "registry" ||
-      (item.packageSource === "custom" && isNpmSpec(item.packageOrigin ?? "")))
-  );
-});
 const scroll = ref<HTMLElement>();
 let directoryTop = 0;
 watch(directory, (open) => {
@@ -400,22 +383,24 @@ async function toggle(x: ExtensionState) {
 }
 
 function extensionMenu(x: ExtensionState, inDir: boolean) {
-  const xui = uiOf(x);
-  const accounts = accountsOf(x);
-  const target = accounts[0] ?? x;
   const entries: MenuEntry[] = [];
-  if (inDir) entries.push({ label: "配置与详情", run: () => choose(x.id) });
-  if (
-    inDir &&
-    x.installed &&
-    x.packageFormat !== "agent" &&
-    (x.packageFormat !== "aicat" || accounts.length === 1)
-  )
+  if (inDir) {
+    const accounts = accountsOf(x);
+    const target = accounts[0] ?? x;
     entries.push({
-      label: target.enabling ? "取消启用" : target.enabled ? "停用" : "启用",
-      disabled: toggleDisabled(target),
-      run: () => toggle(target),
+      label: accounts.length > 1 ? "管理账号" : "配置与详情",
+      run: () => choose(x.id),
     });
+    if (
+      accounts.length <= 1 &&
+      (target.canEnable || target.enabled || target.enabling)
+    )
+      entries.push({
+        label: target.enabling ? "取消启用" : target.enabled ? "停用" : "启用",
+        disabled: toggleDisabled(target),
+        run: () => toggle(target),
+      });
+  }
   if (!inDir && agentUpdate.value)
     entries.push({
       label: "检查更新",
@@ -436,7 +421,7 @@ function extensionMenu(x: ExtensionState, inDir: boolean) {
       disabled: inUse(x) || busy.value || isInstalling(x),
       run: () => uninstall(x),
     });
-  entries.push(...(xui.menu?.() ?? []));
+  entries.push(...(uiOf(x).menu?.() ?? []));
   return entries;
 }
 const detailMenu = computed(() =>
@@ -545,9 +530,8 @@ function openExtensionMenu(event: MouseEvent, item?: ExtensionState) {
             {{ t("全部扩展") }}
           </h1>
         </template>
-        <template #actions v-if="directory || showMirror">
+        <template #actions>
           <label
-            v-if="showMirror"
             class="npm-mirror fx g6 t12 ink2"
             :title="t('npm 下载源') + ' · ' + state.npmRegistryURL"
           >
@@ -701,19 +685,6 @@ function openExtensionMenu(event: MouseEvent, item?: ExtensionState) {
                       </button>
                     </div>
                     <span v-else class="ink3">{{ t("未安装") }}</span>
-                    <template
-                      v-if="workArea && current.packageFormat !== 'agent'"
-                    >
-                      <span class="ink3" aria-hidden="true">·</span>
-                      <button
-                        type="button"
-                        class="xd-module-tag"
-                        @click="workArea.run()"
-                      >
-                        <Icon :name="workArea.icon" />
-                        <span>{{ t(workArea.label) }}</span>
-                      </button>
-                    </template>
                   </div>
                 </div>
               </div>
@@ -729,7 +700,9 @@ function openExtensionMenu(event: MouseEvent, item?: ExtensionState) {
               </button>
               <div v-else class="fx g8 flex-none xd-actions">
                 <button
-                  v-if="workArea && current.packageFormat === 'agent'"
+                  v-if="workArea"
+                  type="button"
+                  id="extension-work-area"
                   class="btn primary"
                   @click="workArea.run()"
                 >
@@ -1063,17 +1036,7 @@ function openExtensionMenu(event: MouseEvent, item?: ExtensionState) {
               <dd>{{ plugin.publisher || "aicat" }}</dd>
               <dt>{{ t("来源") }}</dt>
               <dd>
-                {{
-                  plugin.builtin
-                    ? t("内置")
-                    : plugin.packageSource === "github"
-                      ? "GitHub"
-                      : plugin.packageSource === "custom"
-                        ? t("自定义")
-                        : plugin.packageFormat !== "openclaw"
-                          ? "NPM"
-                          : "OpenClaw"
-                }}
+                {{ extensionSource(plugin).label }}
               </dd>
               <dt>{{ t("版本") }}</dt>
               <dd>

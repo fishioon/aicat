@@ -167,7 +167,7 @@ async function extensionSource({ page, root, home, rpc, wait, launch, stop, erro
     assert.equal(await page.locator("#custom-install").isDisabled(), true);
     for (const source of ["https://github.com/example/repo", "./plugin.tgz", "owner/repo", "/tmp/plugin"]) {
       await page.locator("#custom-source").fill(source);
-      assert.equal(await page.locator("#npm-mirror").count(), 0);
+      assert(await page.locator("#npm-mirror").isVisible());
     }
     await page.locator("#custom-source").fill("@fixture/source-channel@^1.0.0");
     await page.locator("#npm-mirror").waitFor();
@@ -189,6 +189,7 @@ async function extensionSource({ page, root, home, rpc, wait, launch, stop, erro
     const deps = JSON.parse(fs.readFileSync(path.join(installedPath("fixture.git"), "package.json"))).dependencies;
     assert.equal(deps["@fixture/git-channel"], gitSource);
     const firstDir = installedPath("fixture.git");
+    assert.equal(await page.locator("#extension-update").innerText(), "检查并更新");
     await page.locator("#extension-update").click();
     await wait(async () => (await page.locator("#notice").innerText()).includes("已是最新版本"));
     assert.equal(fs.readFileSync(currentFile("fixture.git"), "utf8"), firstGit);

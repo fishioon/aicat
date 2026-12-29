@@ -30,6 +30,7 @@ async function extensionDetails({ page, root, current, proxyPort, setLocale, sho
     await page.locator("#directory-extension-" + ext.id).click();
     await page.locator(`.extension-detail[data-extension="${ext.id}"]`).waitFor();
     const panel = page.locator(".extension-detail");
+    assert(await page.locator(".main-header #npm-mirror").isVisible(), ext.id);
     assert.equal(await panel.locator("[role=tablist]").count(), 0);
     const text = (await panel.innerText()).trim();
     assert.equal(await page.locator("#breadcrumb .ext-crumb-cur").innerText(), ext.name);

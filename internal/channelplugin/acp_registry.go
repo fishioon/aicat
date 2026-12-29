@@ -34,6 +34,7 @@ type ACPLaunch struct {
 }
 
 type ACPEntry struct {
+	Alias       string            `json:"alias,omitempty"`
 	ID          string            `json:"id"`
 	Name        string            `json:"name"`
 	Description string            `json:"description"`
@@ -46,9 +47,9 @@ type ACPEntry struct {
 }
 
 // Display labels only. Keep Registry IDs, package names and launch settings intact.
-var acpDisplayNames = map[string]string{
-	"@agentclientprotocol/claude-agent-acp": "Claude",
-	"@tencent-ai/codebuddy-code":            "CodeBuddy",
+var acpLabels = map[string]struct{ name, alias string }{
+	"@agentclientprotocol/claude-agent-acp": {"Claude", "Claude Code"},
+	"@tencent-ai/codebuddy-code":            {"CodeBuddy", ""},
 }
 
 var acpPackage = regexp.MustCompile(`^(@[a-z0-9][a-z0-9._-]*/)?[a-z0-9][a-z0-9._-]*$`)
@@ -115,8 +116,9 @@ func parseACPIndex(data []byte) ([]ACPEntry, error) {
 			return nil, errors.New("ACP Registry 标识重复")
 		}
 		seen[a.ID] = true
+		label := acpLabels[pkg]
 		entries = append(entries, ACPEntry{
-			ID: a.ID, Name: cmp.Or(acpDisplayNames[pkg], a.Name), Description: a.Description,
+			ID: a.ID, Name: cmp.Or(label.name, a.Name), Alias: label.alias, Description: a.Description,
 			Repository: a.Repository, Website: a.Website,
 			Version: a.Version, Package: pkg, Args: n.Args, Env: n.Env,
 		})

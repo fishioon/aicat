@@ -13,10 +13,18 @@ import (
 	"golang.org/x/mod/semver"
 )
 
+func (s Status) CanCheckVersion() bool {
+	if !s.Installed || s.Version != "" {
+		return false
+	}
+	_, native := s.nativeAgent()
+	return native
+}
+
 // LatestAgentVersion reads only the latest tag of a catalog Agent that follows
 // npm. Custom sources and pinned packages have different update rules.
 func (s Status) LatestAgentVersion(ctx context.Context) (string, error) {
-	if _, ok := s.nativeAgent(); !ok || !s.Installed || s.Version != "" {
+	if !s.CanCheckVersion() {
 		return "", errors.New("此扩展不跟随 npm 最新版本")
 	}
 	ctx, cancel := context.WithTimeout(ctx, 6*time.Second)

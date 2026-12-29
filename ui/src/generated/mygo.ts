@@ -13,6 +13,7 @@ export interface ACPAuth {
 }
 
 export interface ACPEntry {
+  alias?: string;
   id: string;
   name: string;
   description: string;
@@ -212,6 +213,7 @@ export interface ExtensionState {
   canEnable: boolean;
   ready: boolean;
   installedVersion: string;
+  canCheckVersion?: boolean;
   updateAvailable: boolean;
   packagePresent: boolean;
   operation: Operation;

@@ -126,6 +126,10 @@ module.exports = () => runE2E({
     const refresh = await win.locator("#acp-registry-refresh").boundingBox();
     assert(back.x + back.width <= mirror.x && mirror.x + mirror.width <= search.x);
     assert(search.x + search.width <= refresh.x && refresh.x + refresh.width <= 900 - 138);
+    await win.locator("#acp-search").fill("codex");
+    const compactMirror = await win.locator("#npm-mirror").boundingBox();
+    const focused = await win.locator("#acp-search").boundingBox();
+    assert(compactMirror && compactMirror.x + compactMirror.width <= focused.x && focused.width > 40);
     await win.locator("#nav-traffic").click();
     const more = win.locator("#traffic-actions");
     const box = await more.boundingBox();

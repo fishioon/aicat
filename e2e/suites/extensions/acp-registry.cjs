@@ -226,6 +226,8 @@ async function registryAgent({
     await active.locator(".spin").waitFor();
     download.resolve();
     await page.locator(".agent-detail").waitFor();
+    assert.equal((await state()).packageSource, "acp");
+    assert(await page.locator("#npm-mirror").isVisible());
     const first = await state();
     assert.equal(first.installedVersion, "1.0.0");
     assert(!first.modelApi);

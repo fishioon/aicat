@@ -111,7 +111,7 @@ func (s *Store) readCatalog() ([]Descriptor, []Descriptor, error) {
 		}
 		seen[d.ID] = true
 		if d.ACP != nil {
-			d.Name = cmp.Or(acpDisplayNames[d.Package], d.Name)
+			d.Name = cmp.Or(acpLabels[d.Package].name, d.Name)
 		}
 		merged := false
 		for i, b := range Catalog {

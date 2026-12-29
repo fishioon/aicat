@@ -35,14 +35,6 @@ export function setNpmRegistry(name: string) {
     void run(() => host.setNPMRegistry(name));
 }
 
-// Display hint only. The host owns package resolution and trust decisions.
-export function isNpmSpec(source: string) {
-  return (
-    /^(?:@[a-z0-9_.-]+\/)?[a-z0-9][a-z0-9_.-]*(?:@[^/:\\#]+)?$/i.test(source) &&
-    !/\.(tgz|tar\.gz|zip)$/i.test(source)
-  );
-}
-
 function packageSuccess(x: ExtensionState | undefined, updated: boolean) {
   if (updated && x?.operation.unchanged) return t("已是最新版本");
   return t(updated ? "插件已更新" : "插件已安装");

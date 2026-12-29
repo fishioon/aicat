@@ -119,7 +119,7 @@ async function extensionIcons({ page, root, home, url, rpc, wait, errors }) {
     await page.locator("#extension-traffic").click();
     await checkIconSize(page.locator(".extension-emblem"), 48, "traffic detail");
     assert.deepEqual(await glyph('.extension-detail[data-extension="traffic"] .extension-emblem'), traffic);
-    assert.deepEqual(await glyph(".xd-module-tag"), traffic);
+    assert.deepEqual(await glyph(".xd-actions #extension-work-area"), traffic);
     checks.push(`${theme}: extension and traffic icons match the navigation across sidebar, directory and detail`);
     assert.equal(await page.locator('.extension-detail[data-extension="traffic"] .extension-emblem img').count(), 0);
     await page.locator("#extensions-all").click();

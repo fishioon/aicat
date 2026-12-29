@@ -44,10 +44,10 @@ module.exports = () => runE2E({ scenario: "overview" }, async ({ page, root, hom
     await setLocale(page, "zh-Hans");
     await checkFirstUse(page);
     await shot("first-use");
-    await page.locator("#overview-chatgpt").click();
+    await page.getByRole("button", { name: "使用 ChatGPT 登录 Codex" }).click();
     await page.locator('[data-extension="codex"] #extension-install').waitFor();
     await page.locator("#history-back").click();
-    await page.locator("#overview-chatgpt").waitFor();
+    await page.getByRole("button", { name: "使用 ChatGPT 登录 Codex" }).waitFor();
     check("ChatGPT first use opens Codex without starting an install or login");
     check("First use aligns the mark, title, description and available actions across five pages");
     let mode = "fail", held;

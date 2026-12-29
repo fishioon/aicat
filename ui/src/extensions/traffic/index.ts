@@ -6,7 +6,7 @@ const ui: ExtensionUI = {
   Settings,
   workArea: () =>
     state.value?.trafficEnabled
-      ? { label: "流量", icon: "traffic", run: () => navigate("traffic") }
+      ? { label: "打开流量", icon: "traffic", run: () => navigate("traffic") }
       : undefined,
   menu: () => [
     {

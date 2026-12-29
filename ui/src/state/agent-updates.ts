@@ -14,13 +14,7 @@ const cacheDuration = 6 * 60 * 60 * 1000;
 export function useAgentUpdate(plugin: Ref<ExtensionState | undefined>) {
   const key = computed(() => {
     const x = plugin.value;
-    if (
-      x?.installed &&
-      x.packageFormat === "agent" &&
-      x.packageSource === "registry" &&
-      !x.version &&
-      !isInstalling(x)
-    )
+    if (x?.canCheckVersion && !isInstalling(x))
       return JSON.stringify([x.id, x.registry, x.installedVersion]);
   });
   const agentUpdate = computed(() =>

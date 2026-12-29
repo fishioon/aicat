@@ -20,20 +20,17 @@ const loading = ref(false);
 const failure = ref("");
 const result = ref<HTMLElement>();
 const installing = computed(() => isInstalling());
-const aliases: Record<string, string> = {
-  "@agentclientprotocol/claude-agent-acp": "Claude Code",
-  "@tencent-ai/codebuddy-code": "CodeBuddy",
-};
 const compact = (text: string) => text.toLowerCase().replace(/[\s_-]+/g, "");
 const matches = computed(() => {
   const term = props.query.trim().toLowerCase();
-  const alias = compact(term);
-  return entries.value.filter(
-    (e) =>
-      [e.name, e.id, e.package].some((v) => v.toLowerCase().includes(term)) ||
-      (alias &&
-        aliases[e.package] &&
-        compact(aliases[e.package]).includes(alias)),
+  const normalized = compact(term);
+  return entries.value.filter((e) =>
+    [e.name, e.id, e.package, e.alias].some(
+      (v) =>
+        v &&
+        (v.toLowerCase().includes(term) ||
+          (normalized && compact(v).includes(normalized))),
+    ),
   );
 });
 

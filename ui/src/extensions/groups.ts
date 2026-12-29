@@ -1,8 +1,25 @@
 import { computed } from "vue";
 import { t } from "../i18n";
-import { state } from "../state/desktop";
+import { state, type ExtensionSourceFilter } from "../state/desktop";
 import { agentModelLabel } from "../state/room-models";
 import type { ExtensionState } from "../generated/mygo";
+
+export function extensionSource(x: ExtensionState): {
+  group: Exclude<ExtensionSourceFilter, "all">;
+  label: string;
+} {
+  if (x.builtin) return { group: "builtin", label: t("内置") };
+  switch (x.packageSource) {
+    case "registry":
+      return { group: "recommended", label: "npm" };
+    case "github":
+      return { group: "recommended", label: "GitHub" };
+    case "acp":
+      return { group: "custom", label: "ACP Registry" };
+    default:
+      return { group: "custom", label: t("自定义") };
+  }
+}
 
 export const pluginId = (x: ExtensionState) => x.pluginId || x.id;
 

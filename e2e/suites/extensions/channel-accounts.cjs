@@ -58,7 +58,9 @@ async function accounts({home, root, rpc, wait, check, page, shot}) {
   await page.locator("#extensions-all").click();
   await page.locator(`[id="directory-extension-${id}"]`).waitFor();
   for(const key of [alice,bob])assert.equal(await page.locator(`[id="directory-extension-${key}"]`).count(),0);
-  await selectPlugin.click();
+  await page.locator(`[id="directory-menu-${id}"]`).click();
+  assert.equal(await page.getByRole("menuitem",{name:/^(启用|停用)$/}).count(),0);
+  await page.getByRole("menuitem",{name:"管理账号"}).click();
   check("添加第二个账号后只显示一个插件，开关移至各账号行");
   await page.locator(`[id="feature-${alice}"]`).click();
   await connected(alice);
@@ -80,6 +82,9 @@ async function accounts({home, root, rpc, wait, check, page, shot}) {
   assert.equal(await rpc("ChannelWebURL",alice),"https://example.org/view#alice");
   await assert.rejects(rpc("ChannelWebURL",bob),/当前渠道无法打开网页/);
   check("网页入口和授权按连接账号隔离");
+  const openMessages = page.locator(".xd-actions").getByRole("button",{name:"打开消息"});
+  await openMessages.waitFor();
+  assert(await page.locator("#extension-update").isDisabled());
   await shot("accounts");
   await page.locator("#extension-menu").click();
   assert(await page.locator('[data-action="extension-menu-uninstall"]').isDisabled());

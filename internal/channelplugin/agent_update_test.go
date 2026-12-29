@@ -33,3 +33,22 @@ func TestLatestAgentVersion(t *testing.T) {
 		})
 	}
 }
+
+func TestVersionCheckEligibility(t *testing.T) {
+	s := Status{Descriptor: Descriptor{ID: "codex", Format: AgentFormat, Package: "@openai/codex"}}
+	if s.CanCheckVersion() {
+		t.Fatal("uninstalled package offered a version check")
+	}
+	s.Installed = true
+	if !s.CanCheckVersion() {
+		t.Fatal("installed catalog agent should follow npm latest")
+	}
+	s.Version = "1.0.0"
+	if s.CanCheckVersion() {
+		t.Fatal("pinned package offered a latest lookup")
+	}
+	s.Version, s.Source = "", "file:./local"
+	if s.CanCheckVersion() {
+		t.Fatal("custom source offered a latest lookup")
+	}
+}

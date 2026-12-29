@@ -1144,8 +1144,7 @@ button.ov-row:hover,
 }
 .room-crumb-mode.proactive,
 .room-pill.primary,
-.ext-badge.on,
-.xd-module-tag:hover {
+.ext-badge.on {
   background: var(--brand-soft);
   color: var(--brand-ink);
 }
@@ -1255,8 +1254,7 @@ button.ov-row:hover,
 .msg-chev,
 .room-drawer-entry-val .icon,
 .room-drawer-block-head .icon,
-.ext-chev-down,
-.xd-module-tag .icon {
+.ext-chev-down {
   width: var(--icon-xs);
   height: var(--icon-xs);
 }
@@ -2674,7 +2672,8 @@ pre.body {
   .extension-header .ext-crumb-cur,
   .extension-header
     .mh-right:has(.search:is(:focus-within, .filled))
-    .npm-mirror {
+    .npm-mirror
+    .compact-only {
     display: none;
   }
   .extension-header .mh-right {
@@ -2786,21 +2785,15 @@ pre.body {
   margin: 0 auto;
   padding: 12px 36px 56px;
 }
-.agent-detail {
+.extension-detail {
   container-type: inline-size;
-  padding-top: 30px;
+  padding-top: 24px;
 }
-.agent-detail .xd-head-below {
-  gap: 18px;
+.xd-actions {
+  flex-wrap: wrap;
+  max-width: 100%;
 }
-.agent-detail .xd-page-title {
-  font-size: 23px;
-  overflow-wrap: anywhere;
-}
-.agent-detail .xd-meta-row {
-  margin-top: 4px;
-}
-.agent-detail .xd-actions .btn {
+.xd-actions .btn {
   height: var(--control-md);
   padding-inline: 14px;
 }
@@ -2810,22 +2803,15 @@ pre.body {
   border-radius: 0;
   padding: 0;
 }
-@container (max-width: 600px) {
-  .agent-detail .xd-head-top {
-    flex-wrap: wrap;
-    gap: 14px;
-  }
-  .agent-detail .xd-identity {
-    flex-basis: 100%;
-  }
+.xd-head-top {
+  flex-wrap: wrap;
+  gap: 14px 20px;
 }
 .xd-head-below {
-  gap: 12px;
-}
-.xd-head-top {
-  gap: 20px;
+  gap: 14px;
 }
 .xd-identity {
+  flex-basis: 210px;
   gap: 14px;
 }
 .xd-identity .xicon {
@@ -2836,7 +2822,8 @@ pre.body {
   padding: 8px;
 }
 .xd-page-title {
-  font: 650 19px / 1.25 var(--ui);
+  font: 650 22px / 1.25 var(--ui);
+  overflow-wrap: anywhere;
   letter-spacing: -0.015em;
 }
 .xd-meta-row {
@@ -2855,23 +2842,6 @@ pre.body {
 .xd-state-text:disabled {
   cursor: not-allowed;
   opacity: 0.6;
-}
-.xd-module-tag {
-  height: 22px;
-  padding: 0 8px;
-  border-radius: 6px;
-  background: var(--sunken);
-  color: var(--ink-2);
-  font: 500 var(--t11) var(--ui);
-  display: inline-flex;
-  align-items: center;
-  gap: 4px;
-  transition:
-    background 0.12s ease,
-    color 0.12s ease;
-}
-.xd-module-tag .icon {
-  opacity: 0.78;
 }
 .xd .lede {
   color: var(--ink-2);

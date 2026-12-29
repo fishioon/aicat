@@ -40,6 +40,10 @@ async function extensionCategories({ page, root, home, url, rpc, wait, errors })
     await page.getByRole("menuitem").first().click();
     await page.locator("#extension-cat-channel").click();
     await expectDirectory(channels);
+    await search.fill("no-such-channel");
+    await page.locator(".ext-dir-empty").waitFor();
+    assert.equal(await page.locator("#search-acp").count(), 0);
+    await search.fill("");
     assert.equal(await page.locator("#extension-cat-channel").getAttribute("aria-selected"), "true");
     for (const id of channels) {
       const item = page.locator("#directory-extension-" + id);
@@ -69,6 +73,9 @@ async function extensionCategories({ page, root, home, url, rpc, wait, errors })
     assert.equal(await page.locator("#extension-cat-core .num").innerText(), "1");
     await page.locator("#extension-cat-agent").click();
     await expectDirectory(agents);
+    await search.fill("Claude Code");
+    await page.locator("#search-acp").waitFor();
+    await search.fill("");
     assert.equal(await page.locator("#extensions-all .num").innerText(), String(all.length));
     await page.locator("#extension-cat-all").click();
     await search.fill(language === "en" ? "  mEsSaGe ChAnNeLs  " : "  消息渠道  ");

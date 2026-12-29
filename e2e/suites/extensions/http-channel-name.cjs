@@ -50,12 +50,14 @@ async function httpChannelName({ page, fixturePort, rpc, navigate, wait, check, 
   await page.locator("#http-add-url").fill(url);
   await page.locator("#http-add-token").fill("fixture-token");
   await page.locator("#http-add-name").fill("  工作微信  ");
+  assert(await page.locator(".main-header #npm-mirror").isVisible());
   await shot("http-add");
   await page.locator("#http-channel-add").click();
   const title = page.locator(".extension-detail h1");
   const name = page.locator("#http-channel-name");
   const save = page.locator("#http-channel-save");
   await name.waitFor();
+  assert(await page.locator(".main-header #npm-mirror").isVisible());
   assert.equal(await name.inputValue(), "工作微信");
   assert.equal(await page.locator("#extension-information").count(), 0);
   const id = await page.locator(".extension-detail").getAttribute("data-extension");

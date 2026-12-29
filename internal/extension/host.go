@@ -54,6 +54,7 @@ type State struct {
 	CanEnable        bool                    `json:"canEnable"`
 	Ready            bool                    `json:"ready"`
 	InstalledVersion string                  `json:"installedVersion"`
+	CanCheckVersion  bool                    `json:"canCheckVersion,omitempty"`
 	UpdateAvailable  bool                    `json:"updateAvailable"`
 	PackagePresent   bool                    `json:"packagePresent"`
 	Operation        channelplugin.Operation `json:"operation"`
@@ -223,37 +224,41 @@ func (h *Host) Snapshot(cfg config.Config) ([]State, map[string]messages.State) 
 			ext.Version, ext.Name, ext.Summary, ext.Lede, ext.PackageOrigin = d.Version, d.Name, d.Summary, d.Summary, ext.Registry
 			if d.Source != "" {
 				ext.PackageOrigin = channelplugin.DisplaySource(d.Source)
-				ext.PackageSource = "custom"
-				if d.Version == "" {
+				switch {
+				case d.ACP != nil && !d.ACP.NativeOnly:
+					ext.PackageSource = "acp"
+				case d.Version == "":
 					ext.PackageSource = "github"
 					ext.Version = d.InstalledVersion
+				default:
+					ext.PackageSource = "custom"
 				}
 			}
 		}
+		item := State{
+			Extension: ext, Installed: d.Installed, InstalledVersion: d.InstalledVersion,
+			Operation: h.plugins.Operation(it.ID), PackagePresent: d.Present,
+			CanCheckVersion: d.CanCheckVersion(),
+		}
+		item.UpdateAvailable = d.Installed && !item.CanCheckVersion && (d.Source != "" || d.Version != d.InstalledVersion)
 		if ext.PackageFormat == channelplugin.AgentFormat {
 			settings := cfg.Extensions[it.ID]
-			account := h.runner.NativeAccount(it.ID, settings)
-			api, status, models := h.agentStatus(it.ID, d, settings, account)
-			var home string
+			item.NativeAccount = h.runner.NativeAccount(it.ID, settings)
+			item.ModelAPI, item.AgentStatus, item.Models = h.agentStatus(it.ID, d, settings, item.NativeAccount)
+			item.DefaultModel, item.Ready = settings.DefaultModel, item.AgentStatus == "ready"
+			item.IconImage, item.Summaries = d.Manifest.Icon, d.Manifest.Summaries
 			if d.ACP != nil && d.Installed {
-				home = d.ACP.Home(h.home, it.ID, api)
+				item.AgentHome = d.ACP.Home(h.home, it.ID, item.ModelAPI)
 			}
-			out = append(out, State{AgentHome: home, Extension: ext, IconImage: d.Manifest.Icon, Summaries: d.Manifest.Summaries, DefaultModel: settings.DefaultModel, ModelAPI: api, Models: models, NativeAccount: account,
-				Installed: d.Installed, Ready: status == "ready", AgentStatus: status, InstalledVersion: d.InstalledVersion, PackagePresent: d.Present,
-				Operation:       h.plugins.Operation(it.ID),
-				UpdateAvailable: d.Installed && (ext.PackageSource != "registry" || (ext.Version != "" && ext.Version != d.InstalledVersion))})
-			continue
+		} else {
+			if ext.PackageFormat == "aicat" {
+				item.ChannelID = d.Manifest.ChannelID
+				item.ConfigFields, item.StatusMessages = d.Manifest.Fields, d.Manifest.StatusMessages
+			}
+			channels[it.ID] = messages.State{Phase: "stopped"}
+			item.Enabled, item.Enabling = it.on.Load(), it.opening.Load() != nil
 		}
-		if ext.PackageFormat == "aicat" {
-			ext.ChannelID = d.Manifest.ChannelID
-			ext.ConfigFields, ext.StatusMessages = d.Manifest.Fields, d.Manifest.StatusMessages
-		}
-		channels[it.ID] = messages.State{Phase: "stopped"}
-		out = append(out, State{
-			Extension: ext, Enabled: it.on.Load(), Enabling: it.opening.Load() != nil, Installed: d.Installed,
-			Operation: h.plugins.Operation(it.ID), PackagePresent: d.Present, InstalledVersion: d.InstalledVersion,
-			UpdateAvailable: d.Installed && (d.InstalledVersion != ext.Version || ext.PackageSource != "registry"),
-		})
+		out = append(out, item)
 	}
 	return out, channels
 }

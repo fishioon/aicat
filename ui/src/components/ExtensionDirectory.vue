@@ -7,7 +7,12 @@ import {
   type ExtensionSourceFilter,
 } from "../state/desktop";
 import { t } from "../i18n";
-import { active, agentStatus, extensionList } from "../extensions/groups";
+import {
+  active,
+  agentStatus,
+  extensionList,
+  extensionSource,
+} from "../extensions/groups";
 import { extensionName, extensionSummary } from "../extensions";
 import type { ExtensionState } from "../generated/mygo";
 import { installPackage, isInstalling } from "../state/packages";
@@ -25,13 +30,6 @@ function installFromDirectory(x: ExtensionState) {
   emit("choose", x.id);
   void installPackage(x);
 }
-const sourceOf = (x: ExtensionState): ExtensionSourceFilter =>
-  x.builtin
-    ? "builtin"
-    : x.packageSource === "custom"
-      ? "custom"
-      : "recommended";
-
 const sources = {
   all: "全部来源",
   builtin: "内置",
@@ -57,7 +55,7 @@ const categories = computed(() => {
   for (const x of extensionList.value) {
     if (
       shell.extensionSource !== "all" &&
-      sourceOf(x) !== shell.extensionSource
+      extensionSource(x).group !== shell.extensionSource
     )
       continue;
     const isAgent = x.packageFormat === "agent";
@@ -95,6 +93,15 @@ const directoryGroups = computed(() =>
       g.items.length &&
       (shell.extensionCategory === "all" || shell.extensionCategory === g.key),
   ),
+);
+
+const offerACP = computed(
+  () =>
+    (shell.extensionCategory === "all" ||
+      shell.extensionCategory === "agent") &&
+    shell.extensionSource !== "builtin" &&
+    !!shell.extensionQuery.trim() &&
+    !/(^|\s)tag:/i.test(shell.extensionQuery),
 );
 
 function resetFilters() {
@@ -212,7 +219,7 @@ function resetFilters() {
     <div v-else class="ext-dir-empty">
       <p>{{ t("没有匹配的扩展。") }}</p>
       <button
-        v-if="shell.extensionQuery.trim()"
+        v-if="offerACP"
         id="search-acp"
         class="btn primary"
         @click="emit('searchAcp', shell.extensionQuery.trim())"

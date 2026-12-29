@@ -4,7 +4,7 @@ import { chatModels, openAgent, providerAction } from "../state/room-models";
 import PageEmpty from "./PageEmpty.vue";
 import MainHeader from "./MainHeader.vue";
 import { computed, ref, onMounted, onUnmounted, watch } from "vue";
-import { state, navigate, extensionOf } from "../state/desktop";
+import { state, navigate } from "../state/desktop";
 import {
   usage as latestUsage,
   usageLoading,
@@ -26,7 +26,11 @@ const guide = ref<InstanceType<typeof ServiceAccess>>();
 const usage = computed(() =>
   latestUsage.value?.period === period.value ? latestUsage.value : null,
 );
-const codex = computed(() => extensionOf("codex"));
+const loginAgent = computed(() =>
+  state.value?.extensions.find(
+    (x) => x.nativeAccount && !x.nativeAccount.available,
+  ),
+);
 const gateway = computed(() => state.value!.gateway);
 
 interface Todo {
@@ -350,16 +354,17 @@ watch(period, () => void loadUsage());
             {{ providerAction.label }}
           </button>
           <button
-            v-if="
-              !state?.providers.length &&
-              codex &&
-              !codex.nativeAccount?.available
-            "
-            id="overview-chatgpt"
+            v-if="!state?.providers.length && loginAgent?.nativeAccount"
+            id="overview-agent-login"
             class="btn ghost"
-            @click="openAgent('codex')"
+            @click="openAgent(loginAgent.id)"
           >
-            {{ t("使用 ChatGPT 登录 Codex") }}
+            {{
+              t("使用 {account} 登录 {agent}", {
+                account: loginAgent.nativeAccount.name,
+                agent: loginAgent.name,
+              })
+            }}
           </button>
         </PageEmpty>
         <div class="ov-cols" v-if="usage && !empty">

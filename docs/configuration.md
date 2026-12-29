@@ -103,7 +103,7 @@ Select an account in Extensions and open **Conversation defaults**. New accounts
 
 Each Room can override individual fields. Use the Agent and model menus to resume following defaults. The global Agent applies when neither the account nor the Room selects one. Switching to a different Agent uses that Agent’s default model. A context override replaces the entire JSON object. Schedules belong only to individual Rooms.
 
-For other sources, go to **Extensions → Add** and enter a trusted npm package, Git repository, archive URL, or local path. Include a version or branch in the same field, for example `@publisher/channel@^1.0.0` or `https://github.com/owner/repo#main`. Disable the extension and select **Check for updates** to have the bundled Bun update the saved dependency.
+For other sources, go to **Extensions → Add** and enter a trusted npm package, Git repository, archive URL, or local path. Include a version or branch in the same field, for example `@publisher/channel@^1.0.0` or `https://github.com/owner/repo#main`. Disable the extension and select **Check and update** to have the bundled Bun update the saved dependency.
 
 Only an extension installed directly by its `@aicat/name` package name from the public npm registry can run its own lifecycle scripts during installation and updates. A bare name follows `latest`. You can also specify a version, tag, or range such as `^1.0.0`. Other sources, including Git repositories, local packages and tarball URLs with the same name, must ship a ready-to-run entry point. Verify the source before installing. Extensions run as your user when launched.
 
