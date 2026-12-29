@@ -38,6 +38,14 @@ module.exports = () => runE2E({
       };
       await page.locator("#nav-settings").click();
       await page.locator("#settings-general[aria-current=true]").waitFor();
+      await page.locator("#npm-registry-npm[aria-checked=true]").waitFor();
+      await page.getByText("https://registry.npmjs.org", {exact: false}).waitFor();
+      await page.locator("#npm-registry-npm").press("ArrowRight");
+      await page.locator("#npm-registry-npmmirror[aria-checked=true]").waitFor();
+      await page.getByText("https://registry.npmmirror.com", {exact: false}).waitFor();
+      await shot("npm-mirror");
+      await page.locator("#npm-registry-npm").click();
+      await page.locator("#npm-registry-npm[aria-checked=true]").waitFor();
       await page.locator("#settings-proxy").click();
       await page.locator("#listener-port").waitFor();
       assert.equal(await page.locator("#module-sidebar .side-item").count(), 3);

@@ -132,6 +132,8 @@ export interface DesktopIntent {
 }
 
 export interface DesktopState {
+  npmRegistryURL: string;
+  npmRegistry: string;
   roomDefaultAgent: string;
   roomDefaultAutomatic: boolean;
   providersRevision: number;
@@ -862,6 +864,7 @@ export const Desktop = {
   setExtensionEnabled: bind<[string, boolean], void>("Desktop.SetExtensionEnabled", (id: string, enabled: boolean) => [id, enabled]),
   setListener: bind<[string], void>("Desktop.SetListener", (address: string) => [address]),
   setMCPServiceEnabled: bind<[string, boolean], void>("Desktop.SetMCPServiceEnabled", (name: string, enabled: boolean) => [name, enabled]),
+  setNPMRegistry: bind<[string], void>("Desktop.SetNPMRegistry", (name: string) => [name]),
   setPreferences: bind<[Preferences], void>("Desktop.SetPreferences", (p: Preferences) => [p]),
   setProviderModels: bind<[string, string[]], void>("Desktop.SetProviderModels", (id: string, models: string[]) => [id, models]),
   setRecording: bind<[boolean], void>("Desktop.SetRecording", (enabled: boolean) => [enabled]),

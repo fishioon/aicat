@@ -217,6 +217,15 @@ func SetPinnedDomains(home string, hosts []string) error {
 	return setSectionField(home, "traffic", "pinnedDomains", yaml.SequenceNode, hosts)
 }
 
+func SetNPMRegistry(home, name string) error {
+	if err := validateNPMRegistry(name); err != nil {
+		return err
+	}
+	return updateConfig(home, func(root *yaml.Node) error {
+		return value(root, "npmRegistry", yaml.ScalarNode).Encode(name)
+	})
+}
+
 func SetPreferences(home string, p Preferences) error {
 	if err := p.Validate(); err != nil {
 		return err

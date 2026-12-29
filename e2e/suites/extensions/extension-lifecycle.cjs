@@ -28,12 +28,14 @@ async function extensionLifecycle({ page, root, home, rpc, wait, launch, stop, e
     archives.set(version, buf);
   }
   let unavailable = false, stall = false, stalled = false;
-  const server = http.createServer((req, res) => {
+  const requests = [];
+  const serve = (req, res) => {
+    const origin = "http://" + req.headers.host;
+    requests.push(origin + req.url);
     if (unavailable) { res.writeHead(503); return res.end("fixture unavailable"); }
     if (stall) { stalled = true; req.on("close", () => res.destroy()); return; }
     const requested = versions.find((v) => req.url === `/${v}.tgz`);
     if (requested) return res.end(archives.get(requested));
-    const origin = `http://127.0.0.1:${server.address().port}`;
     res.setHeader("Content-Type", "application/json");
     res.end(JSON.stringify({
       name: packageName,
@@ -46,14 +48,18 @@ async function extensionLifecycle({ page, root, home, rpc, wait, launch, stop, e
         },
       }])),
     }));
-  });
+  };
+  const server = http.createServer(serve);
+  const mirror = http.createServer(serve);
   await new Promise((r) => server.listen(0, "127.0.0.1", r));
+  await new Promise((r) => mirror.listen(0, "127.0.0.1", r));
+  const mirrorUrl = `http://127.0.0.1:${mirror.address().port}`;
   const registryUrl = `http://127.0.0.1:${server.address().port}`;
   const installedFile = path.join(home, "plugins/xchat/current.json");
   const state = async () => (await rpc("State")).extensions.find((x) => x.id === "xchat");
   const start = async (version) => {
     await launch({
-      extraEnv: { AICAT_E2E_PLUGIN_REGISTRY: registryUrl, AICAT_E2E_PLUGIN_VERSION: version },
+      extraEnv: { AICAT_E2E_PLUGIN_REGISTRY: registryUrl, AICAT_E2E_PLUGIN_MIRROR: mirrorUrl, AICAT_E2E_PLUGIN_VERSION: version },
       waitOverview: false,
     });
     await page.locator("#nav-extensions").click();
@@ -144,8 +150,18 @@ async function extensionLifecycle({ page, root, home, rpc, wait, launch, stop, e
     const credentials=path.join(home,"credentials/accounts/xchat",digest+".json");
     const cursor=path.join(home,"state/channels/xchat",digest,"cursor.json");
     const credential=fs.readFileSync(credentials,"utf8");
+    assert(requests.includes(registryUrl + "/1.0.0.tgz"));
+    assert(requests.every(url => url.startsWith(registryUrl + "/")));
+    requests.length = 0;
+    await page.locator("#nav-settings").click();
+    await page.locator("#npm-registry-npm[aria-checked=true]").waitFor();
+    await page.locator("#npm-registry-npmmirror").click();
+    await page.locator("#npm-registry-npmmirror[aria-checked=true]").waitFor();
+    await page.screenshot({path: path.join(root, "npm-registry.png")});
     await stop();
     await start("1.0.1");
+    assert.equal((await rpc("State")).npmRegistry, "npmmirror");
+    assert((await page.locator("#extension-package-source").innerText()).includes(mirrorUrl));
     assert.equal((await state()).installedVersion, "1.0.0");
     assert.equal((await state()).updateAvailable, true);
     assert.equal(fs.readFileSync(credentials,"utf8"), credential);
@@ -154,6 +170,7 @@ async function extensionLifecycle({ page, root, home, rpc, wait, launch, stop, e
     unavailable = true;
     await page.locator("#extension-update").click();
     await wait(() => page.locator("#extension-update").isEnabled(), 20000);
+    assert(requests.length > 0 && requests.every(url => url.startsWith(mirrorUrl + "/")));
     assert.equal(fs.readFileSync(installedFile, "utf8"), stamp);
     assert.equal((await state()).installedVersion, "1.0.0");
     assert.equal(fs.readFileSync(credentials,"utf8"), credential);
@@ -165,6 +182,13 @@ async function extensionLifecycle({ page, root, home, rpc, wait, launch, stop, e
     assert.equal((await rpc("State")).messageChannels[binding].configured,true);
     assert(fs.existsSync(path.join(home, "plugins/xchat/1.0.0")));
     await page.screenshot({ path: path.join(root, "updated.png") });
+    assert(requests.includes(mirrorUrl + "/1.0.1.tgz"));
+    assert(requests.every(url => url.startsWith(mirrorUrl + "/")));
+    await page.locator("#nav-settings").click();
+    await page.locator("#npm-registry-npm").click();
+    await page.locator("#npm-registry-npm[aria-checked=true]").waitFor();
+    requests.length = 0;
+    checks.push("npm source survives restart, uses only the selected registry even on failure and can be switched back");
     checks.push("failed update preserves old installation; UI update switches atomically and requires revalidation");
 
     await stop();
@@ -215,10 +239,14 @@ async function extensionLifecycle({ page, root, home, rpc, wait, launch, stop, e
     await page.locator("#extension-install").click();
     await wait(async () => (await state()).installedVersion === "1.0.2", 20000);
     assert.equal((await rpc("ReadExtensionConfig", "xchat")).retained, "keep-me");
+    assert(requests.includes(registryUrl + "/1.0.2.tgz"));
+    assert(requests.every(url => url.startsWith(registryUrl + "/")));
     assert.deepEqual(errors, []);
     checks.push("UI uninstall removes all versions, preserves user data, retries after permission failure, and allows reinstall");
     return { passed: true, checks };
   } finally {
+    mirror.closeAllConnections();
+    await new Promise((r) => mirror.close(r));
     server.closeAllConnections();
     await new Promise((r) => server.close(r));
   }

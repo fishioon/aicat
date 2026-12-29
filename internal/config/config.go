@@ -89,7 +89,20 @@ type Extension struct {
 	Values          map[string]any           `yaml:",inline"`
 }
 
+const (
+	NPMOfficial = "npm"
+	NPMMirror   = "npmmirror"
+)
+
+func validateNPMRegistry(name string) error {
+	if name != NPMOfficial && name != NPMMirror {
+		return fmt.Errorf("npmRegistry must be npm or npmmirror")
+	}
+	return nil
+}
+
 type Config struct {
+	NPMRegistry      string              `yaml:"npmRegistry"`
 	MessageExecution MessageExecution    `yaml:"messageExecution,omitempty"`
 	Prompts          Prompts             `yaml:"prompts,omitempty"`
 	RoomDefaults     RoomDefaults        `yaml:"roomDefaults"`
@@ -119,6 +132,7 @@ type Config struct {
 
 func Load(home string) (Config, error) {
 	var c Config
+	c.NPMRegistry = NPMOfficial
 	c.UI = Preferences{Language: "system", Theme: "system"}
 	c.Extensions = map[string]Extension{"traffic": {Enabled: true}}
 	c.RoomDefaults = defaultRoomDefaults()
@@ -158,7 +172,7 @@ func Load(home string) (Config, error) {
 		}
 		c.Extensions["traffic"] = Extension{Enabled: true}
 	}
-	for _, err := range []error{c.UI.Validate(), c.RoomDefaults.Validate(), c.Prompts.Validate(), c.validateMessageAgents(), c.validateChannels()} {
+	for _, err := range []error{validateNPMRegistry(c.NPMRegistry), c.UI.Validate(), c.RoomDefaults.Validate(), c.Prompts.Validate(), c.validateMessageAgents(), c.validateChannels()} {
 		if err != nil {
 			return c, err
 		}

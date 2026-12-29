@@ -15,6 +15,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/fishioon/aicat/internal/config"
 	"github.com/fishioon/aicat/internal/fileio"
 	"github.com/fishioon/aicat/internal/kit"
 )
@@ -283,11 +284,17 @@ func (s *Store) prepare(ctx context.Context, d Descriptor, current *Installation
 			return Descriptor{}, err
 		}
 	}
+	// Snapshot the user's choice once for both resolution and installation.
+	cfg, err := config.Load(s.home)
+	if err != nil {
+		return Descriptor{}, err
+	}
+	install := installer{Store: s, registry: d.DownloadRegistry(cfg.NPMRegistry)}
 	// Registry releases are pinned. Legacy locks can point to a temporary archive.
 	if current == nil || d.ACP != nil || (d.Source == "" && d.Format == AgentFormat && d.Version != "") || (d.Source != "" && (current.SourceSHA256 != "" || current.Directory == "")) {
-		err = s.addPackage(ctx, stage, d)
+		err = install.addPackage(ctx, stage, d)
 	} else {
-		err = s.updatePackage(ctx, stage, d, *current)
+		err = install.updatePackage(ctx, stage, d, *current)
 	}
 	if err != nil {
 		return Descriptor{}, err
@@ -372,7 +379,12 @@ func writeProject(stage string, d Descriptor) error {
 	return os.WriteFile(filepath.Join(stage, "package.json"), raw, 0600)
 }
 
-func (s *Store) addPackage(ctx context.Context, stage string, d Descriptor) error {
+type installer struct {
+	*Store
+	registry string
+}
+
+func (s installer) addPackage(ctx context.Context, stage string, d Descriptor) error {
 	if err := writeProject(stage, d); err != nil {
 		return err
 	}
@@ -393,7 +405,7 @@ func (s *Store) addPackage(ctx context.Context, stage string, d Descriptor) erro
 	return err
 }
 
-func (s *Store) updatePackage(ctx context.Context, stage string, d Descriptor, current Installation) error {
+func (s installer) updatePackage(ctx context.Context, stage string, d Descriptor, current Installation) error {
 	dir := filepath.Join(s.root(d.ID), installDir(current))
 	files := []string{"bun.lock", "package.json"}
 	if d.trustedDependency() != "" {
@@ -431,7 +443,7 @@ func (s *Store) updatePackage(ctx context.Context, stage string, d Descriptor, c
 	return s.bun(ctx, stage, d, "install", "--frozen-lockfile")
 }
 
-func (s *Store) bun(ctx context.Context, stage string, d Descriptor, args ...string) error {
+func (s installer) bun(ctx context.Context, stage string, d Descriptor, args ...string) error {
 	rt, err := RuntimeDir()
 	if err != nil {
 		return err
@@ -439,7 +451,7 @@ func (s *Store) bun(ctx context.Context, stage string, d Descriptor, args ...str
 	if d.trustedDependency() == "" || args[0] == "update" {
 		args = append(args, "--ignore-scripts")
 	}
-	args = append(args, "--no-env-file", "--save-text-lockfile", "--no-progress", "--registry", d.Registry)
+	args = append(args, "--no-env-file", "--save-text-lockfile", "--no-progress", "--registry", s.registry)
 	cmd := exec.CommandContext(ctx, BunPath(rt), args...)
 	cmd.Dir = stage
 	cmd.WaitDelay = 2 * time.Second

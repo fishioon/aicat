@@ -31,6 +31,21 @@ type Descriptor struct {
 	Registry  string     `json:"registry"`
 }
 
+func NPMRegistryURL(name string) string {
+	if name == config.NPMMirror {
+		return mirrorRegistry()
+	}
+	return registry()
+}
+
+// Keep package identity and script permissions independent of the download endpoint.
+func (d Descriptor) DownloadRegistry(name string) string {
+	if d.Registry != registry() {
+		return d.Registry
+	}
+	return NPMRegistryURL(name)
+}
+
 var Catalog = builtinCatalog()
 
 func builtinCatalog() []Descriptor {

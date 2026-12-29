@@ -105,6 +105,15 @@ const setPreference = (key: "language" | "theme", value: string) =>
     host.setPreferences({ ...state.value!.preferences, [key]: value }),
   );
 
+const npmRegistries = [
+  ["npm", "官方源"],
+  ["npmmirror", "国内镜像"],
+] as const;
+function setNpmRegistry(name: string) {
+  if (name !== state.value?.npmRegistry)
+    void run(() => host.setNPMRegistry(name));
+}
+
 const cert = computed(() => state.value!.certificate);
 const certState = computed(() =>
   cert.value.pendingDeletion
@@ -258,6 +267,28 @@ const day = (value: string) => (value ? value.slice(0, 10) : "");
                 >
                   {{ t("安装 Agent") }}
                 </button>
+              </div>
+            </div>
+            <div class="row">
+              <div>
+                <h2>{{ t("npm 下载源") }}</h2>
+                <p>
+                  {{
+                    t("安装和更新扩展时使用 {source}。", {
+                      source: state.npmRegistryURL,
+                    })
+                  }}
+                </p>
+              </div>
+              <div class="ctl">
+                <Seg
+                  :model-value="state.npmRegistry"
+                  :options="npmRegistries"
+                  :disabled="busy"
+                  label="npm 下载源"
+                  id-prefix="npm-registry-"
+                  @update:model-value="setNpmRegistry"
+                />
               </div>
             </div>
             <WorkScreen />

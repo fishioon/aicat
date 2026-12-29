@@ -219,7 +219,8 @@ func (h *Host) Snapshot(cfg config.Config) ([]State, map[string]messages.State) 
 			continue
 		}
 		if ok {
-			ext.Version, ext.Name, ext.Summary, ext.Lede, ext.PackageOrigin = d.Version, d.Name, d.Summary, d.Summary, d.Registry
+			ext.Registry = d.DownloadRegistry(cfg.NPMRegistry)
+			ext.Version, ext.Name, ext.Summary, ext.Lede, ext.PackageOrigin = d.Version, d.Name, d.Summary, d.Summary, ext.Registry
 			if d.Source != "" {
 				ext.PackageOrigin = channelplugin.DisplaySource(d.Source)
 				ext.PackageSource = "custom"

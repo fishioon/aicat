@@ -42,6 +42,8 @@ var (
 )
 
 type DesktopState struct {
+	NPMRegistryURL       string `json:"npmRegistryURL"`
+	NPMRegistry          string `json:"npmRegistry"`
 	RoomDefaultAgent     string `json:"roomDefaultAgent"`
 	RoomDefaultAutomatic bool   `json:"roomDefaultAutomatic"`
 	ProvidersRevision    uint64 `json:"providersRevision"`
@@ -179,6 +181,8 @@ func (d *Desktop) State(ctx context.Context) (DesktopState, error) {
 	extensions, channels := a.r.extensions.Snapshot(cfg)
 	providers, providersRevision := a.r.providers.Snapshot()
 	return DesktopState{
+		NPMRegistryURL:       channelplugin.NPMRegistryURL(cfg.NPMRegistry),
+		NPMRegistry:          cfg.NPMRegistry,
 		RoomDefaultAgent:     cfg.RoomDefaults.Settings().Agent,
 		RoomDefaultAutomatic: cfg.RoomDefaults.Automatic,
 		StateChange:          change, Preferences: cfg.UI, Language: mygo.App.Locale(), Production: !mygo.IsDev(),
@@ -189,6 +193,10 @@ func (d *Desktop) State(ctx context.Context) (DesktopState, error) {
 		Gateway: a.r.gateway.Status(), SavedAddress: a.r.connection.savedAddr, Addresses: addresses, Proxy: a.r.connection.status(),
 		Certificate: a.certificate, CertificateError: errorText(a.certificateError),
 	}, nil
+}
+
+func (d *Desktop) SetNPMRegistry(ctx context.Context, name string) error {
+	return d.mutate(ctx, func() error { return config.SetNPMRegistry(d.app.r.home, name) })
 }
 
 func (d *Desktop) SetPreferences(ctx context.Context, p config.Preferences) error {
