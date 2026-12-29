@@ -77,7 +77,7 @@ async function extensionCategories({ page, root, home, url, rpc, wait, errors })
     await expectDirectory([]);
     await page.locator(".ext-dir-empty").waitFor();
     await checkInstalled();
-    await page.locator(".ext-dir-empty button").click();
+    await page.locator(".ext-dir-empty").getByRole("button", { name: language === "en" ? "Reset filters" : "重置筛选", exact: true }).click();
     await expectDirectory(all.map((i) => i.id));
     await search.fill("wecom-local");
     await expectDirectory(["wecom-local"]);
