@@ -635,7 +635,7 @@ func (c *Channel) accountConflict(err error, code string) bool {
 	return c.managed && c.AccountID() != "" && ok && e.Status == http.StatusConflict && e.Message == code
 }
 
-func (c *Channel) runHTTP(ctx context.Context, first func(activate func() error) error) error {
+func (c *Channel) Run(ctx context.Context, first func() error) error {
 	ctx, stop := context.WithCancel(ctx)
 	var dispatcher *Dispatcher
 	defer func() {
@@ -666,7 +666,7 @@ func (c *Channel) runHTTP(ctx context.Context, first func(activate func() error)
 		if first == nil {
 			return nil
 		}
-		if err := first(func() error { return nil }); err != nil {
+		if err := first(); err != nil {
 			return err
 		}
 		first = nil
@@ -730,12 +730,7 @@ func (c *Channel) runHTTP(ctx context.Context, first func(activate func() error)
 				<-ctx.Done()
 				return ctx.Err()
 			}
-			delay := time.Duration(1<<min(attempt, 5)) * time.Second
-			var retry *httpAPIError
-			if errors.As(err, &retry) {
-				delay = max(delay, retry.RetryAfter)
-			}
-			if !waitDuration(ctx, delay) {
+			if !waitHTTPRetry(ctx, attempt, err) {
 				return ctx.Err()
 			}
 			continue
@@ -821,12 +816,7 @@ func (c *Channel) runHTTP(ctx context.Context, first func(activate func() error)
 				continue
 			}
 			c.status("error", err.Error())
-			delay := time.Duration(1<<min(attempt, 5)) * time.Second
-			var retry *httpAPIError
-			if errors.As(err, &retry) {
-				delay = max(delay, retry.RetryAfter)
-			}
-			if !waitDuration(ctx, delay) {
+			if !waitHTTPRetry(ctx, attempt, err) {
 				return ctx.Err()
 			}
 		}
@@ -1001,4 +991,12 @@ func waitDuration(ctx context.Context, d time.Duration) bool {
 	case <-timer.C:
 		return true
 	}
+}
+
+func waitHTTPRetry(ctx context.Context, attempt int, err error) bool {
+	delay := time.Duration(1<<min(attempt, 5)) * time.Second
+	if retry, ok := errors.AsType[*httpAPIError](err); ok {
+		delay = max(delay, retry.RetryAfter)
+	}
+	return waitDuration(ctx, delay)
 }

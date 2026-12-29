@@ -53,7 +53,7 @@ export const defaultAgent = computed(() =>
   extensionOf(state.value?.roomDefaultAgent ?? ""),
 );
 export function openAgent(id: string) {
-  shell.customInstallOpen = shell.httpChannelAddOpen = false;
+  shell.extensionAddView = "";
   navigate("extensions", {
     extension: extensionOf(id)?.packageFormat === "agent" ? id : "",
     extensionCategory: "agent",

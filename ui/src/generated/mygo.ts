@@ -135,7 +135,6 @@ export interface DesktopState {
   npmRegistryURL: string;
   npmRegistry: string;
   roomDefaultAgent: string;
-  roomDefaultAutomatic: boolean;
   providersRevision: number;
   roomsRevision: number;
   schedulesRevision: number;
@@ -192,7 +191,6 @@ export interface ExtensionState {
   pluginId?: string;
   channelId?: string;
   statusMessages?: Record<string, Record<string, string>>;
-  canSend: boolean;
   packageSource?: string;
   packageOrigin?: string;
   packageFormat?: string;

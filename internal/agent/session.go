@@ -7,7 +7,6 @@ import (
 	"errors"
 	"fmt"
 	"runtime"
-	"slices"
 	"strings"
 	"sync"
 
@@ -162,7 +161,7 @@ func (r *Runner) Open(ctx context.Context, room RoomSession, previous SessionSta
 				return nil, SessionState{}, ErrSignInRequired
 			}
 		}
-		if !slices.ContainsFunc(r.Models(room.Agent, cmd.ModelAPI, cmd.Settings), func(m Model) bool { return m.Model == room.Model }) {
+		if !HasModel(r.Models(room.Agent, cmd.ModelAPI, cmd.Settings), room.Model) {
 			return nil, SessionState{}, fmt.Errorf("模型 %s 不可用，请选择已启用且兼容的对话模型", room.Model)
 		}
 	}

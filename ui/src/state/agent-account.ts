@@ -2,7 +2,7 @@ import { computed, onBeforeUnmount, ref } from "vue";
 import type { ACPAuth } from "../generated/mygo";
 import { host } from "../host";
 import { t } from "../i18n";
-import { busy, errorMessage, refresh } from "./desktop";
+import { busy, errorMessage, refresh, confirmDestructive } from "./desktop";
 
 type Action = "login" | "logout" | "refresh" | "status";
 
@@ -36,6 +36,16 @@ export function useAgentAccount(id: string, onACP?: (info: ACPAuth) => void) {
       pending.value = undefined;
     }
   }
+  function signOut(name: string) {
+    confirmDestructive(
+      "退出登录",
+      t(
+        "退出 {name} 后，使用此账号的会话将无法继续。不会自动切换到其他供应商。",
+        { name },
+      ),
+      () => act("logout"),
+    );
+  }
   function cancel() {
     cancelled = true;
     void host
@@ -45,5 +55,5 @@ export function useAgentAccount(id: string, onACP?: (info: ACPAuth) => void) {
   onBeforeUnmount(() => {
     if (pending.value && (onACP || pending.value === "login")) cancel();
   });
-  return { pending, progress, failure, disabled, act, cancel };
+  return { pending, progress, failure, disabled, act, cancel, signOut };
 }

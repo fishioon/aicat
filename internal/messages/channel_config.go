@@ -23,7 +23,6 @@ func (c *Channel) credentials() (AccountConfig, error) {
 }
 
 func (c *Channel) Snapshot(pkg channelplugin.Status, cfg config.Config) State {
-	ext := cfg.Extensions[c.Account.ExtensionID()]
 	c.mu.Lock()
 	s := c.state
 	s.CanOpenWeb = c.connectedLocked() && c.httpSession.info.URL != ""
@@ -31,37 +30,27 @@ func (c *Channel) Snapshot(pkg channelplugin.Status, cfg config.Config) State {
 	if c.AccountID() != "" {
 		s.TriggerDefaults = make(map[string]AccountRoomSettings, 2)
 		for _, kind := range []string{"direct", "group"} {
-			base := cfg.RoomDefaults.ForConversation(kind, pkg.Manifest.Room)
-			overrides := ext.TriggerDefaults[kind]
-			settings := overrides.Apply(base, cfg.Extensions)
-			s.TriggerDefaults[kind] = AccountRoomSettings{
-				RoomSettings: settings, AgentOverride: overrides.Agent != nil,
-				ModelOverride: overrides.ModelAgent == settings.Agent && overrides.Model != nil,
-			}
+			s.TriggerDefaults[kind] = accountDefaults(cfg, c.Account, kind, &pkg.Manifest)
 		}
 	}
 	if !c.managed {
 		s.Configured = true
-		s.Validated = true
 		if s.ServiceName == "" {
 			if client, err := newHTTPSourceClient(s.Endpoint, ""); err == nil {
 				s.ServiceName = client.baseURL.Host + client.baseURL.EscapedPath()
 			}
 		}
-		return s
-	}
-	if c.Account.ID == "" {
-		return s
-	}
-	account, err := c.credentials()
-	values := ext.Values
-	s.Configured = pkg.Installed && err == nil && c.validatePluginSettings(pkg.Manifest, mergedSettings(values, account)) == nil
-	s.Validated = s.Configured
-	for _, f := range pkg.Manifest.Fields {
-		if v, _ := account.Values[f.Key].(string); f.Type == "secret" && v != "" {
-			s.SavedSecrets = append(s.SavedSecrets, f.Key)
+	} else if c.Account.ID != "" {
+		account, err := c.credentials()
+		values := cfg.Extensions[c.Account.ExtensionID()].Values
+		s.Configured = pkg.Installed && err == nil && c.validatePluginSettings(pkg.Manifest, mergedSettings(values, account)) == nil
+		for _, f := range pkg.Manifest.Fields {
+			if v, _ := account.Values[f.Key].(string); f.Type == "secret" && v != "" {
+				s.SavedSecrets = append(s.SavedSecrets, f.Key)
+			}
 		}
 	}
+	s.Validated = s.Configured
 	return s
 }
 
@@ -103,12 +92,6 @@ func (c *Channel) UpdateRoomDefaults(ctx context.Context, kind string, patch Roo
 func (c *Channel) Installed() bool {
 	_, err := channelplugin.New(c.home).Resolve(c.Account.PluginID)
 	return err == nil
-}
-
-func (c *Channel) CanSend() bool {
-	c.mu.Lock()
-	defer c.mu.Unlock()
-	return c.httpSession.has("send")
 }
 
 func mergedSettings(values map[string]any, account AccountConfig) map[string]any {

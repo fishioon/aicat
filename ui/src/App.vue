@@ -100,8 +100,7 @@ const navItems = computed(() => [
     icon: "extensions" as const,
     active: isExtensions.value,
     run: () => {
-      shell.customInstallOpen = false;
-      shell.httpChannelAddOpen = false;
+      shell.extensionAddView = "";
       navigate("extensions", {
         extension: "",
         extensionCategory: "all",

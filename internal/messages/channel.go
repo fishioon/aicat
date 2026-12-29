@@ -1,7 +1,6 @@
 package messages
 
 import (
-	"context"
 	"log/slog"
 	"sync"
 
@@ -83,10 +82,6 @@ func (c *Channel) reportStatus(phase, err string, progress *Progress) {
 		slog.Info("message channel status", "channel", c.id, "phase", phase)
 	}
 	c.changed()
-}
-
-func (c *Channel) Run(ctx context.Context, first func(activate func() error) error) error {
-	return c.runHTTP(ctx, first)
 }
 
 func (c *Channel) reportStorageError(err error) {

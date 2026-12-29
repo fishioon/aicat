@@ -17,6 +17,7 @@ async function agentPackage({
   check,
 }) {
   const name = "@openai/codex";
+  const userHome = fs.mkdtempSync(path.join(root, "user-"));
   const archives = {};
   for (const version of ["1.0.0", "1.1.0", "1.2.0"]) {
     archives[version] = buildTarball(root, version, {
@@ -82,7 +83,7 @@ async function agentPackage({
         AICAT_E2E_PLUGIN_REGISTRY: registry,
         AICAT_E2E_PLUGIN_MIRROR: registry + "/mirror",
         PATH: "/usr/bin:/bin",
-        HOME: home,
+        HOME: userHome,
       },
     });
     await page.locator("#nav-extensions").click();

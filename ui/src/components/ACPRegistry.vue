@@ -54,7 +54,7 @@ async function install(entry: ACPEntry) {
       source: "acp:" + entry.id,
       acpPackage: entry.package + "@" + entry.version,
     });
-    if (id && shell.customInstallOpen === "acp") emit("installed", id);
+    if (id && shell.extensionAddView === "acp") emit("installed", id);
   } catch (error) {
     failure.value = errorMessage(error);
     result.value?.scrollIntoView({ block: "start" });

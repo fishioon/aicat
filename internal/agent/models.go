@@ -92,12 +92,16 @@ func (r *Runner) listModels(ctx context.Context, id string, cmd Command, workspa
 	return labelModels(slices.Clone(models)), nil
 }
 
+func HasModel(models []Model, id string) bool {
+	return slices.ContainsFunc(models, func(m Model) bool { return m.Model == id })
+}
+
 func (r *Runner) ValidateModel(ctx context.Context, id, workspace, model string) error {
 	models, err := r.ListModels(ctx, id, workspace)
 	if err != nil {
 		return err
 	}
-	if !slices.ContainsFunc(models, func(m Model) bool { return m.Model == model }) {
+	if !HasModel(models, model) {
 		return errors.New("模型不可用，请选择已启用且兼容的对话模型")
 	}
 	return nil

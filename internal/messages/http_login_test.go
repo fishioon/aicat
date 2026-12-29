@@ -79,3 +79,17 @@ func TestHTTPLoginBackoff(t *testing.T) {
 		ch.ResumeHTTPLogin()
 	})
 }
+
+func TestHTTPRetryDelay(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		for _, tc := range []struct{ attempt, retryAfter, want int }{
+			{0, 0, 1}, {3, 2, 8}, {10, 0, 32}, {10, 45, 45},
+		} {
+			start := time.Now()
+			err := &httpAPIError{RetryAfter: time.Duration(tc.retryAfter) * time.Second}
+			if !waitHTTPRetry(t.Context(), tc.attempt, err) || time.Since(start) != time.Duration(tc.want)*time.Second {
+				t.Fatalf("attempt %d, Retry-After %d: waited %s", tc.attempt, tc.retryAfter, time.Since(start))
+			}
+		}
+	})
+}

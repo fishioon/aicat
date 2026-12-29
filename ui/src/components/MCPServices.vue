@@ -9,7 +9,7 @@ import {
   type MCPServiceState,
 } from "../generated/mygo";
 import { t } from "../i18n";
-import { modal, closeDialog } from "../state/desktop";
+import { confirmDestructive } from "../state/desktop";
 import { host } from "../host";
 
 defineProps<{ title: string }>();
@@ -140,27 +140,19 @@ function remove(target: MCPServiceInput) {
   const name = target.previous;
   const saved = targets.value.find((server) => server.name === name);
   const tools = saved?.tools?.map((tool) => name + "_" + tool);
-  modal.value = {
-    title: t("删除服务「{name}」？", { name }),
-    message: tools?.length
+  confirmDestructive(
+    t("删除服务「{name}」？", { name }),
+    tools?.length
       ? t("已接入的 Agent 将无法再调用以下 {n} 个工具。", { n: tools.length })
       : t("已接入的 Agent 将无法再使用此服务。"),
-    details: tools,
-    actions: [
-      { label: "取消", run: closeDialog },
-      {
-        label: "删除服务",
-        tone: "danger",
-        run: () => {
-          closeDialog();
-          return act(async () => {
-            await host.deleteMCPService(name);
-            await refresh();
-          }, true);
-        },
-      },
-    ],
-  };
+    () =>
+      act(async () => {
+        await host.deleteMCPService(name);
+        await refresh();
+      }, true),
+    "删除服务",
+    tools,
+  );
 }
 
 onMounted(() => act(refresh));

@@ -21,7 +21,6 @@ type Extension struct {
 	PluginID       string                       `json:"pluginId,omitempty"`
 	ChannelID      string                       `json:"channelId,omitempty"`
 	StatusMessages map[string]map[string]string `json:"statusMessages,omitempty"`
-	CanSend        bool                         `json:"canSend"`
 	PackageSource  string                       `json:"packageSource,omitempty"`
 	PackageOrigin  string                       `json:"packageOrigin,omitempty"`
 	PackageFormat  string                       `json:"packageFormat,omitempty"`
@@ -195,14 +194,13 @@ func (h *Host) Snapshot(cfg config.Config) ([]State, map[string]messages.State) 
 			continue
 		}
 		if ext.PackageFormat == "http" {
-			ext.CanSend = it.channel.CanSend()
 			ch := it.channel.Snapshot(channelplugin.Status{Installed: true}, cfg)
 			channels[it.ID] = ch
 			customName := ext.Name
 			ext.Name = cmp.Or(customName, ch.ServiceName, ext.ID)
 			out = append(out, State{
 				Extension: ext, CustomName: customName, Enabled: it.on.Load(), Enabling: it.opening.Load() != nil,
-				Installed: true, Ready: ch.Validated, CanEnable: ch.Configured,
+				Installed: true, Ready: ch.Configured, CanEnable: ch.Configured,
 			})
 			continue
 		}
@@ -217,8 +215,7 @@ func (h *Host) Snapshot(cfg config.Config) ([]State, map[string]messages.State) 
 			ext.Package = d.Package
 			ext.ConfigFields = d.Manifest.Fields
 			ext.StatusMessages = d.Manifest.StatusMessages
-			ext.CanSend = it.channel.CanSend()
-			out = append(out, State{Extension: ext, Enabled: it.on.Load(), Enabling: it.opening.Load() != nil, Installed: d.Installed, Ready: ch.Validated, CanEnable: ch.Configured})
+			out = append(out, State{Extension: ext, Enabled: it.on.Load(), Enabling: it.opening.Load() != nil, Installed: d.Installed, Ready: ch.Configured, CanEnable: ch.Configured})
 			continue
 		}
 		if ok {
@@ -249,15 +246,11 @@ func (h *Host) Snapshot(cfg config.Config) ([]State, map[string]messages.State) 
 		}
 		if ext.PackageFormat == "aicat" {
 			ext.ChannelID = d.Manifest.ChannelID
-			ext.CanSend, ext.ConfigFields, ext.StatusMessages = it.channel.CanSend(), d.Manifest.Fields, d.Manifest.StatusMessages
-		} else {
-			ext.CanSend = true
+			ext.ConfigFields, ext.StatusMessages = d.Manifest.Fields, d.Manifest.StatusMessages
 		}
-		ch := messages.State{Phase: "stopped"}
-		channels[it.ID] = ch
+		channels[it.ID] = messages.State{Phase: "stopped"}
 		out = append(out, State{
-			Extension: ext, Enabled: it.on.Load(), Enabling: it.opening.Load() != nil, Installed: d.Installed, Ready: ch.Validated,
-			CanEnable: false,
+			Extension: ext, Enabled: it.on.Load(), Enabling: it.opening.Load() != nil, Installed: d.Installed,
 			Operation: h.plugins.Operation(it.ID), PackagePresent: d.Present, InstalledVersion: d.InstalledVersion,
 			UpdateAvailable: d.Installed && (d.InstalledVersion != ext.Version || ext.PackageSource != "registry"),
 		})
@@ -360,7 +353,7 @@ func (h *Host) activateChannel(it *Item) error {
 		cancel := it.cancel
 		it.opening.Store(&cancel)
 		confirmed := false
-		err := it.channel.Run(ctx, func(activate func() error) error {
+		err := it.channel.Run(ctx, func() error {
 			if it.opening.Swap(nil) == nil {
 				return context.Canceled
 			}
@@ -371,10 +364,6 @@ func (h *Host) activateChannel(it *Item) error {
 				return err
 			}
 			it.on.Store(true)
-			if err := activate(); err != nil {
-				it.on.Store(false)
-				return errors.Join(err, config.SetExtensionEnabled(h.home, it.ID, false))
-			}
 			confirmed = true
 			opened <- nil
 			return nil

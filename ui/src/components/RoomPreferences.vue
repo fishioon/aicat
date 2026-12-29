@@ -58,17 +58,15 @@ const inheritedAgentLabel = computed(() => {
     agent: defaultAgent.value?.name ?? state.value.roomDefaultAgent,
   });
 });
-const inheritedModel = computed(() => {
-  const account = accountDefaults.value;
-  return account?.agent === settings.value.agent
-    ? account.model
-    : activeAgent.value?.defaultModel;
-});
 const modelDefault = computed(() => {
   const account = accountDefaults.value;
-  const fromAccount =
-    account?.agent === settings.value.agent && account.modelOverride;
-  return defaultModelLabel(models.value, inheritedModel.value, fromAccount);
+  if (account?.agent === settings.value.agent)
+    return defaultModelLabel(
+      models.value,
+      account.model,
+      account.modelOverride,
+    );
+  return defaultModelLabel(models.value, activeAgent.value?.defaultModel);
 });
 const catalog = computed(() =>
   !room.value &&
@@ -100,11 +98,8 @@ const {
       : undefined,
 );
 const models = computed(() => catalog.value ?? fetchedModels.value);
-const modelMissing = computed(
-  () =>
-    props.source.modelOverride &&
-    settings.value.model &&
-    !models.value.some((m) => m.model === settings.value.model),
+const selectedModel = computed(() =>
+  models.value.find((m) => m.model === settings.value.model),
 );
 const modelField = ref<HTMLSelectElement>();
 const focusPending = ref(false);
@@ -346,9 +341,7 @@ async function saveModal() {
           class="room-drawer-select room-model-select"
           :value="!modelsLoading && source.modelOverride ? settings.model : ''"
           :title="
-            source.modelOverride
-              ? models.find((m) => m.model === settings.model)?.displayName
-              : modelDefault
+            source.modelOverride ? selectedModel?.displayName : modelDefault
           "
           :aria-busy="modelsLoading"
           :disabled="saving || modelsLoading || !!modelError"
@@ -358,7 +351,12 @@ async function saveModal() {
             {{ modelsLoading ? t("正在读取…") : modelDefault }}
           </option>
           <option
-            v-if="!modelsLoading && modelMissing"
+            v-if="
+              !modelsLoading &&
+              source.modelOverride &&
+              settings.model &&
+              !selectedModel
+            "
             :value="settings.model"
             disabled
           >

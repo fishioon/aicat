@@ -42,11 +42,10 @@ var (
 )
 
 type DesktopState struct {
-	NPMRegistryURL       string `json:"npmRegistryURL"`
-	NPMRegistry          string `json:"npmRegistry"`
-	RoomDefaultAgent     string `json:"roomDefaultAgent"`
-	RoomDefaultAutomatic bool   `json:"roomDefaultAutomatic"`
-	ProvidersRevision    uint64 `json:"providersRevision"`
+	NPMRegistryURL    string `json:"npmRegistryURL"`
+	NPMRegistry       string `json:"npmRegistry"`
+	RoomDefaultAgent  string `json:"roomDefaultAgent"`
+	ProvidersRevision uint64 `json:"providersRevision"`
 	StateChange
 	ExtensionInstallation channelplugin.Operation   `json:"extensionInstallation"`
 	Preferences           config.Preferences        `json:"preferences"`
@@ -181,11 +180,10 @@ func (d *Desktop) State(ctx context.Context) (DesktopState, error) {
 	extensions, channels := a.r.extensions.Snapshot(cfg)
 	providers, providersRevision := a.r.providers.Snapshot()
 	return DesktopState{
-		NPMRegistryURL:       channelplugin.NPMRegistryURL(cfg.NPMRegistry),
-		NPMRegistry:          cfg.NPMRegistry,
-		RoomDefaultAgent:     cfg.RoomDefaults.Settings().Agent,
-		RoomDefaultAutomatic: cfg.RoomDefaults.Automatic,
-		StateChange:          change, Preferences: cfg.UI, Language: mygo.App.Locale(), Production: !mygo.IsDev(),
+		NPMRegistryURL:   channelplugin.NPMRegistryURL(cfg.NPMRegistry),
+		NPMRegistry:      cfg.NPMRegistry,
+		RoomDefaultAgent: cfg.RoomDefaults.Settings().Agent,
+		StateChange:      change, Preferences: cfg.UI, Language: mygo.App.Locale(), Production: !mygo.IsDev(),
 		Extensions: extensions, MessageChannels: channels, ExtensionInstallation: a.r.extensions.SourceInstallation(),
 		Providers: providers, ProvidersRevision: providersRevision,
 		TrafficEnabled: a.r.extensions.Enabled(trafficID), Recording: a.recording, CaptureStarted: a.captureStarted,

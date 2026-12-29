@@ -2,7 +2,7 @@
 import { computed, ref } from "vue";
 import { host } from "../host";
 import { t } from "../i18n";
-import { busy, confirmDestructive, run, say, state } from "../state/desktop";
+import { busy, run, say, state } from "../state/desktop";
 import { useAgentAccount } from "../state/agent-account";
 import { useList } from "../state/list";
 import {
@@ -12,9 +12,8 @@ import {
 import type { ExtensionState } from "../generated/mygo";
 const props = defineProps<{ agent: ExtensionState }>();
 const account = computed(() => props.agent.nativeAccount);
-const { pending, progress, failure, disabled, act, cancel } = useAgentAccount(
-  props.agent.id,
-);
+const { pending, progress, failure, disabled, act, cancel, signOut } =
+  useAgentAccount(props.agent.id);
 const accountStatus = computed(() => {
   const a = account.value;
   if (progress.value) return progress.value;
@@ -23,17 +22,6 @@ const accountStatus = computed(() => {
   if (!a.available) return t("无法读取账号模型，请重新登录。");
   return t("已登录 · 仅供 {agent} 使用", { agent: props.agent.name });
 });
-function signOut() {
-  if (!account.value) return;
-  confirmDestructive(
-    "退出登录",
-    t(
-      "退出 {name} 后，使用此账号的会话将无法继续。不会自动切换到其他供应商。",
-      { name: account.value.name },
-    ),
-    () => act("logout"),
-  );
-}
 const requested = ref(false);
 const autoLoad = computed(
   () =>
@@ -124,7 +112,7 @@ async function change(event: Event) {
         id="agent-logout"
         class="btn ghost ink2"
         :disabled="disabled || account.checking"
-        @click="signOut"
+        @click="signOut(account.name)"
       >
         {{ t("退出登录…") }}
       </button>

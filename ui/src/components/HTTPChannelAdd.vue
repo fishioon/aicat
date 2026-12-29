@@ -6,7 +6,7 @@ import { t } from "../i18n";
 import { host } from "../host";
 import ChannelInitialization from "./ChannelInitialization.vue";
 import { useChannelRegistration } from "../channels/registration";
-import { shell, busy, problem } from "../state/desktop";
+import { busy, problem } from "../state/desktop";
 
 const emit = defineEmits<{ added: [id: string] }>();
 
@@ -33,10 +33,7 @@ function addHTTPChannel() {
         rawURL.value.trim(),
         token.value,
       ),
-    ({ id }) => {
-      shell.httpChannelAddOpen = false;
-      emit("added", id);
-    },
+    ({ id }) => emit("added", id),
   );
 }
 </script>

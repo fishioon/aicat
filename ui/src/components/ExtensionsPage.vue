@@ -219,39 +219,22 @@ function uninstall(x: ExtensionState) {
 
 function openAddMenu(event: MouseEvent) {
   popup(event.currentTarget as Element, [
-    {
-      label: "接入 HTTP 消息源",
-      run: () => {
-        shell.customInstallOpen = false;
-        shell.httpChannelAddOpen = true;
-      },
-    },
+    { label: "接入 HTTP 消息源", run: () => (shell.extensionAddView = "http") },
     {
       label: "从 ACP Registry 安装",
-      run: () => {
-        shell.httpChannelAddOpen = false;
-        shell.customInstallOpen = "acp";
-      },
+      run: () => (shell.extensionAddView = "acp"),
     },
-    {
-      label: "自定义安装插件",
-      run: () => {
-        shell.httpChannelAddOpen = false;
-        shell.customInstallOpen = true;
-      },
-    },
+    { label: "自定义安装插件", run: () => (shell.extensionAddView = "custom") },
   ]);
 }
 
 const acp = ref<InstanceType<typeof ACPRegistry>>();
 const acpQuery = ref("");
-const directory = computed(
-  () => !shell.customInstallOpen && !shell.httpChannelAddOpen && !current.value,
-);
+const directory = computed(() => !shell.extensionAddView && !current.value);
 const showMirror = computed(() => {
-  if (shell.httpChannelAddOpen) return false;
-  if (shell.customInstallOpen === "acp") return true;
-  if (shell.customInstallOpen) {
+  if (shell.extensionAddView === "http") return false;
+  if (shell.extensionAddView === "acp") return true;
+  if (shell.extensionAddView === "custom") {
     const source = shell.customInstallSource.trim();
     return !source || isNpmSpec(source);
   }
@@ -270,14 +253,9 @@ watch(directory, (open) => {
   if (!open) directoryTop = scroll.value?.scrollTop ?? 0;
 });
 watch(
-  [
-    directory,
-    () => shell.customInstallOpen,
-    () => shell.httpChannelAddOpen,
-    () => current.value?.id,
-  ],
+  [directory, () => shell.extensionAddView, () => current.value?.id],
   () => {
-    if (shell.customInstallOpen !== "acp") acpQuery.value = "";
+    if (shell.extensionAddView !== "acp") acpQuery.value = "";
     if (scroll.value)
       scroll.value.scrollTop = directory.value ? directoryTop : 0;
   },
@@ -287,8 +265,7 @@ watch(
 function choose(id: string) {
   cancelLogin();
   adding.value = false;
-  shell.customInstallOpen = false;
-  shell.httpChannelAddOpen = false;
+  shell.extensionAddView = "";
   navigate("extensions", { extension: id });
 }
 
@@ -479,9 +456,7 @@ function openExtensionMenu(event: MouseEvent, item?: ExtensionState) {
       <SidebarItem
         id="extensions-all"
         class="xitem"
-        :current="
-          !shell.customInstallOpen && !shell.httpChannelAddOpen && !current
-        "
+        :current="directory"
         :label="t('全部扩展')"
         @click="choose('')"
       >
@@ -501,11 +476,7 @@ function openExtensionMenu(event: MouseEvent, item?: ExtensionState) {
               :id="'extension-' + x.id"
               class="xitem"
               :class="{ muted: !active(x) }"
-              :current="
-                !shell.customInstallOpen &&
-                !shell.httpChannelAddOpen &&
-                plugin?.id === x.id
-              "
+              :current="!shell.extensionAddView && plugin?.id === x.id"
               :label="extensionName(x)"
               @click="choose(x.id)"
             >
@@ -526,7 +497,11 @@ function openExtensionMenu(event: MouseEvent, item?: ExtensionState) {
     <section class="main main-col extensions-main">
       <MainHeader
         class="extension-header"
-        :class="{ 'mh-borderless': !directory && !shell.customInstallOpen }"
+        :class="{
+          'mh-borderless':
+            !directory &&
+            (!shell.extensionAddView || shell.extensionAddView === 'http'),
+        }"
       >
         <template #leading>
           <nav
@@ -549,16 +524,15 @@ function openExtensionMenu(event: MouseEvent, item?: ExtensionState) {
               >
             </button>
             <span class="ink3" aria-hidden="true">/</span>
-            <span v-if="shell.customInstallOpen" class="ext-crumb-cur trunc">{{
-              shell.customInstallOpen === "acp"
+            <span v-if="shell.extensionAddView" class="ext-crumb-cur trunc">{{
+              shell.extensionAddView === "acp"
                 ? "ACP Registry"
-                : t("自定义安装")
+                : t(
+                    shell.extensionAddView === "http"
+                      ? "接入 HTTP 消息源"
+                      : "自定义安装",
+                  )
             }}</span>
-            <span
-              v-else-if="shell.httpChannelAddOpen"
-              class="ext-crumb-cur trunc"
-              >{{ t("接入 HTTP 消息源") }}</span
-            >
             <span v-else-if="plugin" class="ext-crumb-cur trunc">{{
               extensionName(plugin)
             }}</span>
@@ -609,7 +583,7 @@ function openExtensionMenu(event: MouseEvent, item?: ExtensionState) {
               <Icon name="plus" /><span>{{ t("添加") }}</span>
             </button>
           </template>
-          <template v-else-if="shell.customInstallOpen === 'acp'">
+          <template v-else-if="shell.extensionAddView === 'acp'">
             <SearchField
               id="acp-search"
               v-model="acpQuery"
@@ -639,16 +613,19 @@ function openExtensionMenu(event: MouseEvent, item?: ExtensionState) {
 
       <div ref="scroll" class="main-scroll">
         <ACPRegistry
-          v-if="shell.customInstallOpen === 'acp'"
+          v-if="shell.extensionAddView === 'acp'"
           ref="acp"
           :query="acpQuery"
           @installed="choose"
         />
         <ExtensionSource
-          v-else-if="shell.customInstallOpen"
+          v-else-if="shell.extensionAddView === 'custom'"
           @installed="choose"
         />
-        <HTTPChannelAdd v-else-if="shell.httpChannelAddOpen" @added="choose" />
+        <HTTPChannelAdd
+          v-else-if="shell.extensionAddView === 'http'"
+          @added="choose"
+        />
         <ExtensionDirectory
           v-else-if="!current"
           @choose="choose"
@@ -837,7 +814,7 @@ function openExtensionMenu(event: MouseEvent, item?: ExtensionState) {
                 "
                 type="button"
                 class="btn"
-                @click="shell.customInstallOpen = true"
+                @click="shell.extensionAddView = 'custom'"
               >
                 {{ t("从其他来源安装") }}
               </button>

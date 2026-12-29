@@ -37,7 +37,7 @@ import RoomSettings from "./RoomSettings.vue";
 import ScheduleList from "./ScheduleList.vue";
 
 function manageChannels() {
-  shell.customInstallOpen = shell.httpChannelAddOpen = false;
+  shell.extensionAddView = "";
   navigate("extensions", {
     extensionQuery: "",
     extensionCategory: "channel",

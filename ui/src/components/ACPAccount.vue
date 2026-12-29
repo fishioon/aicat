@@ -2,21 +2,19 @@
 import { computed, onMounted, ref } from "vue";
 import { t } from "../i18n";
 import { host } from "../host";
-import { run, confirmDestructive } from "../state/desktop";
+import { run } from "../state/desktop";
 import { useAgentAccount } from "../state/agent-account";
 import type { ExtensionState, ACPAuth } from "../generated/mygo";
 
 const props = defineProps<{ agent: ExtensionState }>();
 const auth = ref<ACPAuth>();
 const selected = ref("");
-const { pending, progress, failure, disabled, act, cancel } = useAgentAccount(
-  props.agent.id,
-  (info) => {
+const { pending, progress, failure, disabled, act, cancel, signOut } =
+  useAgentAccount(props.agent.id, (info) => {
     auth.value = info;
     if (!info.methods.some((m) => m.revision === selected.value))
       selected.value = info.methods[0]?.revision ?? "";
-  },
-);
+  });
 const native = computed(() => !props.agent.modelApi);
 const method = computed(() =>
   auth.value?.methods.find((m) => m.revision === selected.value),
@@ -34,16 +32,6 @@ const stateText = computed(() => {
       return t("Agent 未报告登录状态");
   }
 });
-function signOut() {
-  confirmDestructive(
-    "退出登录",
-    t(
-      "退出 {name} 后，使用此账号的会话将无法继续。不会自动切换到其他供应商。",
-      { name: props.agent.name },
-    ),
-    () => act("logout"),
-  );
-}
 async function changeSource(event: Event) {
   const field = event.target as HTMLSelectElement;
   const gateway = field.value === "gateway";
@@ -107,7 +95,7 @@ onMounted(() => {
           id="acp-logout"
           class="btn ghost ink2"
           :disabled="disabled"
-          @click="signOut"
+          @click="signOut(agent.name)"
         >
           {{ t("退出登录…") }}
         </button>

@@ -4,7 +4,6 @@ import (
 	"context"
 	"errors"
 	"log/slog"
-	"slices"
 	"time"
 
 	"github.com/fishioon/aicat-plugins/plugins/deepseek"
@@ -105,7 +104,7 @@ func (h *Host) agentStatus(id string, d channelplugin.Status, s config.Extension
 	if len(models) == 0 {
 		return api, "models", models
 	}
-	if (api == "" && s.DefaultModel == "") || slices.ContainsFunc(models, func(m agent.Model) bool { return m.Model == s.DefaultModel }) {
+	if (api == "" && s.DefaultModel == "") || agent.HasModel(models, s.DefaultModel) {
 		return api, "ready", models
 	}
 	if api == "" {

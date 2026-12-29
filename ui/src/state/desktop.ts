@@ -56,8 +56,7 @@ export const shell = reactive({
   extensionCategory: "all" as ExtensionCategory,
   extensionSource: "all" as ExtensionSourceFilter,
   extension: "",
-  customInstallOpen: false as boolean | "acp",
-  httpChannelAddOpen: false,
+  extensionAddView: "" as "" | "http" | "acp" | "custom",
   customInstallSource: "",
   provider: "",
   sidebarHidden: false,
@@ -332,10 +331,12 @@ export function confirmDestructive(
   message: string,
   action: () => unknown,
   confirmLabel = "确定",
+  details?: string[],
 ) {
   modal.value = {
     title,
     message: t(message),
+    details,
     actions: [
       { label: "取消", run: closeDialog },
       {

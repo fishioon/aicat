@@ -292,16 +292,21 @@ func (r RoomRecord) channelSettings(home string, cfg config.Config, m *channelpl
 			m = &manifest
 		}
 	}
-	return accountDefaults(cfg, config.Channel{ID: r.Channel, AccountID: r.AccountID, PluginID: r.pluginID}, r.kind, m)
+	return accountDefaults(cfg, config.Channel{ID: r.Channel, AccountID: r.AccountID, PluginID: r.pluginID}, r.kind, m).RoomSettings
 }
 
-func accountDefaults(cfg config.Config, ch config.Channel, kind string, m *channelplugin.Manifest) config.RoomSettings {
+func accountDefaults(cfg config.Config, ch config.Channel, kind string, m *channelplugin.Manifest) AccountRoomSettings {
 	var template *config.RoomTemplate
 	if m != nil && m.ID == ch.PluginID && m.ChannelID == ch.ID {
 		template = m.Room
 	}
 	base := cfg.RoomDefaults.ForConversation(kind, template)
-	return cfg.Extensions[ch.ExtensionID()].TriggerDefaults[kind].Apply(base, cfg.Extensions)
+	overrides := cfg.Extensions[ch.ExtensionID()].TriggerDefaults[kind]
+	settings := overrides.Apply(base, cfg.Extensions)
+	return AccountRoomSettings{
+		RoomSettings: settings, AgentOverride: overrides.Agent != nil,
+		ModelOverride: overrides.OverridesModel(settings.Agent),
+	}
 }
 
 func validDisplayText(value string, limit int) bool {
