@@ -59,7 +59,7 @@ func TestCodexUsesIsolatedCodexHome(t *testing.T) {
 		}
 	}
 
-	want := filepath.Join(home, "codex")
+	want := filepath.Join(home, "agents", "codex", "gateway")
 	var got string
 	deadline := time.Now().Add(3 * time.Second)
 	for time.Now().Before(deadline) {

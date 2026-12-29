@@ -37,7 +37,6 @@ def main():
                        async () => {}, installCodex(root));
     ''', str(Path(__file__).resolve().parent / 'fixtures/codex-launcher.cjs'),
         str(root), str(home), str(installer)], check=True)
-    original_config = cfg.read_bytes()
     seen = []
     release_stream = threading.Event()
     image_png = base64.b64decode('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAIAAACQd1PeAAAADElEQVR4nGNg+M8AAAICAQB7CYF4AAAAAElFTkSuQmCC')
@@ -83,11 +82,13 @@ def main():
     upstream = http.server.ThreadingHTTPServer(('127.0.0.1', 0), Upstream)
     upstream.daemon_threads = True
     threading.Thread(target=upstream.serve_forever, daemon=True).start()
-    (home / 'providers.json').write_text(json.dumps({'providers': [{
-        'id': 'netcat', 'name': 'netcat', 'baseUrl': f'http://127.0.0.1:{upstream.server_port}/v1',
-        'key': 'fixture-image-key', 'enabled': ['chat', 'text-embedding-3-large', flare, sunburst],
-    }]}))
-    (home / 'provider-models.json').write_text(json.dumps({'netcat': {
+    base = f'http://127.0.0.1:{upstream.server_port}/v1'
+    cfg.write_text(cfg.read_text() + f'providers:\n  - id: netcat\n    name: netcat\n    baseUrl: {base}\n    credential: netcat\n    disabled: [gpt-image-2]\n')
+    original_config = cfg.read_bytes()
+    for directory in ('state', 'credentials'):
+        (home / directory).mkdir(mode=0o700, exist_ok=True)
+    (home / 'credentials/providers.json').write_text(json.dumps({'netcat': {'baseUrl': base, 'key': 'fixture-image-key'}}))
+    (home / 'state/provider-models.json').write_text(json.dumps({'netcat': {
         'models': [{'id': mid} for mid in ['chat', 'text-embedding-3-large', 'gpt-image-2', flare, sunburst]],
     }}))
     binary = str(Path(opts.binary).resolve())
@@ -144,8 +145,8 @@ def main():
     try:
         process = start_cli(binary, home, log, env=env)
         report['pid'] = process.pid
-        wait_for(lambda: process.poll() is None and (home / 'mcp-token').exists() and request('GET', '/api/traffic')[0] == 200, 12)
-        token = (home / 'mcp-token').read_text().strip()
+        wait_for(lambda: process.poll() is None and (home / 'credentials/mcp-token').exists() and request('GET', '/api/traffic')[0] == 200, 12)
+        token = (home / 'credentials/mcp-token').read_text().strip()
         code, initialized = rpc('initialize', {'protocolVersion': '2025-06-18', 'capabilities': {}, 'clientInfo': {'name': 'mcp-e2e', 'version': '1'}})
         check('MCP initializes with the supported protocol', code == 200 and initialized['result']['protocolVersion'] == '2025-06-18')
         code, tools = rpc('tools/list')
@@ -159,7 +160,7 @@ def main():
         room_dir = home / 'rooms' / room_id
         room_dir.mkdir(parents=True)
         import sqlite3
-        with sqlite3.connect(home / 'rooms.db') as conn:
+        with sqlite3.connect(home / 'state/rooms.db') as conn:
             conn.execute("INSERT INTO channel_accounts(channel_id, account_id) VALUES ('image-test','bot')")
             conn.execute(
                 'INSERT INTO rooms (room_id, channel_id, account_id, conversation, registered) VALUES (?, ?, ?, ?, 1)',

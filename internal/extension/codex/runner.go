@@ -14,6 +14,7 @@ import (
 	"github.com/fishioon/aicat/internal/agent"
 	"github.com/fishioon/aicat/internal/agent/transport"
 	"github.com/fishioon/aicat/internal/extension/codex/spec"
+	layout "github.com/fishioon/aicat/internal/home"
 )
 
 const (
@@ -55,7 +56,7 @@ func Definition() agent.Definition {
 }
 
 func catalogPath(home string) string {
-	return filepath.Join(home, "cache", "codex-models.json")
+	return filepath.Join(layout.Cache(home), "codex-models.json")
 }
 
 func (r *codexRunner) connect(ctx context.Context, cli agent.Command, workspace string) (*transport.Client, error) {

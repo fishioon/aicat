@@ -48,7 +48,7 @@ const scenarios = {
         else res.writeHead(200, { "Content-Type": "application/json" }).end(JSON.stringify(result));
       },
     }, async ({ page, home, proxyPort, fixturePort, shot, check, wait, stop, launch }) => {
-      const token = fs.readFileSync(path.join(home, "mcp-token"), "utf8").trim();
+      const token = fs.readFileSync(path.join(home, "credentials/mcp-token"), "utf8").trim();
       const mcp = createMCPClient(proxyPort, token);
       const rpc = async (method, params = {}) => {
         const res = await mcp.rpc(method, params, { headers: { "MCP-Protocol-Version": "2025-11-25" } });
@@ -138,7 +138,7 @@ const scenarios = {
       assert.deepEqual((await list()).sort(), builtins);
       assert.ok((await rpc("tools/call", { name: "rooms_list", arguments: {} })).result);
       assert.ok(!fs.readFileSync(path.join(home, "aicat.yaml"), "utf8").includes(key));
-      assert.equal(fs.readdirSync(path.join(home, "mcp-credentials")).length, 1);
+      assert.equal(fs.readdirSync(path.join(home, "credentials/mcp")).length, 1);
       check("per-server settings survive restart, built-ins stay available and credentials stay separate");
       await editWork.click();
       await page.locator("#mcp-service-name").fill("unsaved");
@@ -166,7 +166,7 @@ const scenarios = {
     await setLocale(page, "zh-Hans");
     await page.locator("#nav-overview").click();
     const base = `http://127.0.0.1:${proxyPort}`;
-    const token = fs.readFileSync(path.join(home, "mcp-token"), "utf8").trim();
+    const token = fs.readFileSync(path.join(home, "credentials/mcp-token"), "utf8").trim();
     const dialog = page.locator("#service-access");
     const noLeak = async () => {
       assert(!(await page.locator("body").textContent()).includes(token));

@@ -138,7 +138,7 @@ readline.createInterface({ input: process.stdin }).on("line", async (line) => {
   if (!message.method || message.method === "initialized") return;
   if (message.method === "initialize") return emit({ id: message.id, result: { userAgent: "fixture" } });
   if (process.argv.includes("--forced-login-method")) {
-    assert.equal(path.basename(process.env.CODEX_HOME), "codex-account");
+    assert(process.env.CODEX_HOME.endsWith(path.join("agents", "codex", "account")));
     assert(process.argv.includes('model_provider="openai"'));
     assert(!process.argv.some(arg => /model_catalog_json|model_providers.aicat/.test(arg)));
     const signedOut = path.join(process.env.CODEX_HOME, "signed-out");

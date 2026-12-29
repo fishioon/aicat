@@ -248,15 +248,16 @@ async function checkChannelFilter() {
 (async () => {
   try {
     const port = await freePort();
-    require("./fixtures/room-provider.cjs").seedRoomProvider(home);
+    const providers = require("./fixtures/room-provider.cjs").seedRoomProvider(home);
     const codex = require("./fixtures/codex-launcher.cjs").installCodex(root);
     fs.writeFileSync(path.join(home, "aicat.yaml"), JSON.stringify({
+      providers,
       gateway: { addr: "127.0.0.1:" + port }, ui: { language: "zh-Hans", theme: "light" },
       roomDefaults: { automatic: true },
       systemProxy: { enabled: false }, extensions: { traffic: { enabled: false } },
     }));
     fs.writeFileSync(path.join(root, "os-state.json"), JSON.stringify({ services: [], trusted: true, recordProxyWrites: true }));
-    fs.writeFileSync(path.join(home,"provider-models.json"),"{}");
+    fs.writeFileSync(path.join(home,"state/provider-models.json"),"{}");
     preview = await require("./fixtures/codex-launcher.cjs").startWithCodex(root, start, rpc, codex);
     browser = await launchBrowser();
     page = await browser.newPage({ viewport: { width: 1280, height: 900 } });
@@ -264,17 +265,18 @@ async function checkChannelFilter() {
     await page.goto(preview);
     await page.waitForFunction(() => !!window.desktop?.state());
     await page.locator("#nav-messages").click();
-    await page.locator("#room-empty-add-channel").waitFor();
+    const inbox = page.locator("#messages-page .page-empty");
+    const manageChannels = inbox.getByRole("button", { name: "管理渠道" });
+    await manageChannels.waitFor();
+    assert.match(await inbox.innerText(), /^尚未启用消息渠道\s+管理渠道$/);
     await screenshot("empty");
-    const defaultModelAction = page.locator("#messages-page").getByRole("button", { name: "查看扩展", exact: true });
-    assert.equal(await defaultModelAction.count(), 0);
     assert.equal(await page.locator(".model-warning-badge").count(), 0);
 
     assert.equal(await page.locator("#room-add-channel").count(), 0);
     await page.locator("#sidebar-toggle").click();
-    await page.locator("#room-empty-add-channel").waitFor();
+    await manageChannels.waitFor();
     await page.locator("#sidebar-toggle").click();
-    await page.locator("#room-empty-add-channel").click();
+    await manageChannels.click();
     await page.locator("#extension-search").waitFor();
     assert.equal(await page.locator("#extension-cat-channel").getAttribute("aria-selected"), "true");
     const channelIds = (await rpc("State")).extensions.filter((i) => i.categories.includes("消息渠道")).map((i) => i.id).sort();
@@ -288,16 +290,23 @@ async function checkChannelFilter() {
     await page.locator("#history-forward").click();
     assert.equal(await page.locator("#extension-cat-channel").getAttribute("aria-selected"), "true");
     await page.locator("#history-back").click(); await page.locator("#messages-page").waitFor();
-    check("empty page add-channel entry & history");
+    check("empty inbox channel management and history");
 
     await installChannel(channel, "验收渠道");
-    await page.getByText("正在等待第一条消息").waitFor();
-    assert.equal(await page.locator("#room-empty-add-channel").count(), 0);
+    const waiting = inbox.getByText("正在等待第一条消息", { exact: true });
+    await waiting.waitFor();
+    assert.equal(await inbox.innerText(), "正在等待第一条消息");
     await page.locator("#room-add-channel").waitFor();
-    await defaultModelAction.click();
-    await page.locator("#agent-default-model:focus").waitFor();
-    await page.locator("#history-back").click();
-    await page.locator("#messages-page").waitFor();
+    await screenshot("waiting");
+    const key = channelKeys.get(channel);
+    await rpc("SetExtensionEnabled", key, false);
+    await manageChannels.waitFor();
+    assert.match(await inbox.innerText(), /^尚未启用消息渠道\s+管理渠道$/);
+    assert.equal(await page.locator("#room-add-channel").count(), 0);
+    await rpc("SetExtensionEnabled", key, true);
+    await wait(async () => (await rpc("State")).messageChannels[key].phase === "connected");
+    await waiting.waitFor();
+    check("empty inbox follows channel enablement without account or setup details");
     const orderPres = (name) => ({ roomid: "orders", name: "订单协作群", kind: "group", avatar: "", members: { "member-a": { name: "成员甲" }, "member-b": { name } } });
     await sendFixture(home, channel, { presentation: orderPres("成员乙") });
     await emit("orders", "order-1", "订单 1001 已创建", { room_type: "group", msgtime: Date.now() - 3 * 86400000 });
@@ -561,7 +570,7 @@ async function checkChannelFilter() {
     check("global/per-room automatic defaults survive restart");
 
     const gwPort = Number((await rpc("State")).gateway.addr.split(":").pop());
-    const mcp = createMCPClient(gwPort, fs.readFileSync(path.join(home, "mcp-token"), "utf8").trim());
+    const mcp = createMCPClient(gwPort, fs.readFileSync(path.join(home, "credentials/mcp-token"), "utf8").trim());
     await mcp.rpc("initialize", { protocolVersion: "2025-06-18", capabilities: {}, clientInfo: { name: "messages-e2e", version: "1" } });
     const mcpCall = async (name, args) => {
       const res = await mcp.tool(name, args);
@@ -622,7 +631,7 @@ async function checkChannelFilter() {
     check("schedules overview, toggle, jump and delete");
 
     await checkChannelFilter();
-    fs.rmSync(path.join(home,"codex-account","signed-out"));
+    fs.rmSync(path.join(home,"agents/codex/account","signed-out"));
     await rpc("AgentAccount","codex","login");
     await page.locator("#nav-extensions").click();
     await page.locator("#extension-codex").click();
@@ -634,7 +643,7 @@ async function checkChannelFilter() {
       const entry=(await rpc("State")).extensions.find(x=>x.id==="codex");
       return !entry.installed && !entry.nativeAccount.linked;
     });
-    assert(fs.existsSync(path.join(home,"codex-account","signed-out")));
+    assert(fs.existsSync(path.join(home,"agents/codex/account","signed-out")));
     check("Uninstalling a connected extension warns and signs out.");
     assert.deepEqual(report.pageErrors, []);
     report.passed = true;

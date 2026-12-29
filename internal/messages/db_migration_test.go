@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 
@@ -30,6 +31,17 @@ func TestCloseRoomDB(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	if runtime.GOOS != "windows" {
+		for _, name := range []string{"rooms.db", "rooms.db-wal", "rooms.db-shm"} {
+			info, err := os.Stat(filepath.Join(home, "state", name))
+			if err != nil {
+				t.Fatal(err)
+			}
+			if info.Mode().Perm()&0077 != 0 {
+				t.Errorf("%s is not private: %v", name, info.Mode())
+			}
+		}
+	}
 	second, err := openRoomDB(other)
 	if err != nil {
 		t.Fatal(err)
@@ -50,7 +62,10 @@ func TestCloseRoomDB(t *testing.T) {
 
 func TestUnmigratedRoomsRequireOfflineMigration(t *testing.T) {
 	home := roomTestHome(t)
-	db, err := sql.Open("sqlite", filepath.Join(home, "rooms.db"))
+	if err := os.MkdirAll(filepath.Join(home, "state"), 0700); err != nil {
+		t.Fatal(err)
+	}
+	db, err := sql.Open("sqlite", filepath.Join(home, "state", "rooms.db"))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -128,7 +143,10 @@ func TestPlatformAccountAndCursorScope(t *testing.T) {
 
 func TestV5AccountMigration(t *testing.T) {
 	home := roomTestHome(t)
-	db, err := sql.Open("sqlite", filepath.Join(home, "rooms.db"))
+	if err := os.MkdirAll(filepath.Join(home, "state"), 0700); err != nil {
+		t.Fatal(err)
+	}
+	db, err := sql.Open("sqlite", filepath.Join(home, "state", "rooms.db"))
 	if err != nil {
 		t.Fatal(err)
 	}

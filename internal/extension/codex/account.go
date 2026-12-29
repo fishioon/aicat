@@ -7,11 +7,11 @@ import (
 	"errors"
 	"net/url"
 	"os"
-	"path/filepath"
 	"time"
 
 	"github.com/fishioon/aicat/internal/agent"
 	"github.com/fishioon/aicat/internal/agent/transport"
+	layout "github.com/fishioon/aicat/internal/home"
 )
 
 // Authentication never shares a Room connection, an MCP token or the user's CLI home.
@@ -129,7 +129,7 @@ func (r *codexRunner) ListModels(ctx context.Context, cmd agent.Command, _ strin
 	if !r.options.UseAccount {
 		return nil, errors.New("请先登录 ChatGPT")
 	}
-	workspace := filepath.Join(r.options.Home, "rooms")
+	workspace := layout.Rooms(r.options.Home)
 	if err := os.MkdirAll(workspace, 0700); err != nil {
 		return nil, err
 	}

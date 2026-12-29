@@ -7,12 +7,12 @@ import (
 	"errors"
 	"log/slog"
 	"os"
-	"path/filepath"
 	"strings"
 	"time"
 	"unicode/utf8"
 
 	"github.com/fishioon/aicat/internal/config"
+	layout "github.com/fishioon/aicat/internal/home"
 	"github.com/fishioon/aicat/internal/scheduler"
 )
 
@@ -76,7 +76,7 @@ func (c *Channel) receiveMessages(ctx context.Context, s *httpSession, msgs []Me
 }
 
 func (c *Channel) loadRules(s *httpSession) error {
-	info, err := os.Stat(filepath.Join(c.home, "aicat.yaml"))
+	info, err := os.Stat(layout.Config(c.home))
 	prev := s.rulesFile
 	if err == nil && prev != nil && s.rules != nil && os.SameFile(info, prev) &&
 		info.ModTime().Equal(prev.ModTime()) && info.Size() == prev.Size() {

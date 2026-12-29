@@ -5,10 +5,10 @@ import (
 	"errors"
 	"fmt"
 	"os"
-	"path/filepath"
 	"sync"
 
 	"github.com/fishioon/aicat/internal/fileio"
+	layout "github.com/fishioon/aicat/internal/home"
 	"github.com/fishioon/aicat/internal/listenaddr"
 	"go.yaml.in/yaml/v4"
 )
@@ -18,7 +18,7 @@ var updateMu sync.Mutex
 func updateConfig(home string, edit func(*yaml.Node) error) error {
 	updateMu.Lock()
 	defer updateMu.Unlock()
-	path := filepath.Join(home, "aicat.yaml")
+	path := layout.Config(home)
 	data, err := os.ReadFile(path)
 	if err != nil {
 		return err
@@ -46,6 +46,12 @@ func updateSection(home, section string, edit func(*yaml.Node) error) error {
 			return fmt.Errorf("%s must contain a mapping", section)
 		}
 		return edit(n)
+	})
+}
+
+func SetProviders(home string, providers []Provider) error {
+	return updateConfig(home, func(root *yaml.Node) error {
+		return value(root, "providers", yaml.SequenceNode).Encode(providers)
 	})
 }
 

@@ -5,10 +5,12 @@ import (
 	"math/rand"
 	"strings"
 	"testing"
+
+	"github.com/fishioon/aicat/internal/config"
 )
 
 func TestNewIDLockedProperties(t *testing.T) {
-	s := &Store{models: map[string]ModelList{}}
+	s := &Store{models: map[string]ModelState{}}
 	inputs := []struct {
 		name string
 		url  string
@@ -36,7 +38,7 @@ func TestNewIDLockedProperties(t *testing.T) {
 			t.Fatalf("duplicate id %q", id)
 		}
 		seen[id] = true
-		s.entries = append(s.entries, entry{ID: id, Name: in.name, BaseURL: in.url})
+		s.entries = append(s.entries, entry{Provider: config.Provider{ID: id, Name: in.name, BaseURL: in.url}})
 	}
 }
 
@@ -44,7 +46,7 @@ func TestResolveAndCatalogProperties(t *testing.T) {
 	rng := rand.New(rand.NewSource(2026))
 	modelPool := []string{"gpt-4o", "claude-sonnet", "deepseek-r1", "openai/gpt-4o", "qwen-max"}
 	for range 200 {
-		s := &Store{models: map[string]ModelList{}}
+		s := &Store{models: map[string]ModelState{}}
 		nProviders := rng.Intn(4) + 1
 		for i := range nProviders {
 			id := s.newIDLocked("prov", "https://example.com/v1")
@@ -62,8 +64,8 @@ func TestResolveAndCatalogProperties(t *testing.T) {
 			if i%2 == 0 {
 				disabled = picked
 			}
-			s.entries = append(s.entries, entry{ID: id, Name: id, BaseURL: "https://example.com/v1", Disabled: disabled})
-			s.models[id] = ModelList{Models: ms}
+			s.entries = append(s.entries, entry{Provider: config.Provider{ID: id, Name: id, BaseURL: "https://example.com/v1", Disabled: disabled}})
+			s.models[id] = ModelState{ModelList: ModelList{Models: ms}}
 		}
 
 		for _, item := range s.catalog() {

@@ -15,6 +15,7 @@ import (
 
 	"github.com/fishioon/aicat/internal/config"
 	"github.com/fishioon/aicat/internal/messages"
+	"github.com/fishioon/aicat/scripts/homemigration"
 	"go.yaml.in/yaml/v4"
 )
 
@@ -72,32 +73,7 @@ func migrate(home, out string, accounts []binding) error {
 		return err
 	}
 	defer os.RemoveAll(stage)
-	if err = os.CopyFS(stage, os.DirFS(home)); err != nil {
-		return err
-	}
-	// CopyFS uses default permissions. Restore private files and keep writes inside the copy.
-	if err = filepath.WalkDir(stage, func(path string, entry os.DirEntry, err error) error {
-		if err != nil || path == stage {
-			return err
-		}
-		rel, err := filepath.Rel(stage, path)
-		if err != nil {
-			return err
-		}
-		if entry.Type()&os.ModeSymlink != 0 {
-			top, _, _ := strings.Cut(filepath.ToSlash(rel), "/")
-			switch top {
-			case "aicat.yaml", "rooms.db", "rooms.db-shm", "rooms.db-wal", "rooms.db-journal", "state", "credentials", "rooms":
-				return fmt.Errorf("linked migration path: %s", rel)
-			}
-			return nil
-		}
-		info, err := os.Stat(filepath.Join(home, rel))
-		if err != nil {
-			return err
-		}
-		return os.Chmod(path, info.Mode().Perm())
-	}); err != nil {
+	if err = homemigration.Copy(home, stage, true); err != nil {
 		return err
 	}
 	oldPlugins, plugins := filepath.Join(stage, "extensions"), filepath.Join(stage, "plugins")
@@ -110,6 +86,9 @@ func migrate(home, out string, accounts []binding) error {
 		}
 	}
 	if err = convert(stage, accounts); err != nil {
+		return err
+	}
+	if err = homemigration.Convert(stage); err != nil {
 		return err
 	}
 	return os.Rename(stage, out)

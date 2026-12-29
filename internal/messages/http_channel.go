@@ -25,6 +25,7 @@ import (
 	"github.com/fishioon/aicat/internal/channelplugin"
 	"github.com/fishioon/aicat/internal/config"
 	"github.com/fishioon/aicat/internal/favicon"
+	layout "github.com/fishioon/aicat/internal/home"
 )
 
 const roomPresentationTTL = 10 * time.Minute
@@ -615,7 +616,7 @@ func (c *Channel) startManaged(ctx context.Context, cfg map[string]any) (*manage
 	c.mu.Lock()
 	c.manifest = m
 	c.mu.Unlock()
-	roomsDir, err := filepath.Abs(filepath.Join(c.home, "rooms"))
+	roomsDir, err := filepath.Abs(layout.Rooms(c.home))
 	if err != nil {
 		return nil, httpConnectRequest{}, err
 	}
@@ -625,7 +626,7 @@ func (c *Channel) startManaged(ctx context.Context, cfg map[string]any) (*manage
 	if m.SharedProcess {
 		req.AccountID = c.AccountID()
 	}
-	proc, err := c.Processes.start(ctx, filepath.Join(c.home, "state", "channels", c.Account.PluginID), plugin, extra)
+	proc, err := c.Processes.start(ctx, filepath.Join(layout.Channels(c.home), c.Account.PluginID), plugin, extra)
 	return proc, req, err
 }
 

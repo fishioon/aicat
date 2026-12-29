@@ -22,7 +22,7 @@ function failures(home) {
 }
 
 function roomRecord(home, id) {
-  const db = new DatabaseSync(path.join(home, "rooms.db"), { readOnly: true });
+  const db = new DatabaseSync(path.join(home, "state/rooms.db"), { readOnly: true });
   try {
     const row = db.prepare("SELECT room_id AS id, channel_id AS channel, account_id, conversation, kind, peer_id, settings_json, runtime_json FROM rooms WHERE room_id = ? AND registered = 1").get(id);
     assert(row, "Missing Room row " + id);

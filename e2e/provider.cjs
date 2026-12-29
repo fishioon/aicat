@@ -82,11 +82,15 @@ async function runCoreProvider(mode) {
         });
       },
     }, async ({ page, home, proxyPort: port, fixturePort: fixture, launch, shot, state, check, wait }) => {
-      const secrets = path.join(home, "providers.json");
-      fs.writeFileSync(secrets, JSON.stringify({ providers: [{ id: "openai", name: "OpenAI", baseUrl: `http://127.0.0.1:${fixture}/v1`, key: SAVED_KEY }] }), { mode: 0o600 });
-      fs.writeFileSync(path.join(home, "provider-models.json"), "null");
+      const secrets = path.join(home, "credentials/providers.json");
+      const fixtureUrl = `http://127.0.0.1:${fixture}/v1`;
+      fs.mkdirSync(path.dirname(secrets), { mode: 0o700, recursive: true });
+      fs.mkdirSync(path.join(home, "state"), { mode: 0o700, recursive: true });
+      fs.appendFileSync(path.join(home, "aicat.yaml"), `providers: [{id: openai, name: OpenAI, baseUrl: "${fixtureUrl}", credential: openai}]\n`);
+      fs.writeFileSync(secrets, JSON.stringify({ openai: {baseUrl: fixtureUrl, key: SAVED_KEY} }), { mode: 0o600 });
+      fs.writeFileSync(path.join(home, "state/provider-models.json"), "null");
       if (mode === "overview-provider") {
-        fs.writeFileSync(path.join(home, "usage.jsonl"), ["", "removed-provider", "openai"].map((p) => JSON.stringify({
+        fs.writeFileSync(path.join(home, "state/usage.jsonl"), ["", "removed-provider", "openai"].map((p) => JSON.stringify({
           t: new Date().toISOString(), provider: p, agent: "codex", model: "sample-model", api: "responses", status: 200, in: 100, ms: 100,
         })).join("\n") + "\n", { mode: 0o600 });
       }
@@ -208,7 +212,7 @@ async function runCoreProvider(mode) {
       await wait(async () => (await state()).providers[0]?.models.models.length === 2);
       const savedProvider = (await state()).providers[0];
       assert.deepEqual([savedProvider.id, savedProvider.name, savedProvider.baseUrl], ["openai", "OpenAI", `http://127.0.0.1:${fixture}/v1`]);
-      assert.equal(JSON.parse(fs.readFileSync(secrets)).providers[0].id, "openai");
+      assert.equal(JSON.parse(fs.readFileSync(secrets)).openai.key, SAVED_KEY);
       await page.reload();
       await page.locator('#module-sidebar [data-provider-id="openai"]').waitFor();
       assert.equal(await page.locator("#usage-tokens").count(), 0);
@@ -337,7 +341,7 @@ async function runCoreProvider(mode) {
       await ticks.first().uncheck();
       await wait(async () => (await anthropic()).enabled.join() === "claude-other");
       assert.equal((await anthropic()).picked, true);
-      assert.deepEqual(JSON.parse(fs.readFileSync(secrets)).providers.find((p) => p.id === "anthropic").disabled, ["claude-test"]);
+      assert.match(fs.readFileSync(path.join(home, "aicat.yaml"), "utf8"), /disabled:\s*- claude-test/);
       assert.deepEqual(await ids({ "anthropic-version": "2023-06-01" }), ["openai/saved-test", "openai/saved-other", "anthropic/claude-other"]);
       assert.equal((await message("claude-test")).status, 400);
       assert.equal((await message("anthropic/claude-test")).status, 200);
@@ -398,7 +402,7 @@ async function runCoreProvider(mode) {
       assert(held.ttftMs >= 300, "first token time " + held.ttftMs);
       const summary = await usage();
       assert(summary.agents.some((a) => a.name === "Claude Code") && summary.models.some((m) => m.key === "claude-test"));
-      const ledger = path.join(home, "usage.jsonl");
+      const ledger = path.join(home, "state/usage.jsonl");
       assert.equal(fs.statSync(ledger).mode & 0o777, 0o600);
       const lines = fs.readFileSync(ledger, "utf8");
       assert(!lines.includes(KEY) && !lines.includes(AGENT_KEY));
@@ -429,6 +433,8 @@ async function runCoreProvider(mode) {
       const manage = row.getByText("管理");
       await ((await manage.count()) ? manage : row).first().click();
       await page.locator("#provider-url").fill(`http://localhost:${fixture}/v1`);
+      assert(await page.locator("#provider-save").isDisabled());
+      await page.locator("#provider-key").fill(KEY);
       await page.locator("#provider-save").click();
       await wait(async () => (await anthropic()).baseUrl === `http://localhost:${fixture}/v1`);
       assert.equal((await message()).status, 200);
@@ -479,7 +485,7 @@ async function runCoreProvider(mode) {
       const timing = (await state()).providers.find((p) => p.id === "icon-timing");
       assert.match(timing.icon, /^data:image\/png;base64,/);
       assert(iconSeen.findIndex((r) => r.url === "/favicon.ico") > iconSeen.findLastIndex((r) => r.url === "/v1/models"));
-      assert.equal(JSON.parse(fs.readFileSync(secrets)).providers.find((p) => p.id === "icon-timing").icon, timing.icon);
+      assert.equal(JSON.parse(fs.readFileSync(path.join(home, "state/provider-models.json")))["icon-timing"].icon, timing.icon);
       const afterSave = iconSeen.length;
       await page.locator("#home-overview").click();
       await page.locator('#module-sidebar [data-provider-id="icon-timing"] .provider-icon img').waitFor();
@@ -698,6 +704,7 @@ async function runModelState() {
       await page.waitForFunction(() => !document.querySelector("#provider-name").disabled);
       assert.deepEqual((await saved()).enabled, ["beta", "gamma"]);
       await page.locator("#provider-url").fill(origin + "/b/v1");
+      await page.locator("#provider-key").fill("fixture-replacement-key");
       await page.locator("#provider-save").click();
       await wait(async () => (await saved()).baseUrl === origin + "/b/v1");
       await page.waitForFunction(() => !document.querySelector("#provider-name").disabled);

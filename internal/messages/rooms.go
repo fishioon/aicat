@@ -14,6 +14,7 @@ import (
 	"github.com/fishioon/aicat/internal/agent"
 	"github.com/fishioon/aicat/internal/channelplugin"
 	"github.com/fishioon/aicat/internal/config"
+	layout "github.com/fishioon/aicat/internal/home"
 )
 
 type roomSnapshot struct {
@@ -98,7 +99,7 @@ func UpdateRoomSettings(ctx context.Context, home, id string, patch RoomPatch, r
 		}
 		checkedAgent = patch.targetAgent(room)
 		checkedAccount = room.cfg.Extensions[checkedAgent].AccountSession
-		if err := runner.ValidateModel(ctx, checkedAgent, filepath.Join(home, "rooms", id), *patch.Model); err != nil {
+		if err := runner.ValidateModel(ctx, checkedAgent, filepath.Join(layout.Rooms(home), id), *patch.Model); err != nil {
 			return err
 		}
 	}
@@ -134,7 +135,7 @@ func ListRoomModels(ctx context.Context, home, id string, runner *agent.Runner) 
 	if err != nil {
 		return nil, err
 	}
-	models, err := runner.ListModels(ctx, room.settings.Agent, filepath.Join(home, "rooms", id))
+	models, err := runner.ListModels(ctx, room.settings.Agent, filepath.Join(layout.Rooms(home), id))
 	if err != nil {
 		return nil, err
 	}
@@ -282,7 +283,7 @@ func ReadRoomMessages(ctx context.Context, home, id string, limit int) ([]Messag
 	if limit < 1 || limit > 200 {
 		limit = 50
 	}
-	return readMessageLog(filepath.Join(home, "rooms", id, "context", "messages.log"), limit)
+	return readMessageLog(filepath.Join(layout.Rooms(home), id, "context", "messages.log"), limit)
 }
 
 func (r RoomRecord) channelSettings(home string, cfg config.Config, m *channelplugin.Manifest) config.RoomSettings {

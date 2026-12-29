@@ -16,6 +16,7 @@ import (
 
 	"github.com/fishioon/aicat/internal/config"
 	"github.com/fishioon/aicat/internal/fileio"
+	layout "github.com/fishioon/aicat/internal/home"
 )
 
 func newID() string {
@@ -137,7 +138,7 @@ func appendJSONL(file string, msgs []Message, commit func(int64) error) (err err
 }
 
 func (c *Channel) roomDir(id string) string {
-	return filepath.Join(c.home, "rooms", id)
+	return filepath.Join(layout.Rooms(c.home), id)
 }
 
 func (c *Channel) appendRoom(accountID, conv, id string, msgs []Message) (storedRoom, error) {

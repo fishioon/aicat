@@ -378,7 +378,7 @@ fixtureChannel({timestamp:${!!prompt},sent:${JSON.stringify(sentLog)},async medi
   const filename = path.join(roomDir, "attachments", attachmentID);
   const messages = () => readJSONL(path.join(roomDir, "context", "messages.log"));
   await emit({...message,msgid:"media-seed",msgtime:Date.now()-1200000});
-  const mediaClient=createMCPClient(port,fs.readFileSync(path.join(home,"mcp-token"),"utf8").trim());
+  const mediaClient=createMCPClient(port,fs.readFileSync(path.join(home,"credentials/mcp-token"),"utf8").trim());
   await mediaClient.rpc("initialize",{protocolVersion:"2025-06-18",capabilities:{},clientInfo:{name:"fixture",version:"1"}});
   const getMedia=media_id=>mediaClient.tool("messages_get_media",{room_id:room.id,media_id});
   assert((await getMedia("other-room")).json.result.isError);
@@ -447,7 +447,7 @@ fixtureChannel({timestamp:${!!prompt},sent:${JSON.stringify(sentLog)},async medi
     assert.deepEqual(readJSONL(sentLog).slice(-2).map((ev) => ev.text.content), [visionCode, detailCode]);
 
     await emit({ ...bare, msgid: "slow-image", msgtime: Date.now()-1200000, image: { media_id: slowMediaID } });
-    const mcp = createMCPClient(port, fs.readFileSync(path.join(home, "mcp-token"), "utf8").trim());
+    const mcp = createMCPClient(port, fs.readFileSync(path.join(home, "credentials/mcp-token"), "utf8").trim());
     await mcp.rpc("initialize",{protocolVersion:"2025-06-18",capabilities:{},clientInfo:{name:"fixture",version:"1"}});
     const to = await mcp.tool("messages_get_media", { room_id: room.id, media_id: slowMediaID });
     assert.equal(to.status, 200);
@@ -504,7 +504,7 @@ main().catch((e) => { report.error = e.stack; console.error(e); process.exitCode
   await stopApp().catch((e) => { report.passed = false; report.error ??= e.stack; process.exitCode = 1; });
   await registry?.close();
   if (!realModel) { report.providerRequests = providerRequests; if (fixtureErrors.length) report.fixtureErrors = fixtureErrors; }
-  if (generateImage || prompt) fs.rmSync(path.join(home, "providers.json"), { force: true });
+  if (generateImage || prompt) fs.rmSync(path.join(home, "credentials/providers.json"), { force: true });
   if (fs.existsSync(home)) fs.writeFileSync(reportFile, JSON.stringify(report, null, 2) + "\n", { mode: 0o600 });
   console.log(JSON.stringify({ passed: report.passed, report: reportFile }));
 });

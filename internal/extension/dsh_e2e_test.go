@@ -185,7 +185,7 @@ func TestLiveDSH(t *testing.T) {
 	if lists.Load() < 2 {
 		t.Fatalf("MCP discovery on new and resumed sessions: %d", lists.Load())
 	}
-	f, err := os.Open(filepath.Join(home, "usage.jsonl"))
+	f, err := os.Open(filepath.Join(home, "state", "usage.jsonl"))
 	must(err)
 	defer f.Close()
 	scanner := bufio.NewScanner(f)

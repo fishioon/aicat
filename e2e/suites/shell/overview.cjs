@@ -18,19 +18,24 @@ async function checkFirstUse(page) {
     const panel = main.locator(".page-empty");
     await panel.getByRole("heading").waitFor();
     const bounds = await main.boundingBox();
-    const layout = [];
+    const layout = {};
     for (const selector of [".brand-mark", "h2", "p", "button"]) {
       const part = panel.locator(selector);
-      if (route === "schedules" && selector === "button") {
+      if ((route === "schedules" && selector === "button") || (route === "messages" && selector === "p")) {
         assert.equal(await part.count(), 0);
         continue;
       }
       const box = await part.boundingBox();
       assert(box && Math.abs(box.x + box.width / 2 - bounds.x - bounds.width / 2) < 1, route + " " + selector);
-      layout.push([Math.round(box.y), box.height]);
+      layout[selector] = { y: Math.round(box.y), height: box.height };
     }
     reference ??= layout;
-    assert.deepEqual(layout, reference.slice(0, layout.length), route);
+    for (const [selector, box] of Object.entries(layout)) {
+      const expected = route === "messages" && selector === "button"
+        ? { ...reference.button, y: reference.p.y }
+        : reference[selector];
+      assert.deepEqual(box, expected, route + " " + selector);
+    }
   }
   await page.locator("#nav-overview").click();
 }
@@ -82,7 +87,7 @@ module.exports = () => runE2E({ scenario: "overview" }, async ({ page, root, hom
       const t = new Date(); t.setDate(t.getDate() - days);
       return JSON.stringify({ t: t.toISOString(), provider: "review-provider", agent: "codex", model: "review-model", api: "responses", status: 200, in: 100 * (i + 1), ms: 100 });
     }).join("\n") + "\n";
-    fs.writeFileSync(path.join(home, "usage.jsonl"), ledger, { mode: 0o600 });
+    fs.writeFileSync(path.join(home, "state/usage.jsonl"), ledger, { mode: 0o600 });
     await launch();
     await wait(async () => (await page.locator("#usage-requests").innerText()) === "1");
     assert.equal(await page.locator(".ov-empty").count(), 0);

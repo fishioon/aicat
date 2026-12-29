@@ -11,7 +11,6 @@ import (
 	"net/http"
 	"os"
 	"os/exec"
-	"path/filepath"
 	"regexp"
 	"slices"
 	"strings"
@@ -19,6 +18,7 @@ import (
 
 	"github.com/fishioon/aicat/internal/agent/transport"
 	"github.com/fishioon/aicat/internal/config"
+	layout "github.com/fishioon/aicat/internal/home"
 	"golang.org/x/mod/semver"
 )
 
@@ -226,12 +226,11 @@ func (a *ACPLaunch) ModelAPI(s config.Extension, declared string) string {
 
 // Keep gateway credentials separate from native subscriptions.
 func (a *ACPLaunch) Home(home, id, api string) string {
-	if a != nil && api != "" {
-		return filepath.Join(home, "agent-sessions-alt", id)
+	if api != "" {
+		return layout.Gateway(home, id)
 	}
-	return AgentHome(home, id)
+	return layout.Account(home, id)
 }
-func AgentHome(home, id string) string { return filepath.Join(home, "agent-sessions", id) }
 
 func (a *ACPLaunch) Environment(rt, home, tmp string) []string {
 	env := RuntimeEnv(rt, home, tmp)

@@ -203,7 +203,7 @@ async function checkCodexSources(name,id){
  assert.equal((await room(name)).settings.model,"fixture/room-b");
  const attempts=()=>trace().filter(x=>x.method==="account/login/start").length;
  const before=attempts();
- const hold=path.join(home,"codex-account","hold-login");
+ const hold=path.join(home,"agents/codex/account","hold-login");
  fs.writeFileSync(hold,"");
  await page.locator("#agent-login").click();
  await wait(()=>attempts()===before+1);
@@ -265,7 +265,8 @@ async function installRoomChannel(p) {
    args: [path.resolve('e2e/fixtures/acp-room-agent.cjs'),root,id],
    roomArgs: ['${roomDir}', 'room=${roomId}'],
  }]));
- fs.writeFileSync(path.join(home,'aicat.yaml'),JSON.stringify({ui:{language:'zh-Hans',theme:'light'},gateway:{addr:'127.0.0.1:'+p},systemProxy:{enabled:false},extensions:{traffic:{enabled:false},codex:{defaultModel:'fixture/room-a'}},messageExecution:{triggerMaxAge:'15m'},roomDefaults:{automatic:false}}));
+ const providers=require('./fixtures/room-provider.cjs').seedRoomProvider(home,['room-a','room-b','bad-model','rerouted']);
+ fs.writeFileSync(path.join(home,'aicat.yaml'),JSON.stringify({providers,ui:{language:'zh-Hans',theme:'light'},gateway:{addr:'127.0.0.1:'+p},systemProxy:{enabled:false},extensions:{traffic:{enabled:false},codex:{defaultModel:'fixture/room-a'}},messageExecution:{triggerMaxAge:'15m'},roomDefaults:{automatic:false}}));
  fs.writeFileSync(path.join(root,'os-state.json'),JSON.stringify({services:[],trusted:true,recordProxyWrites:true}));
  const archives={};
  for(const [name,api] of [['room-channel',4],['bad-channel',1],['bad-entry',4],['bad-template',4],['bad-field',4],['bad-status',4]]){
@@ -486,7 +487,6 @@ async function checkRestart(a, b, p, before) {
 }
 
 (async()=>{try{
- require('./fixtures/room-provider.cjs').seedRoomProvider(home,['room-a','room-b','bad-model','rerouted']);
  const p=await port();base='http://127.0.0.1:'+p;
  await installRoomChannel(p);
  await sendFixture(home,channel,{presentations:[{roomid:'chat-a',name:'Room A'},{roomid:groupRoom,name:'Room B',kind:'group'},{roomid:'presentation-only',name:'unused'}]});

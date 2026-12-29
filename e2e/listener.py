@@ -74,7 +74,7 @@ def main():
         return wait_for(lambda: next((r for r in records() if r['url'].endswith(path) and r['state'] == 'completed'), None))
 
     def send_tls(path):
-        trust = ssl.create_default_context(cafile=str(home / 'ca' / 'mitmproxy-ca-cert.pem'))
+        trust = ssl.create_default_context(cafile=str(home / 'credentials/ca' / 'mitmproxy-ca-cert.pem'))
         conn = http.client.HTTPSConnection(endpoint['host'], endpoint['port'], context=trust, timeout=7)
         conn.set_tunnel('localhost', tls_server.server_port)
         conn.connect()
@@ -111,7 +111,7 @@ def main():
             launch()
             send('/http-transport')
             send_tls('/tls-transport')
-            current = (home / 'ca' / 'mitmproxy-ca-cert.pem').read_bytes()
+            current = (home / 'credentials/ca' / 'mitmproxy-ca-cert.pem').read_bytes()
             if ca is None:
                 ca = current
             assert ca == current

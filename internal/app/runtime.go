@@ -19,6 +19,7 @@ import (
 	"github.com/fishioon/aicat/internal/gateway/addons/api"
 	"github.com/fishioon/aicat/internal/gateway/addons/publicfiles"
 	capture "github.com/fishioon/aicat/internal/gateway/addons/traffic"
+	layout "github.com/fishioon/aicat/internal/home"
 	"github.com/fishioon/aicat/internal/listenaddr"
 	"github.com/fishioon/aicat/internal/mcphub"
 	"github.com/fishioon/aicat/internal/mcpserver"
@@ -62,7 +63,7 @@ type runtime struct {
 }
 
 func openRuntimeLog(home string) (func(), error) {
-	dir := filepath.Join(home, "logs")
+	dir := layout.Logs(home)
 	if err := os.MkdirAll(dir, 0700); err != nil {
 		return nil, err
 	}
@@ -84,6 +85,9 @@ func builtinExtensions() []*extension.Item {
 }
 
 func start(ctx context.Context, o Options) (result *runtime, startErr error) {
+	if err := layout.Check(o.Home); err != nil {
+		return nil, err
+	}
 	closeLog, err := openRuntimeLog(o.Home)
 	if err != nil {
 		return nil, err
@@ -113,14 +117,14 @@ func start(ctx context.Context, o Options) (result *runtime, startErr error) {
 			return nil, err
 		}
 	}
-	caDir := filepath.Join(o.Home, "ca")
-	if err = os.MkdirAll(caDir, 0700); err != nil {
+	credentials := layout.Credentials(o.Home)
+	if err = os.MkdirAll(credentials, 0700); err != nil {
 		return nil, err
 	}
-	if err = os.Chmod(caDir, 0700); err != nil {
+	if err = os.Chmod(credentials, 0700); err != nil {
 		return nil, err
 	}
-	ca, err := certificate.Open(caDir)
+	ca, err := certificate.Open(layout.CA(o.Home))
 	if err != nil {
 		return nil, err
 	}
@@ -181,7 +185,7 @@ func start(ctx context.Context, o Options) (result *runtime, startErr error) {
 			ModelBaseURL: "http://" + clientAddr + "/v1",
 			Providers:    providers,
 			MCPURL:       "http://" + clientAddr + "/mcp",
-			MCPTokenFile: filepath.Join(o.Home, "mcp-token"),
+			MCPTokenFile: layout.MCPToken(o.Home),
 		},
 		IssueRoomToken: roomTokens.Issue,
 		Public:         cfg.Gateway.Public,
@@ -250,7 +254,7 @@ func start(ctx context.Context, o Options) (result *runtime, startErr error) {
 			mcpGateway.Stop()
 		})
 		r.background.Go(func() { schedules.Run(runCtx) })
-		slog.Info("aicat ready at", "addr", cfg.Gateway.Addr, "ca", filepath.Join(caDir, "mitmproxy-ca-cert.pem"), "interceptHosts", cfg.Gateway.InterceptHosts)
+		slog.Info("aicat ready at", "addr", cfg.Gateway.Addr, "ca", ca.PublicPath(), "interceptHosts", cfg.Gateway.InterceptHosts)
 		return r, nil
 	case <-r.done:
 		return nil, r.err

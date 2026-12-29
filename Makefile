@@ -102,7 +102,7 @@ vet: bindings
 	$(GO) vet ./...
 
 fmt-check:
-	@test -z "$$(gofmt -l $$(rg --files cmd internal ui assets scripts/icon -g '*.go' -g '!node_modules'))" || { echo 'Run gofmt on Go sources'; exit 1; }
+	@test -z "$$(gofmt -l $$(rg --files cmd internal ui assets scripts -g '*.go' -g '!node_modules'))" || { echo 'Run gofmt on Go sources'; exit 1; }
 
 frontend-check: frontend-typecheck channel-check
 	npm --prefix ui run lint:translations

@@ -232,7 +232,7 @@ async function extensionSource({ page, root, home, rpc, wait, launch, stop, erro
     checks.push("不要求 .tgz 后缀的安装包地址与临时授权链接可用；安装包不显示独立版本字段，界面来源不暴露查询参数");
 
     await rpc("InstallExtensionSource", { source: registry + "/signed-redirect?signature=fixture-signed-secret" });
-    const before = fs.readFileSync(path.join(home, "channel-catalog.json"), "utf8");
+    const before = fs.readFileSync(path.join(home, "state/channel-catalog.json"), "utf8");
     const stable = fs.readFileSync(currentFile("fixture.archive"), "utf8");
     for (const [src, pat] of [
       [registry + "/unauthorized", /插件安装失败/],
@@ -247,7 +247,7 @@ async function extensionSource({ page, root, home, rpc, wait, launch, stop, erro
       ["https://user:password@github.com/fixture/channel", /账号密码/],
     ]) await rejection(src, pat);
     await rejection("@fixture/bad-source-channel", /integrity/i);
-    assert.equal(fs.readFileSync(path.join(home, "channel-catalog.json"), "utf8"), before);
+    assert.equal(fs.readFileSync(path.join(home, "state/channel-catalog.json"), "utf8"), before);
     assert.equal(fs.readFileSync(currentFile("fixture.archive"), "utf8"), stable);
     assertClean();
     checks.push("401/403、重定向后认证、404、无效 API、内置 ID 与包身份冲突、无效归档、命令行参数及完整性错误拒绝；不污染目录或覆盖原安装");
@@ -294,7 +294,7 @@ async function extensionSource({ page, root, home, rpc, wait, launch, stop, erro
     const scriptMarkers = (id) => execFileSync("find", [installedPath(id), "-name", "INSTALL_SCRIPT_RAN", "-o", "-name", "PREPARE_SCRIPT_RAN"], { encoding: "utf8" })
       .split("\n").filter(Boolean).map(file => path.basename(file)).sort();
     assert.deepEqual(scriptMarkers("wecom-local"), []);
-    const catalogFile = path.join(home, "channel-catalog.json");
+    const catalogFile = path.join(home, "state/channel-catalog.json");
     const readCatalog = () => JSON.parse(fs.readFileSync(catalogFile));
     const local = path.join(root, "企业微信 客户端.tgz");
     fs.copyFileSync(path.join(root, "wecom-local.tgz"), local);

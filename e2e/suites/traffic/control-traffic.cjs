@@ -53,7 +53,7 @@ async function controlTraffic({ page, root, home, proxyPort, wait }) {
     await page.locator("#provider-save").click();
     await wait(async () => (await api(self + "/v1/models")).data?.length === 1);
     const models = await api(self + "/v1/models");
-    const token = fs.readFileSync(path.join(home, "mcp-token"), "utf8").trim();
+    const token = fs.readFileSync(path.join(home, "credentials/mcp-token"), "utf8").trim();
     const body = JSON.stringify({
       jsonrpc: "2.0", id: 1, method: "initialize",
       params: { protocolVersion: "2025-06-18", capabilities: {}, clientInfo: { name: "control-fixture", version: "1" } },

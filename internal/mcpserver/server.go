@@ -12,7 +12,6 @@ import (
 	"net/http"
 	"net/url"
 	"os"
-	"path/filepath"
 	"slices"
 	"strconv"
 	"strings"
@@ -20,6 +19,7 @@ import (
 
 	"github.com/fishioon/aicat/internal/agent"
 	"github.com/fishioon/aicat/internal/config"
+	layout "github.com/fishioon/aicat/internal/home"
 	"github.com/fishioon/aicat/internal/messages"
 	"github.com/fishioon/aicat/internal/provider"
 	"github.com/fishioon/aicat/internal/scheduler"
@@ -512,13 +512,16 @@ func New(runCtx context.Context, home, token string, flows *traffic.Service, roo
 }
 
 func Token(home string) (string, error) {
-	path := filepath.Join(home, "mcp-token")
+	path := layout.MCPToken(home)
 	if _, err := os.Lstat(path); errors.Is(err, os.ErrNotExist) {
 		raw := make([]byte, 32)
 		if _, err = rand.Read(raw); err != nil {
 			return "", err
 		}
-		f, err := os.CreateTemp(home, ".mcp-token-*")
+		if err = os.MkdirAll(layout.Credentials(home), 0700); err != nil {
+			return "", err
+		}
+		f, err := os.CreateTemp(layout.Credentials(home), ".mcp-token-*")
 		if err != nil {
 			return "", err
 		}

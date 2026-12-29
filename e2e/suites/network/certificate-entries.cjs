@@ -27,7 +27,7 @@ async function certificateEntries({ page, root, home, current, wait, fixture, st
     const ca = inspect
       ? undefined
       : decrypted
-        ? fs.readFileSync(path.join(home, "ca", "mitmproxy-ca-cert.pem"))
+        ? fs.readFileSync(path.join(home, "credentials/ca", "mitmproxy-ca-cert.pem"))
         : upstreamCert.cert;
     const { cert, response } = await tlsConnectProbe(proxyPort, hostname, port, { ca, requestPath: "/" + label });
     assert.match(response, /HTTP\/1\.1 200/);
@@ -53,7 +53,7 @@ async function certificateEntries({ page, root, home, current, wait, fixture, st
   try {
     await setLocale("zh-Hans");
     await stop();
-    writeCertificate(root, path.join(home, "ca"), true);
+    writeCertificate(root, path.join(home, "credentials/ca"), true);
     await launch();
     await page.locator("#nav-extensions").click();
     await page.locator("#extension-traffic").click();

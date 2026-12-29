@@ -22,7 +22,7 @@ curl --proxy http://127.0.0.1:9981 http://example.com
 - **ACP model source** Choose **Agent account** or **AiCat model gateway** in the extension details. ACP sign-in keeps the account private to that agent. Use **Refresh status** or **Sign out** when supported. For terminal-only agents or agents without an ACP sign-in method, follow the agent’s instructions using the isolated home shown in the extension. Then select **Refresh status** or **Load models**. Gateway mode requires support for OpenAI Chat Completions, `OPENAI_BASE_URL` and `OPENAI_MODEL`. Each source keeps its own settings and default model. Switching sources or signing in starts a new session on the next turn. Room replies require access to the `messages_send` tool on the `aicat` server.
 - **Default model** Each Agent saves the first compatible model when one becomes available. Change it in the extension. Signing in, syncing and disabling models preserve existing choices. If a model becomes unavailable, select another one manually.
 - **Rooms** Ask the Agent to list available models, switch models or restore the default. A change applies only to that Room, starting with the next turn.
-- **MCP:** Use `http://127.0.0.1:9981/mcp` with Streamable HTTP and `Authorization: Bearer <token>`. The token is stored in `mcp-token` under the data directory. Copy the URL and token from Home → Setup guide → MCP server. Share the token only with trusted apps.
+- **MCP:** Use `http://127.0.0.1:9981/mcp` with Streamable HTTP and `Authorization: Bearer <token>`. The token is stored in `credentials/mcp-token` under the data directory. Copy the URL and token from Home → Setup guide → MCP server. Share the token only with trusted apps.
 
 MCP starts with aicat. To share external tools, open Settings → External MCP servers, add an HTTP or stdio server and select its tools. You can disable each server individually while keeping the built-in tools available.
 
@@ -43,6 +43,23 @@ curl http://127.0.0.1:9981/api/traffic
 | `GET /api/traffic` | Request summaries; supports `limit`, `before`, `host`, `method`, `state`, and `q` |
 | `GET /api/traffic/{id}` | Headers and body references at all four observation points |
 | `GET /api/bodies/{id}` | Retained body bytes; `X-Aicat-Body-State` indicates capture state |
+
+## Data directory
+
+The default home is `~/.aicat`. Use `--home` to select a separate directory. Before starting the new version on an existing installation, [migrate the stopped home once](development.md#数据目录迁移).
+
+| Path | Purpose |
+| --- | --- |
+| `aicat.yaml` | Main settings, extensions, providers, MCP and schedules |
+| `credentials/` | Host-managed keys, accounts and certificates. External clients should use only the public certificate at `credentials/ca/mitmproxy-ca-cert.pem` |
+| `state/` | Room database, channel state, usage, synced models, plugin sources and proxy recovery data |
+| `rooms/` | Room history, attachments and workspace files. Back up with the database |
+| `agents/` | Separate `account/` and `gateway/` profiles for each Agent. These can contain private sessions and login data |
+| `plugins/` | Installed packages and dependencies managed through Extensions |
+| `cache/` | Rebuildable files. Safe to clear when stopped |
+| `logs/` | Diagnostic logs. Safe to clear when stopped |
+
+Quit the app and stop services using this directory before taking a backup. Protect the entire backup as sensitive data.
 
 ## Configuration
 
@@ -74,7 +91,7 @@ traffic:
   maxTotalBodyBytes: 67108864
 ```
 
-Traffic records are held in bounded memory. Records may be evicted or truncated when limits are reached and are cleared on exit. These limits do not affect forwarding. Provider keys are stored separately in `providers.json` under the data directory with permissions `0600`, rather than in `aicat.yaml`.
+Traffic records are held in bounded memory. Records may be evicted or truncated when limits are reached and are cleared on exit. These limits do not affect forwarding. The `providers` section in `aicat.yaml` stores names, endpoints, credential references and disabled models. Keys in `credentials/providers.json` (mode `0600`) are bound to their saved endpoint. Change the endpoint in the provider editor and re-enter the key there.
 
 In **Extensions**, choose [WeCom](https://github.com/fishioon/aicat-wecom-local) or [XChat](https://github.com/fishioon/aicat-xchat#配置项) and select **Install**. Both install from the default branch of a public GitHub repository without a GitHub sign-in. Before enabling XChat, follow the extension’s setup guide to prepare your X app credentials, user credentials, and XChat private key.
 

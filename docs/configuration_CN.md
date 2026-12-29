@@ -22,7 +22,7 @@ curl --proxy http://127.0.0.1:9981 http://example.com
 - **ACP 模型来源** 在扩展详情选择「Agent 自有账号」或「AiCat 模型网关」。前者通过 ACP 登录，账号仅供该 Agent 使用。点击「刷新状态」重新检查，支持退出时可在此退出。若 Agent 只支持终端登录或未提供登录方式，请按其说明在扩展页显示的独立主目录中手动配置，再点「刷新状态」或「读取模型列表」。网关模式要求 Agent 支持 OpenAI Chat Completions、`OPENAI_BASE_URL` 和 `OPENAI_MODEL`。两个来源分别保存配置和默认模型。切换来源或登录账号后，下次对话会创建新会话。Room 回复需要允许 `aicat` 服务的 `messages_send` 工具。
 - **默认模型** 每个 Agent 首次获得可用模型时保存第一个兼容模型。之后可在扩展详情中修改。登录、同步或停用模型都不会替换已有选择。模型失效时，需要手动重新选择。
 - **Room** 可以在对话中请 Agent 列出模型、切换模型或恢复默认。切换只影响当前 Room，从下一轮生效。
-- **MCP**：地址为 `http://127.0.0.1:9981/mcp`（Streamable HTTP），`Authorization: Bearer <token>`，token 在数据目录的 `mcp-token`。在「主页 → 接入指南 → MCP 服务」复制地址和令牌。只将令牌交给可信应用。
+- **MCP**：地址为 `http://127.0.0.1:9981/mcp`（Streamable HTTP），`Authorization: Bearer <token>`，token 在数据目录的 `credentials/mcp-token`。在「主页 → 接入指南 → MCP 服务」复制地址和令牌。只将令牌交给可信应用。
 
 MCP 随 aicat 启动。要接入外部工具，打开「设置 → 外部 MCP 服务」，添加 HTTP 或 stdio 服务并选择要共享的工具。每个服务都可以单独停用，内置工具仍然可用。
 
@@ -43,6 +43,23 @@ curl http://127.0.0.1:9981/api/traffic
 | `GET /api/traffic` | 请求摘要；支持 `limit`、`before`、`host`、`method`、`state`、`q` |
 | `GET /api/traffic/{id}` | 单个请求在四个观测位置的 headers 与 body 引用 |
 | `GET /api/bodies/{id}` | 已保留的 body 字节；`X-Aicat-Body-State` 表示采集状态 |
+
+## 数据目录
+
+默认数据目录是 `~/.aicat`，可用 `--home` 指定独立目录。首次升级旧目录时，请在启动新版前执行[一次性迁移](development.md#数据目录迁移)。
+
+| 路径 | 用途与维护 |
+| --- | --- |
+| `aicat.yaml` | 主配置，含用户设置、扩展、供应商、MCP 与定时任务 |
+| `credentials/` | 宿主管理的密钥、账号凭据和证书私钥。更新外部证书路径时只使用公开证书 `credentials/ca/mitmproxy-ca-cert.pem` |
+| `state/` | Room 数据库、渠道状态、用量记录、已同步的模型目录、插件来源和代理恢复信息，须保留 |
+| `rooms/` | 每个 Room 的消息历史、附件和工作文件，随数据库一起备份 |
+| `agents/` | 各 Agent 独立的 `account/` 和 `gateway/` 主目录，可能包含原生登录信息和会话 |
+| `plugins/` | 安装包及依赖，通过扩展页管理 |
+| `cache/` | 可重建的缓存，停机后可清理 |
+| `logs/` | 诊断日志，停机后可清理 |
+
+备份前正常退出应用并停止所有使用该目录的服务。整份备份按敏感数据保管。
 
 ## 配置
 
@@ -74,7 +91,7 @@ traffic:
   maxTotalBodyBytes: 67108864
 ```
 
-流量记录保存在有界内存中，超出上限会淘汰或截断，退出即清空；这些上限不影响实际转发。供应商密钥单独存放在数据目录的 `providers.json`（权限 0600），不写入 `aicat.yaml`。
+流量记录保存在有界内存中，超出上限会淘汰或截断，退出即清空；这些上限不影响实际转发。供应商名称、接口地址、凭据引用和禁用的模型保存在 `aicat.yaml` 的 `providers` 中。密钥存放在 `credentials/providers.json`（权限 0600），只对保存时的接口地址有效。请在供应商页面更改地址并重新输入密钥。
 
 在「扩展 → 官方推荐」中选择[企业微信](https://github.com/fishioon/aicat-wecom-local)或 [XChat](https://github.com/fishioon/aicat-xchat#配置项)，点击「安装」。两者都从公开 GitHub 仓库的默认分支安装，无需登录 GitHub。启用 XChat 前，请按扩展说明准备 X 应用和账号凭据及 XChat 私钥。
 

@@ -98,6 +98,9 @@ func TestProviderModelNames(t *testing.T) {
 
 func TestNativeAccountIsolation(t *testing.T) {
 	home := t.TempDir()
+	if err := os.MkdirAll(filepath.Join(home, "state"), 0700); err != nil {
+		t.Fatal(err)
+	}
 	for name, data := range map[string]string{
 		"aicat.yaml": `extensions:
   codex:
@@ -105,9 +108,10 @@ func TestNativeAccountIsolation(t *testing.T) {
     accountSession: linked
   other:
     defaultModel: "@chatgpt/same"
+providers:
+  - {id: chatgpt, name: API, baseUrl: "https://example.com/v1"}
 `,
-		"providers.json":       `{"providers":[{"id":"chatgpt","name":"API"}]}`,
-		"provider-models.json": `{"chatgpt":{"models":[{"id":"same"}]}}`,
+		"state/provider-models.json": `{"chatgpt":{"models":[{"id":"same"}]}}`,
 	} {
 		if err := os.WriteFile(filepath.Join(home, name), []byte(data), 0600); err != nil {
 			t.Fatal(err)

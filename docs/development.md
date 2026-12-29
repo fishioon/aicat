@@ -28,7 +28,7 @@ Go、Bun 和 UI 依赖版本分别以 `go.mod`、`runtime/channel-host/bun.json`
 
 Room 使用 Codex 时，回复结束后若上下文已占有效窗口的 15%（百万窗口约 15 万 Token），就提前压缩，为下一轮留出空间。执行中仍保留 20 万 Token 的自动压缩上限，小窗口模型可能更早触发。[启动参数](../internal/extension/codex/client.go)仅作用于 Room 启动的进程，不修改全局 Codex 配置。
 
-首次使用 Codex 扩展时从本地供应商配置和 `provider-models.json` 生成 `cache/codex-models.json`，保存供应商、同步模型或调整启用范围后会更新这份缓存。Room 启动 Codex 时通过 `model_catalog_json` 传入文件路径，子代理可以用 `供应商 ID/模型 ID` 指定已启用的对话模型。已加载的会话会沿用原目录，直到重新加载。
+首次使用 Codex 扩展时从本地供应商配置和 `state/provider-models.json` 生成 `cache/codex-models.json`，保存供应商、同步模型或调整启用范围后会更新这份缓存。Room 启动 Codex 时通过 `model_catalog_json` 传入文件路径，子代理可以用 `供应商 ID/模型 ID` 指定已启用的对话模型。已加载的会话会沿用原目录，直到重新加载。
 
 ## 内置 Agent 驱动
 
@@ -64,7 +64,7 @@ Registry Agent 遵循 [ACP v1 认证协议](https://agentclientprotocol.com/prot
 
 `aicat.id` 在扩展中须唯一，内置 Agent 的 ID 保留给官方包。可选的 `name`、`icon`（包内 PNG、SVG 或 WebP，最多 128 KiB）和 `summaries`（按界面语言覆盖 npm 简介）供宿主渲染通用界面。`agent.bin` 选择包内可由 Bun 运行的 npm 入口。安装脚本遵循[来源信任规则](configuration_CN.md#配置)。查询模型和处理消息时会以当前用户身份运行入口，通过标准输入输出使用 ACP。卸载保留会话设置，恢复同一 ID 后可重新使用。
 
-默认由扩展处理账号登录或 API 配置，通过 ACP 提供模型列表。需要宿主管理原生 ACP 登录的 npm 扩展声明 `aicat.agent.nativeAuth: true`，使用独立主目录和原生模型，不支持切换网关。该选项与 `modelApi` 互斥，不改变安装来源或安装脚本权限。要使用 aicat 的供应商模型，在 `aicat.agent` 中声明 `modelApi`（`responses`、`chat` 或 `anthropic`）。宿主按协议筛选已启用的对话模型，为这类 ACP 进程分配独立的 `HOME`（`agent-sessions/<agent-id>`），启动时传入 `AICAT_MODEL_API`、`AICAT_MODEL_BASE_URL`（含 `/v1`）和 `AICAT_MODEL`（`供应商ID/模型ID`）。扩展负责按协议发起请求，并支持通过 ACP 选择对应模型。
+默认由扩展处理账号登录或 API 配置，通过 ACP 提供模型列表。需要宿主管理原生 ACP 登录的 npm 扩展声明 `aicat.agent.nativeAuth: true`，使用独立主目录和原生模型，不支持切换网关。该选项与 `modelApi` 互斥，不改变安装来源或安装脚本权限。要使用 aicat 的供应商模型，在 `aicat.agent` 中声明 `modelApi`（`responses`、`chat` 或 `anthropic`）。宿主按协议筛选已启用的对话模型，为这类 ACP 进程分配独立的 `HOME`（`agents/<agent-id>/gateway/`），启动时传入 `AICAT_MODEL_API`、`AICAT_MODEL_BASE_URL`（含 `/v1`）和 `AICAT_MODEL`（`供应商ID/模型ID`）。扩展负责按协议发起请求，并支持通过 ACP 选择对应模型。
 
 `args` 用于每次启动。只有新建或恢复 Room 对话时才追加 `roomArgs`，查询模型列表时不追加。aicat 将 `roomArgs` 中的 `${roomDir}` 替换为当前 Room 工作目录的物理绝对路径，`${roomId}` 替换为当前 Room 的原始 ID。每一项作为一个参数直接传递，不执行 shell 展开。权限规则由 Agent 解释，不要把路径拼入 shell 命令。
 
@@ -227,12 +227,25 @@ python3 scripts/release-macos.py finish-dmg "$release"
    )
    ```
 
-3. 将应用放到目标路径同一卷上的临时目录，复核签名。通过应用菜单正常退出，等系统代理恢复并确认进程结束。不要用 `kill -TERM` 代替正常退出。原子替换应用，保留旧包直至验收通过。日常部署只替换应用，保留 `~/.aicat/`，不要从暂存目录复制 `plugins/` 或 `channel-catalog.json`。需要同步更新插件时，使用[扩展的推荐源](configuration_CN.md#配置)，不要指定版本或部署归档路径。
+3. 将应用放到目标路径同一卷上的临时目录，复核签名。通过应用菜单正常退出，等系统代理恢复并确认进程结束。不要用 `kill -TERM` 代替正常退出。首次升级旧布局时，先完成[数据目录迁移](#数据目录迁移)。原子替换应用，保留旧包直至验收通过。日常部署只替换应用，保留 `~/.aicat/`，不要从暂存目录复制 `plugins/` 或 `state/channel-catalog.json`。需要同步更新插件时，使用[扩展的推荐源](configuration_CN.md#配置)，不要指定版本或部署归档路径。
 4. 在最终路径复核签名后启动，验证进程路径、网关 API、原生主页、渠道宿主、配置和系统代理状态。失败时正常退出并恢复原包。记录提交、摘要、签名及就绪检查结果，验收通过后清理临时安装副本。安装备份和验收工件不入库。
+
+## 数据目录迁移
+
+若 `rooms.db`、`mcp-token` 或 `providers.json` 仍在 Home 顶层，正常退出旧版并停止所有使用该目录的服务。确认有空间容纳完整副本，在新版源码根目录运行以下命令。自定义 Home 请替换路径。数据库版本 1、2 使用下方的[账号映射工具](#版本-1-和-2-离线迁移)，输出已采用新布局。
+
+```sh
+go run ./scripts/migrate-home -home "$HOME/.aicat" -check
+go run ./scripts/migrate-home -home "$HOME/.aicat"
+```
+
+`-check` 在临时副本中试迁移，不切换目录。正式执行会重新校验副本，成功后将原目录保留为同级的 `.aicat.before-layout`。遇到同名备份、目标冲突或无法识别的顶层文件时停止，核对后重跑。新版只读取[新布局](configuration_CN.md#数据目录)。使用文件路径的客户端和脚本需同步更新。核对账号、Room、模型和 MCP 接入后再处理备份。
+
+回退时先停机，保留新 Home，再把整份备份放回原路径，配套启动旧版。若切换中断且原路径不存在，先恢复备份再重试。切勿混用两版数据。
 
 ## 渠道账号迁移
 
-版本 5、6 升级到 7 时，宿主自动按平台账号迁移渠道配置和凭据，保留 Room、定时任务及各来源的游标。升级前备份完整 Home，回退时一起恢复。旧配置中从未验证过的账号需重新添加。原配置保存在 `aicat.yaml.before-channels`，未匹配的凭据保留在原路径。版本 6 的本机账号迁移后需手动启用。更早版本须先停机并离线迁移。托管插件的 `plugin_id` 对应清单的 `aicat.id`，平台与账号按 [Channel API v1](message-api.html) 核对。切勿仅根据登录名合并账号。
+版本 5、6 升级到 7 时，宿主自动按平台账号迁移渠道配置和凭据，保留 Room、定时任务及各来源的游标。升级前备份完整 Home，回退时一起恢复。旧配置中从未验证过的账号需重新添加。原配置保存在 `state/aicat.yaml.before-channels`，未匹配的凭据保留在原路径。版本 6 的本机账号迁移后需手动启用。更早版本须先停机并离线迁移。托管插件的 `plugin_id` 对应清单的 `aicat.id`，平台与账号按 [Channel API v1](message-api.html) 核对。切勿仅根据登录名合并账号。
 
 ### 版本 1 和 2 离线迁移
 

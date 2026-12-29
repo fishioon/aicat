@@ -53,7 +53,7 @@ async function run(job, { binary, launcher }) {
   const [code] = await once(child, "exit").finally(() => clearTimeout(timer));
   const file = path.join(dir, "report.json");
   const r = fs.existsSync(file) ? JSON.parse(fs.readFileSync(file)) : { error: "No report, exit " + code };
-  const usage = path.join(dir, "home/usage.jsonl");
+  const usage = path.join(dir, "home/state/usage.jsonl");
   const served = fs.existsSync(usage) && fs.readFileSync(usage, "utf8").split("\n").filter(Boolean)
     .map(JSON.parse).some(i => i.status === 200 && i.model === model && i.out > 0);
   const valid = !!(served && r.realModel && r.codex === codex && r.name === name && r.kind === kind && r.replies);

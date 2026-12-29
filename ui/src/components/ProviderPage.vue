@@ -51,7 +51,17 @@ const highlightSave = computed(
     baseUrl.value !== saved.value.baseUrl ||
     key.value !== "",
 );
-const incomplete = computed(() => !name.value.trim() || !baseUrl.value.trim());
+const needsKey = computed(
+  () =>
+    !!saved.value?.keyHint &&
+    baseUrl.value.trim().replace(/\/+$/, "") !== saved.value.baseUrl,
+);
+const incomplete = computed(
+  () =>
+    !name.value.trim() ||
+    !baseUrl.value.trim() ||
+    (needsKey.value && !key.value.trim()),
+);
 const modelBusy = computed(
   () => busy.value || saving.value || syncing.value || !!saved.value?.syncing,
 );
@@ -246,7 +256,7 @@ const tickShown = (on: boolean) =>
                 class="field code"
                 type="password"
                 :placeholder="
-                  saved
+                  saved?.keyHint && !needsKey
                     ? t('已保存 ····{hint}，留空保持不变', {
                         hint: saved.keyHint,
                       })
@@ -255,7 +265,13 @@ const tickShown = (on: boolean) =>
                 autocomplete="off"
               />
             </div>
-            <p class="provider-key-note">{{ t("密钥仅保存在本机。") }}</p>
+            <p class="provider-key-note">
+              {{
+                needsKey
+                  ? t("更改接口地址后，请重新输入 API Key。")
+                  : t("密钥仅保存在本机。")
+              }}
+            </p>
             <div class="acts">
               <button
                 id="provider-save"

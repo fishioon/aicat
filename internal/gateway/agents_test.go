@@ -264,7 +264,7 @@ data: {"type":"error","error":{"message":"secret-detail"}}
 	cancel()
 	must(<-done)
 	captureAddon.Wait()
-	raw, err := os.ReadFile(filepath.Join(home, "usage.jsonl"))
+	raw, err := os.ReadFile(filepath.Join(home, "state", "usage.jsonl"))
 	must(err)
 	if len(page.Items) != 6 || bytes.Count(raw, []byte("\n")) != 7 || bytes.Contains(raw, []byte("secret-")) {
 		t.Fatalf("records %d / usage %s", len(page.Items), raw)

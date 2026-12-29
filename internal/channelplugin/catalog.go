@@ -5,7 +5,6 @@ import (
 	"errors"
 	"net/url"
 	"os"
-	"path/filepath"
 	"regexp"
 	"slices"
 	"strings"
@@ -14,6 +13,7 @@ import (
 	"github.com/fishioon/aicat/internal/config"
 	"github.com/fishioon/aicat/internal/extension/agentcatalog"
 	"github.com/fishioon/aicat/internal/fileio"
+	layout "github.com/fishioon/aicat/internal/home"
 	"github.com/fishioon/aicat/internal/kit"
 )
 
@@ -82,7 +82,7 @@ func (s *Store) Descriptor(id string) (Descriptor, bool) {
 func (s *Store) readCatalog() ([]Descriptor, []Descriptor, error) {
 	result := slices.Clone(Catalog)
 	var added []Descriptor
-	if err := kit.ReadJSON(filepath.Join(s.home, "channel-catalog.json"), &added); err != nil {
+	if err := kit.ReadJSON(layout.Catalog(s.home), &added); err != nil {
 		if os.IsNotExist(err) {
 			return result, nil, nil
 		}
@@ -168,7 +168,7 @@ func (s *Store) removeSource(added []Descriptor, id string) error {
 	if i < 0 {
 		return nil
 	}
-	return fileio.WriteJSONAtomic(filepath.Join(s.home, "channel-catalog.json"), slices.Delete(added, i, i+1))
+	return fileio.WriteJSONAtomic(layout.Catalog(s.home), slices.Delete(added, i, i+1))
 }
 
 func (s *Store) register(d Descriptor, source bool) error {
@@ -203,8 +203,8 @@ func (s *Store) register(d Descriptor, source bool) error {
 	if !found {
 		added = append(added, d)
 	}
-	if err = os.MkdirAll(s.home, 0700); err != nil {
+	if err = os.MkdirAll(layout.State(s.home), 0700); err != nil {
 		return err
 	}
-	return fileio.WriteJSONAtomic(filepath.Join(s.home, "channel-catalog.json"), added)
+	return fileio.WriteJSONAtomic(layout.Catalog(s.home), added)
 }

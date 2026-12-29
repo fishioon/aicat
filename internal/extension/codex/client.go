@@ -17,6 +17,7 @@ import (
 	"github.com/fishioon/aicat/internal/agent"
 	"github.com/fishioon/aicat/internal/agent/transport"
 	"github.com/fishioon/aicat/internal/extension/codex/spec"
+	layout "github.com/fishioon/aicat/internal/home"
 )
 
 func roomFilesystem(o agent.Runtime, sshDir string) map[string]string {
@@ -88,9 +89,9 @@ func startCodexClient(cli agent.Command, workspace string, o agent.Runtime) (*tr
 	cmd := exec.Command(cli.Command, append(cli.Args, args...)...)
 	cmd.Dir, cmd.Stderr = workspace, io.Discard
 	if o.Home != "" {
-		codexHome := filepath.Join(o.Home, "codex")
+		codexHome := layout.Gateway(o.Home, spec.ID)
 		if o.UseAccount {
-			codexHome = filepath.Join(o.Home, "codex-account")
+			codexHome = layout.Account(o.Home, spec.ID)
 		}
 		if err := os.MkdirAll(codexHome, 0700); err != nil {
 			return nil, err

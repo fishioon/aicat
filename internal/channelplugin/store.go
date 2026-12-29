@@ -17,6 +17,7 @@ import (
 
 	"github.com/fishioon/aicat/internal/config"
 	"github.com/fishioon/aicat/internal/fileio"
+	layout "github.com/fishioon/aicat/internal/home"
 	"github.com/fishioon/aicat/internal/kit"
 )
 
@@ -57,7 +58,7 @@ type Store struct {
 
 func New(home string) *Store { return &Store{home: home} }
 
-func (s *Store) root(id string) string { return filepath.Join(s.home, "plugins", id) }
+func (s *Store) root(id string) string { return filepath.Join(layout.Plugins(s.home), id) }
 
 func installDir(i Installation) string {
 	if i.Directory != "" {
@@ -256,7 +257,7 @@ func (s *Store) Uninstall(ctx context.Context, id string) error {
 func (s *Store) prepare(ctx context.Context, d Descriptor, current *Installation, guard func(Descriptor) error) (Descriptor, error) {
 	op, parent, prefix := d.ID, s.root(d.ID), ".install-"
 	if d.Source != "" {
-		parent, prefix = filepath.Join(s.home, "plugins"), ".source-"
+		parent, prefix = layout.Plugins(s.home), ".source-"
 	}
 	if guard != nil {
 		op = SourceOperationID
@@ -479,7 +480,7 @@ func (s installer) bun(ctx context.Context, stage string, d Descriptor, args ...
 	} else {
 		env = RuntimeEnv(rt, stage, os.TempDir())
 	}
-	cmd.Env = append(env, "BUN_INSTALL_CACHE_DIR="+filepath.Join(s.home, "cache", "channel-packages"))
+	cmd.Env = append(env, "BUN_INSTALL_CACHE_DIR="+filepath.Join(layout.Cache(s.home), "channel-packages"))
 	output, err := cmd.CombinedOutput()
 	if errors.Is(ctx.Err(), context.DeadlineExceeded) {
 		return errors.New("下载插件超时，请检查网络后重试")
@@ -522,7 +523,7 @@ func (s *Store) inspectInstallation(ctx context.Context, stage string, d Descrip
 		err = verifyAgentVersion(ctx, stage, files, spec, network)
 	} else if d.Format == AgentFormat && d.ACP != nil {
 		if err = probeACP(ctx, files, d, network); err == nil {
-			err = os.MkdirAll(AgentHome(s.home, d.ID), 0700)
+			err = os.MkdirAll(layout.Account(s.home, d.ID), 0700)
 		}
 	}
 	if err != nil {

@@ -14,8 +14,8 @@ async function agentTraffic({ page, root, home, proxyPort, current, wait, stop, 
     "extensions:\n  traffic:\n    enabled: true\nui:\n  language: zh-Hans\n  theme: light\ntraffic:\n  recording: true\n  maxRecords: 12\n  maxBodyBytes: 2097152\n  maxTotalBodyBytes: 8388608\n",
   );
   await launch();
-  const token = fs.readFileSync(path.join(home, "mcp-token"), "utf8").trim();
-  assert.equal(fs.statSync(path.join(home, "mcp-token")).mode & 0o777, 0o600);
+  const token = fs.readFileSync(path.join(home, "credentials/mcp-token"), "utf8").trim();
+  assert.equal(fs.statSync(path.join(home, "credentials/mcp-token")).mode & 0o777, 0o600);
   let rpcID = 0;
   const transcript = [];
   const releases = new Map();
@@ -295,7 +295,7 @@ async function agentTraffic({ page, root, home, proxyPort, current, wait, stop, 
     await rpc("initialize", {
       protocolVersion: "2025-06-18", capabilities: {}, clientInfo: { name: "aicat-product-review-restarted", version: "1" },
     });
-    assert.equal(fs.readFileSync(path.join(home, "mcp-token"), "utf8").trim(), token);
+    assert.equal(fs.readFileSync(path.join(home, "credentials/mcp-token"), "utf8").trim(), token);
     assert.equal((await tool("traffic_list", {})).items.length, 0);
     await rejected("traffic_get", { id: retained.id });
     assert(!fs.readFileSync(path.join(root, "app.log"), "utf8").includes(token));

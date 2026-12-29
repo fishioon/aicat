@@ -96,7 +96,7 @@ export const providerAction = computed(() => {
   };
 });
 
-const enabledChannels = computed(() => {
+export const enabledChannels = computed(() => {
   const current = state.value;
   return new Set(
     current?.extensions
@@ -130,12 +130,4 @@ export const roomsNeedingModel = computed(() =>
       room.settings.automatic &&
       needsModel(room.settings.agent, room.settings.model),
   ),
-);
-
-export const suggestDefaultModel = computed(
-  () =>
-    enabledChannels.value.size > 0 &&
-    state.value?.roomDefaultAutomatic &&
-    !defaultAgent.value?.ready &&
-    defaultAgent.value?.agentStatus !== "checking",
 );

@@ -15,6 +15,7 @@ import (
 	"sync"
 
 	"github.com/fishioon/aicat/internal/fileio"
+	layout "github.com/fishioon/aicat/internal/home"
 	"github.com/fishioon/aicat/internal/kit"
 	"github.com/fishioon/aicat/internal/listenaddr"
 )
@@ -67,7 +68,7 @@ var (
 )
 
 func New(home string) *Manager {
-	return &Manager{path: filepath.Join(home, "state", "system-proxy.json")}
+	return &Manager{path: filepath.Join(layout.State(home), "system-proxy.json")}
 }
 
 func (m *Manager) Status() Status {

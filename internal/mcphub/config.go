@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/fishioon/aicat/internal/config"
+	layout "github.com/fishioon/aicat/internal/home"
 	"github.com/fishioon/aicat/internal/kit"
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 )
@@ -92,12 +93,12 @@ func readToken(home, ref string) (string, error) {
 	if filepath.Base(ref) != ref || ref == "." || ref == ".." {
 		return "", errors.New("invalid MCP credential reference")
 	}
-	b, err := os.ReadFile(filepath.Join(home, "mcp-credentials", ref))
+	b, err := os.ReadFile(filepath.Join(layout.MCP(home), ref))
 	return string(b), err
 }
 
 func storeToken(home, token string) (string, error) {
-	dir := filepath.Join(home, "mcp-credentials")
+	dir := layout.MCP(home)
 	if err := os.MkdirAll(dir, 0700); err != nil {
 		return "", err
 	}
@@ -115,7 +116,7 @@ func storeToken(home, token string) (string, error) {
 
 func removeToken(home, ref string) {
 	if ref != "" && filepath.Base(ref) == ref {
-		_ = os.Remove(filepath.Join(home, "mcp-credentials", ref))
+		_ = os.Remove(filepath.Join(layout.MCP(home), ref))
 	}
 }
 

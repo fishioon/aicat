@@ -13,6 +13,7 @@ import (
 
 	"github.com/fishioon/aicat/internal/agent"
 	"github.com/fishioon/aicat/internal/config"
+	layout "github.com/fishioon/aicat/internal/home"
 	_ "modernc.org/sqlite"
 )
 
@@ -40,7 +41,7 @@ type roomRow struct {
 
 func openRoomDB(home string) (*roomDB, error) {
 	key := filepath.Clean(home)
-	dbPath := filepath.Join(key, "rooms.db")
+	dbPath := layout.RoomDB(key)
 
 	roomDBMu.Lock()
 	defer roomDBMu.Unlock()
@@ -53,7 +54,15 @@ func openRoomDB(home string) (*roomDB, error) {
 		delete(roomDBCache, key)
 	}
 
-	if err := prepareDir(key); err != nil {
+	if err := prepareDir(layout.State(key)); err != nil {
+		return nil, err
+	}
+	// SQLite derives WAL and shared-memory permissions from the database at creation.
+	file, err := os.OpenFile(dbPath, os.O_CREATE|os.O_RDWR, 0600)
+	if err != nil {
+		return nil, err
+	}
+	if err = errors.Join(file.Chmod(0600), file.Close()); err != nil {
 		return nil, err
 	}
 	dsn := "file:" + filepath.ToSlash(dbPath) + "?_pragma=journal_mode(WAL)&_pragma=synchronous(NORMAL)&_pragma=busy_timeout(5000)"
@@ -66,7 +75,6 @@ func openRoomDB(home string) (*roomDB, error) {
 		_ = db.Close()
 		return nil, err
 	}
-	_ = os.Chmod(dbPath, 0600)
 	info, err := os.Stat(dbPath)
 	if err != nil {
 		_ = db.Close()

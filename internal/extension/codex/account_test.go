@@ -22,7 +22,7 @@ func TestLoginServer(t *testing.T) {
 	}
 	home := os.Getenv("CODEX_HOME")
 	args := strings.Join(os.Args, " ")
-	if filepath.Base(home) != "codex-account" || os.Getenv("OPENAI_API_KEY") != "" ||
+	if !strings.HasSuffix(home, filepath.Join("agents", "codex", "account")) || os.Getenv("OPENAI_API_KEY") != "" ||
 		os.Getenv("CODEX_API_KEY") != "" || !strings.Contains(args, "--forced-login-method chatgpt") ||
 		!strings.Contains(args, `cli_auth_credentials_store="file"`) || strings.Contains(args, "mcp_servers") ||
 		strings.Contains(args, "model_providers.aicat") || strings.Contains(args, "model_catalog_json") {
@@ -119,7 +119,7 @@ func TestAccountLogin(t *testing.T) {
 			if mode == "cycle" && !strings.Contains(err.Error(), "分页") {
 				t.Fatalf("expected pagination error: %v", err)
 			}
-			_, err = os.Stat(filepath.Join(o.Home, "codex-account", "cancelled"))
+			_, err = os.Stat(filepath.Join(o.Home, "agents", "codex", "account", "cancelled"))
 			if (err == nil) != (mode == "cancel" || mode == "invalid") {
 				t.Fatal("incorrect login cancellation")
 			}

@@ -11,6 +11,7 @@ import (
 	"strings"
 	"time"
 
+	layout "github.com/fishioon/aicat/internal/home"
 	"github.com/fishioon/aicat/internal/traffic"
 	"go.yaml.in/yaml/v4"
 	"golang.org/x/net/idna"
@@ -67,11 +68,11 @@ func (c Channel) StateDir(home string) string {
 	if source == "" {
 		source = "http@" + c.ID
 	}
-	return filepath.Join(home, "state", "channels", source, fmt.Sprintf("%x", sha256.Sum256([]byte(c.AccountID))))
+	return filepath.Join(layout.Channels(home), source, fmt.Sprintf("%x", sha256.Sum256([]byte(c.AccountID))))
 }
 
 func (c Channel) CredentialPath(home string) string {
-	return filepath.Join(home, "credentials", "accounts", c.ID, fmt.Sprintf("%x.json", sha256.Sum256([]byte(c.AccountID))))
+	return filepath.Join(layout.Credentials(home), "accounts", c.ID, fmt.Sprintf("%x.json", sha256.Sum256([]byte(c.AccountID))))
 }
 
 func ValidAccountID(id string) bool {
@@ -103,7 +104,16 @@ func validateNPMRegistry(name string) error {
 	return nil
 }
 
+type Provider struct {
+	ID         string   `yaml:"id"`
+	Name       string   `yaml:"name"`
+	BaseURL    string   `yaml:"baseUrl"`
+	Credential string   `yaml:"credential,omitempty"`
+	Disabled   []string `yaml:"disabled,omitempty"`
+}
+
 type Config struct {
+	Providers        []Provider          `yaml:"providers,omitempty"`
 	NPMRegistry      string              `yaml:"npmRegistry"`
 	MessageExecution MessageExecution    `yaml:"messageExecution,omitempty"`
 	Prompts          Prompts             `yaml:"prompts,omitempty"`
@@ -143,7 +153,7 @@ func Load(home string) (Config, error) {
 	if err := os.MkdirAll(home, 0700); err != nil {
 		return c, err
 	}
-	path := filepath.Join(home, "aicat.yaml")
+	path := layout.Config(home)
 	data, err := os.ReadFile(path)
 	if os.IsNotExist(err) {
 		if data, err = yaml.Dump(c); err == nil {

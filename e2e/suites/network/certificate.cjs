@@ -76,7 +76,7 @@ async function certificate({ page, root, home, current, fixture, stop, launch, s
   await page.locator("#certificate-delete").click();
   await confirm();
   assert(!(await current()).certificate.exists);
-  assert(!fs.existsSync(path.join(home, "ca", "mitmproxy-ca.pem")));
+  assert(!fs.existsSync(path.join(home, "credentials/ca", "mitmproxy-ca.pem")));
   await stop();
   await launch();
   assert(!(await current()).certificate.exists, "restart never silently recreates a deleted identity");
@@ -87,7 +87,7 @@ async function certificate({ page, root, home, current, fixture, stop, launch, s
   checks.push("删除确认可取消，删除失败保留可重试状态并跨重启恢复；完成后不自动重建，主动重装生成新身份");
 
   await stop();
-  writeCertificate(root, path.join(home, "ca"), true);
+  writeCertificate(root, path.join(home, "credentials/ca"), true);
   await launch();
   await settings();
   assert((await current()).certificate.expired);

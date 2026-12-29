@@ -220,7 +220,7 @@ async function registryAgent({
     assert(!first.modelApi);
     assert.equal(
       first.agentHome,
-      path.join(home, "agent-sessions", "acp-sample"),
+      path.join(home, "agents", "acp-sample", "account"),
     );
     assert(fs.existsSync(first.agentHome));
     check(
@@ -324,7 +324,7 @@ async function registryAgent({
     await assert.rejects(rpc("SetACPSource", "native-sample", true), /不支持/);
     await page.locator("#acp-login").click();
     await page.locator("#acp-logout").waitFor();
-    const profile = path.join(home, "agent-sessions", "native-sample");
+    const profile = path.join(home, "agents", "native-sample", "account");
     assert(fs.existsSync(path.join(profile, "account")));
     assert(!fs.existsSync(path.join(first.agentHome, "account")));
     await page.locator("#acp-logout").click();

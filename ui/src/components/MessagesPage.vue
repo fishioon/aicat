@@ -4,7 +4,6 @@ import { host } from "../host";
 import {
   activity,
   extensionOf,
-  state,
   channelName,
   navigate,
   newReading,
@@ -21,12 +20,11 @@ import {
 import { t } from "../i18n";
 import { useList } from "../state/list";
 import {
-  defaultAgent,
+  enabledChannels,
   openAgent,
   agentProviderAction,
   roomList,
   roomsNeedingModel,
-  suggestDefaultModel,
 } from "../state/room-models";
 import type { Message, MessageType } from "../generated/mygo";
 import PageEmpty from "./PageEmpty.vue";
@@ -38,55 +36,13 @@ import Icon from "./Icon.vue";
 import RoomSettings from "./RoomSettings.vue";
 import ScheduleList from "./ScheduleList.vue";
 
-const channels = computed(() => {
-  const desktop = state.value;
-  if (!desktop) return [];
-  return desktop.extensions.flatMap((x) => {
-    const info = desktop.messageChannels[x.id];
-    if (!info || !(info.configured || x.enabled || x.enabling || info.error))
-      return [];
-    const phase = x.enabling
-      ? "connecting"
-      : info.error
-        ? "error"
-        : !x.enabled
-          ? "disabled"
-          : info.phase;
-    return [{ id: x.id, name: x.name, phase }];
-  });
-});
-const connected = computed(() =>
-  channels.value.filter((x) => x.phase === "connected"),
-);
-const attention = computed(
-  () =>
-    channels.value.find((x) => x.phase === "error") ??
-    channels.value.find((x) => x.phase !== "connected"),
-);
-
-const emptyInbox = computed(() => {
-  if (!channels.value.length)
-    return {
-      title: t("还没有接入消息渠道"),
-      description: t("接入后，收到的消息会按会话显示在这里。"),
-    };
-  if (connected.value.length)
-    return {
-      title: t("正在等待第一条消息"),
-      description: t("{name} 已连接，收到新消息后会显示在这里。", {
-        name: connected.value.map((x) => x.name).join(" · "),
-      }),
-    };
-  return { title: t("消息渠道尚未连接") };
-});
-
-function openChannel(id = "") {
+function manageChannels() {
   shell.customInstallOpen = shell.httpChannelAddOpen = false;
   navigate("extensions", {
     extensionQuery: "",
     extensionCategory: "channel",
     extensionSource: "all",
-    extension: id,
+    extension: "",
   });
 }
 const reading = computed(() => shell.reading);
@@ -148,11 +104,6 @@ const modelWarning = computed(() => {
   };
 });
 
-async function openDefaultModel() {
-  openAgent(state.value!.roomDefaultAgent);
-  await nextTick();
-  document.querySelector<HTMLElement>("#agent-default-model")?.focus();
-}
 const {
   items: messages,
   loading: messagesLoading,
@@ -381,8 +332,10 @@ onBeforeUnmount(() => {
     <RoomSidebar
       :rooms="rooms"
       :schedule-count="scheduleCount"
-      :show-add="!!(rooms.length || channels.length || shell.schedulesOpen)"
-      @add="openChannel()"
+      :show-add="
+        !!(rooms.length || enabledChannels.size || shell.schedulesOpen)
+      "
+      @add="manageChannels"
       @choose="choose"
       @schedules="openSchedules"
     />
@@ -647,46 +600,21 @@ onBeforeUnmount(() => {
       <p v-else-if="!roomsError && loading" class="room-empty" role="status">
         {{ t("正在加载会话…") }}
       </p>
-      <PageEmpty v-else-if="!roomsError" v-bind="emptyInbox" role="status">
+      <PageEmpty
+        v-else-if="!roomsError"
+        :title="
+          t(enabledChannels.size ? '正在等待第一条消息' : '尚未启用消息渠道')
+        "
+        role="status"
+      >
         <button
-          v-if="!channels.length"
+          v-if="!enabledChannels.size"
           class="btn primary"
           id="room-empty-add-channel"
-          @click="openChannel()"
+          @click="manageChannels"
         >
-          {{ t("添加消息渠道") }}
+          {{ t("管理渠道") }}
         </button>
-        <p v-else-if="attention">
-          {{ attention.name }} ·
-          {{
-            t(
-              attention.phase === "error"
-                ? "未连接"
-                : attention.phase === "disabled"
-                  ? "已停用"
-                  : attention.phase === "standby"
-                    ? "等待切换"
-                    : "正在连接",
-            )
-          }}
-          <button class="link" @click="openChannel(attention.id)">
-            {{ t("查看渠道") }}
-          </button>
-        </p>
-        <p v-if="suggestDefaultModel">
-          {{
-            defaultAgent?.installed
-              ? t("完成 {agent} 配置后即可自动处理新消息。", {
-                  agent: defaultAgent.name,
-                })
-              : state?.roomDefaultAgent
-                ? t("Agent 未安装")
-                : t("未设置默认 Agent")
-          }}
-          <button class="link" @click="openDefaultModel">
-            {{ t("查看扩展") }}
-          </button>
-        </p>
       </PageEmpty>
     </section>
   </div>

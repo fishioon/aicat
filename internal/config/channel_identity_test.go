@@ -32,7 +32,7 @@ func TestUnverifiedLegacyAccountsDoNotBlockStartup(t *testing.T) {
 		if cfg.Extensions["channel@wechat:verified"].Channel == nil {
 			t.Fatal("lost verified account")
 		}
-		data, err := os.ReadFile(filepath.Join(home, "aicat.yaml.before-channels"))
+		data, err := os.ReadFile(filepath.Join(home, "state", "aicat.yaml.before-channels"))
 		if err != nil || string(data) != raw {
 			t.Fatal("missing original config", err)
 		}

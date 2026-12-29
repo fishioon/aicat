@@ -12,6 +12,7 @@ import (
 
 	"github.com/fishioon/aicat/internal/config"
 	"github.com/fishioon/aicat/internal/fileio"
+	layout "github.com/fishioon/aicat/internal/home"
 )
 
 var ErrInvalidAttachment = errors.New("无效附件")
@@ -48,7 +49,7 @@ func SaveGeneratedImage(home string, room RoomIdentity, data []byte) (string, er
 	if !config.ValidRoomID(room.ID) {
 		return "", ErrInvalidAttachment
 	}
-	output, err := roomOutput(filepath.Join(home, "rooms", room.ID))
+	output, err := roomOutput(filepath.Join(layout.Rooms(home), room.ID))
 	if err != nil {
 		return "", err
 	}
