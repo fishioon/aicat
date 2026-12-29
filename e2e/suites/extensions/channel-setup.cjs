@@ -72,7 +72,7 @@ async function channelSetup({ page, root, rpc, wait }) {
   await toggle.click();
   await page.locator(".xd-state-text").filter({hasText:"已连接"}).waitFor();
   assert.equal(await page.locator(`[id="extension-${key}"]`).count(),0);
-  await page.locator(`[data-account="${key}"] button.trunc`).filter({ hasText: /^fixture-user$/ }).waitFor();
+  await page.locator(`[data-account="${key}"] button`).getByText("fixture-user", { exact: true }).waitFor();
   assert.equal(await form.count(), 0);
   assert.match(await page.locator(".extension-detail").innerText(), /接入完成/);
   return { passed: true, checks: ["添加和启用旧版 API 4 插件时传递清单声明的固定 username", "API 4 托管 HTTP 插件必填凭据与高级设置独立展示，启用后只读显示账号"] };

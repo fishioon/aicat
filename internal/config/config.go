@@ -44,12 +44,14 @@ type PublicContent struct {
 }
 
 type Channel struct {
-	PluginID  string `yaml:"plugin_id,omitempty" json:"plugin_id,omitempty"`
-	ID        string `yaml:"channel_id" json:"channel_id"`
-	AccountID string `yaml:"account_id,omitempty" json:"account_id,omitempty"`
-	Username  string `yaml:"username,omitempty" json:"username,omitempty"`
-	Endpoint  string `yaml:"endpoint,omitempty" json:"endpoint,omitempty"`
-	Name      string `yaml:"name,omitempty" json:"name,omitempty"`
+	PluginID       string `yaml:"plugin_id,omitempty" json:"plugin_id,omitempty"`
+	ID             string `yaml:"channel_id" json:"channel_id"`
+	AccountID      string `yaml:"account_id,omitempty" json:"account_id,omitempty"`
+	Username       string `yaml:"username,omitempty" json:"username,omitempty"`
+	AccountName    string `yaml:"account_name,omitempty" json:"account_name,omitempty"`
+	OrganizationID string `yaml:"organization_id,omitempty" json:"organization_id,omitempty"`
+	Endpoint       string `yaml:"endpoint,omitempty" json:"endpoint,omitempty"`
+	Name           string `yaml:"name,omitempty" json:"name,omitempty"`
 }
 
 func (c Channel) CursorSource() string {

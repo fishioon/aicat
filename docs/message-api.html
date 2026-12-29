@@ -156,7 +156,7 @@ footer{padding:17px 0 28px;border-top:1px solid var(--line)}
         <p><code>password</code> 和 <code>config</code> 按需提供。仅当旧版托管插件在清单中声明固定的 <code>aicat.username</code> 时，宿主才在请求中附带该 <code>username</code>。服务校验凭据，重复握手保留登录进度。</p>
         <pre data-json>{"password":"example-key","config":{}}</pre>
         <p>响应必须提供稳定的 <code>channel_id</code>、<code>name</code>、会话 <code>token</code>、平台原始 <code>account_id</code> 和字符串数组 <code>capabilities</code>。字符串均非空，能力数组可为空。</p>
-        <p>响应中的 <code>username</code> 可选，仅用于显示。添加时以响应的 <code>(channel_id, account_id)</code> 识别账号，按平台会话 ID 区分 Room。重复添加会打开已有连接并保留配置和凭据。启用和重连时核对平台和账号，身份变化时停止收发。游标按插件 ID 或 HTTP 服务地址分别保存。</p>
+        <p>响应中的 <code>username</code>、<code>account_name</code>（姓名）和 <code>organization_id</code>（企业标识）为可选的展示信息，不参与身份核对。添加时以响应的 <code>(channel_id, account_id)</code> 识别账号，按平台会话 ID 区分 Room。重复添加会打开已有连接并保留配置和凭据。启用和重连时核对平台和账号，身份变化时停止收发。游标按插件 ID 或 HTTP 服务地址分别保存。</p>
         <p>宿主给托管插件提供渠道根目录 <code>AICAT_STATE_DIR</code>。默认按账号启动进程。添加账号时 <code>AICAT_ACCOUNT_ID</code> 为空，运行已添加的账号时为该账号的 <code>account_id</code>。插件应在初始化凭据前核对账号，并按账号隔离状态。需要后台收消息时，在首次 <code>GET /v1/messages</code> 时启动。</p>
         <p>仅托管插件在账号已绑定、客户端选中了其他账号时，可返回 HTTP 409 和 <code>{"error":"ACCOUNT_INACTIVE"}</code>。宿主停止当前会话，默认每秒重试连接，重新核对账号后从原游标续读。若插件要求用户手动重新启用，返回 HTTP 409 和 <code>{"error":"ACCOUNT_REENABLE_REQUIRED"}</code>，宿主停止本次运行的自动重连。</p>
         <p>对于同一时间只能使用一个账号的客户端，插件可声明 <code>aicat.sharedProcess</code> 为 <code>true</code>。支持该模式的宿主设置 <code>AICAT_SHARED_PROCESS=1</code>，同一插件共用一个进程，改用 <code>POST /v1/connect</code> 请求体的 <code>account_id</code> 指定账号。<code>probe:true</code> 表示仅验证配置或识别新账号，不得替换当前会话。</p>
@@ -305,7 +305,7 @@ Content-Type: image/jpeg
   <p>消息格式以企业微信会话内容存档（解密后消息）为底座，统一使用 <code>snake_case</code>，单聊和群聊都需要 <code>roomid</code>，用 <code>media_id</code> 替代平台私有文件句柄。</p>
   <p class="note">消息、会话、用户、媒体 ID 和游标使用字符串。时间为 Unix 毫秒时间戳，时长按企微字段约定，文件大小用字节。<code>?</code> 表示可省略，<code>[]</code> 表示数组。</p>
   <dl>
-    <div><dt>Connect</dt><dd><code>channel_id, username?, name, token, icon?, url?, capabilities: string[], account_id</code></dd></div>
+    <div><dt>Connect</dt><dd><code>channel_id, username?, account_name?, organization_id?, name, token, icon?, url?, capabilities: string[], account_id</code></dd></div>
     <div><dt>User</dt><dd><code>id, name?, avatar?, remark?</code>。登录身份与会话成员共用。</dd></div>
     <div><dt>Room</dt><dd><code>id, type, name, avatar?, members?: User[]</code>。<code>id</code> 为平台原始会话 ID，类型为 <code>direct</code> 单聊、<code>group</code> 群聊或 <code>system</code> 系统会话。</dd></div>
     <div><dt>Message</dt><dd><code>msgid, roomid, from?, msgtime, reply_to?, mention_ids?: string[], sender_identity?, msgtype</code> 加同名消息体。单聊和群聊均必填 <code>roomid</code>，且同一单聊双向消息的 <code>roomid</code> 必须一致。无明确发送者时省略 <code>from</code>（仅归档不触发 Agent）；<code>aicat</code> 为宿主内部消息保留值。</dd></div>

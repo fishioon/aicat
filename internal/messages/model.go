@@ -572,6 +572,8 @@ type State struct {
 	CanOpenWeb      bool                           `json:"canOpenWeb,omitempty"`
 	Endpoint        string                         `json:"endpoint,omitempty"`
 	Username        string                         `json:"username,omitempty"`
+	AccountName     string                         `json:"accountName,omitempty"`
+	OrganizationID  string                         `json:"organizationId,omitempty"`
 	Icon            string                         `json:"icon,omitempty"`
 	ServiceName     string                         `json:"-"`
 	SavedSecrets    []string                       `json:"savedSecrets,omitempty"`

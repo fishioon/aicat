@@ -38,14 +38,16 @@ type httpConnectRequest struct {
 }
 
 type httpConnectResponse struct {
-	URL          string   `json:"url,omitempty"`
-	ChannelID    string   `json:"channel_id"`
-	Username     string   `json:"username"`
-	Name         string   `json:"name"`
-	Token        string   `json:"token"`
-	Capabilities []string `json:"capabilities"`
-	AccountID    string   `json:"account_id"`
-	Icon         string   `json:"icon,omitempty"`
+	URL            string   `json:"url,omitempty"`
+	ChannelID      string   `json:"channel_id"`
+	Username       string   `json:"username"`
+	AccountName    string   `json:"account_name,omitempty"`
+	OrganizationID string   `json:"organization_id,omitempty"`
+	Name           string   `json:"name"`
+	Token          string   `json:"token"`
+	Capabilities   []string `json:"capabilities"`
+	AccountID      string   `json:"account_id"`
+	Icon           string   `json:"icon,omitempty"`
 }
 
 type messagePage struct {

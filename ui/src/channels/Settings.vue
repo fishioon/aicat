@@ -3,7 +3,7 @@ import { computed, ref, watch } from "vue";
 import { isConnectionField, useChannelRegistration } from "./registration";
 import { host } from "../host";
 import { busy, say, state } from "../state/desktop";
-import { t } from "../i18n";
+import { locale, t } from "../i18n";
 import type { ExtensionState, Field } from "../generated/mygo";
 import ChannelInitialization from "../components/ChannelInitialization.vue";
 import ChannelField from "./ChannelField.vue";
@@ -47,6 +47,7 @@ const saved = (key: string) =>
   !addressChanged.value && !!channel.value?.savedSecrets?.includes(key);
 const ready = ref(false);
 const error = ref("");
+const advanced = ref<HTMLDetailsElement>();
 const dirty = computed(() =>
   fields.value.some((f) => values.value[f.key] !== initial.value[f.key]),
 );
@@ -86,6 +87,11 @@ watch(
 );
 
 const { register, login, cancel: cancelLogin } = useChannelRegistration();
+function discard() {
+  cancelLogin();
+  values.value = { ...initial.value };
+}
+
 function save() {
   const patch = Object.fromEntries(
     fields.value
@@ -123,33 +129,38 @@ function save() {
         :saved="saved(field.key)"
         :disabled="busy"
       />
-      <template v-for="[title, section] in sections" :key="title">
-        <h2 class="wide fx between g8">
-          {{ title }}
-          <span v-if="extension.enabled" class="fx g6 t12 ink2">
-            <Lock :size="13" aria-hidden="true" />{{ t("停用后可编辑") }}
-          </span>
-        </h2>
-        <ChannelField
-          v-for="field in section"
-          :key="field.key"
-          :field="field"
-          v-model="values[field.key]"
-          :saved="saved(field.key)"
-          :disabled="busy || extension.enabled"
-        />
-      </template>
-      <details v-if="optional.length && !extension.enabled" class="wide">
+      <details
+        ref="advanced"
+        @invalid.capture="advanced && (advanced.open = true)"
+        v-if="sections.size || (optional.length && !extension.enabled)"
+        class="wide"
+      >
         <summary>{{ t("高级设置") }}</summary>
         <div class="form">
-          <ChannelField
-            v-for="field in optional"
-            :key="field.key"
-            :field="field"
-            v-model="values[field.key]"
-            :saved="saved(field.key)"
-            :disabled="busy"
-          />
+          <span v-if="extension.enabled" class="wide fx g6 t12 ink2">
+            <Lock :size="13" aria-hidden="true" />{{ t("停用后可编辑") }}
+          </span>
+          <template v-for="[title, section] in sections" :key="title">
+            <h2 class="wide">{{ t(title) }}</h2>
+            <ChannelField
+              v-for="field in section"
+              :key="field.key"
+              :field="field"
+              v-model="values[field.key]"
+              :saved="saved(field.key)"
+              :disabled="busy || extension.enabled"
+            />
+          </template>
+          <template v-if="!extension.enabled">
+            <ChannelField
+              v-for="field in optional"
+              :key="field.key"
+              :field="field"
+              v-model="values[field.key]"
+              :saved="saved(field.key)"
+              :disabled="busy"
+            />
+          </template>
         </div>
       </details>
       <div
@@ -157,7 +168,7 @@ function save() {
           !extension.enabled &&
           (required.length || dirty || !channel?.configured || channel.endpoint)
         "
-        class="acts wide"
+        class="acts wide fx g8"
       >
         <button
           class="btn primary"
@@ -167,25 +178,35 @@ function save() {
         >
           {{ t(adding ? "添加账号" : "保存账号设置") }}
         </button>
+        <button
+          v-if="dirty && !adding"
+          type="button"
+          class="btn"
+          :disabled="busy"
+          @click="discard"
+        >
+          {{ t("放弃修改") }}
+        </button>
       </div>
     </form>
-    <ChannelInitialization v-if="login" :progress="login" />
+    <ChannelInitialization
+      v-if="login"
+      :progress="login"
+      :messages="extension.statusMessages?.[locale]"
+    />
   </section>
 </template>
 <style scoped>
 .form > h2:not(:first-child),
-details {
+details:not(:first-child) {
   border-top: 1px solid var(--line);
   margin-top: 4px;
   padding-top: 16px;
 }
 summary {
   cursor: pointer;
-  color: var(--ink-2);
+  font-weight: 550;
   width: fit-content;
-}
-h2 span {
-  font-weight: var(--ui-weight);
 }
 details[open] summary {
   margin-bottom: 12px;

@@ -695,7 +695,6 @@
   "放弃修改？": "Discard changes?",
   "关闭后，未保存的修改将丢失。": "Closing this window will discard your unsaved changes.",
   "未设置默认 Agent": "No default agent",
-  "会话单独修改的设置优先，其他设置跟随账号。关闭 Agent 仍会接收消息。": "Rooms use these defaults except for settings you change in a Room. Messages still arrive when the Agent is off.",
   "会话默认设置": "Conversation defaults",
   "跟随账号 · {agent}": "Account default · {agent}",
   "默认指令": "Default instructions",
@@ -707,5 +706,16 @@
   "跟随账号 · {model}": "Account default · {model}",
   "跟随 Agent · {model}": "Agent default · {model}",
   "私聊启用 Agent": "Enable Agent in direct chats",
-  "群聊启用 Agent": "Enable Agent in group chats"
+  "群聊启用 Agent": "Enable Agent in group chats",
+  "关闭 Agent 仍会同步消息。单独设置过的会话优先使用自己的规则。": "Messages still sync when the Agent is off. Individual conversation settings take precedence.",
+  "核对账号后，打开右侧开关开始接收消息。": "Check the account, then turn on the switch to start receiving messages.",
+  "企业 ID {id}": "Company ID {id}",
+  "正在识别账号…": "Identifying account…",
+  "停用 {name}": "Disable {name}",
+  "启用 {name}": "Enable {name}",
+  "放弃修改": "Discard changes",
+  "群聊发送": "Sending to groups",
+  "企业切换": "Company switching",
+  "自动跟随企业微信切换": "Follow company switches in WeCom",
+  "等待登录": "Waiting for sign-in"
 }
