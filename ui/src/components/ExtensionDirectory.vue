@@ -18,6 +18,7 @@ import ExtensionIcon from "./ExtensionIcon.vue";
 
 const emit = defineEmits<{
   choose: [id: string];
+  searchAcp: [query: string];
   menu: [event: MouseEvent, item: ExtensionState];
 }>();
 function installFromDirectory(x: ExtensionState) {
@@ -210,6 +211,14 @@ function resetFilters() {
     </template>
     <div v-else class="ext-dir-empty">
       <p>{{ t("没有匹配的扩展。") }}</p>
+      <button
+        v-if="shell.extensionQuery.trim()"
+        id="search-acp"
+        class="btn primary"
+        @click="emit('searchAcp', shell.extensionQuery.trim())"
+      >
+        {{ t("在 ACP Registry 中搜索") }}
+      </button>
       <button type="button" class="btn" @click="resetFilters">
         {{ t("重置筛选") }}
       </button>

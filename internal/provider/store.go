@@ -271,14 +271,14 @@ func (s *Store) Save(ctx context.Context, in Input) (string, error) {
 }
 
 func saveError(err error) error {
-	why := "这个地址没有模型列表（/models），aicat 只接入能列出模型的供应商。请检查接口地址"
+	why := "没有保存。这个地址没有模型列表，请检查接口地址。"
 	switch errorKind(err) {
 	case "auth":
-		why = "供应商拒绝了这把密钥，请确认密钥是这家供应商签发的"
+		why = "没有保存。供应商拒绝了这把密钥，请检查 API Key。"
 	case "network":
-		why = "连不上供应商，请检查接口地址和网络"
+		why = "没有保存。连不上供应商，请检查接口地址和网络。"
 	}
-	return fmt.Errorf("没有保存：%s。%s", why, err.Error())
+	return fmt.Errorf("%s\n%w", why, err)
 }
 
 func (s *Store) SetEnabled(id string, models []string) error {

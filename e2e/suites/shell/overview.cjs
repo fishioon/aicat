@@ -20,7 +20,7 @@ async function checkFirstUse(page) {
     const bounds = await main.boundingBox();
     const layout = {};
     for (const selector of [".brand-mark", "h2", "p", "button"]) {
-      const part = panel.locator(selector);
+      const part = panel.locator(selector === "button" && route === "overview" ? "button.primary" : selector);
       if ((route === "schedules" && selector === "button") || (route === "messages" && selector === "p")) {
         assert.equal(await part.count(), 0);
         continue;
@@ -43,6 +43,12 @@ async function checkFirstUse(page) {
 module.exports = () => runE2E({ scenario: "overview" }, async ({ page, root, home, stop, launch, wait, shot, check }) => {
     await setLocale(page, "zh-Hans");
     await checkFirstUse(page);
+    await shot("first-use");
+    await page.locator("#overview-chatgpt").click();
+    await page.locator('[data-extension="codex"] #extension-install').waitFor();
+    await page.locator("#history-back").click();
+    await page.locator("#overview-chatgpt").waitFor();
+    check("ChatGPT first use opens Codex without starting an install or login");
     check("First use aligns the mark, title, description and available actions across five pages");
     let mode = "fail", held;
     const calls = [];

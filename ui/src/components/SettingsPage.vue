@@ -477,9 +477,15 @@ const day = (value: string) => (value ? value.slice(0, 10) : "");
                     )
                   }}
                 </p>
-                <p v-if="state.proxy.problem" class="error">
-                  {{ state.proxy.problem }}
-                </p>
+                <template v-if="state.proxy.problem">
+                  <p class="error">
+                    {{ t("请检查系统网络设置，确认代理地址和端口正确。") }}
+                  </p>
+                  <details>
+                    <summary>{{ t("诊断详情") }}</summary>
+                    <p class="wrap">{{ state.proxy.problem }}</p>
+                  </details>
+                </template>
               </div>
               <div class="ctl">
                 <ToggleSwitch
@@ -490,7 +496,7 @@ const day = (value: string) => (value ? value.slice(0, 10) : "");
                   :disabled="
                     busy || !state.proxy.supported || state.proxy.ownedElsewhere
                   "
-                  @change="toggleSystemProxy"
+                  @change="toggleSystemProxy()"
                 />
               </div>
               <div v-if="state.proxy.recovery" class="wide">
@@ -498,7 +504,7 @@ const day = (value: string) => (value ? value.slice(0, 10) : "");
                   id="system-proxy-restore"
                   :disabled="busy"
                   class="btn"
-                  @click="run(() => host.setSystemProxy(false))"
+                  @click="toggleSystemProxy(false)"
                 >
                   {{ t("恢复原设置") }}
                 </button>

@@ -200,7 +200,7 @@ const scenarios = {
     try {
       const id = await rpc("SaveProvider", { name: "Fixture", baseUrl: `http://127.0.0.1:${provider.address().port}/v1`, key: "fixture-key" });
       await rpc("SetProviderModels", id, ["first","second"]);
-      await page.getByText("2 个可用模型").waitFor();
+      await page.getByText("2 个可用对话模型").waitFor();
       await page.locator("#notice").waitFor({state:"hidden"});
       assert.equal(await page.locator("#usage-period-today").count(), 0);
       await shot("home-services");

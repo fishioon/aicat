@@ -222,7 +222,7 @@ function openAddMenu(event: MouseEvent) {
     { label: "接入 HTTP 消息源", run: () => (shell.extensionAddView = "http") },
     {
       label: "从 ACP Registry 安装",
-      run: () => (shell.extensionAddView = "acp"),
+      run: () => searchACP(""),
     },
     { label: "自定义安装插件", run: () => (shell.extensionAddView = "custom") },
   ]);
@@ -230,6 +230,10 @@ function openAddMenu(event: MouseEvent) {
 
 const acp = ref<InstanceType<typeof ACPRegistry>>();
 const acpQuery = ref("");
+function searchACP(query: string) {
+  acpQuery.value = query;
+  shell.extensionAddView = "acp";
+}
 const directory = computed(() => !shell.extensionAddView && !current.value);
 const showMirror = computed(() => {
   if (shell.extensionAddView === "http") return false;
@@ -629,6 +633,7 @@ function openExtensionMenu(event: MouseEvent, item?: ExtensionState) {
         <ExtensionDirectory
           v-else-if="!current"
           @choose="choose"
+          @search-acp="searchACP"
           @menu="openExtensionMenu"
         />
         <div

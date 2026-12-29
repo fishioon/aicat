@@ -38,6 +38,8 @@ async function registryAgent({
         JSON.stringify({
           version: "1.0.0",
           agents: [
+            { id: "claude-acp", name: "Claude", version: latest, distribution: { npx: { package: "@agentclientprotocol/claude-agent-acp@" + latest } } },
+            { id: "codebuddy-code", name: "CodeBuddy", version: latest, distribution: { npx: { package: "@tencent-ai/codebuddy-code@" + latest } } },
             {
               id: "sample",
               name: "Sample",
@@ -167,8 +169,17 @@ async function registryAgent({
     await start();
     await page.locator("#nav-extensions").click();
     assert.equal(reads, 0);
-    await page.locator("#channel-package-add").click();
-    await page.getByText("从 ACP Registry 安装").click();
+    await page.locator("#extension-search").fill("Claude Code");
+    await page.locator("#search-acp").click();
+    assert.equal(await page.locator("#acp-search").inputValue(), "Claude Code");
+    await page.locator("#acp-install-claude-acp").waitFor();
+    await shot("claude-search");
+    await page.locator("#acp-search").fill("claude-code");
+    await page.locator("#acp-install-claude-acp").waitFor();
+    await page.locator("#acp-search").fill("Code Buddy");
+    await page.locator("#acp-install-codebuddy-code").waitFor();
+    await page.locator("#acp-search").fill("");
+    check("Empty directory forwards the search and the registry accepts common agent aliases");
     await page.locator("#acp-install-offline").waitFor();
     const opened = [];
     const interceptLink = async (route) => {

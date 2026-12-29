@@ -1,7 +1,9 @@
 <script setup lang="ts">
-import { computed, onBeforeUnmount, ref, watch } from "vue";
+import { computed, onBeforeUnmount, ref, watch, watchEffect } from "vue";
 import {
   state,
+  providerDirty,
+  errorMessage,
   shell,
   navigate,
   run,
@@ -27,7 +29,17 @@ const saveError = ref("");
 const syncing = ref(false);
 const modelQuery = ref("");
 let active = true;
-onBeforeUnmount(() => (active = false));
+onBeforeUnmount(() => {
+  active = false;
+  providerDirty.value = false;
+});
+watchEffect(() => {
+  providerDirty.value =
+    !saving.value &&
+    (name.value !== (saved.value?.name ?? "") ||
+      baseUrl.value !== (saved.value?.baseUrl ?? "") ||
+      key.value !== "");
+});
 
 watch(
   [() => shell.provider, () => saved.value?.baseUrl, () => saved.value?.name],
@@ -44,13 +56,7 @@ watch(
   () => (modelQuery.value = ""),
 );
 
-const highlightSave = computed(
-  () =>
-    !saved.value ||
-    name.value !== saved.value.name ||
-    baseUrl.value !== saved.value.baseUrl ||
-    key.value !== "",
-);
+const highlightSave = computed(() => !saved.value || providerDirty.value);
 const needsKey = computed(
   () =>
     !!saved.value?.keyHint &&
@@ -93,14 +99,16 @@ async function save() {
     await refresh();
     if (active && shell.provider === provider) {
       shell.provider = id;
+      name.value = saved.value?.name ?? label;
+      baseUrl.value = saved.value?.baseUrl ?? baseUrl.value;
       key.value = "";
     }
     say(t("已保存供应商 {name}", { name: label }));
   } catch (error) {
     await refresh().catch(() => {});
     if (active && shell.provider === provider)
-      saveError.value = error instanceof Error ? error.message : String(error);
-    else problem(error);
+      saveError.value = errorMessage(error);
+    else problem(t(errorMessage(error).split("\n", 1)[0]));
   } finally {
     saving.value = false;
   }
@@ -136,7 +144,7 @@ async function sync() {
     say(t("已同步 {n} 个模型", { n }));
   } catch (error) {
     await refresh().catch(() => {});
-    problem(error);
+    if (!saved.value?.models.error || shell.provider !== id) problem(error);
   } finally {
     syncing.value = false;
   }
@@ -156,7 +164,10 @@ const modelStatus = computed(() => {
 const status = computed(() => {
   if (saving.value)
     return { kind: "plain", text: t("正在验证接口地址和密钥…") };
-  if (saveError.value) return { kind: "bad", text: saveError.value };
+  if (saveError.value) {
+    const [summary, ...detail] = saveError.value.split("\n");
+    return { kind: "bad", text: t(summary), detail: detail.join("\n") };
+  }
   const p = saved.value;
   if (!p) return undefined;
   if (p.syncing || syncing.value)
@@ -167,14 +178,20 @@ const status = computed(() => {
     if (k === "auth")
       return {
         kind: "bad",
+        detail: p.models.error,
         text: t("{host} 拒绝了密钥，请检查 API Key。", where),
       };
     if (k === "network")
       return {
         kind: "bad",
+        detail: p.models.error,
         text: t("连不上 {host}。请检查接口地址和网络。", where),
       };
-    return { kind: "warn", text: t("未找到模型列表，请检查接口地址。") };
+    return {
+      kind: "warn",
+      detail: p.models.error,
+      text: t("未找到模型列表，请检查接口地址。"),
+    };
   }
   return p.models.syncedAt
     ? { kind: "ok", text: t("模型列表可用") }
@@ -294,7 +311,7 @@ const tickShown = (on: boolean) =>
               </button>
             </div>
           </form>
-          <p
+          <div
             v-if="status"
             id="provider-status"
             class="note"
@@ -307,7 +324,11 @@ const tickShown = (on: boolean) =>
             >
               · {{ modelStatus }}</span
             >
-          </p>
+            <details v-if="status.detail" :key="status.detail">
+              <summary>{{ t("诊断详情") }}</summary>
+              <pre class="wrap">{{ status.detail }}</pre>
+            </details>
+          </div>
           <section
             v-if="saved"
             class="model-list"

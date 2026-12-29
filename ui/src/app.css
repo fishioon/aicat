@@ -2766,6 +2766,16 @@ pre.body {
   flex: none;
   max-width: 75%;
 }
+#search-acp {
+  margin-inline-end: 8px;
+}
+#provider-status details {
+  margin-top: 6px;
+}
+#provider-status pre {
+  white-space: pre-wrap;
+  user-select: text;
+}
 .ext-dir-empty {
   padding: 56px 20px;
   text-align: center;

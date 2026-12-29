@@ -68,7 +68,13 @@ async function systemProxy({ page, home, fixture, current, wait, stop, launch, s
   await wait(async () => (await current()).proxy.recovery && !!(await current()).proxy.problem);
   await page.locator("#system-proxy-restore").waitFor();
   await send("/restore-failed-listener-still-live");
+  const diagnostic = page.locator("details").filter({ hasText: "test apply failed" });
+  await diagnostic.locator("summary").waitFor();
+  assert.equal(await diagnostic.locator("p").isVisible(), false);
+  assert.doesNotMatch(await page.locator("#notice").innerText(), /test apply failed|networksetup/);
   await shot("restore-failed");
+  await diagnostic.locator("summary").click();
+  await diagnostic.locator("p").waitFor();
   fixture({ failApply: false });
   await page.locator("#system-proxy-restore").click();
   await state(false);

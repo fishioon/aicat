@@ -123,12 +123,31 @@ function snapshot(): Location {
     schedulesOpen,
   };
 }
+export const providerDirty = shallowRef(false);
+function leavesProvider(route: Route, provider = shell.provider) {
+  return (
+    providerDirty.value && (route !== "provider" || provider !== shell.provider)
+  );
+}
+function confirmLeave(leave: () => void) {
+  confirmDestructive(
+    "放弃未保存的供应商设置？",
+    "离开后，未保存的名称、接口地址和 API Key 将被清除。",
+    () => {
+      providerDirty.value = false;
+      leave();
+    },
+    "放弃更改",
+  );
+}
 export function navigate(
   route: Route,
   filter: Partial<Location> = {},
   record = true,
 ) {
   if (!state.value) return;
+  if (leavesProvider(route, filter.provider))
+    return confirmLeave(() => navigate(route, filter, record));
   if (route === "traffic" && !state.value.trafficEnabled) route = "extensions";
   if (record) {
     const current = snapshot();
@@ -157,6 +176,8 @@ export function travel(delta: number) {
   )
     next += delta;
   if (next < 0 || next >= shell.history.length) return;
+  if (leavesProvider(shell.history[next].route, shell.history[next].provider))
+    return confirmLeave(() => travel(delta));
   shell.history[shell.historyAt] = snapshot();
   shell.historyAt = next;
   navigate(shell.history[next].route, shell.history[next], false);
@@ -350,8 +371,13 @@ export function confirmDestructive(
     ],
   };
 }
-export function toggleSystemProxy() {
-  const proxy = state.value?.proxy;
-  if (proxy && !proxy.ownedElsewhere)
-    void run(() => host.setSystemProxy(!proxy.enabled));
+export function toggleSystemProxy(enabled = !state.value?.proxy.enabled) {
+  if (!state.value?.proxy || state.value.proxy.ownedElsewhere) return;
+  void run(async () => {
+    try {
+      await host.setSystemProxy(enabled);
+    } catch {
+      throw new Error(t("无法更改系统代理，请在代理设置中检查当前状态。"));
+    }
+  });
 }

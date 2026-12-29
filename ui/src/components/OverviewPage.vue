@@ -1,10 +1,10 @@
 <script setup lang="ts">
 import ServiceAccess from "./ServiceAccess.vue";
-import { chatModels, providerAction } from "../state/room-models";
+import { chatModels, openAgent, providerAction } from "../state/room-models";
 import PageEmpty from "./PageEmpty.vue";
 import MainHeader from "./MainHeader.vue";
 import { computed, ref, onMounted, onUnmounted, watch } from "vue";
-import { state, navigate } from "../state/desktop";
+import { state, navigate, extensionOf } from "../state/desktop";
 import {
   usage as latestUsage,
   usageLoading,
@@ -26,6 +26,7 @@ const guide = ref<InstanceType<typeof ServiceAccess>>();
 const usage = computed(() =>
   latestUsage.value?.period === period.value ? latestUsage.value : null,
 );
+const codex = computed(() => extensionOf("codex"));
 const gateway = computed(() => state.value!.gateway);
 
 interface Todo {
@@ -66,7 +67,7 @@ const todos = computed<Todo[]>(() => {
     list.push({
       id: "system-proxy",
       title: t("系统代理需要恢复"),
-      detail: s.proxy.problem || t("上次退出时没有恢复原来的设置"),
+      detail: t("请前往代理设置，检查并恢复原设置。"),
       kind: "bad",
       action: { label: "代理设置", run: () => navigate("proxy") },
     });
@@ -170,7 +171,7 @@ watch(period, () => void loadUsage());
     >
       <template v-if="chatModels.size" #context>
         <span class="mh-sub">{{
-          t("{n} 个可用模型", { n: chatModels.size })
+          t("{n} 个可用对话模型", { n: chatModels.size })
         }}</span>
       </template>
       <template #actions>
@@ -347,6 +348,18 @@ watch(period, () => void loadUsage());
             @click="providerAction.run"
           >
             {{ providerAction.label }}
+          </button>
+          <button
+            v-if="
+              !state?.providers.length &&
+              codex &&
+              !codex.nativeAccount?.available
+            "
+            id="overview-chatgpt"
+            class="btn ghost"
+            @click="openAgent('codex')"
+          >
+            {{ t("使用 ChatGPT 登录 Codex") }}
           </button>
         </PageEmpty>
         <div class="ov-cols" v-if="usage && !empty">
