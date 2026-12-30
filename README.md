@@ -6,7 +6,9 @@ AICat connects agents to models, MCP tools, and messaging channels on your machi
 
 ## Quick start
 
-**[Download AICat v0.1.0 for macOS (Apple Silicon)](https://github.com/fishioon/aicat/releases/download/v0.1.0/AICat-0.1.0.dmg)** · macOS 13 or later · [Release notes and SHA-256](https://github.com/fishioon/aicat/releases/tag/v0.1.0)
+**[Download AICat v0.1.1 for macOS (Apple Silicon)](https://github.com/fishioon/aicat/releases/download/v0.1.1/AICat-0.1.1.dmg)** · macOS 13 or later · [Release notes and SHA-256](https://github.com/fishioon/aicat/releases/tag/v0.1.1)
+
+**Upgrading from v0.1.0?** Before launching v0.1.1, quit AICat from the menu bar, back up your data and follow the [data directory migration guide](docs/development.md#数据目录迁移).
 
 Open the DMG, drag `aicat.app` to Applications, then launch it from there. AICat stores data in `~/.aicat/` by default. Closing the window leaves AICat running in the menu bar.
 

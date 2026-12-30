@@ -6,7 +6,9 @@ AICat 在本机连接 Agent、模型、MCP 工具和消息渠道。你可以在�
 
 ## 快速开始
 
-**[下载 AICat v0.1.0（macOS · Apple Silicon）](https://github.com/fishioon/aicat/releases/download/v0.1.0/AICat-0.1.0.dmg)** · 需要 macOS 13 或更高版本 · [发布说明与 SHA-256 校验值](https://github.com/fishioon/aicat/releases/tag/v0.1.0)
+**[下载 AICat v0.1.1（macOS · Apple Silicon）](https://github.com/fishioon/aicat/releases/download/v0.1.1/AICat-0.1.1.dmg)** · 需要 macOS 13 或更高版本 · [发布说明与 SHA-256 校验值](https://github.com/fishioon/aicat/releases/tag/v0.1.1)
+
+**从 v0.1.0 升级**　首次启动 v0.1.1 前，请从菜单栏退出 AICat，备份数据并按[数据目录迁移说明](docs/development.md#数据目录迁移)完成迁移。
 
 打开 DMG，将 `aicat.app` 拖到「应用程序」文件夹，再从该文件夹启动。AICat 默认将数据保存在 `~/.aicat/`。关闭窗口后，应用会继续在菜单栏运行。
 
