@@ -62,9 +62,6 @@ dl{margin:10px 0}
 dl>div{display:grid;grid-template-columns:145px 1fr;gap:10px;padding:10px 4px;border-bottom:1px solid var(--line)}
 dt{font-weight:630}
 dd{margin:0;color:var(--quiet)}
-.types{display:grid;grid-template-columns:1fr 1fr;gap:0 32px}
-.types>div{grid-template-columns:96px 1fr;align-items:baseline;padding-block:7px}
-.types code{font-size:13px}
 .rich summary{display:flex;justify-content:space-between;color:var(--blue);font-weight:550}
 ul{padding-left:1.4em;color:var(--quiet);margin:8px 0}
 footer{padding:17px 0 28px;border-top:1px solid var(--line)}
@@ -73,7 +70,6 @@ footer{padding:17px 0 28px;border-top:1px solid var(--line)}
   .flow ol{gap:18px}
   .flow li:not(:last-child):after{width:calc(100% - 15px)}
   summary{grid-template-columns:46px minmax(215px,1.4fr) 1fr 75px 12px;gap:8px}
-  .types{grid-template-columns:1fr}
 }
 @media(max-width:680px){
   main,header,footer{width:91%}
@@ -101,7 +97,6 @@ footer{padding:17px 0 28px;border-top:1px solid var(--line)}
   pre{font-size:12px;padding:12px}
   .pair{grid-template-columns:1fr;gap:0}
   dl>div{grid-template-columns:1fr;gap:2px}
-  .types>div{grid-template-columns:72px 1fr}
   footer{font-size:12px}
 }
 @media print{
@@ -115,8 +110,8 @@ footer{padding:17px 0 28px;border-top:1px solid var(--line)}
   h2{font-size:15pt}
   summary{padding:7px 0;grid-template-columns:50px 1.4fr 1fr 65px}
   .note,.flow p,.return,summary code{font-size:9pt}
-  pre,.types code{font-size:8pt}
-  .pair,.flow ol,.types{grid-template-columns:1fr 1fr}
+  pre{font-size:8pt}
+  .pair,.flow ol{grid-template-columns:1fr 1fr}
   .flow ol{grid-template-columns:repeat(4,1fr)}
   .flow,pre,summary{print-color-adjust:exact;-webkit-print-color-adjust:exact}
   .flow,.pair,details,dl>div,pre{break-inside:avoid}
@@ -310,78 +305,9 @@ Content-Type: image/jpeg
     <div><dt>Connect</dt><dd><code>channel_id, username?, account_name?, organization_id?, name, token, icon?, url?, capabilities: string[], account_id</code></dd></div>
     <div><dt>User</dt><dd><code>id, name?, avatar?, remark?</code>。登录身份与会话成员共用。</dd></div>
     <div><dt>Room</dt><dd><code>id, type, name, avatar?, members?: User[]</code>。<code>id</code> 为平台原始会话 ID，类型为 <code>direct</code> 单聊、<code>group</code> 群聊或 <code>system</code> 系统会话。</dd></div>
-    <div><dt>Message</dt><dd><code>msgid, roomid, from?, msgtime, reply_to?, mention_ids?: string[], sender_identity?, msgtype</code> 加同名消息体。单聊和群聊均必填 <code>roomid</code>，且同一单聊双向消息的 <code>roomid</code> 必须一致。无明确发送者时省略 <code>from</code>（仅归档不触发 Agent）；<code>aicat</code> 为宿主内部消息保留值。</dd></div>
-    <div><dt>SenderIdentity</dt><dd><code>authority, subject</code>。仅在渠道能确认发送者身份时提供，不能由昵称或备注推断。</dd></div>
+    <div><dt>Message</dt><dd><a href="../internal/messages/format.md">消息格式参考（Markdown）</a>包含消息头、消息体字段、引用和媒体语义，以及图文混排与合并转发示例。</dd></div>
     <div><dt>SendRequest</dt><dd><code>request_id, roomid, msgtype</code> 加 <code>text.content</code> 或 <code>file.media_id</code>。发送前还没有平台 <code>msgid</code>。</dd></div>
   </dl>
-  <h3>内容类型</h3>
-  <p>每条消息有且仅有一个与 <code>msgtype</code> 同名的对象，两者直接放在消息顶层。以下类型对齐企业微信会话内容存档规范，未核实或新出现的类型使用 <code>unknown</code> 兜底。</p>
-  <pre data-json>{ "msgtype": "text", "text": { "content": "收到设计稿了吗？" } }</pre>
-  <dl class="types">
-    <div><dt>text</dt><dd><code>content</code></dd></div>
-    <div><dt>image</dt><dd><code>media_id?, width?, height?, filesize?</code></dd></div>
-    <div><dt>file</dt><dd><code>media_id?, filename?, fileext?, filesize?</code></dd></div>
-    <div><dt>voice</dt><dd><code>media_id?, play_length?, voice_size?</code></dd></div>
-    <div><dt>video</dt><dd><code>media_id?, play_length?, filesize?</code></dd></div>
-    <div><dt>emotion</dt><dd><code>media_id?, type?, width?, height?, imagesize?</code></dd></div>
-    <div><dt>link</dt><dd><code>link_url?, title?, description?, image_url?</code></dd></div>
-    <div><dt>location</dt><dd><code>latitude, longitude, title?, address?, zoom?</code></dd></div>
-    <div><dt>card</dt><dd><code>userid, corpname?</code></dd></div>
-    <div><dt>weapp</dt><dd><code>title?, description?, username?, displayname?</code></dd></div>
-    <div><dt>revoke</dt><dd><code>pre_msgid</code> 指向被撤回的消息</dd></div>
-    <div><dt>redpacket</dt><dd><code>type?, wish?, totalcnt?, totalamount?</code></dd></div>
-    <div><dt>transfer</dt><dd><code>amount_fen?, status?</code>，金额单位为分，状态为 pending 或 received</dd></div>
-    <div><dt>sphfeed</dt><dd><code>media_id?, feed_type?, sph_name?, feed_desc?</code></dd></div>
-    <div><dt>news</dt><dd><code>item?: {title?, description?, url?, picurl?}[]</code></dd></div>
-    <div><dt>system</dt><dd><code>title?, description?, filename?, size_description?, amount_fen?, source?, from?, to?, url?, item?: {title?, value?}[]</code></dd></div>
-    <div><dt>event</dt><dd><code>event?, description?, item?: {user_id?, title?, description?}[]</code></dd></div>
-    <div><dt>voip</dt><dd><code>description?</code></dd></div>
-    <div><dt>mixed</dt><dd><code>item: MixedItem[]</code></dd></div>
-    <div><dt>chatrecord</dt><dd><code>title?, item: ChatRecordItem[]</code></dd></div>
-    <div><dt>unknown</dt><dd><code>msgtype, description?</code> 保留原类型和可选说明，省略原始数据</dd></div>
-  </dl>
-  <p class="note">时间、尺寸、大小、时长、数量、金额、经纬度 为数值，其余未标类型的简单字段为字符串。无法下载的媒体省略 <code>media_id</code>。</p>
-  <details class="rich endpoints">
-    <summary>图文混排与合并转发示例</summary>
-    <div class="example">
-      <p>两种组合消息的 <code>item</code> 都是非空数组，子项按顺序使用 <code>msgtype</code> 和同名对象。<code>chatrecord</code> 子项还可带毫秒时间戳 <code>msgtime</code>。支持最多 32 层嵌套，不能包含内部消息。</p>
-      <div class="pair">
-        <div><span class="caption">mixed · 一条消息中的文本和图片</span><pre data-json>{
-  "msgtype": "mixed",
-  "mixed": {
-    "item": [
-      {
-        "msgtype": "text",
-        "text": { "content": "第一版设计稿" }
-      },
-      {
-        "msgtype": "image",
-        "image": { "media_id": "img3" }
-      }
-    ]
-  }
-}</pre></div>
-        <div><span class="caption">chatrecord · 一组聊天记录</span><pre data-json>{
-  "msgtype": "chatrecord",
-  "chatrecord": {
-    "title": "设计讨论",
-    "item": [
-      {
-        "msgtype": "text",
-        "msgtime": 1780000000000,
-        "text": { "content": "收到设计稿了吗？" }
-      },
-      {
-        "msgtype": "text",
-        "msgtime": 1780000005000,
-        "text": { "content": "收到了。" }
-      }
-    ]
-  }
-}</pre></div>
-      </div>
-    </div>
-  </details>
   <h3>仅在 AICat 内部使用</h3>
   <dl>
     <div><dt>内部 Room ID</dt><dd>由宿主生成并持久化，调用方原样传递，不依赖长度或编码。用于存储、Agent 上下文、MCP 授权和定时任务。对外使用原始 <code>roomid</code>。</dd></div>

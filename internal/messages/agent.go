@@ -16,6 +16,7 @@ import (
 
 	"github.com/fishioon/aicat/internal/agent"
 	"github.com/fishioon/aicat/internal/config"
+	layout "github.com/fishioon/aicat/internal/home"
 )
 
 type TriggerDecision int
@@ -280,7 +281,8 @@ func (d *Dispatcher) session(dir, roomID string, trigger Message, roomMeta Room,
 		scene = m.Scenes[roomMeta.Type]
 	}
 	session, next, err := d.channel.runner.Open(d.ctx, agent.RoomSession{
-		Workspace: dir, RoomSettings: snapshot.settings, Prompts: cfg.Prompts.RoomPrompts, Scene: scene,
+		MessageFormat: layout.MessageFormat(d.channel.home),
+		Workspace:     dir, RoomSettings: snapshot.settings, Prompts: cfg.Prompts.RoomPrompts, Scene: scene,
 		Headers: roomHeaders(record, trigger, roomMeta, d.selfID),
 	}, previous)
 	if err != nil {

@@ -5,6 +5,7 @@ import (
 	"go/parser"
 	"go/token"
 	"io/fs"
+	"os"
 	"path/filepath"
 	"regexp"
 	"strconv"
@@ -15,10 +16,13 @@ import (
 )
 
 func TestRoomInstructionBoundary(t *testing.T) {
-	room := RoomSession{Workspace: filepath.Join("rooms", "room-a")}
+	room := RoomSession{Workspace: filepath.Join("rooms", "room-a"), MessageFormat: filepath.Join("shared cache", "message-format.md")}
 	room.Context = map[string]string{"source": "private-data"}
 	room.Headers = map[string]string{"X-Aicat-Peer": "private-peer", "X-Aicat-Room-Kind": "group"}
 	base := room.Instructions()
+	if strings.Count(base, strconv.Quote(room.MessageFormat)) != 1 {
+		t.Fatalf("expected a single quoted reference path: %s", base)
+	}
 	if !strings.HasPrefix(base, "roomid: room-a\n") || !strings.Contains(base, "messages_send") ||
 		strings.Contains(base, "private-") || strings.Contains(base, "proactive: true") || strings.Contains(base, "target_room_id") {
 		t.Fatal("default instructions must identify the Room and keep context, headers and proactive mode separate")
@@ -108,6 +112,11 @@ func TestHostMCPBoundary(t *testing.T) {
 	check("default Room instructions", room.Instructions(), true)
 	room.Trigger.Proactive.Enabled = true
 	check("proactive Room instructions", room.Instructions(), true)
+	guide, err := os.ReadFile(filepath.Join("..", "messages", "format.md"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	check("shared message format", string(guide), true)
 	// The catalog also lists external modules. Scan every driver shipped in this tree.
 	drivers := filepath.Join("..", "..", "internal", "extension") + string(filepath.Separator)
 	for _, dir := range []string{"../../cmd", "../../internal"} {

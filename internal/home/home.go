@@ -31,6 +31,8 @@ func Tailnet(root string) string      { return filepath.Join(Credentials(root), 
 func Account(root, id string) string  { return filepath.Join(Agents(root), id, "account") }
 func Gateway(root, id string) string  { return filepath.Join(Agents(root), id, "gateway") }
 
+func MessageFormat(root string) string { return filepath.Join(Cache(root), "message-format.md") }
+
 // Check before creating identities or opening databases. Hidden OS metadata is harmless.
 func Check(root string) error {
 	entries, err := os.ReadDir(root)

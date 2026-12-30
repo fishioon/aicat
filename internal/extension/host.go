@@ -87,6 +87,9 @@ type Item struct {
 func New(ctx context.Context, home string, runner *agent.Runner, builtins []*Item) (*Host, error) {
 	h := &Host{runner: runner, ctx: ctx, home: home, plugins: channelplugin.New(home)}
 	if runner != nil {
+		if err := messages.EnsureMessageFormat(home); err != nil {
+			return nil, fmt.Errorf("准备消息格式说明失败：%w", err)
+		}
 		h.plugins = runner.Plugins()
 	}
 	for _, it := range builtins {

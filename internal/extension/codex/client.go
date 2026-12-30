@@ -22,16 +22,18 @@ import (
 
 func roomFilesystem(o agent.Runtime, sshDir string) map[string]string {
 	rules := map[string]string{":project_roots": "write", ":root": "read", ":tmpdir": "write", ":slash_tmp": "write"}
-	denyPath := func(p string) {
+	denyPath := func(p string) string {
 		if p == "" {
-			return
+			return ""
 		}
 		if abs, err := filepath.Abs(p); err == nil {
 			if resolved, err := filepath.EvalSymlinks(abs); err == nil {
 				abs = resolved
 			}
 			rules[abs] = "deny"
+			return abs
 		}
+		return ""
 	}
 	switch runtime.GOOS {
 	case "darwin":
@@ -43,7 +45,9 @@ func roomFilesystem(o agent.Runtime, sshDir string) map[string]string {
 	if userHome, err := os.UserHomeDir(); err == nil {
 		denyPath(userHome)
 	}
-	denyPath(o.Home)
+	if home := denyPath(o.Home); home != "" {
+		rules[layout.MessageFormat(home)] = "read"
+	}
 	if o.MCPURL != "" {
 		denyPath(o.MCPTokenFile)
 	}

@@ -32,9 +32,11 @@ func (room RoomSession) Instructions() string {
 	parts := []string{
 		"roomid: " + filepath.Base(room.Workspace),
 		roomInstructions,
-		promptText(p.Reply, replyInstructions),
-		promptText(p.Tasks, taskInstructions),
 	}
+	if room.MessageFormat != "" {
+		parts = append(parts, "字段含义不明、卡片缺少原文链接或链接指向预览图、媒体读取失败时，按需查阅 "+strconv.Quote(room.MessageFormat)+" 中对应类型的说明。")
+	}
+	parts = append(parts, promptText(p.Reply, replyInstructions), promptText(p.Tasks, taskInstructions))
 	if len(room.sshDomains) > 0 {
 		parts = append(parts, "当前私聊可通过 ssh 用户@完整主机名 访问 "+strings.Join(room.sshDomains, "、")+" 的 22 端口。连接失败时不要绕过网络策略或主机密钥校验。")
 	}

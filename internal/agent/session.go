@@ -29,10 +29,11 @@ type SessionState struct {
 
 type RoomSession struct {
 	config.RoomSettings
-	Prompts   config.RoomPrompts
-	Scene     string
-	Workspace string
-	Headers   map[string]string
+	Prompts       config.RoomPrompts
+	Scene         string
+	Workspace     string
+	MessageFormat string
+	Headers       map[string]string
 
 	Public     *config.PublicContent
 	SSHDir     string

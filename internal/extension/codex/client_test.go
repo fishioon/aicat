@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/fishioon/aicat/internal/agent"
+	layout "github.com/fishioon/aicat/internal/home"
 )
 
 func TestCodexUsesIsolatedCodexHome(t *testing.T) {
@@ -74,5 +75,19 @@ func TestCodexUsesIsolatedCodexHome(t *testing.T) {
 	}
 	if info, err := os.Stat(want); err != nil || !info.IsDir() {
 		t.Fatalf("isolated CODEX_HOME dir missing: %v", err)
+	}
+}
+
+func TestRoomMessageFormatAccess(t *testing.T) {
+	home := t.TempDir()
+	resolved, err := filepath.EvalSymlinks(home)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, sshDir := range []string{"", filepath.Join(home, "ssh")} {
+		rules := roomFilesystem(agent.Runtime{Home: home}, sshDir)
+		if rules[layout.MessageFormat(resolved)] != "read" || rules[layout.Cache(resolved)] != "" || rules[resolved] != "deny" {
+			t.Fatalf("only the shared message reference should be readable under cache: %v", rules)
+		}
 	}
 }
