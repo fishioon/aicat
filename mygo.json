@@ -2,7 +2,7 @@
   "name": "aicat",
   "slug": "aicat",
   "identifier": "ai.netcat.aicat",
-  "version": "0.2.0",
+  "version": "0.1.1",
   "main": "./cmd/aicat",
   "out": "build/desktop",
   "devUrl": "http://127.0.0.1:5173",
