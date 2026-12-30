@@ -5,6 +5,7 @@ import (
 	"errors"
 	"io"
 	"io/fs"
+	"net/http"
 	"os"
 	"path/filepath"
 	"strings"
@@ -113,11 +114,20 @@ func cachedRoomMedia(root *os.Root, dir string, limit int64) (RoomMedia, error) 
 		return RoomMedia{}, ErrInvalidAttachment
 	}
 	path := dir + "/" + names[0]
-	file, _, err := openRegularRootFile(root, path, limit)
+	file, info, err := openRegularRootFile(root, path, limit)
 	if err != nil {
 		return RoomMedia{}, err
 	}
 	defer file.Close()
+	if info.Size() == 0 {
+		return RoomMedia{}, ErrInvalidAttachment
+	}
+	if info.Size() > maxImageBytes {
+		var header [512]byte
+		if _, err = io.ReadFull(file, header[:]); err != nil || strings.HasPrefix(http.DetectContentType(header[:]), "image/") {
+			return RoomMedia{}, ErrInvalidAttachment
+		}
+	}
 	return RoomMedia{Status: "available", Path: path, Filename: names[0]}, nil
 }
 
@@ -155,15 +165,11 @@ func writeRoomFile(root *os.Root, target string, data []byte) error {
 }
 
 func (c *Channel) GetRoomMedia(ctx context.Context, room RoomIdentity, mediaID string) (RoomMedia, error) {
-	if room.Channel != c.id || !config.ValidRoomID(room.ID) || strings.TrimSpace(mediaID) == "" || len(mediaID) > 1024 {
+	if room.Channel != c.id || !config.ValidRoomID(room.ID) || strings.TrimSpace(mediaID) == "" || len(mediaID) > 4096 {
 		return RoomMedia{}, errors.New("无效媒体引用")
 	}
 	roomDir := c.roomDir(room.ID)
 	if err := ctx.Err(); err != nil {
-		return RoomMedia{}, err
-	}
-	msgtype, err := findRoomMediaType(ctx, roomDir, mediaID)
-	if err != nil {
 		return RoomMedia{}, err
 	}
 	root, err := openRoomRoot(roomDir)
@@ -171,13 +177,10 @@ func (c *Channel) GetRoomMedia(ctx context.Context, room RoomIdentity, mediaID s
 		return RoomMedia{}, err
 	}
 	defer root.Close()
-	dir := "attachments/" + digest([]byte(string(msgtype)+"\x00"+mediaID))
+	dir := "attachments/" + digest([]byte(mediaID))
 	limit := int64(maxFileBytes)
-	if msgtype == TypeImage {
-		limit = maxImageBytes
-	}
 	isPreview := func(name string) bool {
-		return msgtype == TypeImage && strings.HasPrefix(name, "image-preview.")
+		return strings.HasPrefix(name, "image-preview.")
 	}
 	originalDir := dir + "-original"
 	lookup := func() (RoomMedia, error) {
@@ -204,7 +207,29 @@ func (c *Channel) GetRoomMedia(ctx context.Context, room RoomIdentity, mediaID s
 		}
 		return RoomMedia{Status: "unavailable"}, nil
 	}
-	data, filename, downloadErr := session.client.GetMedia(ctx, mediaID, limit)
+	tmp := "attachments/.media-" + newID()
+	if err := root.MkdirAll(tmp, 0700); err != nil {
+		return RoomMedia{}, err
+	}
+	defer root.RemoveAll(tmp)
+	output := ""
+	if c.managed && session.has("local_media") {
+		output, err = filepath.Abs(filepath.Join(roomDir, tmp))
+		if err != nil {
+			return RoomMedia{}, err
+		}
+	}
+	data, filename, downloadErr := session.client.GetMedia(ctx, mediaID, output)
+	if downloadErr == nil && output == "" {
+		_, downloadErr = storeRoomMedia(root, tmp, filename, data)
+	}
+	var staged RoomMedia
+	if downloadErr == nil {
+		staged, downloadErr = cachedRoomMedia(root, tmp, limit)
+		if staged.Status != "available" || staged.Filename != filename {
+			downloadErr = ErrInvalidAttachment
+		}
+	}
 	c.mediaMu.Lock()
 	defer c.mediaMu.Unlock()
 	if err := ctx.Err(); err != nil {
@@ -218,42 +243,16 @@ func (c *Channel) GetRoomMedia(ctx context.Context, room RoomIdentity, mediaID s
 		if !isPreview(cached.Filename) || downloadErr != nil || isPreview(filename) {
 			return cached, nil
 		}
-		return storeRoomMedia(root, originalDir, filename, data)
+		dir = originalDir
 	}
 	if downloadErr != nil {
 		return RoomMedia{}, downloadErr
 	}
-	return storeRoomMedia(root, dir, filename, data)
-}
-
-func findRoomMediaType(ctx context.Context, roomDir, mediaID string) (MessageType, error) {
-	var found MessageType
-	err := scanRoomLog(ctx, roomDir, func(message Message) bool {
-		if kind := message.Payload.findMediaType(message.MsgType, mediaID, 0); kind != "" {
-			found = kind
-			return false
-		}
-		if r := message.Relay; r != nil {
-			if kind := r.Message.Payload.findMediaType(r.Message.MsgType, mediaID, 0); kind != "" {
-				found = kind
-				return false
-			}
-			for _, m := range r.Context {
-				if kind := m.Payload.findMediaType(m.MsgType, mediaID, 0); kind != "" {
-					found = kind
-					return false
-				}
-			}
-		}
-		return true
-	})
-	if err != nil {
-		return "", err
+	if err := root.Rename(tmp, dir); err != nil {
+		return RoomMedia{}, err
 	}
-	if found == "" {
-		return "", errors.New("Room 中没有这个媒体文件")
-	}
-	return found, nil
+	staged.Path = dir + "/" + filename
+	return staged, nil
 }
 
 func openRoomFile(roomDir, relPath string, maxBytes int64) (*os.File, os.FileInfo, error) {

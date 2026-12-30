@@ -48,7 +48,7 @@ const eagerFilename = "原图 1.png", lazyFilename = "原图 2.png";
 const report = { passed: false, realModel, checks: [], command: process.argv, binarySHA256: sha256(binary) };
 const reportFile = path.join(root, "report.json");
 const scopeHash = (v) => crypto.createHash("sha256").update(v).digest("hex");
-const mediaDirectory = (id) => crypto.createHash("sha256").update("image\0" + id).digest("hex");
+const mediaDirectory = (id) => crypto.createHash("sha256").update(id).digest("hex");
 const imageMD5 = (b) => crypto.createHash("md5").update(b).digest("hex");
 const { start: startApp, stop: stopApp, rpc } = roomDesktop(binary, root, home, 30000);
 let browser, registry, preview, visionCode, detailCode, expectedMD5, phase;
@@ -271,6 +271,7 @@ async function main() {
     },
   }, `import { fixtureChannel } from "./channel-control.cjs"; import fs from "node:fs"; import path from "node:path"; import crypto from "node:crypto";
 fixtureChannel({timestamp:${!!prompt},sent:${JSON.stringify(sentLog)},async media(id){
+  if(id==="other-room") return new Response(null,{status:404});
   if(id==="image-probe")return new Response(Bun.file(${JSON.stringify(imageFile)}),{headers:{"content-type":"image/png","content-disposition":"attachment; filename*=UTF-8''"+encodeURIComponent(${JSON.stringify(eagerFilename)})}});
   fs.appendFileSync(${JSON.stringify(imageRequests)}, JSON.stringify(id) + "\\n");
   if (id === ${JSON.stringify(slowMediaID)}) await Bun.sleep(7000);
@@ -385,7 +386,7 @@ fixtureChannel({timestamp:${!!prompt},sent:${JSON.stringify(sentLog)},async medi
   assert((await getMedia("other-room")).json.result.isError);
   assert(!(await getMedia("image-probe")).json.result.isError);
   assert.deepEqual(fs.readFileSync(filename),image);
-  mark("Room media ownership and binary download");
+  mark("Channel rejection of unknown media and binary download");
   await emit(message);
   const task=await completed(message.msgid);
   phase = { id: "plain-text", question: "这是纯文本测试，与图片无关，请只回复 TEXT_OK。" };

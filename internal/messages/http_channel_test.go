@@ -68,7 +68,7 @@ func TestHTTPChannelEndToEnd(t *testing.T) {
 				Username:     "new-display",
 				Name:         "微信 HTTP",
 				Token:        "sess-" + token,
-				Capabilities: []string{"rooms", "send", "media", "local_file"},
+				Capabilities: []string{"rooms", "send", "media", "local_file", "local_media"},
 				AccountID:    "u1",
 			})
 			return
@@ -151,7 +151,7 @@ func TestHTTPChannelEndToEnd(t *testing.T) {
 				return
 			}
 			mediaCalls.Add(1)
-			if r.URL.Query().Get("media_id") != "img3" {
+			if r.URL.Query().Has("roomid") || r.URL.Query().Has("output_dir") || r.URL.Query().Get("media_id") != "img3" {
 				w.WriteHeader(http.StatusNotFound)
 				return
 			}
@@ -809,10 +809,6 @@ func TestRoomImagePreviewUpgrade(t *testing.T) {
 	if err := os.MkdirAll(filepath.Join(dir, "context"), 0700); err != nil {
 		t.Fatal(err)
 	}
-	log := `{"msgid":"1","roomid":"chat","from":"bob","msgtype":"image","image":{"media_id":"photo"}}` + "\n"
-	if err := os.WriteFile(filepath.Join(dir, "context", "messages.log"), []byte(log), 0600); err != nil {
-		t.Fatal(err)
-	}
 	var calls atomic.Int32
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch calls.Add(1) {
@@ -1035,4 +1031,74 @@ func (c *Channel) saveRooms(account string, rooms []Room) error {
 		}
 	}
 	return nil
+}
+
+func TestManagedMediaOutput(t *testing.T) {
+	ch := New(roomTestHome(t), config.Channel{ID: "inbox", Username: "alice"}, nil, func() {}, func() {})
+	ch.managed = true
+	room := RoomIdentity{ID: newID(), Channel: ch.id, AccountID: "alice", Conversation: "S:alice+bob"}
+	dir := ch.roomDir(room.ID)
+	if err := os.MkdirAll(dir, 0700); err != nil {
+		t.Fatal(err)
+	}
+	var calls atomic.Int32
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		calls.Add(1)
+		q := r.URL.Query()
+		output := q.Get("output_dir")
+		if filepath.Dir(output) != filepath.Join(dir, "attachments") || q.Has("roomid") {
+			t.Errorf("unexpected media target %v", q)
+			w.WriteHeader(http.StatusBadRequest)
+			return
+		}
+		file := filepath.Join(output, "video.mp4")
+		data := []byte("fixture")
+		switch q.Get("media_id") {
+		case "empty":
+			data = nil
+		case "wrong":
+			file += ".part"
+		case "fail":
+			if err := os.WriteFile(file, data, 0600); err != nil {
+				t.Error(err)
+			}
+			w.WriteHeader(http.StatusNotFound)
+			return
+		case "opaque:+/%data":
+		default:
+			t.Errorf("unexpected ID %v", q)
+		}
+		if err := os.WriteFile(file, data, 0600); err != nil {
+			t.Error(err)
+		}
+		_ = json.NewEncoder(w).Encode(map[string]string{"filename": "video.mp4"})
+	}))
+	defer srv.Close()
+	client, err := newHTTPSourceClient(srv.URL, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	ch.httpSession = &httpSession{selfID: room.AccountID, client: client, info: httpConnectResponse{Capabilities: []string{"media", "local_media"}}}
+	for _, id := range []string{"empty", "wrong", "fail"} {
+		if _, err := ch.GetRoomMedia(t.Context(), room, id); err == nil {
+			t.Errorf("invalid output for %s accepted", id)
+		}
+	}
+	files, err := os.ReadDir(filepath.Join(dir, "attachments"))
+	if err != nil || len(files) != 0 {
+		t.Fatalf("stale downloads: %v, %v", files, err)
+	}
+	for range 2 {
+		media, err := ch.GetRoomMedia(t.Context(), room, "opaque:+/%data")
+		if err != nil || media.Filename != "video.mp4" {
+			t.Fatalf("%+v: %v", media, err)
+		}
+		data, err := os.ReadFile(filepath.Join(dir, media.Path))
+		if err != nil || string(data) != "fixture" {
+			t.Fatalf("file: %s %v", data, err)
+		}
+	}
+	if calls.Load() != 4 {
+		t.Fatalf("unexpected requests: %d", calls.Load())
+	}
 }

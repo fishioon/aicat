@@ -429,8 +429,15 @@ func (c *httpSourceClient) GetRoom(ctx context.Context, roomID string) (Room, er
 	return out, err
 }
 
-func (c *httpSourceClient) GetMedia(ctx context.Context, mediaID string, maxBytes int64) ([]byte, string, error) {
-	resp, err := c.do(ctx, 60*time.Second, http.MethodGet, "/v1/media", url.Values{"media_id": {mediaID}}, nil, "*/*")
+func (c *httpSourceClient) GetMedia(ctx context.Context, mediaID, output string) ([]byte, string, error) {
+	query := url.Values{"media_id": {mediaID}}
+	if output != "" {
+		query.Set("output_dir", output)
+		var result struct{ Filename string }
+		_, err := c.doJSON(ctx, 60*time.Second, http.MethodGet, "/v1/media", query, nil, &result)
+		return nil, result.Filename, err
+	}
+	resp, err := c.do(ctx, 60*time.Second, http.MethodGet, "/v1/media", query, nil, "*/*")
 	if err != nil {
 		return nil, "", err
 	}
@@ -438,6 +445,10 @@ func (c *httpSourceClient) GetMedia(ctx context.Context, mediaID string, maxByte
 	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
 		body, _ := io.ReadAll(io.LimitReader(resp.Body, 64<<10))
 		return nil, "", decodeAPIError(body, resp.StatusCode)
+	}
+	maxBytes := int64(maxFileBytes)
+	if strings.HasPrefix(resp.Header.Get("Content-Type"), "image/") {
+		maxBytes = maxImageBytes
 	}
 	data, err := io.ReadAll(io.LimitReader(resp.Body, maxBytes+1))
 	if err != nil {

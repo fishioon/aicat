@@ -287,7 +287,8 @@ Content-Type: image/jpeg
 
 &lt;二进制数据&gt;</pre></div>
         </div>
-        <p><code>media_id</code> 为不透明字符串，由消息源自行编码定位媒体所需的上下文。普通消息、混排和合并转发中的媒体共用此接口。宿主先确认媒体引用属于当前 Room 的授权范围。</p>
+        <p><code>media_id</code> 为消息源生成的不透明字符串（最多 4096 字节）。同一账号内，凭此引用即可定位原件。消息源负责绑定来源会话、验证引用和决定访问范围。转交消息时引用保持不变，请勿嵌入播放凭据。</p>
+        <p>宿主按 Room 和引用缓存，未命中时原样传递 <code>media_id</code>。托管插件声明 <code>local_media</code> 后，还会收到 <code>output_dir</code>，指向本次请求在 Room 的 <code>attachments</code> 下的空目录。插件只在其中写入一个文件，完成后返回 <code>{"filename":"video.mp4"}</code>。宿主检查文件后将目录移入缓存，失败时清理。其他服务直接返回二进制。</p>
         <p>图片暂时只有缩略图时，渠道通过 <code>Content-Disposition</code> 返回保留文件名 <code>image-preview.&lt;扩展名&gt;</code>。宿主下次读取时会重试，直到渠道用其他文件名返回大图。</p>
       </div>
     </details>
@@ -330,7 +331,7 @@ Content-Type: image/jpeg
     <div><dt>revoke</dt><dd><code>pre_msgid</code> 指向被撤回的消息</dd></div>
     <div><dt>redpacket</dt><dd><code>type?, wish?, totalcnt?, totalamount?</code></dd></div>
     <div><dt>transfer</dt><dd><code>amount_fen?, status?</code>，金额单位为分，状态为 pending 或 received</dd></div>
-    <div><dt>sphfeed</dt><dd><code>feed_type?, sph_name?, feed_desc?</code></dd></div>
+    <div><dt>sphfeed</dt><dd><code>media_id?, feed_type?, sph_name?, feed_desc?</code></dd></div>
     <div><dt>news</dt><dd><code>item?: {title?, description?, url?, picurl?}[]</code></dd></div>
     <div><dt>system</dt><dd><code>title?, description?, filename?, size_description?, amount_fen?, source?, from?, to?, url?, item?: {title?, value?}[]</code></dd></div>
     <div><dt>event</dt><dd><code>event?, description?, item?: {user_id?, title?, description?}[]</code></dd></div>

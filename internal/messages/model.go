@@ -141,6 +141,7 @@ type Transfer struct {
 }
 
 type SphFeed struct {
+	MediaID  string `json:"media_id,omitempty"`
 	FeedType int    `json:"feed_type,omitempty"`
 	SphName  string `json:"sph_name,omitempty"`
 	FeedDesc string `json:"feed_desc,omitempty"`
@@ -500,41 +501,6 @@ func (m Message) Preview() string {
 		return string(runes[:160]) + "…"
 	}
 	return text
-}
-
-func (p Payload) findMediaType(msgType MessageType, mediaID string, depth int) MessageType {
-	if depth > maxMessageDepth || mediaID == "" {
-		return ""
-	}
-	switch msgType {
-	case TypeImage:
-		if p.Image != nil && p.Image.MediaID == mediaID {
-			return TypeImage
-		}
-	case TypeFile:
-		if p.File != nil && p.File.MediaID == mediaID {
-			return TypeFile
-		}
-	case TypeVoice:
-		if p.Voice != nil && p.Voice.MediaID == mediaID {
-			return TypeVoice
-		}
-	case TypeVideo:
-		if p.Video != nil && p.Video.MediaID == mediaID {
-			return TypeVideo
-		}
-	case TypeEmotion:
-		if p.Emotion != nil && p.Emotion.MediaID == mediaID {
-			return TypeEmotion
-		}
-	case TypeMixed, TypeChatRecord:
-		for kind, child := range p.children() {
-			if found := child.findMediaType(kind, mediaID, depth+1); found != "" {
-				return found
-			}
-		}
-	}
-	return ""
 }
 
 type SendFile struct {

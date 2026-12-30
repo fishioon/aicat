@@ -655,6 +655,7 @@ export interface SourceRequest {
 }
 
 export interface SphFeed {
+  media_id?: string;
   feed_type?: number;
   sph_name?: string;
   feed_desc?: string;

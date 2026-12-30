@@ -113,7 +113,7 @@ type SendFileInput struct {
 
 type GetMediaInput struct {
 	RoomID  string `json:"room_id,omitempty" jsonschema:"Stable ID of the Room containing the media reference. Optional inside a Room session (defaults to the current Room)."`
-	MediaID string `json:"media_id" jsonschema:"Opaque media_id from an image, file, voice, video, or emotion message, including nested chatrecord/mixed items, in this Room."`
+	MediaID string `json:"media_id" jsonschema:"Opaque media_id from an image, file, voice, video, emotion, or sphfeed message, including nested chatrecord/mixed items, in this Room."`
 }
 
 type RelayDirectInput struct {
@@ -413,7 +413,7 @@ func New(runCtx context.Context, home, token string, flows *traffic.Service, roo
 		}
 		return messages.Receipt{}, errors.New("provide either text or file.path")
 	})
-	add(server, "messages_get_media", "Fetch the original media (image, file, voice, video, or emotion) identified by media_id in the specified Room's history, including nested chatrecord/mixed items. Returns its Room-relative path and filename when available.", false, false, func(ctx context.Context, in GetMediaInput) (messages.RoomMedia, error) {
+	add(server, "messages_get_media", "Fetch the original media (image, file, voice, video, emotion, or sphfeed) identified by media_id in the specified Room, including nested chatrecord/mixed items. Returns its Room-relative path and filename when available.", false, false, func(ctx context.Context, in GetMediaInput) (messages.RoomMedia, error) {
 		roomID, err := resolveTargetRoom(ctx, in.RoomID, "room_id")
 		if err != nil {
 			return messages.RoomMedia{}, err

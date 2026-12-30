@@ -176,9 +176,11 @@ const turnInput = (frame) => JSON.parse(frame.params.input[0].text);
     assert(sent().some((x) => x.roomid === directConv && x.text.content.includes(relayRes.relay_id)));
     check("direct room reuses thread with Room authorization and receives sanitized relay context");
 
+    const ref = relayInput.relay.context[0].emotion.media_id;
+    assert.equal(ref, "emo-gif-99");
     const mediaRes = payload(await tool("messages_get_media", {
       room_id: directRoom.id,
-      media_id: "emo-gif-99",
+      media_id: ref,
     }, {
       "X-Aicat-Room": directRoom.id,
       "X-Aicat-Channel": directRoom.channel,
