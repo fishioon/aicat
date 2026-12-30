@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import RoomModal from "./RoomModal.vue";
+import { uiOf } from "../extensions";
 import { computed, ref, watchPostEffect } from "vue";
 import { Bot } from "@lucide/vue";
 import { t } from "../i18n";
@@ -28,6 +29,7 @@ import type {
 const props = defineProps<{
   source: RoomSummary | AccountRoomSettings;
   prefix: string;
+  accountId?: string;
   title?: string;
   direct: boolean;
   saving: boolean;
@@ -40,6 +42,20 @@ const room = computed(() =>
 const settings = computed<RoomSettings>(() =>
   "settings" in props.source ? props.source.settings : props.source,
 );
+const replyAccess = computed(() => {
+  const id = room.value ? roomExtensionId(room.value) : props.accountId;
+  return id && uiOf(extensionOf(id)).ReplyAccess;
+});
+const requesting = ref(false);
+function toggleAutomatic(enabled: boolean) {
+  if (enabled && replyAccess.value) requesting.value = true;
+  else toggleTrigger("automatic", enabled, "Agent");
+}
+function granted() {
+  if (!requesting.value) return;
+  requesting.value = false;
+  toggleTrigger("automatic", true, "Agent");
+}
 const activeAgent = computed(() => extensionOf(settings.value.agent));
 const accountDefaults = computed(() =>
   room.value
@@ -281,12 +297,19 @@ async function saveModal() {
         :id="prefix + '-automatic'"
         :label="title || t('启用 Agent')"
         :checked="settings.automatic"
-        :disabled="saving"
-        @change="toggleTrigger('automatic', $event, 'Agent')"
+        :disabled="saving || requesting"
+        @change="toggleAutomatic"
       />
     </label>
+    <component
+      v-if="replyAccess && (settings.automatic || requesting)"
+      :is="replyAccess"
+      :request="requesting"
+      @granted="granted"
+      @cancel="requesting = false"
+    />
     <p
-      v-if="!settings.automatic && !title"
+      v-if="!settings.automatic && !title && !requesting"
       class="room-agent-paused ink2"
       role="status"
     >

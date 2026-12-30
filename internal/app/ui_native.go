@@ -35,6 +35,13 @@ func openCertificateKeychain() error {
 	return exec.Command("/usr/bin/open", "-b", "com.apple.keychainaccess").Run()
 }
 
+func openAccessibility() error {
+	if goruntime.GOOS != "darwin" {
+		return errors.New("当前平台不支持 macOS 辅助功能设置")
+	}
+	return mygo.Shell.OpenExternal("x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility")
+}
+
 func openFilesAndFolders() error {
 	if goruntime.GOOS != "darwin" {
 		return errors.New("当前平台不支持 macOS 文件与文件夹设置")

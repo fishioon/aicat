@@ -334,6 +334,12 @@ func (d *Desktop) RecheckCertificate(ctx context.Context) error {
 func (d *Desktop) OpenKeychain(ctx context.Context) error {
 	return d.mutate(ctx, openCertificateKeychain)
 }
+func (d *Desktop) PostEventAccess(ctx context.Context, bundleID string, request bool) (bool, error) {
+	return withReadyCtx(d, ctx, func() (bool, error) { return postEventAccess(bundleID, request) })
+}
+func (d *Desktop) OpenAccessibility(ctx context.Context) error {
+	return d.readyVoid(openAccessibility)
+}
 func (d *Desktop) OpenFilesAndFolders(ctx context.Context) error {
 	return d.readyVoid(openFilesAndFolders)
 }

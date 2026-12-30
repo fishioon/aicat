@@ -55,6 +55,26 @@ func backgroundRun() bool                                  { return os.Getenv("A
 func openCertificateKeychain() error {
 	return osfixture.Update(func(s map[string]json.RawMessage) error { s["keychainOpened"] = json.RawMessage("true"); return nil })
 }
+func postEventAccess(bundleID string, request bool) (bool, error) {
+	var allowed bool
+	err := osfixture.Update(func(s map[string]json.RawMessage) error {
+		if request {
+			if bundleID != "com.tencent.WeWorkMac" {
+				return errors.New("unexpected simulated keyboard target")
+			}
+			s["postEventRequested"] = json.RawMessage("true")
+		}
+		allowed = !osfixture.Bool(s, "denyPostEvent")
+		return nil
+	})
+	return allowed, err
+}
+func openAccessibility() error {
+	return osfixture.Update(func(s map[string]json.RawMessage) error {
+		s["accessibilityOpened"] = json.RawMessage("true")
+		return nil
+	})
+}
 func openFilesAndFolders() error {
 	return osfixture.Update(func(s map[string]json.RawMessage) error {
 		s["filesAndFoldersOpened"] = json.RawMessage("true")

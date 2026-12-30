@@ -125,9 +125,11 @@ Only an extension installed directly by its `@aicat/name` package name from the 
 
 Uninstalling removes the package and its custom source while preserving settings, credentials, and messages. Reinstall recommended extensions from the directory. For other extensions, add the source again.
 
+On macOS, syncing WeCom messages does not require keystrokes. AICat requests permission to simulate keystrokes when you enable the agent for direct chats, groups, or a single conversation. After granting access, return to the same page to continue. Switching accounts or conversations cancels automatic activation.
+
 On macOS 27, if the extension needs file access, select **Open Files & Folders**, expand **aicat** with the cloud icon, and turn on **WeCom**. Return to AICat to retry once. After activation, the extension reconnects when AICat starts.
 
-If the switch turns off when you enable the extension after an upgrade, macOS may still associate the permission with an older signing identity. In **Files & Folders**, select **WeCom** under **aicat** and click the minus button to remove that entry. Retry in AICat to recreate the entry, then turn on WeCom again. Only WeCom access is needed.
+If the switch turns off when you enable the extension after an upgrade, macOS may still associate the permission with an older signing identity. In **Files & Folders**, select **WeCom** under **aicat** and click the minus button to remove that entry. Retry in AICat to recreate the entry, then turn on WeCom again. Only WeCom needs to be selected under **Files & Folders**.
 
 ## Device access in direct chats
 

@@ -933,6 +933,7 @@ function openExtensionMenu(event: MouseEvent, item?: ExtensionState) {
               v-for="kind in ['direct', 'group']"
               :key="kind"
               :source="triggerDefaults[kind]"
+              :account-id="current.id"
               :direct="kind === 'direct'"
               :title="
                 kind === 'direct' ? t('私聊启用 Agent') : t('群聊启用 Agent')

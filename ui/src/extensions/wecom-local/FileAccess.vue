@@ -43,7 +43,7 @@ watch([returned, opening, () => props.disabled], () => {
     <p class="ink2">
       {{
         t(
-          "在「系统设置 → 隐私与安全性 → 文件与文件夹」中，展开云朵图标的 aicat，打开「企业微信」或「WeCom」。",
+          "在「文件与文件夹」中，点击云朵图标的 aicat 右侧的详情按钮，打开「企业微信」或「WeCom」。找不到 aicat 时，请返回重试。",
         )
       }}
       {{ t(enabled ? "授权后会自动重连。" : "返回此页时会自动重试一次。") }}

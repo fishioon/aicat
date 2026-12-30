@@ -58,6 +58,7 @@ export function uiOf(x?: ExtensionState): ExtensionUI {
       : channel?.icon ||
         uis[plugin]?.iconImage ||
         channelIcons[`./${plugin}/assets/${plugin}.png`],
+    ReplyAccess: native ? uis[plugin]?.ReplyAccess : undefined,
     recovery: http ? undefined : uis[plugin]?.recovery,
     Settings: http ? HTTPSettings : showSettings ? ChannelSettings : undefined,
     workArea,
