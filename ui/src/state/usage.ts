@@ -1,5 +1,6 @@
 import { shallowRef } from "vue";
 import type { Group, Report } from "../generated/mygo";
+import { t } from "../i18n";
 import { host } from "../host";
 
 type Period = "today" | "7d" | "30d";
@@ -51,4 +52,16 @@ export function count(n: number): string {
 }
 export function seconds(ms: number): string {
   return ms < 1000 ? Math.round(ms) + " ms" : (ms / 1000).toFixed(1) + " s";
+}
+
+export function cost(g: Group): string {
+  if (!g.priced) return "—";
+  if (g.cost > 0 && g.cost < 0.01) return "<$0.01";
+  return "$" + g.cost.toFixed(2);
+}
+
+export function groupCost(g: Group): string {
+  if (!g.unpriced) return cost(g);
+  const missing = t("{n} 次未计价", { n: g.unpriced });
+  return g.priced ? cost(g) + " · " + missing : missing;
 }

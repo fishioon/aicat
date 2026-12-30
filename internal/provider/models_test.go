@@ -34,3 +34,35 @@ func TestGatewayModelMetadata(t *testing.T) {
 		}
 	}
 }
+
+func TestModelListPricesPersist(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != "/v1/models" {
+			http.NotFound(w, r)
+			return
+		}
+		if r.Header.Get("X-Magpie-Prices") != "1" {
+			t.Error("missing price request")
+		}
+		fmt.Fprint(w, `{"data":[{"id":"a","magpie_price":{"input":2,"output":3,"tiers":[{"above":100,"input":4}]}},{"id":"b","pricing":{"prompt":"0.000005","completion":"0.000007"}},{"id":"c","pricing":"invalid"}]}`)
+	}))
+	defer server.Close()
+	home := t.TempDir()
+	s, err := Open(home)
+	if err != nil {
+		t.Fatal(err)
+	}
+	id, err := s.Save(t.Context(), Input{Name: "local", BaseURL: server.URL + "/v1"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	s, err = Open(home)
+	if err != nil {
+		t.Fatal(err)
+	}
+	sources, _ := s.PriceSources()
+	prices := sources[id].Listed
+	if len(prices) != 2 || prices["a"].At(101).Input != 4 || prices["b"].Output != 7 {
+		t.Fatal(prices)
+	}
+}

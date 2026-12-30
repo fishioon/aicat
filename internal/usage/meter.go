@@ -187,10 +187,14 @@ type event struct {
 }
 
 type usageJSON struct {
-	InputTokens      int64 `json:"input_tokens"`
-	OutputTokens     int64 `json:"output_tokens"`
-	CacheRead        int64 `json:"cache_read_input_tokens"`
-	CacheWrite       int64 `json:"cache_creation_input_tokens"`
+	InputTokens  int64 `json:"input_tokens"`
+	OutputTokens int64 `json:"output_tokens"`
+	CacheRead    int64 `json:"cache_read_input_tokens"`
+	CacheWrite   int64 `json:"cache_creation_input_tokens"`
+	Creation     struct {
+		Hour  int64 `json:"ephemeral_1h_input_tokens"`
+		Short int64 `json:"ephemeral_5m_input_tokens"`
+	} `json:"cache_creation"`
 	PromptTokens     int64 `json:"prompt_tokens"`
 	CompletionTokens int64 `json:"completion_tokens"`
 	PromptDetails    *struct {
@@ -240,7 +244,8 @@ func (m *Meter) read(e event) {
 		set(&m.rec.Input, u.InputTokens)
 		set(&m.rec.Output, u.OutputTokens)
 		set(&m.rec.CacheRead, u.CacheRead)
-		set(&m.rec.CacheWrite, u.CacheWrite)
+		set(&m.rec.CacheWrite, max(u.CacheWrite, u.Creation.Hour+u.Creation.Short))
+		set(&m.rec.CacheWrite1h, u.Creation.Hour)
 		return
 	}
 	in, out, cached := u.PromptTokens, u.CompletionTokens, u.PromptCacheHit

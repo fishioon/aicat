@@ -91,13 +91,24 @@ module.exports = () => runE2E({ scenario: "overview" }, async ({ page, root, hom
     await stop();
     const ledger = [0, 1, 15].map((days, i) => {
       const t = new Date(); t.setDate(t.getDate() - days);
-      return JSON.stringify({ t: t.toISOString(), provider: "review-provider", agent: "codex", model: "review-model", api: "responses", status: 200, in: 100 * (i + 1), ms: 100 });
+      return JSON.stringify({ t: t.toISOString(), provider: "review-provider", agent: "codex", model: i === 0 ? "gpt-6.3-astra" : "review-model", api: "responses", status: 200, in: 100 * (i + 1), ms: 100 });
     }).join("\n") + "\n";
     fs.writeFileSync(path.join(home, "state/usage.jsonl"), ledger, { mode: 0o600 });
     await launch();
     await wait(async () => (await page.locator("#usage-requests").innerText()) === "1");
     assert.equal(await page.locator(".ov-empty").count(), 0);
     assert.equal(await page.locator("#usage-tokens").innerText(), "100");
+    const summary = page.getByRole("region", { name: "用量摘要" });
+    const headings = summary.getByRole("heading");
+    assert.deepEqual(await headings.allTextContents(), ["Token", "请求", "预估费用", "缓存命中率", "平均响应时间"]);
+    const summaryRows = () => headings.evaluateAll(items => new Set(items.map(item => item.getBoundingClientRect().top)).size);
+    assert.equal(await summaryRows(), 1);
+    const viewport = page.viewportSize();
+    await page.setViewportSize({ ...viewport, width: 900 });
+    assert.equal(await summaryRows(), 3);
+    await page.setViewportSize(viewport);
+    assert.equal(await page.locator("#usage-cost").innerText(), "<$0.01");
+    check("Five usage metrics share one row and reflow in a narrow window");
     assert.equal(await page.locator("#service-access").isVisible(), false);
     assert(!/https?:\/\//.test(await page.locator("#overview").innerText()));
     mode = "hold"; held = undefined;
@@ -108,6 +119,8 @@ module.exports = () => runE2E({ scenario: "overview" }, async ({ page, root, hom
     await shot("period-loading");
     mode = "pass"; await page.locator("#usage-period-30d").click();
     await wait(async () => (await page.locator("#usage-requests").innerText()) === "3");
+    assert.match(await summary.innerText(), /2 次未计价/);
+    assert.equal(await page.locator("#usage-cost").innerText(), "<$0.01");
     held.release(); await wait(() => held.call.finished); await page.waitForTimeout(200);
     assert.equal(await page.locator("#usage-requests").innerText(), "3");
     check("period switch hides stale data and ignores late responses");

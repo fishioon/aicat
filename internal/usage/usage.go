@@ -17,6 +17,7 @@ import (
 	"github.com/fishioon/aicat/internal/extension/agentcatalog"
 	layout "github.com/fishioon/aicat/internal/home"
 	"github.com/fishioon/aicat/internal/kit"
+	"github.com/fishioon/aicat/internal/pricing"
 )
 
 const (
@@ -60,20 +61,21 @@ func AgentOf(h http.Header) string {
 }
 
 type Record struct {
-	At         time.Time `json:"t"`
-	Agent      string    `json:"agent,omitempty"`
-	Provider   string    `json:"provider"`
-	Model      string    `json:"model"`
-	Served     string    `json:"served,omitempty"`
-	API        string    `json:"api"`
-	Status     int       `json:"status,omitempty"`
-	Error      string    `json:"err,omitempty"`
-	Input      int64     `json:"in,omitempty"`
-	Output     int64     `json:"out,omitempty"`
-	CacheRead  int64     `json:"cache_read,omitempty"`
-	CacheWrite int64     `json:"cache_write,omitempty"`
-	Ms         int64     `json:"ms"`
-	TTFTMs     int64     `json:"ttft_ms,omitempty"`
+	At           time.Time `json:"t"`
+	Agent        string    `json:"agent,omitempty"`
+	Provider     string    `json:"provider"`
+	Model        string    `json:"model"`
+	Served       string    `json:"served,omitempty"`
+	API          string    `json:"api"`
+	Status       int       `json:"status,omitempty"`
+	Error        string    `json:"err,omitempty"`
+	Input        int64     `json:"in,omitempty"`
+	Output       int64     `json:"out,omitempty"`
+	CacheRead    int64     `json:"cache_read,omitempty"`
+	CacheWrite   int64     `json:"cache_write,omitempty"`
+	CacheWrite1h int64     `json:"cache_write_1h,omitempty"`
+	Ms           int64     `json:"ms"`
+	TTFTMs       int64     `json:"ttft_ms,omitempty"`
 }
 
 func (r Record) Failed() bool { return r.Error != "" || r.Status >= 400 || r.Status == 0 }
@@ -87,8 +89,12 @@ type Store struct {
 	prunedBefore time.Time
 
 	// Keep aggregation outside the lock used for appending records.
-	summaryMu sync.Mutex
-	windows   map[string]*summaryWindow
+	summaryMu   sync.Mutex
+	windows     map[string]*summaryWindow
+	prices      pricing.Table
+	revision    uint64
+	tariffs     map[priceKey]*pricing.Price
+	priceDemand chan struct{}
 }
 
 func Open(home string) (*Store, error) {
@@ -96,7 +102,7 @@ func Open(home string) (*Store, error) {
 		return nil, err
 	}
 	path := layout.Usage(home)
-	s := &Store{path: path}
+	s := &Store{path: path, priceDemand: make(chan struct{}, 1)}
 	if f, err := os.Open(path); err == nil {
 		since := time.Now().Add(-keep)
 		scan := bufio.NewScanner(f)
@@ -167,6 +173,9 @@ func (s *Store) Close() error {
 }
 
 type Group struct {
+	Cost       float64 `json:"cost"`
+	Priced     int     `json:"priced"`
+	Unpriced   int     `json:"unpriced"`
 	Key        string  `json:"key"`
 	Name       string  `json:"name"`
 	Requests   int     `json:"requests"`
@@ -206,7 +215,13 @@ func (s *Report) Name(name func(id string) string) {
 	}
 }
 
-func (g *Group) add(r Record) {
+func (g *Group) add(r Record, fee charge) {
+	g.Cost += fee.usd
+	if fee.priced {
+		g.Priced++
+	} else if fee.unknown {
+		g.Unpriced++
+	}
 	g.Requests++
 	g.Input += r.Input
 	g.Output += r.Output
@@ -243,13 +258,13 @@ func (g Group) tokens() int64 { return g.Input + g.Output + g.CacheRead + g.Cach
 
 type groupMap map[string]*Group
 
-func (m groupMap) add(key string, r Record) {
+func (m groupMap) add(key string, r Record, fee charge) {
 	g := m[key]
 	if g == nil {
 		g = &Group{Key: key, Name: key}
 		m[key] = g
 	}
-	g.add(r)
+	g.add(r, fee)
 }
 
 func (m groupMap) list() []Group {
@@ -306,8 +321,17 @@ func (s *Store) Summary(period string, now time.Time) (Report, error) {
 	records, pruned, prunedBefore := s.records, s.pruned, s.prunedBefore
 	s.mu.Unlock()
 
+	if len(records) > 0 {
+		select {
+		case s.priceDemand <- struct{}{}:
+		default:
+		}
+	}
 	hourly := period == "today"
 	w := s.windows[period]
+	if w != nil && w.from != from {
+		s.tariffs = nil
+	}
 	if w == nil || w.from != from || from.Before(prunedBefore) {
 		w = newSummaryWindow(from, days)
 		if s.windows == nil {
@@ -337,12 +361,13 @@ func (s *Store) Summary(period string, now time.Time) (Report, error) {
 			continue
 		}
 		model := cmp.Or(r.Model, r.Served)
-		w.total.add(r)
+		fee := s.charge(r, model)
+		w.total.add(r, fee)
 		w.buckets[i].Requests++
 		w.buckets[i].Tokens[model] += r.Input + r.Output + r.CacheRead + r.CacheWrite
-		w.models.add(model, r)
-		w.providers.add(r.Provider, r)
-		w.agents.add(cmp.Or(r.Agent, "other"), r)
+		w.models.add(model, r, fee)
+		w.providers.add(r.Provider, r, fee)
+		w.agents.add(cmp.Or(r.Agent, "other"), r, fee)
 	}
 	w.next = pruned + int64(len(records))
 	// Reports are owned by callers. In particular, Name rewrites provider labels.

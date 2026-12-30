@@ -20,6 +20,7 @@ func Agents(root string) string      { return filepath.Join(root, "agents") }
 func RoomDB(root string) string       { return filepath.Join(State(root), "rooms.db") }
 func Usage(root string) string        { return filepath.Join(State(root), "usage.jsonl") }
 func Models(root string) string       { return filepath.Join(State(root), "provider-models.json") }
+func Prices(root string) string       { return filepath.Join(Cache(root), "model-prices.json") }
 func Catalog(root string) string      { return filepath.Join(State(root), "channel-catalog.json") }
 func Channels(root string) string     { return filepath.Join(State(root), "channels") }
 func ProviderKeys(root string) string { return filepath.Join(Credentials(root), "providers.json") }

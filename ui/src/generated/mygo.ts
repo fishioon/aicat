@@ -239,6 +239,9 @@ export interface File {
 }
 
 export interface Group {
+  cost: number;
+  priced: number;
+  unpriced: number;
   key: string;
   name: string;
   requests: number;
@@ -482,6 +485,7 @@ export interface Provider {
 }
 
 export interface ProviderModel {
+  price?: unknown;
   apis?: string[];
   id: string;
   kind?: string;

@@ -12,6 +12,7 @@ import (
 	"time"
 
 	layout "github.com/fishioon/aicat/internal/home"
+	"github.com/fishioon/aicat/internal/pricing"
 	"github.com/fishioon/aicat/internal/traffic"
 	"go.yaml.in/yaml/v4"
 	"golang.org/x/net/idna"
@@ -113,13 +114,14 @@ type Provider struct {
 }
 
 type Config struct {
-	Providers        []Provider          `yaml:"providers,omitempty"`
-	NPMRegistry      string              `yaml:"npmRegistry"`
-	MessageExecution MessageExecution    `yaml:"messageExecution,omitempty"`
-	Prompts          Prompts             `yaml:"prompts,omitempty"`
-	RoomDefaults     RoomDefaults        `yaml:"roomDefaults"`
-	Schedules        map[string]Schedule `yaml:"schedules,omitempty"`
-	UI               Preferences         `yaml:"ui"`
+	Pricing          map[string]pricing.Policy `yaml:"pricing,omitempty"`
+	Providers        []Provider                `yaml:"providers,omitempty"`
+	NPMRegistry      string                    `yaml:"npmRegistry"`
+	MessageExecution MessageExecution          `yaml:"messageExecution,omitempty"`
+	Prompts          Prompts                   `yaml:"prompts,omitempty"`
+	RoomDefaults     RoomDefaults              `yaml:"roomDefaults"`
+	Schedules        map[string]Schedule       `yaml:"schedules,omitempty"`
+	UI               Preferences               `yaml:"ui"`
 	SystemProxy      struct {
 		Enabled bool `yaml:"enabled"`
 	} `yaml:"systemProxy"`
@@ -187,6 +189,11 @@ func Load(home string) (Config, error) {
 	for _, err := range []error{validateNPMRegistry(c.NPMRegistry), c.UI.Validate(), c.RoomDefaults.Validate(), c.Prompts.Validate(), c.validateMessageAgents(), c.validateChannels()} {
 		if err != nil {
 			return c, err
+		}
+	}
+	for id, policy := range c.Pricing {
+		if id == "" || !(policy.Rate >= 0 && policy.Rate <= pricing.PriceMost) {
+			return c, fmt.Errorf("invalid pricing rate for %q", id)
 		}
 	}
 	if _, err := c.TriggerMaxAge(); err != nil {

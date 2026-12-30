@@ -44,6 +44,22 @@ curl http://127.0.0.1:9981/api/traffic
 | `GET /api/traffic/{id}` | 单个请求在四个观测位置的 headers 与 body 引用 |
 | `GET /api/bodies/{id}` | 已保留的 body 字节；`X-Aicat-Body-State` 表示采集状态 |
 
+## 预估费用
+
+主页按当前生效的美元单价逐次回算所选时段的 Token 费用。使用订阅账号时，金额表示等量 API 用量的估值。未计价的请求不计入金额。历史记录缺少缓存写入时长时，按短时写入计算。
+
+价格依次取自自定义单价、供应商同步的模型列表、[models.dev](https://models.dev) 的供应商价和原厂价。首次查看有记录的用量时，AICat 在后台更新公共价目表，每天刷新，离线时使用缓存和内置快照。更新只下载公开目录，不上传调用记录。已有供应商可点击「重新同步」读取其报价。
+
+可在 `aicat.yaml` 的 `pricing` 下按供应商 ID（原生调用用主机名）设置倍率和模型单价，重启生效。下例中 `relay` 的目录价和同步价按八折计算，`custom-chat` 直接使用指定的每百万 Token 美元单价。可用 `cache_write_1h` 指定一小时缓存写入价，用 `tiers` 列表的 `above` 设置含缓存的输入 Token 阈值。
+
+```yaml
+pricing:
+  relay:
+    rate: 0.8
+    models:
+      custom-chat: {input: 2, output: 8, cache_read: 0.2, cache_write: 2.5}
+```
+
 ## 数据目录
 
 默认数据目录是 `~/.aicat`，可用 `--home` 指定独立目录。首次升级旧目录时，请在启动新版前执行[一次性迁移](development.md#数据目录迁移)。

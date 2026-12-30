@@ -161,6 +161,12 @@ func start(ctx context.Context, o Options) (result *runtime, startErr error) {
 	if err != nil {
 		return nil, err
 	}
+	syncPrices := func() {
+		sources, revision := providers.PriceSources()
+		calls.SetSources(cfg.Pricing, sources, revision)
+	}
+	providers.OnChange(syncPrices)
+	syncPrices()
 	models := provider.NewHandler(providers, service.Recorder(), addon.Recording, calls)
 	endpoints.Handle(provider.Path, models)
 	endpoints.Handle(usage.Path, usage.Handler(calls, providers.Name))
@@ -254,6 +260,7 @@ func start(ctx context.Context, o Options) (result *runtime, startErr error) {
 			mcpGateway.Stop()
 		})
 		r.background.Go(func() { schedules.Run(runCtx) })
+		r.background.Go(func() { calls.RefreshPrices(runCtx, o.Home) })
 		slog.Info("aicat ready at", "addr", cfg.Gateway.Addr, "ca", ca.PublicPath(), "interceptHosts", cfg.Gateway.InterceptHosts)
 		return r, nil
 	case <-r.done:

@@ -44,6 +44,22 @@ curl http://127.0.0.1:9981/api/traffic
 | `GET /api/traffic/{id}` | Headers and body references at all four observation points |
 | `GET /api/bodies/{id}` | Retained body bytes; `X-Aicat-Body-State` indicates capture state |
 
+## Estimated cost
+
+Home reprices individual calls in the selected period using current USD rates. For subscriptions this is the estimated API equivalent. Unpriced calls are excluded from the amount. Older records without a cache lifetime use the short write rate.
+
+AICat checks manual prices, synced provider quotes, then provider and maker prices from [models.dev](https://models.dev). Viewing recorded usage starts a daily background download of the public catalog. No call records are sent. Cached and bundled prices work offline. Resync existing providers to pick up their quotes.
+
+Set `pricing` in `aicat.yaml` by provider ID (hostname for native calls) and restart. Here `relay` applies an 80% multiplier to synced and catalog prices. The explicit `custom-chat` prices in USD per million tokens bypass the multiplier. Use `cache_write_1h` for one-hour writes and `above` in each `tiers` entry for the input threshold including cached tokens.
+
+```yaml
+pricing:
+  relay:
+    rate: 0.8
+    models:
+      custom-chat: {input: 2, output: 8, cache_read: 0.2, cache_write: 2.5}
+```
+
 ## Data directory
 
 The default home is `~/.aicat`. Use `--home` to select a separate directory. Before starting the new version on an existing installation, [migrate the stopped home once](development.md#数据目录迁移).

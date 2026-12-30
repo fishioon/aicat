@@ -21,6 +21,7 @@ import (
 	"github.com/fishioon/aicat/internal/fileio"
 	layout "github.com/fishioon/aicat/internal/home"
 	"github.com/fishioon/aicat/internal/kit"
+	"github.com/fishioon/aicat/internal/pricing"
 )
 
 type entry struct {
@@ -151,6 +152,22 @@ func (s *Store) Name(id string) string {
 		return s.entries[i].Name
 	}
 	return ""
+}
+
+func (s *Store) PriceSources() (map[string]pricing.Source, uint64) {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	sources := make(map[string]pricing.Source, len(s.entries))
+	for _, e := range s.entries {
+		src := pricing.Source{BaseURL: e.BaseURL, Listed: map[string]pricing.Price{}}
+		for _, m := range s.models[e.ID].Models {
+			if m.Price != nil {
+				src.Listed[m.ID] = *m.Price
+			}
+		}
+		sources[e.ID] = src
+	}
+	return sources, s.revision
 }
 
 func (s *Store) Snapshot() ([]Provider, uint64) {

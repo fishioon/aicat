@@ -16,16 +16,18 @@ import (
 	"time"
 
 	"github.com/fishioon/aicat/internal/favicon"
+	"github.com/fishioon/aicat/internal/pricing"
 )
 
 type Model struct {
-	APIs    []string `json:"apis,omitempty"`
-	ID      string   `json:"id"`
-	Kind    string   `json:"kind,omitempty"`
-	Name    string   `json:"name,omitempty"`
-	Context int      `json:"context,omitempty"`
-	Efforts []string `json:"efforts,omitempty"`
-	Images  *bool    `json:"images,omitempty"`
+	Price   *pricing.Price `json:"price,omitempty"`
+	APIs    []string       `json:"apis,omitempty"`
+	ID      string         `json:"id"`
+	Kind    string         `json:"kind,omitempty"`
+	Name    string         `json:"name,omitempty"`
+	Context int            `json:"context,omitempty"`
+	Efforts []string       `json:"efforts,omitempty"`
+	Images  *bool          `json:"images,omitempty"`
 }
 
 type ModelState struct {
@@ -80,6 +82,7 @@ func fetchModels(ctx context.Context, client *http.Client, base, key string) ([]
 	}
 	req.Header.Set("Accept", "application/json")
 	req.Header.Set("User-Agent", "aicat")
+	req.Header.Set("X-Magpie-Prices", "1")
 	req.Header.Set("Anthropic-Version", "2023-06-01")
 	if key != "" {
 		req.Header.Set("X-Api-Key", key)
@@ -104,10 +107,12 @@ func fetchModels(ctx context.Context, client *http.Client, base, key string) ([]
 		return nil, "", &fetchError{kind, fmt.Sprintf("%s：%s", endpoint, res.Status)}
 	}
 	type listedModel struct {
-		Endpoints   []string `json:"supported_endpoints"`
-		ID          string   `json:"id"`
-		Name        string   `json:"name"`
-		DisplayName string   `json:"display_name"`
+		MagpiePrice json.RawMessage `json:"magpie_price"`
+		Pricing     json.RawMessage `json:"pricing"`
+		Endpoints   []string        `json:"supported_endpoints"`
+		ID          string          `json:"id"`
+		Name        string          `json:"name"`
+		DisplayName string          `json:"display_name"`
 		Modalities  struct {
 			Input []string `json:"input"`
 		} `json:"modalities"`
@@ -134,7 +139,7 @@ func fetchModels(ctx context.Context, client *http.Client, base, key string) ([]
 		if id == "" {
 			continue
 		}
-		m := Model{ID: id, Name: r.DisplayName, Efforts: levelsOf(r.Levels)}
+		m := Model{ID: id, Price: pricing.Listed(r.MagpiePrice, r.Pricing), Name: r.DisplayName, Efforts: levelsOf(r.Levels)}
 		for _, endpoint := range r.Endpoints {
 			path := strings.TrimPrefix(strings.TrimLeft(endpoint, "/"), "v1/")
 			if api := apiOf("/v1/" + path); api != "" && !slices.Contains(m.APIs, api) {

@@ -14,6 +14,8 @@ import {
   tokens,
   hitRate,
   count,
+  cost,
+  groupCost,
   seconds,
 } from "../state/usage";
 import { t } from "../i18n";
@@ -203,35 +205,14 @@ watch(period, () => void loadUsage());
             </button>
           </li>
         </ul>
-        <div v-if="latestUsage?.hasHistory" class="ov-bar">
-          <Seg
-            v-model="period"
-            :options="periods"
-            label="时间范围"
-            id-prefix="usage-period-"
-          />
-          <div v-if="total && !empty" class="ov-total">
-            <h2>
-              <span
-                class="num"
-                id="usage-tokens"
-                :title="String(tokens(total))"
-                >{{ count(tokens(total)) }}</span
-              >
-              Token
-            </h2>
-            <div class="s">
-              {{ t("输入") }}
-              <span class="num">{{ count(total.input) }}</span> ·
-              {{ t("输出") }}
-              <span class="num">{{ count(total.output) }}</span> ·
-              {{ t("缓存") }}
-              <span class="num">{{
-                count(total.cacheRead + total.cacheWrite)
-              }}</span>
-            </div>
-          </div>
-        </div>
+        <Seg
+          v-if="latestUsage?.hasHistory"
+          v-model="period"
+          class="ov-bar"
+          :options="periods"
+          label="时间范围"
+          id-prefix="usage-period-"
+        />
         <ul v-if="usageError" class="ov-todos" id="usage-error" role="alert">
           <li class="warn">
             <div>
@@ -266,6 +247,30 @@ watch(period, () => void loadUsage());
           v-if="total && !empty"
         >
           <div class="tile">
+            <h2>Token</h2>
+            <div class="v num" id="usage-tokens" :title="String(tokens(total))">
+              {{ count(tokens(total)) }}
+            </div>
+            <div class="s">
+              <span
+                >{{ t("输入") }}
+                <span class="num">{{ count(total.input) }}</span></span
+              >
+              ·
+              <span
+                >{{ t("输出") }}
+                <span class="num">{{ count(total.output) }}</span></span
+              >
+              ·
+              <span
+                >{{ t("缓存") }}
+                <span class="num">{{
+                  count(total.cacheRead + total.cacheWrite)
+                }}</span></span
+              >
+            </div>
+          </div>
+          <div class="tile">
             <h2>{{ t("请求") }}</h2>
             <div class="v num" id="usage-requests">{{ total.requests }}</div>
             <div class="s">
@@ -276,8 +281,32 @@ watch(period, () => void loadUsage());
             </div>
           </div>
           <div class="tile">
+            <h2>{{ t("预估费用") }}</h2>
+            <div
+              class="v num"
+              id="usage-cost"
+              :class="{ priced: total.priced }"
+              :title="total.priced ? '$' + total.cost.toFixed(6) : undefined"
+            >
+              {{ cost(total) }}
+            </div>
+            <div class="s">
+              <template v-if="total.unpriced">{{
+                t("{n} 次未计价", { n: total.unpriced })
+              }}</template>
+              <template v-else>{{
+                t(total.priced ? "按生效价格" : "无 Token 用量")
+              }}</template>
+            </div>
+          </div>
+          <div class="tile">
             <h2>{{ t("缓存命中率") }}</h2>
-            <div class="v num">{{ (hitRate(total) * 100).toFixed(1) }}%</div>
+            <div class="v num ov-hit">
+              {{ (hitRate(total) * 100).toFixed(1) }}%
+              <span class="share" aria-hidden="true">
+                <i :style="{ width: hitRate(total) * 100 + '%' }"></i>
+              </span>
+            </div>
             <div class="s">
               {{ t("缓存读取") }}
               <span class="num">{{ count(total.cacheRead) }}</span> Token
@@ -289,14 +318,17 @@ watch(period, () => void loadUsage());
               {{ seconds(total.avgMs) }}
             </div>
             <div class="s">
-              <template v-if="total.ttftMs">
+              <span v-if="total.ttftMs">
                 {{ t("首字") }}
                 <span class="num">{{ seconds(total.ttftMs) }}</span>
-              </template>
-              <span v-if="total.speed" class="ov-speed">
-                · {{ t("输出") }}
-                <span class="num">{{ Math.round(total.speed) }}</span> token/s
               </span>
+              <template v-if="total.speed">
+                ·
+                <span
+                  ><span class="num">{{ Math.round(total.speed) }}</span>
+                  token/s</span
+                >
+              </template>
             </div>
           </div>
         </section>
@@ -331,6 +363,8 @@ watch(period, () => void loadUsage());
                 </div>
                 <span class="who"
                   ><span class="num">{{ m.requests }}</span> {{ t("次请求") }} ·
+                  <span class="num">{{ groupCost(m) }}</span>
+                  ·
                   {{ t("命中率") }}
                   <span class="num">{{ Math.round(hitRate(m) * 100) }}%</span>
                   <template v-if="m.failures">
@@ -388,7 +422,9 @@ watch(period, () => void loadUsage());
                   <span class="who"
                     ><template v-if="providerHost.has(p.key)"
                       >{{ providerHost.get(p.key) }} · </template
-                    ><span class="num">{{ p.requests }}</span> {{ t("次请求") }}
+                    ><span class="num">{{ p.requests }}</span>
+                    {{ t("次请求") }} ·
+                    <span class="num">{{ groupCost(p) }}</span>
                     <template v-if="p.failures">
                       ·
                       <b class="bad"
@@ -413,6 +449,8 @@ watch(period, () => void loadUsage());
                   <span class="who"
                     ><span class="num">{{ a.requests }}</span>
                     {{ t("次请求") }} ·
+                    <span class="num">{{ groupCost(a) }}</span>
+                    ·
                     {{ t("命中率") }}
                     <span class="num"
                       >{{ Math.round(hitRate(a) * 100) }}%</span
