@@ -93,7 +93,7 @@ createInterface({ input: child.stdout }).on("line", (line) => {
     }
     pending.delete(ev.params.threadId);
   }
-  if (ev.method === "item/completed" && ["collabToolCall", "subAgentActivity", "imageView"].includes(ev.params?.item?.type)) {
+  if (ev.method === "item/completed" && ["collabToolCall", "subAgentActivity", "imageView", "commandExecution", "fileChange"].includes(ev.params?.item?.type)) {
     fs.appendFileSync(${JSON.stringify(itemsTrace)}, JSON.stringify(ev.params) + "\\n");
   }
   process.stdout.write(line + "\\n");

@@ -61,8 +61,8 @@ async function run(job, { binary, launcher, layout }) {
     .map(JSON.parse).some(i => i.status === 200 && i.model === model && i.out > 0);
   const valid = !!(served && r.realModel && r.codex === codex && r.name === name && r.kind === kind && r.replies);
   const passed = valid && code === 0 && r.passed === true;
-  const { firstMs, followMs, finishMs, cancelMs, activity, inputs, replies, calls, delegations, binarySHA256 } = r;
-  report.results.push({ ...job, valid, passed, firstMs, followMs, finishMs, cancelMs, activity, delegations, inputs, replies, calls, binarySHA256,
+  const { firstMs, followMs, finishMs, cancelMs, activity, inputs, replies, calls, delegations, binarySHA256, project } = r;
+  report.results.push({ ...job, valid, passed, firstMs, followMs, finishMs, cancelMs, activity, delegations, inputs, replies, calls, binarySHA256, project,
     error: passed ? undefined : r.error || "Missing successful model call or mismatched report" });
   save();
   console.log(passed ? "PASS" : "FAIL", id, firstMs ?? "-", followMs ?? "", finishMs ?? "");

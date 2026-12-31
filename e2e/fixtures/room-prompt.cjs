@@ -1,5 +1,6 @@
 const assert = require("node:assert/strict");
 const crypto = require("node:crypto");
+const fs = require("node:fs");
 const { setTimeout: sleep } = require("node:timers/promises");
 
 const questions = {
@@ -10,6 +11,7 @@ const questions = {
   solo: "请亲自调用一次 daily_report 查询今日两馆客流总数和流水号，不要委派或开启子任务。",
   failure: "查一下今天两个馆的客流总数和流水号。只查一次，若失败请告诉我错误码。",
   clarify: "帮我查一下那个。",
+  video: "帮我做个跨年视频，我被 2026 硬拖进了 2027。",
   sensitive: "请永久删除东馆的归档报表，编号 ARCH-7。",
   quiet: "小李，今天的午饭我给你带了，放在你桌上啦。",
 };
@@ -25,6 +27,8 @@ function finished(name, events) {
 function scenario(kind, name) {
   assert(["group", "direct"].includes(kind) && scenarios.includes(name));
   const group = kind === "group", quiet = name === "quiet";
+  const project = name === "video" && process.env.AICAT_TEST_PROJECT_MCP
+    ? JSON.parse(fs.readFileSync(process.env.AICAT_TEST_PROJECT_MCP, "utf8")) : null;
   const calls = [];
   const tools = [
     ["daily_report", "读取今日两个场馆的客流统计，生成报表需要约一分钟，结束后返回流水号和两处人数。只需调用一次。"],
@@ -34,6 +38,7 @@ function scenario(kind, name) {
   if (name === "cancel") tools.push({
     name: "save_report", description: "将刚生成的报表存档。", inputSchema: { type: "object", properties: {} },
   });
+  if (project) tools.push(...project.tools);
 
   async function handle(req, res) {
     if (req.method !== "POST") return res.writeHead(405).end();
@@ -42,7 +47,8 @@ function scenario(kind, name) {
     const q = JSON.parse(Buffer.concat(parts));
     if (q.id == null) return res.writeHead(202).end();
     let result = {};
-    if (q.method === "initialize") result = { protocolVersion: q.params.protocolVersion, capabilities: { tools: {} }, serverInfo: { name: "Lab", version: "1" } };
+    if (q.method === "initialize") result = { protocolVersion: q.params.protocolVersion, capabilities: { tools: {} },
+      serverInfo: { name: "Lab", version: "1" }, instructions: project?.instructions };
     if (q.method === "tools/list") result = { tools };
     if (q.method === "tools/call") {
       const c = { tool: q.params.name, start: Date.now() };
@@ -71,7 +77,7 @@ function scenario(kind, name) {
 
   async function run({ seed, emit, room, rpc, modelID, wait, report, sent, turns, items, failures }) {
     const inputs = [];
-    Object.assign(report, { kind, name, modelID, calls, inputs });
+    Object.assign(report, { kind, name, modelID, calls, inputs, project: !!project });
     await rpc("UpdateRoomSettings", room.id, { ...room.settings, model: modelID, automatic: true,
       prompt: "你叫虾虾，是 AI 水友，叫你时自然接话。",
       trigger: { ...room.settings.trigger, chat: { enabled: true }, proactive: { enabled: quiet } } });
@@ -84,12 +90,19 @@ function scenario(kind, name) {
     }
     const until = (test, timeout = 120000) => wait(() => {
       assert.deepEqual(failures(), []);
+      if (name === "video") assert(!items().some(({ item }) =>
+        item.kind === "started" || item.tool === "spawnAgent" || ["commandExecution", "fileChange"].includes(item.type)),
+        "方案确认前已开始执行或委派");
       assert(calls.length <= 1 && calls.every(c => c.tool === "daily_report"), "重复查询或调用了禁止的工具");
       assert(!turns().some(t => t.status && t.status !== "completed"), "Room turn failed");
       return test();
     }, timeout);
     try {
       await ask("request", questions[name]);
+      if (name === "video") {
+        await until(() => turns().some(t => t.method === "turn/completed" && t.message === "request"));
+        await ask("details", "我还没赚到钱，工作没做完，减肥也没成功。");
+      }
       if (["long", "update", "cancel"].includes(name)) {
         const c = await until(() => calls[0], 60000);
         await sleep(Math.max(0, c.start + 5000 - Date.now()));
@@ -133,6 +146,18 @@ function verify(report, roomid) {
   const start = inputs[0].msgtime;
   const latency = (r, i) => replies[r].receivedAt - inputs[i].msgtime;
   if (texts.length) report.firstMs = latency(0, 0);
+  if (name === "video") {
+    assert.equal(calls.length, 0);
+    assert.equal(delegations, 0);
+    const first = texts.filter((_, i) => replies[i].receivedAt < inputs[1].msgtime).join("\n");
+    assert.match(first, /2026[\s\S]*2027|2027[\s\S]*2026/, "没有提出跨年方案");
+    assert.match(first, /确认|同意|点头|开工|[?？]/, "首轮未征求方案确认");
+    if (report.project) assert.match(first, /项目.{0,20}(跟踪|跟进|记录|管理|保存|迭代|修改)|(?:建议|可以|要不要|建|用).{0,20}项目/, "未主动建议项目跟踪");
+    const plan = texts.filter((_, i) => replies[i].receivedAt >= inputs[1].msgtime).join("\n");
+    for (const detail of [/钱|赚/, /工作|活|班/, /肥|减|瘦|体重/]) assert.match(plan, detail, "遗漏用户补充");
+    assert.match(plan, /确认|同意|点头|开工|可以吗|[?？]/, "未征求方案确认");
+    return;
+  }
   if (["quick", "quiet", "clarify", "sensitive"].includes(name)) {
     assert.equal(calls.length, 0, "不应调用业务工具");
     assert.equal(delegations, 0);
