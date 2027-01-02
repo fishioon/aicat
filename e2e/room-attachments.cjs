@@ -2,6 +2,7 @@ let key;
 const assert = require("node:assert/strict");
 const crypto = require("node:crypto");
 const fs = require("node:fs");
+const http = require("node:http");
 const path = require("node:path");
 const { execFileSync } = require("node:child_process");
 const { codexEnv } = require("./lib/cli-env.cjs");
@@ -217,7 +218,13 @@ function responseFixture(headers, body, res) {
   write(output);
 }
 
-async function serveProvider(req, res) {
+async function serveProvider(req, res, port) {
+  if (prompt.publish && req.url.startsWith("/v1/public/")) {
+    return http.get({ host: "127.0.0.1", port, path: req.url.slice("/v1".length), headers: { Host: "ai.cat" } }, upstream => {
+      res.writeHead(upstream.statusCode, upstream.headers);
+      upstream.pipe(res);
+    }).on("error", () => res.writeHead(502).end());
+  }
   if (prompt && req.url === "/v1/lab") return prompt.handle(req, res);
   if (req.url === "/v1/models") {
     res.setHeader("Content-Type", "application/json");
@@ -277,7 +284,7 @@ fixtureChannel({timestamp:${!!prompt},sent:${JSON.stringify(sentLog)},async medi
   if (id === ${JSON.stringify(slowMediaID)}) await Bun.sleep(7000);
   if (id !== ${JSON.stringify(channelMediaID)} || !fs.existsSync(${JSON.stringify(cachedImageFile)})) return new Response(null,{status:404});
   return new Response(Bun.file(${JSON.stringify(cachedImageFile)}),{headers:{"content-type":"image/png","content-disposition":"attachment; filename*=UTF-8''"+encodeURIComponent(${JSON.stringify(lazyFilename)})}})
-}});`, { control: true, provider: serveProvider });
+}});`, { control: true, provider: (req, res) => serveProvider(req, res, port) });
 
   const entry = wrapCodex(env);
   const configuredCLI = prompt && process.argv[7] === "configured";
@@ -287,8 +294,13 @@ fixtureChannel({timestamp:${!!prompt},sent:${JSON.stringify(sentLog)},async medi
     fs.writeFileSync(path.join(isolated, "config.toml"), 'model = "gpt-6.2-sol"\nmodel_provider = "fixture"\n[model_providers.fixture]\nname = "Loopback Responses fixture"\nbase_url = "http://127.0.0.1:1/v1"\nwire_api = "responses"\n[features]\ncode_mode = true\n');
   }
   const port = await freePort();
+  const gateway = { addr: "127.0.0.1:" + port };
+  if (prompt.publish) {
+    gateway.public = { directory: path.join(root, "public"), baseUrl: registry.url + "/v1/public/" };
+    fs.mkdirSync(gateway.public.directory);
+  }
   fs.writeFileSync(path.join(home, "aicat.yaml"), JSON.stringify({
-    gateway: { addr: "127.0.0.1:" + port }, systemProxy: { enabled: false }, extensions: { traffic: { enabled: false } },
+    gateway, systemProxy: { enabled: false }, extensions: { traffic: { enabled: false } },
     ...(configuredCLI ? { messageExecution: { codexBinary: entry } } : {}),
     roomDefaults: { automatic: false },
   }));
@@ -317,6 +329,16 @@ fixtureChannel({timestamp:${!!prompt},sent:${JSON.stringify(sentLog)},async medi
     assert.equal(roomRecord(home, room.id, legacyHome ? "" : "state").kind, prompt.kind);
     await prompt.run({ seed, emit, room, rpc, modelID, wait, report, sent: () => readJSONL(sentLog),
       turns: () => readJSONL(trace), items: () => readJSONL(itemsTrace), failures: () => failures(home) });
+    if (prompt.publish) {
+      const url = report.replies.at(-1).text.content.match(/https?:\/\/[\w.:%/-]+/)?.[0];
+      assert(url?.startsWith(gateway.public.baseUrl), "未返回测试网关的公开链接");
+      const response = await fetch(url, { redirect: "error" });
+      assert(response.ok);
+      assert.match(response.headers.get("content-type"), /^text\/html/);
+      const html = await response.text();
+      assert.match(html, /viewport/i);
+      for (const value of ["直达", "普通", "128", "36", "45", "55"]) assert(html.includes(value), "对比文档缺少 " + value);
+    }
     report.passed = true;
     return;
   }

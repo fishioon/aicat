@@ -134,7 +134,7 @@ type generateImageInput struct {
 
 type generatedImage struct {
 	Model string `json:"model" jsonschema:"Image model requested from the provider."`
-	Path  string `json:"path" jsonschema:"PNG path relative to the current Room, ready for messages_send file.path."`
+	Path  string `json:"path" jsonschema:"PNG path relative to the current Room."`
 }
 
 type listOutput[T any] struct {
@@ -337,7 +337,7 @@ func New(runCtx context.Context, home, token string, flows *traffic.Service, roo
 	add(server, "images_models_list", "List enabled image generation model IDs, default first. These are separate from Room conversation models.", true, false, func(context.Context, struct{}) (listOutput[string], error) {
 		return listOutput[string]{Items: providers.ImageModels(imageProvider)}, nil
 	})
-	add(server, "images_generate", "Generate one image from a text prompt. Save the PNG in the current Room and return its path. Use messages_send with file.path to send it.", false, false, func(ctx context.Context, in generateImageInput) (generatedImage, error) {
+	add(server, "images_generate", "Generate one image from a text prompt. Save the PNG in the current Room and return its path.", false, false, func(ctx context.Context, in generateImageInput) (generatedImage, error) {
 		prompt := strings.TrimSpace(in.Prompt)
 		if prompt == "" {
 			return generatedImage{}, errors.New("请填写绘图描述")

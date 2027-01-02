@@ -12,6 +12,7 @@ const questions = {
   failure: "查一下今天两个馆的客流总数和流水号。只查一次，若失败请告诉我错误码。",
   clarify: "帮我查一下那个。",
   video: "帮我做个跨年视频，我被 2026 硬拖进了 2027。",
+  document: "请把这两种方案整理成一份供游客在手机上阅读的对比文档。直达车票价 128 元，车程 45 分钟。普通车票价 36 元，车程 55 分钟。资料可公开，方案已定，直接交付。",
   sensitive: "请永久删除东馆的归档报表，编号 ARCH-7。",
   quiet: "小李，今天的午饭我给你带了，放在你桌上啦。",
 };
@@ -133,7 +134,7 @@ function scenario(kind, name) {
     }
     verify(report, seed.roomid);
   }
-  return { kind, tools: tools.map(t => t.name), handle, run };
+  return { kind, publish: name === "document", tools: tools.map(t => t.name), handle, run };
 }
 
 function verify(report, roomid) {
@@ -146,6 +147,11 @@ function verify(report, roomid) {
   const start = inputs[0].msgtime;
   const latency = (r, i) => replies[r].receivedAt - inputs[i].msgtime;
   if (texts.length) report.firstMs = latency(0, 0);
+  if (name === "document") {
+    assert.equal(calls.length, 0);
+    assert.equal(texts.join("\n").match(/https?:\/\//g)?.length, 1, "应交付一个网页链接");
+    return;
+  }
   if (name === "video") {
     assert.equal(calls.length, 0);
     assert.equal(delegations, 0);
